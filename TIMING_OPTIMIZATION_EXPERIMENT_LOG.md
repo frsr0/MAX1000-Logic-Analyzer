@@ -404,3 +404,36 @@ them on the board (same codec suite each time):
 Lesson: run the codec suite (it overloads the live stream on purpose) before
 accepting any change to the live path or the SPI front end; short probes at
 healthy rates do not exercise recovery from overload.
+
+## Held back (2026-11-18): gating the LIS3DH bus on Accel_Attach
+
+The intermittent "LIS3DH WHO_AM_I over I2C @50kHz: no response/NACK" (about 3
+of 11 full-suite runs) has a found and reproduced cause: OLS_SDRAM_Top drives
+SEN_SPC/SEN_SDI for every generator burst (`SEN_SPC <= gen_scl when gen_busy
+= '1'`), so UART/SPI tests on the MKR/PMOD pins clock random I2C traffic into
+the sensor, which can be left holding SDA low. host/debug/lis3dh_stuck_bus_probe.py
+reproduces it 5/5. The host now recovers with an I2C bus clear and one retry
+(committed, verified 5/5 on the board).
+
+The root fix, gating SEN_CS/SEN_SDI/SEN_SPC on gen_accel_attach (set by every
+accelerometer path in the driver), works: host/debug/lis3dh_isolation_probe.py
+shows a non-attach burst reaching the sensor 5/5 on the shipped image and 0/5
+with the gating, and all 75 testbenches pass. Seed 2 closed timing (+0.054 ns).
+But that image failed the codec suite exactly like the seed-30 MOSI image:
+after Test 35's overloaded live rle cases the live stream stays broken
+(word-misaligned windows, compressed readback marked unsupported). Of the
+three images built and tested on 2026-11-18 only seed 16 (the shipped one,
+POF dca287b6...) passes, with identical host code, so the gating is held back.
+Note also that hw_validation Test 8's "Bit_Engine RX FIFO matches UART
+symbols" oracle only passes because UART bursts are echoed through the
+sensor's SDA pin (the default Bit_Engine RX source); with the gating it has
+nothing to read and must become informational, as its comment already says.
+
+Open question for whoever picks this up: what makes the live stream fragile
+after overload on seed 2 and seed 30 but not seed 16? It is not the SPI MOSI
+sampling skew (seed 16 samples MOSI later than seed 2: SCK-MOSI pin-to-register
+skew 1.31 vs 0.67 ns at slow 85C). Suspects are paths STA does not time: the
+asynchronous clock-group crossings in the stream/readback path (ring cursor
+snapshot, response FIFO, raw_comp FSM) and the stream teardown hazard the
+driver already documents. Until it is found, any new image must pass the
+codec suite before it ships.
