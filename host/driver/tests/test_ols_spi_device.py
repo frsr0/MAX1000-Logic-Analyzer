@@ -3528,7 +3528,9 @@ class TestAccelerometerFifo:
 
         assert device_spi.accel_write_i2c(0x0F, 0xAA, dev_addr=0x19) is expected
         if rx:
-            device_spi._i2c_rx_decode.assert_called_once()
+            # A NACK retries once after a bus clear, so it decodes twice.
+            expected_decodes = 1 if expected else 2
+            assert device_spi._i2c_rx_decode.call_count == expected_decodes
         else:
             device_spi._i2c_rx_decode.assert_not_called()
 

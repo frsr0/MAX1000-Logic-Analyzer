@@ -645,6 +645,9 @@ class OLSDeviceSPI:
         # FIFO is still reloaded for each read because one-shot generation
         # consumes its symbols.
         self._accel_i2c_setup = None
+        # Number of I2C bus clears issued to free a sensor holding SDA low
+        # (see accel_i2c_bus_clear).  Diagnostics and tests read this.
+        self.accel_i2c_recoveries = 0
         # Last LIS3DH FIFO transactions are retained for diagnostics.  The
         # application can inspect these without issuing an extra sensor read,
         # which is important while measuring the bus throughput.
@@ -1647,6 +1650,24 @@ class OLSDeviceSPI:
                 return data, acks
         return None, None
 
+    def _accel_i2c_divider(self, speed):
+        """Bit_Div for an accelerometer I2C burst at ``speed`` Hz."""
+        return max(1, int(round(self.sys_clk / (4 * max(1, int(speed))) - 1.25)))
+
+    def accel_i2c_bus_clear(self, speed=100_000):
+        """Release a sensor that is holding SDA low.
+
+        Runs bit_bang.i2c_bus_clear_symbols (nine SDA-released clocks, then a
+        STOP) on the accelerometer bus.  The RX samples are ignored; the clear
+        is judged only by whether the burst ran.  Returns True when the burst
+        produced RX samples, False otherwise.
+        """
+        self.accel_i2c_recoveries += 1
+        syms = bit_bang.i2c_bus_clear_symbols()
+        rx = self._gen_run_and_rx(syms, self._accel_i2c_divider(speed),
+                                  spi_test=False, timeout=0.25)
+        return bool(rx)
+
     def accel_read_i2c(self, reg, dev_addr=0x19, speed=100_000,
                        read_len=1, timeout=0.25):
         """Read LIS3DH register bytes over I2C.
@@ -1655,6 +1676,10 @@ class OLSDeviceSPI:
         Passing ``read_len`` greater than one returns the requested bytes and
         sets the LIS3DH auto-increment bit, which is needed for an atomic XYZ
         sample.
+
+        A NACK or empty burst may mean the sensor is holding SDA low after an
+        earlier burst.  In that case the bus is cleared once and the read is
+        retried once; the retry's result is returned.
 
         Requires the RX-enabled bitstream (Bit_Engine In_0/RX wired,
         SEN_CS held high for non-SPI bursts, SEN_SDI open-drain)."""
@@ -1668,21 +1693,29 @@ class OLSDeviceSPI:
             reg_byte |= 0x80  # LIS3DH register auto-increment
         syms = bit_bang.i2c_read_symbols(
             bytes([dev_w, reg_byte]), read_len, dev_r)
-        div = max(1, int(round(self.sys_clk / (4 * max(1, int(speed))) - 1.25)))
-        rx = self._gen_run_and_rx(syms, div, spi_test=False,
-                                  timeout=max(0.05, float(timeout)),
-                                  reuse_accel_setup=True)
-        if not rx:
-            return None
-        data, acks = self._i2c_rx_decode(
-            syms, rx, expect_echo=[dev_w, reg_byte, dev_r])
-        # Frame layout: dev_w, reg, dev_r, value; slave must ACK (0) the
-        # three addressed bytes or nothing real answered.
-        if (not data or len(data) < 3 + read_len
-                or acks[:3] != [0, 0, 0]):
-            return None
-        result = bytes(data[3:3 + read_len])
-        return result[0] if read_len == 1 else result
+        div = self._accel_i2c_divider(speed)
+
+        def attempt():
+            rx = self._gen_run_and_rx(syms, div, spi_test=False,
+                                      timeout=max(0.05, float(timeout)),
+                                      reuse_accel_setup=True)
+            if not rx:
+                return None
+            data, acks = self._i2c_rx_decode(
+                syms, rx, expect_echo=[dev_w, reg_byte, dev_r])
+            # Frame layout: dev_w, reg, dev_r, value; slave must ACK (0) the
+            # three addressed bytes or nothing real answered.
+            if (not data or len(data) < 3 + read_len
+                    or acks[:3] != [0, 0, 0]):
+                return None
+            result = bytes(data[3:3 + read_len])
+            return result[0] if read_len == 1 else result
+
+        value = attempt()
+        if value is None:
+            self.accel_i2c_bus_clear(speed)
+            value = attempt()
+        return value
 
     def accel_fifo_configure(self, enabled=True, dev_addr=0x19,
                              mode="stream", threshold=31,
@@ -1848,19 +1881,28 @@ class OLSDeviceSPI:
         """Write one LIS3DH register over I2C.
 
         A write is considered successful when the generator completed the
-        dialogue.  The read path remains responsible for validating the
-        device identity and observing the configured values.
+        dialogue with every addressed byte ACKed.  A failed attempt (empty
+        burst or NACK) triggers one bus clear and one retry; the retry's
+        result is returned.  The read path remains responsible for validating
+        the device identity and observing the configured values.
         """
         dev_w = (dev_addr << 1) & 0xFE
-        syms = bit_bang.i2c_symbols(
-            bytes([dev_w, reg & 0xFF, int(value) & 0xFF]))
-        div = max(1, int(round(self.sys_clk / (4 * max(1, int(speed))) - 1.25)))
-        rx = self._gen_run_and_rx(syms, div, spi_test=False)
-        if not rx:
-            return False
-        data, acks = self._i2c_rx_decode(
-            syms, rx, expect_echo=[dev_w, reg & 0xFF, int(value) & 0xFF])
-        return bool(data and len(data) >= 3 and acks[:3] == [0, 0, 0])
+        expect = [dev_w, reg & 0xFF, int(value) & 0xFF]
+        syms = bit_bang.i2c_symbols(bytes(expect))
+        div = self._accel_i2c_divider(speed)
+
+        def attempt():
+            rx = self._gen_run_and_rx(syms, div, spi_test=False)
+            if not rx:
+                return False
+            data, acks = self._i2c_rx_decode(syms, rx, expect_echo=expect)
+            return bool(data and len(data) >= 3 and acks[:3] == [0, 0, 0])
+
+        ok = attempt()
+        if not ok:
+            self.accel_i2c_bus_clear(speed)
+            ok = attempt()
+        return ok
 
     def external_i2c_prepare(self, sda_pin, scl_pin, speed=100_000):
         """Route the Bit Engine and RX sampler to an external I2C bus.
