@@ -370,9 +370,13 @@ class TestOLSDeviceSPI:
         device_spi.spi.flush = MagicMock()
         device_spi.pkt = MagicMock()
         device_spi._ensure_open = MagicMock()
+        device_spi._compressed_block_reads_supported = {'delta_rle': False,
+                                                        'rle': False}
         device_spi.reset()
         device_spi._ensure_open.assert_called_once()
         device_spi.spi.flush.assert_called_once()
+        assert device_spi._compressed_block_reads_supported == {
+            'delta_rle': None, 'rle': None}
         device_spi.pkt.transaction.assert_any_call(CMD_ABORT_CAPTURE)
         writes = [call.args for call in
                   device_spi.pkt.write_register.call_args_list]
@@ -4271,8 +4275,11 @@ class TestDirectLiveCapture:
         assert items == []
         assert stop_evt.wait.call_count == 2
 
-    def test_stream_ring_uses_block_reader_after_rle_probe_failure(
+    def test_stream_ring_reprobes_rle_after_a_previous_negative_verdict(
             self, device_spi):
+        # A negative verdict from an earlier call describes that call's ring
+        # rate/cursor, not the image. One over-driven window in hw_validation
+        # Test 35 must not pin every later live read to the block fallback.
         device_spi.pkt = MagicMock()
         device_spi.readback_compression_mode = 'rle'
         device_spi.compress_readback_enabled = True
@@ -4284,16 +4291,49 @@ class TestDirectLiveCapture:
         device_spi.pkt.get_status.return_value = {
             'producer_index': 4, 'oldest_index': 0, 'overrun_count': 0,
         }
-        device_spi.read_capture_range = MagicMock(return_value=b'\x03\x00' * 4)
+        device_spi.pkt.start_rle_stream_read.return_value = (
+            4, 0, b'\x01\x00' * 4)
         stop_evt = MagicMock()
         stop_evt.is_set.side_effect = [False, False, True]
 
         items = list(device_spi.stream_ring_capture(1_000_000, 4, stop_evt))
 
         assert len(items) == 1
-        device_spi.pkt.start_rle_stream_read.assert_not_called()
-        device_spi.read_capture_range.assert_called_once_with(
-            0, 4, probe_compression=True)
+        device_spi.pkt.start_rle_stream_read.assert_called_once_with(
+            0, 4, stop_evt=stop_evt)
+        assert device_spi._rle_stream_supported is True
+
+    def test_stream_ring_failure_in_one_call_does_not_pin_the_next(
+            self, device_spi):
+        device_spi.pkt = MagicMock()
+        device_spi.readback_compression_mode = 'rle'
+        device_spi.compress_readback_enabled = True
+        device_spi._write_capture_config = MagicMock()
+        device_spi.spi.flush = MagicMock()
+        device_spi.pkt.write_register.return_value = True
+        device_spi.pkt.arm_capture.return_value = ST_OK
+        device_spi.pkt.get_status.return_value = {
+            'producer_index': 4, 'oldest_index': 0, 'overrun_count': 0,
+        }
+        device_spi.pkt.start_rle_stream_read.side_effect = [
+            RuntimeError('live stream made no progress after 16 resyncs'),
+            (4, 0, b'\x01\x00' * 4),
+        ]
+        device_spi.read_capture_range = MagicMock(return_value=b'\x05\x00' * 4)
+
+        stop_evt = MagicMock()
+        stop_evt.is_set.side_effect = [False] * 5 + [True]
+        list(device_spi.stream_ring_capture(1_000_000, 4, stop_evt))
+        assert device_spi._rle_stream_supported is False
+
+        stop_evt = MagicMock()
+        stop_evt.is_set.side_effect = [False, False, True]
+        items = list(device_spi.stream_ring_capture(1_000_000, 4, stop_evt))
+
+        assert len(items) == 1
+        assert items[0][0] == b'\x01\x00' * 4
+        assert device_spi.pkt.start_rle_stream_read.call_count == 2
+        assert device_spi._rle_stream_supported is True
 
     def test_stream_ring_falls_back_to_block_reads_after_rle_error(
             self, device_spi):

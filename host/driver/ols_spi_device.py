@@ -953,6 +953,11 @@ class OLSDeviceSPI:
             tail=[(CMD_GET_STATUS, b'')] if fast else ())
         self.spi.flush()
         self._ring_seeded = False
+        # reset() writes REG_FLAGS back to raw, so the codec's block-read
+        # transport is unproven again: a cached negative from a torn-down or
+        # overloaded capture must not survive into the next capture.
+        self._compressed_block_reads_supported = {'delta_rle': None,
+                                                  'rle': None}
         if fast:
             # instead of a blind sleep: the abort has taken effect once the FPGA
             # reports idle (the reply to the status read in the same frame)
@@ -2816,6 +2821,14 @@ class OLSDeviceSPI:
         window_samples, overrun_count) per iteration.
         """
         self._ensure_open()
+        # Over-capacity resyncs and transport timeouts describe the ring rate
+        # and this call's cursor, not the image's capability. A negative verdict
+        # must not outlive the call that produced it: one over-driven window in
+        # a sweep would otherwise pin every later live read in the process to
+        # the slow block fallback (hw_validation Test 35 -> Tests 37-39, and a
+        # block-read probe failure would outlive reset() too).
+        if self._rle_stream_supported is False:
+            self._rle_stream_supported = None
         window_samples = max(1, int(window_samples))
         fetch_multiplier = max(1, int(fetch_multiplier))
         div = max(0, int(self.sample_clk / rate_hz) - 1)
@@ -2900,13 +2913,12 @@ class OLSDeviceSPI:
         use_rle_stream = self._readback_codec() == 'rle'
         use_raw_stream = use_rle_stream or bool(prefer_raw_stream)
         # A held-CS RLE read can fail transiently after a codec/rate change.
-        # Keep the selected RLE codec, but recover through the established
-        # block reader instead of surfacing a dead live stream to the caller.
-        rle_block_fallback = (
-            use_rle_stream and self._rle_stream_supported is False)
-        if rle_block_fallback:
-            use_rle_stream = False
-            use_raw_stream = False
+        # Within this call, recover through the established block reader
+        # instead of surfacing a dead live stream to the caller. The verdict is
+        # deliberately not remembered (see the call-entry reset above): it
+        # describes this cursor and ring rate, and remembering it pinned every
+        # later live read in the process to the slow block fallback.
+        rle_stream_failed = False
         # The FPGA reports producer/oldest as logical 32-bit sample counters;
         # only the SDRAM address inside the block-read command is physical.
         # Keep the reader cursor in that logical domain so crossing the
@@ -3272,7 +3284,7 @@ class OLSDeviceSPI:
                             self._rle_stream_supported = False
                             use_rle_stream = False
                             use_raw_stream = False
-                            rle_block_fallback = True
+                            rle_stream_failed = True
                             producer_hint = None
                             oldest_hint = None
                             # The failed stream read delivered nothing, so the
@@ -3340,7 +3352,7 @@ class OLSDeviceSPI:
                             self._rle_stream_supported = False
                             use_rle_stream = False
                             use_raw_stream = False
-                            rle_block_fallback = True
+                            rle_stream_failed = True
                             discard_pending()
                             next_sample = safe_resync_cursor(
                                 oldest_hint, producer_hint)
@@ -3430,7 +3442,7 @@ class OLSDeviceSPI:
                     # reads raw); with probe off it would hand the consumer
                     # undecoded compressed words as if they were samples.
                     block_codec = self._readback_codec()
-                    probe_blocks = rle_block_fallback or (
+                    probe_blocks = rle_stream_failed or (
                         block_codec != 'raw'
                         and self._compressed_block_reads_supported.get(
                             block_codec) is None)
