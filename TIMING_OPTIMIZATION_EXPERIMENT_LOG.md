@@ -437,3 +437,50 @@ asynchronous clock-group crossings in the stream/readback path (ring cursor
 snapshot, response FIFO, raw_comp FSM) and the stream teardown hazard the
 driver already documents. Until it is found, any new image must pass the
 codec suite before it ships.
+
+## Found (2026-11-19): the live-stream breakdown was a host capability latch
+
+The "live rle never recovers after an overload sweep" behaviour above is not a
+damaged image and not the stream teardown hazard: it is `stream_ring_capture`
+remembering a *rate* symptom as an *image capability*.
+
+`OLSDeviceSPI.stream_ring_capture` set `_rle_stream_supported = False` on
+either of two overload symptoms (16 consecutive resyncs without a delivered
+window, certain at 30 MS/s; or any stream `RuntimeError`/`OSError`) and every
+later call consulted that latch before probing. Only the accelerometer reader
+ever cleared it, and `reset()` cleared neither it nor
+`_compressed_block_reads_supported`. So the first over-driven case in
+hw_validation Test 35 pinned every later live read in the process to the
+block-read fallback: Test 37 then measured the fallback's data, Test 38 its
+rate (a window per resync, not a sample rate), and Test 39 inherited whatever
+the fallback's own probe had cached. `dev.reset()` could not clear it, which
+is why the suite never recovered inside a run.
+
+Board evidence (seed 16, POF dca287b6..., codec suite): with a 30-pass repro of
+Test 35's rle case plus a bit-exact check after every case, pass 8 case 45
+(10 kHz source @16 MS/s) stalled for the full 6 s case watchdog (573440
+samples over 140 windows) and every one of the remaining 150+ cases ran with
+`rle_supported=False`, while the bit-exact check kept passing: the fallback's
+data is correct, only the transport and the rate change. With the latch scoped
+to its own call, an over-driven case that degrades inside itself is re-probed
+by the next call (10 kHz @30 MS/s case: overruns=1633, next case
+`rle_supported=True`), and three consecutive codec runs pass 42/42.
+
+Two things were ruled out while chasing this:
+
+- The wire is pair-aligned. `host/debug/rle_stream_alignment_probe.py` records
+  the bytes after every stream ACK on a healthy 1 MS/s stream: all 30 windows
+  start with the serializer's seeded `0000` idle word at the ACK's own end
+  offset (`ack_end=34`) and the decoder's leading skip is 2 or 4 bytes, never
+  odd. A one-byte leak would also raise "decoded past requested sample count"
+  for the Test 37 square wave rather than silently misalign it (checked
+  against synthetic pair streams), so the misaligned-window reports match the
+  latch plus a degraded fallback, not a byte handoff bug.
+- The stall itself is bounded and transport-neutral: the same 6 s stall
+  appeared in a delta_rle (block-read) case of a healthy codec run and the
+  next case ran at full rate. It is a host read that waits for a response the
+  FPGA never sends; the case watchdog releases it and no state survives now.
+
+The reverted live read-ahead therefore was not the cause either: it multiplied
+how often a multi-window stream was cut short, but the permanence was the
+latch, and its per-window data path was the same one that passes today.
