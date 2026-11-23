@@ -1,17 +1,30 @@
 # Current Implementation Status
 
 The full-device reference signoff below describes the 2026-09-09 seed-10 image
-(kept as a historical benchmark). The board now runs the current checked-in RTL:
-fitter seed **`1`**, post-fit timing gate **66/66**, slow 85 °C setup slack
-`fast_clk` **+0.024 ns**, `sys_clk` **+0.194 ns**, and `sdram_core_clk`
-**+0.226 ns**; the fit uses **8,027/8,064** logic elements, 5,048 registers,
-and 54,404 memory bits. Flashed into configuration flash on 2026-10-13. The
-assembler reports SOF checksum `0x0057C698`; the POF SHA-256 is
-`373C6C40CAEF54095B106142A4263C803AD3ABC0FC56B2F19AAA556B77A5D86E` (SOF
-`94777E2131B6E1459DAED8DEC5AA156270F9B4190E84C5A9939A62CD3CE61D75`) and the
-Programmer checksum is `0x01DDD65A`.
+(kept as a historical benchmark). The board runs the current checked-in RTL,
+built 2026-11-23 with Quartus fitter seed **42**. The POF SHA-256 is
+`D9FE64C7E323B88C2B364B58C8BFA06FEA108D1C1FB439D43E63B083FE664329` and the
+Programmer checksum is `0x01DF83A3`. The fit uses **8,026/8,064** logic elements
+(99%), 504/504 LABs, 5,170 registers, and 112,004 / 387,072 memory bits (29%).
+All 66 setup/hold/recovery/removal/pulse checks pass on the slow 1200 mV 85 C
+model; worst setup slack is `fast_clk` **+0.089 ns**, `sdram_core_clk`
+**+0.151 ns**, and `sys_clk` **+0.332 ns**.
 
-The previous image flashed on 2026-09-28 (fitter seed `7`; timing gate 66/66,
+Current bench results on this image: the connected-board suite
+(`python -m app.hw_validation`, run from `host/`) passes **427/427**, with 8
+skipped because they need the digital/analogue jumper fixture, which this bench
+does not have. The codec suite (`python -m app.hw_validation codec`) passes
+**42/42** on three consecutive runs, and the GHDL gate passes **75/75** benches
+with zero exclusions or expected failures.
+
+The seed-1 image flashed on 2026-10-13 is superseded and kept as a historical
+record: fitter seed `1`, timing gate 66/66, `fast_clk` **+0.024 ns**, `sys_clk`
+**+0.194 ns**, `sdram_core_clk` **+0.226 ns**, 8,027/8,064 LEs, SOF checksum
+`0x0057C698`, POF SHA-256
+`373C6C40CAEF54095B106142A4263C803AD3ABC0FC56B2F19AAA556B77A5D86E`, and
+Programmer checksum `0x01DDD65A`.
+
+The image before that, flashed on 2026-09-28 (fitter seed `7`; timing gate 66/66,
 `fast_clk` **+0.046 ns**, `sys_clk` **+0.183 ns**, SDRAM **+0.396 ns**,
 8,021/8,064 LEs, POF SHA-256
 `C65DDA0E8042156024F1170EF967316D072CBF9BADFA67A735EC51BE7FFEC18C`, Programmer
@@ -111,8 +124,8 @@ The reference image was built by Quartus Prime Lite 25.1. Its slow 1200 mV,
 | `SDRAM_CHIP_CLK_OUT` | +1.098 ns | +1.808 ns |
 | `SPI_SCK_EXT` | +12.025 ns | +0.394 ns |
 
-That fit used 7,713/8,064 logic elements (96%), 4,802 registers, and
-38,020/387,072 memory bits. The design remains placement-sensitive: a
+That seed-10 fit (2026-09-09) used 7,713/8,064 logic elements (96%), 4,802
+registers, and 38,020/387,072 memory bits. The design remains placement-sensitive: a
 48-seed sweep found seed 10 best, so any RTL, QSF, SDC, or fitter change must
 be rebuilt and re-swept before it inherits this timing claim.
 
@@ -217,7 +230,7 @@ Those historical results are not evidence for the later MCP4725 pin-map change.
 Software CI requires 100% statement and branch coverage for backend and host,
 and 100% statement, branch, function, and line coverage for all production
 frontend TypeScript/TSX, plus frontend build/typecheck,
-Playwright mock E2E, and all 58 GHDL benches. The self-hosted hardware workflow fails when
+Playwright mock E2E, and all 75 GHDL benches. The self-hosted hardware workflow fails when
 its required MAX1000 is unavailable; it does not silently treat absence as a
 pass.
 
@@ -226,7 +239,8 @@ At the 2026-09-16 baseline, **391 frontend tests passed**, covering all
 configured production TypeScript/TSX scope. See
 [Frontend Build and Test](frontend/build-and-test.md).
 
-At the 2026-09-16 software baseline, the host run passed **1,010 tests**, with
+Current host unit tests (2026-11-23) pass **1,479 tests** with the 100%
+branch-coverage gate. At the 2026-09-16 software baseline, the host run passed **1,010 tests**, with
 all **8,342 statements** and **2,488 branches** covered (zero missing or partial
 branches). The backend run passed **633 tests**, covering all **10,968 statements**
 and **3,386 branches**. These baseline results are execution evidence, not proof
@@ -270,7 +284,8 @@ on-board FTDI JTAG interface. See [Build Flow](hdl/build-flow.md).
 
 ## Known boundaries
 
-- The generator pattern is bounded to 1,024 two-bit symbols. Large arbitrary
+- The generator pattern is bounded by the 256-byte (1,024 two-bit symbol)
+  generator FIFO. Large arbitrary
   waveforms must be shortened, chunked, or rejected.
 - RS-485 loopback validates the generated data/DE timing and decode path, not
   differential voltage, termination, loading, or interoperability through a
@@ -312,9 +327,9 @@ on-board FTDI JTAG interface. See [Build Flow](hdl/build-flow.md).
   state, so a driven packed-live electrical test needs an independent external
   source; the current on-board proof covers the packed hardware path and data
   contract.
-- The reference-board cold USB/power-cycle check recorded that the board was physically
+- The 2026-09-09 reference-board cold USB/power-cycle check recorded that the board was physically
   unplugged/replugged, rediscovered without reprogramming, and passed 436/436.
-- The HDL gate requires every one of the 58 `tb_*.vhd` benches; there are no
+- The HDL gate requires every one of the 75 `tb_*.vhd` benches; there are no
   exclusion or expected-failure lists. See [HDL Testbenches](hdl/testbenches.md).
 
 ## Contract change checklist

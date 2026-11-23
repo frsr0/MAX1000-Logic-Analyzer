@@ -78,7 +78,7 @@ Common operations include:
 
 The hardware generator protocols are UART, RS-485, I²C, SPI, SWD, and raw
 two-output Bit Banger. Protocol frames are encoded into bounded 2-bit symbols
-by `driver/bit_bang.py`; the FPGA generator FIFO is 256 bytes.
+by `driver/bit_bang.py`; the FPGA generator FIFO is 256 bytes (1,024 two-bit symbols).
 
 The supported readback codecs are:
 
@@ -101,10 +101,16 @@ PyFtdi-based SPI path used by programmer and recovery utilities.
 The repo includes unit and integration coverage in `tests/` and
 `driver/tests/`.
 
-Current 2026-09-09 baseline: **1,010/1,010 tests pass**, covering all 8,342
-statements and 2,482 branches (100%, with no partial branches). The attached
-seed-10 MAX1000 also passes the strict **436/436** full hardware checks with
-zero failures or skips.
+Current baseline (2026-11-23): **1,479 host unit tests pass** with the 100%
+branch-coverage gate. On the attached MAX1000 running the fitter seed 42 image,
+the connected-board suite (`python -m app.hw_validation`, run from `host/`)
+passes **427/427** with 8 skipped; the 8 need the digital/analogue jumper
+fixture, which the current bench does not have. The codec suite
+(`python -m app.hw_validation codec`) passes **42/42**.
+
+Historical: the 2026-09-09 seed-10 reference run passed **1,010/1,010** host
+tests and the strict **436/436** full hardware checks with zero failures or
+skips.
 
 Run:
 

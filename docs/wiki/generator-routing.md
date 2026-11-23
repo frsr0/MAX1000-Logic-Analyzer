@@ -12,7 +12,7 @@ frontend GeneratorConfig
         ↓ REST
 backend capability validation/controller
         ↓ host driver
-bit_bang.py → 256-byte generator FIFO → Bit_Engine
+bit_bang.py → 256-byte (1,024 two-bit symbol) generator FIFO → Bit_Engine
                                       ├─ Out_0: data/MOSI/SDA
                                       └─ Out_1: clock/SCLK/SCL
                                           ↓ OLS_SDRAM_Top pin mux

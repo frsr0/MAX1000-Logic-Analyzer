@@ -37,16 +37,16 @@ has negative setup slack for `fast_clk` and `sys_clk`; see
 | Field | Current evidence |
 |---|---|
 | Source baseline | 2026-09-16; commit `47bce3d` (`Close global coverage gaps`) atop `a84501e` (`Harden accelerometer live transport`) |
-| Build | Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed 10 |
-| Image | Programmed into configuration flash on 2026-09-09; SOF checksum `0x0050492F` |
-| Timing | Slow-85C setup: fast +0.253 ns, SDRAM +0.178 ns, system +0.278 ns; all setup/hold/recovery/removal/min-pulse checks positive |
-| Hardware smoke | 10/10 |
-| Full hardware suite | Cold-power-cycle run 436/436 with 0 failed and 0 skipped; preceded by two consecutive 421/421 runs, 842/842 combined; includes active codec references, all 75 crosstalk cases, exact jumper protocol payloads, both strict 60-second stress runs, and final concurrent capture/readout |
-| Host coverage | 1,010 tests; 8,342 statements and 2,488 branches at 100%, zero partial branches |
+| Build (2026-11-23) | Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed 42 |
+| Image (2026-11-23) | POF SHA-256 `D9FE64C7E323B88C2B364B58C8BFA06FEA108D1C1FB439D43E63B083FE664329`; Programmer checksum `0x01DF83A3`; 8,026/8,064 LEs |
+| Timing (2026-11-23) | Slow-85C setup: fast +0.089 ns, SDRAM +0.151 ns, system +0.332 ns; all 66 setup/hold/recovery/removal/min-pulse checks positive |
+| Hardware suite (2026-11-23) | `python -m app.hw_validation`: 427/427 passed, 8 skipped (the 8 need the jumper fixture, not present on this bench); codec 42/42 over three consecutive runs |
+| Historical image (2026-09-09, seed 10, SOF `0x0050492F`) | Timing fast +0.253 ns, SDRAM +0.178 ns, system +0.278 ns; smoke 10/10; cold-power-cycle full suite 436/436 with 0 failed and 0 skipped; two consecutive 421/421 runs, 842/842 combined; see the historical table below |
+| Host coverage | 1,479 host unit tests at the 100% branch-coverage gate (2026-11-23); the 2026-09-16 run was 1,010 tests, 8,342 statements and 2,488 branches at 100%, zero partial branches |
 | Backend coverage | 633 passed, 1 opt-in hardware skip; 10,968 statements and 3,386 branches at 100%, zero partial branches |
 | Frontend coverage | 391 passed, 1 opt-in hardware skip; 4,412 statements, 3,359 branches, 1,110 functions, and 3,780 lines at 100% |
-| Browser hardware matrix | 5/5 feature tests, including 37/37 advertised mode/rate combinations; 26 digital/mixed cases require physical 22→CH13 transitions (40–875 observed); broader hardware-aligned suite 34/34; 114 screenshots regenerated and visually checked using the 1440px documentation viewport plus targeted panel/full-content captures |
-| Rate sweep | Current image: 7/7 from 1,200-115,200 baud, every case within +0.79% |
+| Browser hardware matrix (last run on the seed-10 image, 2026-09-16) | 5/5 feature tests, including 37/37 advertised mode/rate combinations; 26 digital/mixed cases require physical 22→CH13 transitions (40–875 observed); broader hardware-aligned suite 34/34; 114 screenshots regenerated and visually checked using the 1440px documentation viewport plus targeted panel/full-content captures |
+| Rate sweep | Seed-10 image (2026-09-09): 7/7 from 1,200-115,200 baud, every case within +0.79% |
 
 The complete matrix manifest and per-case session IDs are in
 [`hardware-validated-matrix.json`](../../frontend/test-results/screenshots/hardware-validated-matrix.json).
@@ -65,9 +65,9 @@ The fit, STA, and assembler reports are in `hdl/proj/output_files/`.
 | Exact generator rate and corrected square preset | generator preview/status and host divider model | Protocol/unit tests and on-wire rate sweep | **SW + HW** |
 | 24-bit `REG_GEN_BAUD` and metadata feature byte | `Bit_Engine`, `OLS_Interface`, core/top wiring, host detection | `tb_bit_engine_div24`, Quartus seed sweep, rate sweep | **SIM + BUILD + HW** |
 | SDRAM init comparator register | `SDRAM_Controller_Custom.vhd` | Post-fit STA, full hardware regression | **BUILD + HW** |
-| Auto-discovered analogue jumper fixture | `host/app/hw_validation.py` | Current 421-check suite; missing fixture makes the suite fail via a nonzero skip result | **HW** |
+| Auto-discovered analogue jumper fixture | `host/app/hw_validation.py` | Current 427-check suite; missing fixture makes the suite fail via a nonzero skip result | **HW** |
 | Bounded final SPI plateau decode | `host/app/gui_decoders.py` | Host tests and full connected-board suite | **SW + HW** |
-| Expanded regression/coverage gates | CI workflows, backend/host/frontend tests, HDL runner | Backend 633-test and frontend 391-test production scopes at literal 100%; 57/57 HDL benches with no exclusions | **SW + SIM** |
+| Expanded regression/coverage gates | CI workflows, backend/host/frontend tests, HDL runner | Backend 633-test and frontend 391-test production scopes at literal 100%; 75/75 HDL benches with no exclusions | **SW + SIM** |
 | MCP4725 selectable bus, analogue test, and bounded waveform | `backend/app/mil/mcp4725.py`, host fast I²C RX FIFO, MIL card, corrected MKR/PMOD pin map | [2026-09-28 physical results](../evidence/mcp4725-fast-2026-09-28/README.md): D4/D3/AIN4 at `0x60`, three-point levels and ACKs, 20 writes/s pass, wrong-address NACK; 506 pin pairs covered in software only | **SW + focused HW** |
 
 ## Historical image records
@@ -95,7 +95,7 @@ ACK, and host-timed waveform behavior documented in their own record.
 | Host | `python -m pytest host/tests host/driver/tests` | 100% statement and branch coverage |
 | Frontend unit | `npm run test:unit` | 100% statement, branch, function, and line coverage for all production TS/TSX; the normal run leaves only the explicitly hardware-gated live test skipped |
 | Frontend E2E | `PLAYWRIGHT_USE_MOCK=1 npm run test:e2e -- hardware.spec.ts` | Browser workflows without hardware |
-| HDL gate | `bash hdl/tb/run_all_tbs.sh` | All 58 `tb_*.vhd` benches must terminate explicitly and pass; no exclusions/XFAILs |
+| HDL gate | `bash hdl/tb/run_all_tbs.sh` | All 75 `tb_*.vhd` benches must terminate explicitly and pass; no exclusions/XFAILs |
 | Hardware matrix | `.github/workflows/hardware-matrix.yml` | Self-hosted `max1000` runner; board absence is a failure |
 
 ## Audit rules

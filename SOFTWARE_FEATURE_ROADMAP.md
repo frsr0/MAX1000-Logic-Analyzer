@@ -3,7 +3,7 @@
 This roadmap covers features that can be added to the frontend, backend, and
 host driver without changing the FPGA image or board hardware. It assumes the
 current MAX1000 limits remain in place: 16 digital inputs, the existing ADC
-profiles, the two-output Bit Banger, the 256-byte generator FIFO, and the
+profiles, the two-output Bit Banger, the 256-byte (1,024 two-bit symbol) generator FIFO, and the
 current SPI readback bandwidth.
 
 ## Working rules

@@ -65,7 +65,7 @@ JSON script steps provide repeatable multi-segment waveforms:
 
 Each step accepts `symbols` (values 0–3), `repeat`, and either
 `gap_symbols` or `delay_s`; the entire expanded sequence is bounded by the
-FPGA's 1,024-symbol FIFO. The frontend can preview TX/clock levels and
+FPGA's 256-byte (1,024 two-bit symbol) generator FIFO. The frontend can preview TX/clock levels and
 duration before sending. JSON scripts can be imported and exported from the
 Generator page. `GET /api/generator/bitbang/presets` returns the preset list.
 

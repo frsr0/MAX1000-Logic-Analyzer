@@ -11,9 +11,9 @@
 | Speed grade | C8 |
 | Toolchain | Quartus Prime Lite 25.1 |
 | Default profile | `FAST_SPEED=true`, `FAST_RAW_BUILD=false` |
-| Default fitter seed | 1 |
-| Logic use | 8,027/8,064 LEs (100%) |
-| Registers / memory | 5,048 registers; 54,404/387,072 memory bits |
+| Default fitter seed | 42 (current 2026-11-23 image; seed 1 closed the 2026-10-13 image) |
+| Logic use | 8,026/8,064 LEs (99%) |
+| Registers / memory | 5,170 registers; 112,004/387,072 memory bits (29%) |
 
 ## Project inputs
 
@@ -57,36 +57,29 @@ Arrow USB Programmer2.
 
 ## Timing gate
 
-The current RTL (fitter seed 1) passes every post-fit timing check at the slow
-1200 mV, 85 C corner:
+The current 2026-11-23 image (fitter seed 42) passes all 66 post-fit timing
+checks at the slow 1200 mV, 85 C corner. Worst setup slack is `fast_clk`
++0.089 ns, `sdram_core_clk` +0.151 ns, and `sys_clk` +0.332 ns. Utilisation is
+8,026/8,064 LEs (99%), so the margin is thin and the fit is highly
+placement-sensitive.
 
-| Domain | Setup slack | Hold slack |
-|---|---:|---:|
-| `fast_clk` | +0.024 ns | +0.289 ns |
-| `sdram_core_clk` | +0.226 ns | +0.268 ns |
-| `sys_clk` | +0.194 ns | +0.338 ns |
-| `SDRAM_CHIP_CLK_OUT` | +1.098 ns | +1.808 ns |
-| `SPI_SCK_EXT` | +10.769 ns | +0.394 ns |
-
-`fast_clk` is the minimum-slack domain; its critical path is the
-`analog_burst_active` → `fifo_wdata` priority mux inside
-`Fast_Logic_Analyzer_SDRAM`. The design is at 100% logic-element utilization,
-so the margin is thin and the fit is highly placement-sensitive.
-
-For comparison, the 2026-09-09 reference fit (seed 10, 7,713 LEs) closed at
-`fast_clk` +0.253/+0.291 ns, `sdram_core_clk` +0.178/+0.340 ns, `sys_clk`
-+0.278/+0.223 ns, `SDRAM_CHIP_CLK_OUT` +1.098/+1.808 ns, and `SPI_SCK_EXT`
-+12.025/+0.394 ns.
+For comparison, the 2026-10-13 seed-1 image (8,027/8,064 LEs) closed at `fast_clk` +0.024/+0.289 ns,
+`sdram_core_clk` +0.226/+0.268 ns, `sys_clk` +0.194/+0.338 ns, and
+`SPI_SCK_EXT` +10.769/+0.394 ns. The 2026-09-09 reference fit (seed 10, 7,713
+LEs) closed at `fast_clk` +0.253/+0.291 ns, `sdram_core_clk` +0.178/+0.340 ns,
+`sys_clk` +0.278/+0.223 ns, `SDRAM_CHIP_CLK_OUT` +1.098/+1.808 ns, and
+`SPI_SCK_EXT` +12.025/+0.394 ns.
 
 The latest timing fix represents the fast capture sample budget as a modular
 carry-chain accumulator, keeps packed ready registered, and separates the
 continuous-budget reload pulse from the wide seed mux. This removes the live
 22-bit equality/control cone from the 200.4 MHz capture path.
 
-The build is seed-sensitive. On the current RTL, only seed 1 closes timing;
-every other placement tested failed by −0.082 ns or worse and seed 3 cannot
-fit at all (506 LABs required vs. 504 available). Re-run a seed sweep after
-any RTL, pin, SDC, QSF, tool-version, or fitter-option change:
+The build is seed-sensitive. On the 2026-10-13 RTL, only seed 1 closed timing;
+every other placement tested failed by −0.082 ns or worse and seed 3 could not
+fit at all (506 LABs required vs. 504 available). The 2026-11-23 image uses seed
+42. Re-run a seed sweep after any RTL, pin, SDC, QSF, tool-version, or
+fitter-option change:
 
 ```powershell
 .\seed_sweep.ps1 -Seeds @(1,2,3,4,5,6,7,8,9,10)
@@ -108,8 +101,8 @@ The signoff artifacts are under `hdl/proj/output_files/`:
 | `OLS_Logic_Analyzer.sof` | Volatile SRAM image |
 | `OLS_Logic_Analyzer.pof` | Persistent CFM image |
 
-The current build's assembler checksum is `0x0057C698` (the 2026-09-09
-reference SOF was `0x0050492F`). A checksum identifies a build for bench
+The current (2026-11-23, seed 42) build's checksum is `0x01DF83A3` (the
+2026-09-09 seed-10 reference SOF was `0x0050492F`). A checksum identifies a build for bench
 records; it is not a cryptographic integrity proof. The current SOF and POF
 SHA-256 hashes are recorded in [Current Status](../current-status.md).
 
@@ -136,6 +129,6 @@ flowchart LR
 | Raw-only | true | true | Diagnostic image without the packed MSO pipeline |
 | Slow/debug | false | profile-specific | Low-speed simulation or hardware investigation |
 
-The current timing and connected-board claims apply only to the full seed-10
-profile. See [Wide-Divider Rebuild](../../../hdl/proj/WIDE_DIVIDER_REBUILD.md)
+The current timing and connected-board claims apply only to the full seed-42
+profile (2026-11-23). See [Wide-Divider Rebuild](../../../hdl/proj/WIDE_DIVIDER_REBUILD.md)
 and [Verification Traceability](../verification-traceability.md).

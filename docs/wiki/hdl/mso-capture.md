@@ -126,7 +126,7 @@ one (near-zero samples reported despite a correctly armed new capture); see
 [capture-engine.md](capture-engine.md#continuoussingle-shot-packed-transition-race-fixed-2026-07-10)
 for the mechanism and fix (2026-07-10).
 
-**Current board validation (2026-09-09, SOF `0x0050492F`):** the seed-10 image
+**Board validation (2026-09-09, seed-10 SOF `0x0050492F`; superseded by the seed-42 image of 2026-11-23):** the seed-10 image
 passed maximum-analog, high-speed analogue, mixed back-to-back recovery,
 lossless mixed-codec round-trip, and both installed physical analogue jumper
 paths in the 421-check full suite. Historical live characterization measured approximately

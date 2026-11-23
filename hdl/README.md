@@ -108,18 +108,21 @@ The HDL simulation suite covers:
 
 Use GHDL from `hdl/` or run the focused regression scripts in `hdl/tb/`.
 
-The current GHDL 6.0 gate runs all **57/57** `tb_*.vhd` benches as required
+The current GHDL 6.0 gate runs all **75/75** `tb_*.vhd` benches as required
 tests. There are no excluded benches, XFAILs, or XPASSes, and every passing
 bench must terminate explicitly rather than timing out at `--stop-time`.
 
 ## Notes
 
 - The generated wrapper in `proj/` is overwritten by `compile.ps1`.
-- `seed 10` is the current validated full-feature placement (2026-09-09).
-  Slow-85C setup slack is **+0.253 ns** on `fast_clk`, **+0.178 ns** on
-  `sdram_core_clk`, and **+0.278 ns** on `sys_clk`; all reported timing checks
-  are positive. The exact SOF checksum is `0x0050492F` and its SHA-256 is
-  `2028A05F689EA966B359359D8F0F4000A19298B8CEE98AF6A76A52003108C7D1`.
-  The image was programmed into MAX 10 configuration flash on 2026-09-09.
+- The current image (2026-11-23) uses Quartus fitter seed 42. Utilisation is
+  8,026/8,064 logic elements (99%), 504/504 LABs, 5,170 registers, and 112,004 /
+  387,072 memory bits (29%). All 66 setup/hold/recovery/removal/pulse checks
+  pass; slow 1200 mV 85 C worst setup slack is **+0.089 ns** on `fast_clk`,
+  **+0.151 ns** on `sdram_core_clk`, and **+0.332 ns** on `sys_clk`. The POF
+  checksum is `0x01DF83A3` and its SHA-256 is
+  `D9FE64C7E323B88C2B364B58C8BFA06FEA108D1C1FB439D43E63B083FE664329`.
+- Historical: the 2026-09-09 reference image used seed 10 (SOF checksum
+  `0x0050492F`, 7,713 LEs). It is kept for the record only.
 - No feature removals are implied by the timing work; the current build keeps
   the full digital, mixed-signal, generator, and pattern trigger paths.

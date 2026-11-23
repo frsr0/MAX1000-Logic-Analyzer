@@ -84,22 +84,23 @@ matrix and measured ratios.
 
 ### Project
 - [Build Flow](build-flow.md) — Quartus project, constraints, compile/seed-sweep scripts, timing
-- [Testbenches](testbenches.md) — all 58 HDL benches in one required gate,
+- [Testbenches](testbenches.md) — all 75 HDL benches in one required gate,
   with explicit completion and no exclusions or expected failures
 
 ## Current timing note
 
-The current Quartus 25.1 seed-10 full-feature build (2026-09-09) closes
-slow-85C setup with `fast_clk` **+0.253 ns**, `sdram_core_clk` **+0.178 ns**,
-and `sys_clk` **+0.278 ns**; every reported timing check is positive. It
-includes the 24-bit generator divider and carry-chain fast capture budget.
-See [Build Flow](build-flow.md).
+The current Quartus 25.1 seed-42 build (2026-11-23) closes slow-85C setup
+with `fast_clk` **+0.089 ns**, `sdram_core_clk` **+0.151 ns**, and `sys_clk`
+**+0.332 ns**; all 66 reported timing checks are positive. It includes the
+24-bit generator divider and carry-chain fast capture budget. See
+[Build Flow](build-flow.md).
 
 | Property | Value |
 |---|---|
 | FPGA | Intel MAX 10 10M08SAU169C8G |
 | Speed grade | C8 |
 | Build profile | FAST_SPEED (200 MHz sample clock) |
-| Toolchain / seed | Quartus Prime Lite 25.1 / seed 10 |
-| Current board validation | 2026-09-09; SOF `0x0050492F`; unplug/replug full suite 436/436, browser hardware 5/5 and 34/34 |
-| Utilisation | 7,713/8,064 LEs (96%); 4,802 registers |
+| Toolchain / seed | Quartus Prime Lite 25.1 / seed 42 |
+| Current board validation | 2026-11-23; POF SHA-256 `D9FE64C7…664329`, checksum `0x01DF83A3`; connected-board suite 427/427 (8 skipped, no jumper fixture), codec 42/42, GHDL 75/75 |
+| Utilisation | 8,026/8,064 LEs (99%); 504/504 LABs; 5,170 registers; 112,004 / 387,072 memory bits (29%) |
+| Historical reference | 2026-09-09, seed 10, SOF `0x0050492F`: 7,713 LEs (96%), 4,802 registers; unplug/replug full suite 436/436, browser hardware 5/5 and 34/34 |

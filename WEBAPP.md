@@ -316,7 +316,7 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
   ~12–18 MHz (completion waited on an exact write-count the producer never quite
   reached). Open-page policy + producer-done completion fix both: single-shot
   deep capture now completes and reads back clean at every rate up to the full
-  200 MHz sample clock (covered by the current 403/403 hardware regression, 0 isolated dropped samples,
+  200 MHz sample clock (covered by the hardware regression, 427/427 on the current seed-42 image; 0 isolated dropped samples,
   18–200 MHz, full 4,194,304-word depth).
 - `CMD_GEN_CAPTURE` UART, RS-485, and SPI loopback routes are covered by the
   smoke/API tests; I²C is additionally validated against the on-board LIS3DH
@@ -348,11 +348,13 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
   includes per-route outputs and features for optional CS/MISO and separate DE
   routes. PWM (debug
   CH0), pattern, counter, and PRBS remain mock-only. Raw Bit Banger playback is
-  bounded by the 1024-symbol generator FIFO.
+  bounded by the 256-byte (1,024 two-bit symbol) generator FIFO.
 - Segmented/burst capture modes and hardware sequence triggers are not in the
   current core; the capture-mode model has fields reserved for them.
 - Rolling capture on real hardware is bounded by SDRAM write bandwidth, FIFO
-  burst cushion, retained ring depth, and SPI readback (~30 MB/s). At high
+  burst cushion, retained ring depth, and SPI readback (the link runs at 30 MHz
+  SCK, about 3.75 MB/s raw on the wire; on the current image rle readback is
+  about 4.95-5.04 MS/s and raw readback about 1.15-1.17 MS/s). At high
   rates, especially 200 MHz digital capture, the contract is newest-retained
   samples plus explicit overrun reporting, not arbitrary-length lossless
   storage.
@@ -365,8 +367,10 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
 - Mixed/analog/digital recovery is validated by back-to-back hardware tests;
   each capture setup writes the complete mode state.
 - Continuous `Rate_Div=1` startup is covered by HDL and hardware validation.
-- FPGA utilization on the current image is 7,713/8,064 LEs (96%), with 4,802
-  registers and 63 pins. Planned: trim duplicate
+- FPGA utilization on the current image (fitter seed 42, 2026-11-23) is
+  8,026/8,064 LEs (99%), 504/504 LABs, 5,170 registers, and 63 pins. Timing
+  closes on all 66 setup/hold/recovery/removal/pulse checks (worst setup slack
+  +0.089 ns on fast_clk, slow 1200 mV 85 C). Planned: trim duplicate
   debug/test mux logic guided by synthesis reports; do not block feature fixes
   on logic cleanup unless compile fails.
 

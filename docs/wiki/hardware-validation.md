@@ -4,11 +4,29 @@ Hardware validation runs against the FPGA image flashed on the MAX1000. These
 tests exercise register writes, capture timing, SDRAM readback, SPI transport,
 and lossless decompression on the real board.
 
-## Current exact-image result — 2026-10-13 (fitter seed 1)
+## Current exact-image result — 2026-11-23 (fitter seed 42)
 
-The board now runs the current checked-in RTL built with Quartus Prime Lite
-25.1, fitter seed `1` (the selected closing seed), programmed into
-configuration flash on 2026-10-13. Post-fit timing gate **66/66**; slow-85C
+The board runs the current checked-in RTL built with Quartus Prime Lite 25.1,
+fitter seed `42`. POF SHA-256
+`D9FE64C7E323B88C2B364B58C8BFA06FEA108D1C1FB439D43E63B083FE664329`; Programmer
+checksum `0x01DF83A3`. Utilisation is **8,026/8,064** logic elements (99%),
+504/504 LABs, 5,170 registers, and 112,004 / 387,072 memory bits (29%). All 66
+setup, hold, recovery, removal, and minimum pulse-width checks pass on the slow
+1200 mV 85 C model; worst setup slack is `fast_clk` **+0.089 ns**,
+`sdram_core_clk` **+0.151 ns**, and `sys_clk` **+0.332 ns**.
+
+| Suite | Result | Scope |
+|---|---:|---|
+| `python -m app.hw_validation` (run from `host/`) | **427/427 passed, 8 skipped** | Full connected-board suite. The 8 skips need the digital/analogue jumper fixture, which this bench does not have |
+| `python -m app.hw_validation codec` | **42/42**, three consecutive runs | Codec suite |
+| `host/debug/live_rle_cut_short_probe.py --mode both` | **12/12** byte-identical | Cut-short held-CS streams followed by a block read at offset 0; see [ADR 003](../adr/003-cut-short-stream-contract.md) |
+| `bash hdl/tb/run_all_tbs.sh` | **75/75** | Every HDL bench, zero XFAIL/XPASS/exclusions |
+
+## Historical exact-image result — 2026-10-13 (fitter seed 1)
+
+The board ran the checked-in RTL built with Quartus Prime Lite 25.1, fitter
+seed `1` (the selected closing seed), programmed into configuration flash on
+2026-10-13. This image is superseded by the seed-42 image above. Post-fit timing gate **66/66**; slow-85C
 setup slack is `fast_clk` **+0.024 ns**, `sys_clk` **+0.194 ns**, and
 `sdram_core_clk` **+0.226 ns**; all setup, hold, recovery, removal, and
 minimum pulse-width checks are positive (TNS 0.000). The fit uses
@@ -108,7 +126,7 @@ installed, which the 2026-10-13 bench does not.
 | Cold-power-cycle `python host/app/hw_validation.py` | **436/436**, 0 failed, 0 skipped | Unplug/replug boot followed by the full suite, including active five-rate bit-exact codecs, 75-case crosstalk sweep, LIS3DH, physical-jumper generic trigger and exact protocols, analogue/MSO, lifecycle, concurrent readout, live codec ceilings, and both strict 60-second stress runs |
 | Two-run repeat validation | **842/842**, 0 failed, 0 skipped | Two consecutive full runs, 57 artifacts each, from 17:45:56–18:04:26 on 2026-09-09 |
 | Browser hardware suites | **5/5** feature tests and **34/34** hardware-aligned UI tests | Includes all 37 advertised acquisition mode/rate combinations against the attached board |
-| `bash hdl/tb/run_all_tbs.sh` | **57/57** | Every HDL bench, zero XFAIL/XPASS/exclusions |
+| `bash hdl/tb/run_all_tbs.sh` | **57/57** (2026-09-09; the current gate is 75/75) | Every HDL bench, zero XFAIL/XPASS/exclusions |
 
 The browser suites and all 37 hardware-matrix acquisitions were rerun on
 2026-09-16 after strengthening the screenshot contract. Each live gallery
@@ -194,7 +212,7 @@ focused live-transport checks reported:
 The hardware-gated tests are opt-in (`MAX1000_LIVE_BACKLOG_TEST=1` for the
 backend and `LIVE_HW_TEST=1` for the frontend), so an ordinary software run
 reports them as skipped rather than silently claiming board coverage. These
-focused checks complement the 436/436 connected-board regression; they do not
+focused checks complement the full connected-board regression (427/427 with 8 jumper skips on the seed-42 image, 2026-11-23); they do not
 replace a full-duration FIFO/USB soak or sensor calibration test.
 
 The temporary live server was stopped and disconnected after validation. A

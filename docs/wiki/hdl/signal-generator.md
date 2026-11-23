@@ -80,7 +80,7 @@ Converts the host-encoded 2-bit symbol stream into physical pin waveforms. Each 
 
 The host-side Python encoder (`host/driver/bit_bang.py`) pre-computes symbol sequences:
 
-**UART:** One symbol per bit time. Line idles high. Frame = start(0), 8 data bits LSB-first, stop(1). The 1,024-symbol budget permits 101 payload bytes plus trailing idle.
+**UART:** One symbol per bit time. Line idles high. Frame = start(0), 8 data bits LSB-first, stop(1). The 256-byte (1,024 two-bit symbol) generator FIFO budget permits 101 payload bytes plus trailing idle.
 
 **SPI (mode 0/CPHA=0):** Two symbols per bit: SCLK low with data set, then SCLK high. Max 64 bytes per burst.
 

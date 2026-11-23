@@ -45,14 +45,15 @@ MCP4725 work has separate, focused physical evidence from 2026-09-28; the
 earlier full-device counts do not establish a full regression on that later
 pin-map change.
 
-Latest full-device validation baseline (2026-09-09):
+Latest full-device validation baseline (fitter seed 42 image, 2026-11-23, unless marked):
 
 - `backend/app/tests`: `542/542` passed at 100% statement/branch coverage
-- `host/tests/` + `host/driver/tests/`: `1,010/1,010` passed at 100% statement/branch coverage
+- Host unit tests: `1,479` passed with the 100% branch-coverage gate
 - `frontend`: `292/292` passed at 100% statement/branch/function/line coverage; production build passed
-- Cold-power-cycle connected-fixture hardware regression: **436/436 passed, 0 failed, 0 skipped**
-- Native GHDL regression: **57/57 passed**, with zero XFAIL/XPASS/exclusions
-- Real-browser hardware validation: **5/5 feature tests** (including all 37 advertised mode/rate combinations) and **34/34 hardware-aligned UI tests**
+- Connected-fixture hardware regression (`python -m app.hw_validation`, run from `host/`): **427/427 passed, 0 failed, 8 skipped** (the 8 need the digital/analogue jumper fixture, which the current bench does not have)
+- Codec suite (`python -m app.hw_validation codec`): **42/42**, three consecutive runs
+- Native GHDL regression: **75/75 passed**, with zero XFAIL/XPASS/exclusions
+- Real-browser hardware validation (last run on the seed-10 image, 2026-09-09): **5/5 feature tests** (including all 37 advertised mode/rate combinations) and **34/34 hardware-aligned UI tests**
 
 ## What The Current Bitstream Actually Does
 
