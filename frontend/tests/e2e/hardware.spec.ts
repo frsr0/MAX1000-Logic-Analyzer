@@ -358,8 +358,8 @@ test('capture controls reflect MAX1000 modes', async ({ page }) => {
 
   await page.locator('.mode-tile', { hasText: 'Digital capture' }).click();
   await page.getByText('Advanced transfer options').click();
-  await page.getByRole('button', { name: 'Compressed', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Compressed', exact: true })).toHaveClass(/active/);
+  await page.getByRole('button', { name: 'Delta + RLE', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Delta + RLE', exact: true })).toHaveClass(/active/);
   await takeScreenshot(page, 'capture-compression-delta-rle.png', { fullPage: true });
 
   await page.getByRole('button', { name: 'Continuous view' }).click();
@@ -495,7 +495,8 @@ test('compression sweep shows raw and delta_rle throughput differences', async (
     await expect(page.getByLabel('Sample rate')).toHaveValue(String(rate));
     for (const codec of codecs) {
       await compressionGroup.getByRole('button', {
-        name: codec === 'raw' ? 'Uncompressed' : 'Compressed',
+        name: codec === 'raw' ? 'Uncompressed'
+          : codec === 'rle' ? 'RLE' : 'Delta + RLE',
         exact: true,
       }).click();
       const startedAt = Date.now();
