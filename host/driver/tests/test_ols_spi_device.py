@@ -1939,6 +1939,28 @@ class TestOLSDeviceSPIRolling:
             [0] + [1] * (len(results) - 1))
         assert device_spi.consume_stream_gap() is True
 
+    def test_stream_ring_capture_full_ring_backlog_plus_one_resyncs_ahead(
+            self, device_spi):
+        """A full ring reads producer - oldest = count + 1; that is not a bad
+        status read, so the lapped reader must still skip a quarter ring ahead
+        of Oldest instead of restarting on the cell the writer hits next."""
+        statuses = [
+            {'producer_index': 4, 'oldest_index': 0, 'overrun_count': 0},
+            # lapped, and the full-ring distance is 65 = count + 1
+            {'producer_index': 200, 'oldest_index': 135, 'overrun_count': 135},
+        ] + [
+            {'producer_index': 200 + 4 * n, 'oldest_index': 135 + 4 * n,
+             'overrun_count': 135 + 4 * n}
+            for n in range(1, 30)
+        ]
+        with patch('driver.ols_spi_device.RING_SAMPLE_COUNT', 64), \
+                patch('driver.ols_spi_device.RING_SAMPLE_HALF', 32):
+            self._wrapped_ring_stream(device_spi, statuses)
+        starts = [c.args[0] for c in device_spi.read_capture_range.call_args_list]
+        assert starts[0] == 0
+        assert starts[1] == 184          # producer 200 - quarter ring (16)
+        assert starts[1:] == [184 + 4 * i for i in range(len(starts) - 1)]
+
     @pytest.mark.parametrize("mode,support,expect_probe", [
         ("delta_rle", None, True),    # support unknown: must probe/decode
         ("delta_rle", True, False),   # known good: normal compressed read

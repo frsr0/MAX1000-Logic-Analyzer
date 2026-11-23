@@ -2987,7 +2987,14 @@ class OLSDeviceSPI:
             oldest = int(oldest)
             producer = int(producer)
             backlog = distance(producer, oldest)
-            if backlog > RING_SAMPLE_COUNT:
+            # A full ring reports producer - oldest = RING_SAMPLE_COUNT + 1, not
+            # RING_SAMPLE_COUNT: the FPGA's producer can step on an accept where
+            # oldest does not. Treating that steady full-ring value as an
+            # inconsistent read returned Oldest -- the cell the writer
+            # overwrites next -- so at 16 MS/s every retry was lapped again and
+            # a live case delivered nothing for its whole watchdog (seen on
+            # seed 42: 5,650 resyncs in a row, next == oldest each time).
+            if backlog > RING_SAMPLE_COUNT + 1:
                 # More than the ring holds: an inconsistent status read.
                 # Keep the cursor at Oldest; the caller resamples.
                 return cursor(oldest)
