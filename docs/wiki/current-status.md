@@ -2,19 +2,26 @@
 
 The full-device reference signoff below describes the 2026-09-09 seed-10 image
 (kept as a historical benchmark). The board runs the current checked-in RTL,
-built 2026-11-23 with Quartus fitter seed **42**. The POF SHA-256 is
-`D9FE64C7E323B88C2B364B58C8BFA06FEA108D1C1FB439D43E63B083FE664329` and the
-Programmer checksum is `0x01DF83A3`. The fit uses **8,026/8,064** logic elements
-(99%), 504/504 LABs, 5,170 registers, and 112,004 / 387,072 memory bits (29%).
+built 2026-11-23 with Quartus fitter seed **1**. The POF SHA-256 is
+`4A0D8E38DDFA1B9BC05A0441A3CF2FF995BFBE299992CA1F48B9C0F097B4CA3A` and the
+Programmer checksum is `0x01DD7F0F`. The fit uses **8,035/8,064** logic elements
+(99.6%), 504/504 LABs, 5,185 registers, and 112,004 / 387,072 memory bits (29%).
 All 66 setup/hold/recovery/removal/pulse checks pass on the slow 1200 mV 85 C
-model; worst setup slack is `fast_clk` **+0.089 ns**, `sdram_core_clk`
-**+0.151 ns**, and `sys_clk` **+0.332 ns**.
+model; worst setup slack is `fast_clk` **+0.026 ns**, `sdram_core_clk`
+**+0.044 ns**, and `sys_clk` **+0.043 ns**. Worst hold slack is `fast_clk`
+**+0.198 ns**, `sys_clk` **+0.289 ns**, and `sdram_core_clk` **+0.305 ns**.
+
+Compared with the earlier 2026-11-23 seed-42 image, this build samples SPI MOSI
+one `fast_clk` stage earlier (about 7 ns of late margin, up from 1.5-2.5 ns) and
+gives the live FIFO's write-side pointer synchroniser a third register. The
+worst-case MTBF of its chains rose from 0.0 to 227 years; the design's worst-case
+figure rose from 313 s to 1,930 s (typical silicon over 10^9 years either way).
 
 Current bench results on this image: the connected-board suite
-(`python -m app.hw_validation`, run from `host/`) passes **427/427**, with 8
+(`python -m app.hw_validation`, run from `host/`) passes **431/431**, with 8
 skipped because they need the digital/analogue jumper fixture, which this bench
 does not have. The codec suite (`python -m app.hw_validation codec`) passes
-**42/42** on three consecutive runs, and the GHDL gate passes **75/75** benches
+**46/46** on three consecutive runs, and the GHDL gate passes **75/75** benches
 with zero exclusions or expected failures.
 
 The seed-1 image flashed on 2026-10-13 is superseded and kept as a historical
@@ -239,7 +246,7 @@ At the 2026-09-16 baseline, **391 frontend tests passed**, covering all
 configured production TypeScript/TSX scope. See
 [Frontend Build and Test](frontend/build-and-test.md).
 
-Current host unit tests (2026-11-23) pass **1,479 tests** with the 100%
+Current host unit tests (2026-11-23) pass **1,516 tests** with the 100%
 branch-coverage gate. At the 2026-09-16 software baseline, the host run passed **1,010 tests**, with
 all **8,342 statements** and **2,488 branches** covered (zero missing or partial
 branches). The backend run passed **633 tests**, covering all **10,968 statements**

@@ -101,12 +101,12 @@ PyFtdi-based SPI path used by programmer and recovery utilities.
 The repo includes unit and integration coverage in `tests/` and
 `driver/tests/`.
 
-Current baseline (2026-11-23): **1,479 host unit tests pass** with the 100%
-branch-coverage gate. On the attached MAX1000 running the fitter seed 42 image,
+Current baseline (2026-11-23): **1,516 host unit tests pass** with the 100%
+branch-coverage gate. On the attached MAX1000 running the 2026-11-23 seed-1 image,
 the connected-board suite (`python -m app.hw_validation`, run from `host/`)
-passes **427/427** with 8 skipped; the 8 need the digital/analogue jumper
+passes **431/431** with 8 skipped; the 8 need the digital/analogue jumper
 fixture, which the current bench does not have. The codec suite
-(`python -m app.hw_validation codec`) passes **42/42**.
+(`python -m app.hw_validation codec`) passes **46/46**.
 
 Historical: the 2026-09-09 seed-10 reference run passed **1,010/1,010** host
 tests and the strict **436/436** full hardware checks with zero failures or

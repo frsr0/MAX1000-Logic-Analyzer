@@ -530,3 +530,90 @@ almost nothing, and seed 42 closes with more margin than seed 2 (fast_clk
 +0.089, sdram_core_clk +0.151, sys_clk +0.332). On the board the cut-short
 probe went from 6/6 offset (rle 247, raw 297 samples) to 12/12 byte-identical
 with offset 0; codec suite 42/42 three times, full suite 427/427.
+
+## Measured (2026-11-23): synchroniser MTBF on seed 42
+
+Quartus's metastability report (report_metastability on the seed-42 netlist)
+finds 180 synchroniser chains, shortest 2 registers, and puts the design's
+worst-case MTBF at 313 s (typical-silicon MTBF over 10^9 years). The weak
+chains are all dcfifo gray-pointer synchronisers on the write side (ws_dgrp,
+the read pointer crossing into the write domain): live_fifo (sys_clk into
+fast_clk) and afifo, with worst-case MTBF of 0.0 years. The worst chain has
+3.877 ns of settling time on its first register and 0.506 ns on its second,
+which is what placement leaves at 99% fill. The response FIFO (rdfifo) chains are
+better (worst 0.009 years). 57% of chains (hand-built toggles and
+quasi-static configuration buses) are not calculated, which is expected for
+non-dcfifo crossings that Quartus does not recognise as synchronisers.
+
+So a shallower FIFO synchroniser (delaypipe 4 to 3, an area idea) is ruled
+out; the useful direction is one more stage.
+
+- Rejected: SYNCHRONIZER_IDENTIFICATION AUTO. Seed 42 compiles bit-identically
+  (same LEs, same slacks, same 313 s): identification was already effectively
+  on for these chains.
+- Rejected: AUTO_RESOURCE_SHARING ON. 8,039 LEs (+13) and setup -2.561 ns on
+  fast_clk at seed 42.
+- Does not fit: wrsync and rdsync delaypipe 5 on live_fifo and afifo. 10 of 12
+  seeds need 505-506 LABs; the two that fit miss timing (-0.147, -0.426 ns).
+- Write side only on both FIFOs (wrsync_delaypipe 5 on live_fifo and afifo,
+  rdsync 4), with the MOSI second stage: fits on every seed (8,012-8,048 LEs)
+  but 0 of 40 seeds close (best -0.011 ns).
+- Write side on live_fifo only, with the MOSI second stage: 1 of 44 seeds
+  closes (seed 1). Shipped; see below.
+
+The hand-built crossings were checked by reading the RTL rather than adding
+max-delay constraints. The ring-index snapshot is safe by protocol: Index_Hold
+is high for the whole frame body, the snapshot is frozen two pclk cycles
+later, and the dispatcher samples it only in EXEC, microseconds later. A blanket
+replacement of set_clock_groups with per-path max-delay constraints would add
+placement pressure for no checked benefit, so it was not done.
+
+## Found (2026-11-23): the 6 s live-stream stall was a host livelock
+
+The occasional live case that delivers almost nothing until its 6 s watchdog
+(3 of 297 in three codec runs, all at 16 MS/s, in raw, delta_rle and rle) is
+not the FPGA. OLS_RING_TRACE on a reproduced case shows 5,650 consecutive loop
+iterations with next == oldest and no window delivered. With the ring full the
+index snapshot reads producer - oldest = 4,194,305, one more than the ring
+holds (producer can step on an accept where oldest does not), and
+safe_resync_cursor treated anything over 4,194,304 as an inconsistent read
+and returned Oldest: the cell the writer overwrites next. The reader was then
+lapped again before its read finished, forever. Accepting count + 1 as a full
+ring (7dcb8b7) fixes it: board A/B, 120 cases at 16 MS/s each, 7 stalls before,
+0 after, with every case overrunning (so every case took the resync path).
+
+## Shipped (2026-11-23): live rle read-ahead, re-tested
+
+The read-ahead rejected on 2026-11-18 is back (4b2cf7c): both things that broke
+it are fixed (the session-wide capability latch, e239d20, and the stale
+response FIFO after a cut-short stream, f82e808). Codec suite 46/46 three
+times with it on seed 42. Same-process A/B: 4096-sample live windows go from
+2.07-2.21 to 4.00-4.38 MS/s, and 4 MS/s becomes lossless; 16384-sample windows
+are unchanged.
+
+## Measured (2026-11-23): raw readback is at the USB transport's limit
+
+Raw block readback of 1M samples spends 98% of its time waiting on the I/O
+thread (cProfile), not in Python. Each 1024-byte block occupies a 1,228-byte
+slot (12-byte request, 160-byte latency gap, 1,056-byte response slot), 83%
+efficient; but reading the same range through 16384-sample held-CS raw streams,
+which pay the latency once per request, is no faster (1.10 vs 0.93-1.18 MS/s).
+Both land at about 2.2 MB/s through the FT2232H, against 3.75 MB/s nominal at
+30 MHz SCK, so the limit is the MPSSE/USB path rather than the framing. No
+host change was made; compressed readback (rle 4-5x) remains the way past it.
+
+## Shipped (2026-11-23): MOSI second stage and a live_fifo synchroniser stage (seed 1)
+
+The seed-1 image (e853e9d) samples MOSI from mosi_d2 (about 7 ns of late margin
+at 30 MHz instead of 1.5-2.5 ns) and gives live_fifo's write-side pointer
+synchroniser a third register. Built in hdl/proj: all 66 timing checks pass,
+worst setup +0.026 ns (fast_clk; the sweep's copy of the same seed placed at
++0.047), 8,035 LEs. Metastability: worst live_fifo chain 0.0 -> 227 years;
+design worst-case 313 s -> 1,930 s, now set by afifo. Board, through
+flash_and_verify.ps1: cut-short probe 12/12, codec suite 46/46 x3, full suite
+431/431 (8 jumper skips), no stalled live case in 396. The 2026-11-18 rejection
+of the MOSI stage does not reproduce: that codec failure was the host latch.
+
+The trade is timing margin: seed 42 had +0.089 ns worst setup, seed 1 has
++0.026 ns. Both pass at the slow corner; the gain is input-sampling margin on
+the one untimed SPI path and a stronger synchroniser on the live stream.

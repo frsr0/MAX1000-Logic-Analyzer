@@ -100,32 +100,6 @@ recur in 7 later runs), the codec suite (28/28), the 75-testbench GHDL
 regression, bit-exact live checks, and continuous capture at 100.2, 50.1 and
 25.1 MS/s under maximum live readback with the dropped-sample counter at 0.
 
-## 2026-11-23 build (seed 42, current)
-
-Cancels the SDRAM readout when a CS rise ends a raw or rle stream early. The
-FLA used to keep streaming the rest of the abandoned request into the response
-FIFO while the CS-rise drain stopped on its first empty cycle, so the next read
-began with leftover samples: on seed 2, host/debug/live_rle_cut_short_probe.py
-measured every post-cut read 247 (rle) or 297 (raw) samples late. OLS_Interface
-now toggles a cancel (Blk_Rd_Cancel_Tog) on the CS rise that ends a raw stream,
-the FLA drops the stream and its pending read, and the drain runs until the
-next command has started. Block reads are not affected. Also includes the
-LIS3DH bus gating of the seed-2 build below.
-
-Seed 42 is the best of 13 seeds swept with seed_sweep_parallel.ps1 (a first
-version with a 5-bit drain-hold counter needed 505 of the 504 LABs on 4 of 9
-seeds): slow 85 °C setup slack `fast_clk` +0.089 ns, `sdram_core_clk`
-+0.151 ns, `sys_clk` +0.332 ns; hold `fast_clk` +0.278 ns, `sdram_core_clk`
-+0.330 ns, `sys_clk` +0.320 ns; all 66 checks pass; 8,026 of 8,064 logic
-elements. POF SHA-256
-`D9FE64C7E323B88C2B364B58C8BFA06FEA108D1C1FB439D43E63B083FE664329`
-(Programmer checksum `0x01DF83A3`). On the attached board: the cut-short probe
-12/12 iterations byte-identical to the block reference with sample offset 0
-(6 rle, 6 raw), the codec suite 42/42 three times in a row (rle readback
-4.95-5.04 MS/s against raw 1.15-1.17 MS/s), the hardware validation suite 427/427 (8 jumper checks
-skipped), and the 75-testbench GHDL regression, where tb_core_stream now cuts
-two streams short and fails on the old RTL.
-
 ## 2026-11-23 build (seed 2)
 
 Gates the onboard LIS3DH bus on the generator's Accel_Attach flag
@@ -149,3 +123,61 @@ driver at the stream-latch fix (e239d20) and the I2C bus-clear (9c21f91): smoke
 10/10, the hardware validation suite 427/427 (8 jumper checks skipped), the
 codec suite 42/42 three times in a row, the isolation probe 0/5, and the
 75-testbench GHDL regression.
+
+## 2026-11-23 build (seed 42)
+
+Cancels the SDRAM readout when a CS rise ends a raw or rle stream early. The
+FLA used to keep streaming the rest of the abandoned request into the response
+FIFO while the CS-rise drain stopped on its first empty cycle, so the next read
+began with leftover samples: on seed 2, host/debug/live_rle_cut_short_probe.py
+measured every post-cut read 247 (rle) or 297 (raw) samples late. OLS_Interface
+now toggles a cancel (Blk_Rd_Cancel_Tog) on the CS rise that ends a raw stream,
+the FLA drops the stream and its pending read, and the drain runs until the
+next command has started. Block reads are not affected. Also includes the
+LIS3DH bus gating of the seed-2 build above.
+
+Seed 42 is the best of 13 seeds swept with seed_sweep_parallel.ps1 (a first
+version with a 5-bit drain-hold counter needed 505 of the 504 LABs on 4 of 9
+seeds): slow 85 °C setup slack `fast_clk` +0.089 ns, `sdram_core_clk`
++0.151 ns, `sys_clk` +0.332 ns; hold `fast_clk` +0.278 ns, `sdram_core_clk`
++0.330 ns, `sys_clk` +0.320 ns; all 66 checks pass; 8,026 of 8,064 logic
+elements. POF SHA-256
+`D9FE64C7E323B88C2B364B58C8BFA06FEA108D1C1FB439D43E63B083FE664329`
+(Programmer checksum `0x01DF83A3`). On the attached board: the cut-short probe
+12/12 iterations byte-identical to the block reference with sample offset 0
+(6 rle, 6 raw), the codec suite 42/42 three times in a row (rle readback
+4.95-5.04 MS/s against raw 1.15-1.17 MS/s), the hardware validation suite 427/427 (8 jumper checks
+skipped), and the 75-testbench GHDL regression, where tb_core_stream now cuts
+two streams short and fails on the old RTL.
+
+## 2026-11-23 build (seed 1, current)
+
+Two margin changes on top of the seed-42 build above, which it otherwise
+matches:
+
+- SPI MOSI is shifted in from a second delay register (`mosi_d2`), i.e. MOSI
+  as sampled 5-10 ns after SCK rises instead of 10-15 ns. The FT2232H changes
+  MOSI 1-7.15 ns after SCK falls, so at 30 MHz the late margin against the
+  datasheet minimum goes from about 1.5-2.5 ns to about 7 ns. This was tried
+  on 2026-11-18 (seed 30) and rejected on codec-suite evidence later traced to
+  the host capability latch (e239d20); it passes now.
+- live_fifo's write-side pointer synchroniser (`wrsync_delaypipe`) has three
+  registers instead of two. Quartus's metastability report on seed 42 gave
+  those chains a worst-case MTBF of 0.0 years and the design 313 s (typical
+  silicon over 10^9 years). On this image the worst live_fifo chain is 227
+  years and the design figure 1,930 s, now set by the capture FIFO (afifo),
+  whose own third stage closed on none of 40 seeds.
+
+Seed 1 is the only closing seed of 44 swept with seed_sweep_parallel.ps1; built
+in hdl/proj it places a little differently from the sweep's copy: slow 85 °C
+setup slack `fast_clk` +0.026 ns, `sys_clk` +0.043 ns, `sdram_core_clk`
++0.044 ns; hold `fast_clk` +0.198 ns, `sys_clk` +0.289 ns, `sdram_core_clk`
++0.305 ns; all 66 checks pass; 8,035 of 8,064 logic elements, 5,185
+registers. POF SHA-256
+`4A0D8E38DDFA1B9BC05A0441A3CF2FF995BFBE299992CA1F48B9C0F097B4CA3A`
+(Programmer checksum `0x01DD7F0F`). On the attached board, through
+hdl/proj/flash_and_verify.ps1 with the host at 7dcb8b7 (read-ahead and the
+16 MS/s stall fix): the cut-short probe 12/12, the codec suite 46/46 three
+times in a row (rle readback 5.06-5.33 MS/s against raw 1.18 MS/s; no live case
+stalled in 396), the hardware validation suite 431/431 (8 jumper checks
+skipped), and the 75-testbench GHDL regression.

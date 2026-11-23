@@ -1,16 +1,22 @@
 # Software roadmap release notes
 
-## 2026-11-23 - LIS3DH isolation and cut-short stream cleanup
+## 2026-11-23 - LIS3DH isolation, cut-short stream cleanup, live-stream fixes
 
-The FPGA image is now seed 42. Generator tests no longer disturb the onboard
-accelerometer, and a stream the host stops early no longer shifts the next
-read.
+The FPGA image is now seed 1. Generator tests no longer disturb the onboard
+accelerometer, a stream the host stops early no longer shifts the next read,
+live rle with 4,096-sample windows is about twice as fast, and the occasional
+6 s live stall at 16 MS/s is gone.
 
 - FPGA: LIS3DH bus driven only for accelerometer bursts (no more intermittent first-read NACK).
 - FPGA: a CS rise that ends a raw or rle stream early cancels the SDRAM readout (next read was 247/297 samples late; now exact).
-- FPGA: current image is seed 42 (fast_clk +0.089 ns, sdram_core_clk +0.151 ns, sys_clk +0.332 ns; 8,026/8,064 LEs).
+- FPGA: MOSI sampled a stage earlier (late margin ~2 -> ~7 ns); third live_fifo synchroniser register (worst-case MTBF 0.0 -> 227 years for its chains).
+- FPGA: current image is seed 1 (fast_clk +0.026 ns, sys_clk +0.043 ns, sdram_core_clk +0.044 ns; 8,035/8,064 LEs).
 - Host: live-stream capability probed per capture, not latched off after one failure.
 - Host: accelerometer I2C retries once after a bus clear.
+- Host: live rle read-ahead back (4,096-sample windows 2.1 -> 4.0-4.4 MS/s).
+- Host: 16 MS/s live-stream livelock fixed (full ring reads as count + 1).
+- Tests: hardware Test 40 (cut-short contract), `--allow-skips`, `flash_and_verify.ps1` release gate; full suite 431/431 (8 jumper skips), codec 46/46 x3.
+- Measured, not changed: raw readback is at the USB transport's limit (~2.2 MB/s); afifo's third synchroniser stage does not close timing at this fill.
 
 ## 2026-11-18 - FPGA timing closure and faster readback
 

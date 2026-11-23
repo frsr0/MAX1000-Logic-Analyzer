@@ -316,7 +316,7 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
   ~12–18 MHz (completion waited on an exact write-count the producer never quite
   reached). Open-page policy + producer-done completion fix both: single-shot
   deep capture now completes and reads back clean at every rate up to the full
-  200 MHz sample clock (covered by the hardware regression, 427/427 on the current seed-42 image; 0 isolated dropped samples,
+  200 MHz sample clock (covered by the hardware regression, 431/431 on the current 2026-11-23 seed-1 image; 0 isolated dropped samples,
   18–200 MHz, full 4,194,304-word depth).
 - `CMD_GEN_CAPTURE` UART, RS-485, and SPI loopback routes are covered by the
   smoke/API tests; I²C is additionally validated against the on-board LIS3DH
@@ -354,7 +354,7 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
 - Rolling capture on real hardware is bounded by SDRAM write bandwidth, FIFO
   burst cushion, retained ring depth, and SPI readback (the link runs at 30 MHz
   SCK, about 3.75 MB/s raw on the wire; on the current image rle readback is
-  about 4.95-5.04 MS/s and raw readback about 1.15-1.17 MS/s). At high
+  about 5.06-5.33 MS/s and raw readback about 1.18 MS/s). At high
   rates, especially 200 MHz digital capture, the contract is newest-retained
   samples plus explicit overrun reporting, not arbitrary-length lossless
   storage.
@@ -367,10 +367,10 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
 - Mixed/analog/digital recovery is validated by back-to-back hardware tests;
   each capture setup writes the complete mode state.
 - Continuous `Rate_Div=1` startup is covered by HDL and hardware validation.
-- FPGA utilization on the current image (fitter seed 42, 2026-11-23) is
-  8,026/8,064 LEs (99%), 504/504 LABs, 5,170 registers, and 63 pins. Timing
+- FPGA utilization on the current image (fitter seed 1, 2026-11-23) is
+  8,035/8,064 LEs (99.6%), 504/504 LABs, 5,185 registers, and 78 of 130 pins (fitter total). Timing
   closes on all 66 setup/hold/recovery/removal/pulse checks (worst setup slack
-  +0.089 ns on fast_clk, slow 1200 mV 85 C). Planned: trim duplicate
+  +0.026 ns on fast_clk, slow 1200 mV 85 C). Planned: trim duplicate
   debug/test mux logic guided by synthesis reports; do not block feature fixes
   on logic cleanup unless compile fails.
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## 2026-11-23 - LIS3DH isolation and cut-short stream cleanup
+## 2026-11-23 - LIS3DH isolation, cut-short stream cleanup, live-stream fixes
 
 - FPGA: the onboard LIS3DH bus is driven only for accelerometer bursts
   (REG_GEN_DATA bit 4), so other generator tests no longer leave it holding
@@ -10,14 +10,30 @@
   readout, and the residual drain runs until the next command. The next read
   used to start 247 (rle) or 297 (raw) samples late; it now matches a block
   read exactly.
-- FPGA: the current image is seed 42 (slow 85 °C setup slack fast_clk
-  +0.089 ns, sdram_core_clk +0.151 ns, sys_clk +0.332 ns; 8,026 of 8,064
-  logic elements).
+- FPGA: SPI MOSI is sampled one fast_clk stage earlier (late margin about
+  1.5-2.5 ns -> about 7 ns at 30 MHz), and live_fifo's write-side pointer
+  synchroniser has a third register (its worst-case MTBF 0.0 -> 227 years;
+  design 313 s -> 1,930 s, typical silicon over 10^9 years).
+- FPGA: the current image is seed 1 (slow 85 °C setup slack fast_clk
+  +0.026 ns, sys_clk +0.043 ns, sdram_core_clk +0.044 ns; 8,035 of 8,064
+  logic elements), after seed 2 and seed 42 earlier the same day.
 - Host: the live-stream capability is probed per capture instead of being
   latched off for the whole process after one failure.
 - Host: accelerometer I2C reads and writes retry once after a bus clear.
+- Host: live rle reads several windows per request again (4,096-sample
+  windows 2.1 -> 4.0-4.4 MS/s; 4 MS/s is now lossless).
+- Host: fixed a live-stream livelock at 16 MS/s. A full ring reads
+  producer - oldest = count + 1, which the resync treated as a bad status and
+  answered by restarting on the cell about to be overwritten (7 of 120 cases
+  stalled for 6 s before, 0 after).
+- Tests: hardware Test 40 checks the cut-short contract on the board;
+  `--allow-skips` lets a run with only missing-fixture skips exit 0;
+  `hdl/proj/flash_and_verify.ps1` is the release gate.
 - Tests: tb_core_stream cuts two raw streams short and checks the next block
   reads start at their own address.
+- Repo: the stale Quartus project at the repo root is gone and compile.ps1
+  always runs from hdl/proj; docs now describe the current image; ADR 003
+  records the cut-short stream contract.
 
 ## 2026-11-18 - FPGA timing and readback throughput
 

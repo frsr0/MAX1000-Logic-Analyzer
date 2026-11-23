@@ -45,13 +45,14 @@ MCP4725 work has separate, focused physical evidence from 2026-09-28; the
 earlier full-device counts do not establish a full regression on that later
 pin-map change.
 
-Latest full-device validation baseline (fitter seed 42 image, 2026-11-23, unless marked):
+Latest full-device validation baseline (fitter seed 1 image, built 2026-11-23, unless marked):
 
 - `backend/app/tests`: `542/542` passed at 100% statement/branch coverage
-- Host unit tests: `1,479` passed with the 100% branch-coverage gate
+- Host unit tests: `1,516` passed with the 100% branch-coverage gate
 - `frontend`: `292/292` passed at 100% statement/branch/function/line coverage; production build passed
-- Connected-fixture hardware regression (`python -m app.hw_validation`, run from `host/`): **427/427 passed, 0 failed, 8 skipped** (the 8 need the digital/analogue jumper fixture, which the current bench does not have)
-- Codec suite (`python -m app.hw_validation codec`): **42/42**, three consecutive runs
+- Connected-fixture hardware regression (`python -m app.hw_validation`, run from `host/`): **431/431 passed, 0 failed, 8 skipped** (the 8 need the digital/analogue jumper fixture, which the current bench does not have; `--allow-skips` makes such a run exit 0)
+- Codec suite (`python -m app.hw_validation codec`): **46/46**, three consecutive runs
+- Release gate: `hdl\projlash_and_verify.ps1` flashes the POF, checks the programmer checksum, then runs the cut-short probe, the codec suite three times and the full suite
 - Native GHDL regression: **75/75 passed**, with zero XFAIL/XPASS/exclusions
 - Real-browser hardware validation (last run on the seed-10 image, 2026-09-09): **5/5 feature tests** (including all 37 advertised mode/rate combinations) and **34/34 hardware-aligned UI tests**
 
@@ -311,11 +312,12 @@ python -m app.hw_validation
 
 ## Rebuilding The FPGA Image
 
-The current image is seed `42`, built on 2026-11-23. It drives the onboard accelerometer's bus only for accelerometer bursts, so other generator traffic no longer reaches the LIS3DH, and a raw or rle stream that the host cuts short no longer leaves samples behind for the next read. Slow 85 °C post-fit setup slack is `fast_clk` +0.089 ns, `sdram_core_clk` +0.151 ns and `sys_clk` +0.332 ns, with all 66 timing checks passing. It uses 8,026 of 8,064 logic elements. Its POF SHA-256 is `D9FE64C7E323B88C2B364B58C8BFA06FEA108D1C1FB439D43E63B083FE664329` (Programmer checksum `0x01DF83A3`).
+The current image is seed `1`, built on 2026-11-23. It samples SPI MOSI one `fast_clk` stage earlier (about 7 ns of late margin at 30 MHz, up from 1.5-2.5 ns) and gives the live FIFO's write-side pointer synchroniser a third register (that FIFO's worst-case metastability MTBF went from 0.0 to 227 years). It keeps everything in the earlier 2026-11-23 images: the accelerometer bus is driven only for accelerometer bursts, and a raw or rle stream that the host cuts short leaves nothing behind for the next read. Slow 85 °C post-fit setup slack is `fast_clk` +0.026 ns, `sys_clk` +0.043 ns and `sdram_core_clk` +0.044 ns, with all 66 timing checks passing. It uses 8,035 of 8,064 logic elements. Its POF SHA-256 is `4A0D8E38DDFA1B9BC05A0441A3CF2FF995BFBE299992CA1F48B9C0F097B4CA3A` (Programmer checksum `0x01DD7F0F`).
 
 ```powershell
 cd hdl\proj
-.\compile.ps1 -Seed 2
+.\compile.ps1          # default seed 1
+.lash_and_verify.ps1 -ExpectedChecksum 0x01DD7F0F
 ```
 
 Earlier images, oldest first, with their timing, hashes and validation results, are in [docs/fpga-images.md](docs/fpga-images.md).
