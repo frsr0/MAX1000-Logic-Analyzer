@@ -94,3 +94,11 @@ hdl/proj/seed_sweep_best_seed.txt
 
 # Backend service logs
 backend/*.log
+
+# Quartus artefacts at the repo root are strays from running the build outside
+# hdl/proj (compile.ps1 now pins its own folder).
+/OLS_Logic_Analyzer_wrapper.vhd
+/*.qdf
+/*.qpf
+/hw_validation_results.txt
+/incremental_db/

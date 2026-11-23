@@ -16,6 +16,12 @@ param(
     [int]$Seed = 42
 )
 
+# Every path below is relative to this script's folder (the wrapper and QSF are
+# written into the cwd). Run from anywhere else, it used to compile a stale
+# project at the repo root, so pin the cwd here. seed_sweep_parallel.ps1 runs a
+# copy of this script from its own temp project folder, which this also covers.
+Set-Location $PSScriptRoot
+
 $FastRawBuild = if ($RawOnly) { 'true' } else { 'false' }
 $UseDdioClkForward = if ($LegacyClkForward) { 'false' } else { 'true' }
 $PhysicalSynthesisCombo = 'ON'
