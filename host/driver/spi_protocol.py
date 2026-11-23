@@ -135,6 +135,11 @@ MAX_PAYLOAD = 4096
 DIRECT_LIVE_WIRE_CHUNK_BYTES = 4_096
 BLOCK_SIZE  = 1024
 MAX_RAW_STREAM_SAMPLES = 16384
+# Raw stream clocking (precise path): ACK-hunt bytes clocked with the request,
+# and the largest single sample transfer. 32 KB (a whole 16384-sample stream) stays
+# under the FTDI's 64 KB USB buffers, so one write-then-read cannot stall.
+RAW_STREAM_FIRST_HUNT_BYTES = 32
+RAW_STREAM_CLOCK_BYTES = 32768
 
 
 def packed_3bit_wire_bytes(sample_count: int) -> int:
@@ -1258,12 +1263,17 @@ class SPIDevice:
         """Clock only the bytes needed for a raw stream: enough to parse the
         ack, then exactly ``sample_count * 2`` sample bytes after the ack."""
         n_bytes = sample_count * 2
-        acc = bytearray(self.spi.stream_command_begin(req, stop_evt=stop_evt))
+        # Clock the first ACK-hunt bytes (0x11 idle, as stream_command_clock
+        # sends) in the same transfer as the request: one USB round trip less.
+        acc = bytearray(self.spi.stream_command_begin(
+            req + b"" * RAW_STREAM_FIRST_HUNT_BYTES, stop_evt=stop_evt))
         producer = oldest = None
         data = bytearray()
         try:
             # The ACK should arrive within the request/guard window. Bound the
             # hunt so a disconnected or wedged target cannot hang the caller.
+            # The ACK normally ends about 22 bytes after the request, inside
+            # the bytes clocked with it; later hunt steps are 16 bytes.
             for _ in range(256):
                 found = self._find_stream_ack(acc, seq)
                 if found is not None:
@@ -1274,10 +1284,16 @@ class SPIDevice:
                     break
                 acc.extend(self.spi.stream_command_clock(16, stop_evt=stop_evt))
 
+            # Then clock the rest of the samples in as few transfers as the
+            # FTDI buffers allow. Every stream_command_clock is a full USB
+            # write-then-read round trip (~1-2 ms), so 4 KB pieces held a
+            # 32 KB stream to about 2.2 MB/s against the link's 3.3 MB/s.
+            # Clocking a whole stream at once is safe since the cut-short
+            # cancel (f82e808): a stream that ends early leaves nothing behind.
             while producer is not None and len(data) < n_bytes:
                 if stop_evt is not None and stop_evt.is_set():
                     break
-                need = min(4096, n_bytes - len(data))
+                need = min(RAW_STREAM_CLOCK_BYTES, n_bytes - len(data))
                 data.extend(self.spi.stream_command_clock(need, stop_evt=stop_evt))
         finally:
             self.spi.stream_command_end()

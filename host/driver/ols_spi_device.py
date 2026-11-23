@@ -405,6 +405,9 @@ MAX_RESYNCS_WITHOUT_DATA = 16
 # The SDRAM ring is a fixed 4 Mi-sample physical window. Keep this domain
 # separate from the 32-bit wire address used by the held-CS stream command.
 RING_SAMPLE_COUNT = 4_194_304
+# Raw readback switches from block reads to held-CS raw streams from this many
+# samples (smaller reads gain little and keep the simple block path).
+RAW_STREAM_READBACK_MIN_SAMPLES = 2048
 RING_SAMPLE_MASK = RING_SAMPLE_COUNT - 1
 RING_SAMPLE_HALF = RING_SAMPLE_COUNT // 2
 # Live RLE window for the accelerometer repeating I2C ring path. That trace was
@@ -691,6 +694,8 @@ class OLSDeviceSPI:
         self._dropped_samples = None
         self._dropped_polled_at = 0.0
         self._readback_hardware_is_raw = True
+        # Raw readback through held-CS raw streams (see read_capture_range).
+        self.raw_stream_readback = True
         # Software digital glitch / hysteresis filter (applied to captured
         # digital samples on the host; the FPGA captures raw pins).
         self.glitch_enable = False
@@ -2428,6 +2433,28 @@ class OLSDeviceSPI:
         # awkward block can be a bad representative for live PWM / bursty
         # traffic, and we only want to fall back permanently once the probe
         # has a fair chance to see a compressible window.
+        # Raw readback of a larger range goes through held-CS raw streams: one
+        # request per 16384 samples pays the response latency once, where
+        # block reads pay it in every 1,228-byte slot. 1.46 vs ~1.0 MS/s on
+        # the board (2026-11-23), byte-identical. Any failure or a short or
+        # odd reply falls back to block reads for this call only.
+        raw_stream = getattr(self.pkt, 'start_raw_stream_read', None)
+        if (self.raw_stream_readback and codec == 'raw'
+                and self._readback_hardware_is_raw
+                and remaining >= RAW_STREAM_READBACK_MIN_SAMPLES
+                and callable(raw_stream)):
+            t_stream = time.perf_counter()
+            try:
+                reply = raw_stream(start_sample, remaining)
+            except (RuntimeError, OSError):
+                reply = None
+            if (isinstance(reply, tuple) and len(reply) == 3
+                    and isinstance(reply[2], (bytes, bytearray))
+                    and len(reply[2]) == remaining * 2):
+                elapsed = time.perf_counter() - t_stream
+                self._timings['last_readback_blocks_s_raw'] = elapsed
+                self._timings['last_readback_total_s_raw'] = elapsed
+                return bytes(reply[2])
         batch_blocks = 8 if probe_compress else (256 if use_compress else 128)
         batched_compressed = use_compress
         force_raw_blocks = (codec != 'raw'
