@@ -20,6 +20,12 @@ Set HW_VALIDATION_TIMEOUT=<seconds> to override the outer watchdog. Set it to
 Set HW_VALIDATION_JUMPER_PRESENT=1 or 0 to enable or skip digital jumper
 discovery in unattended runs. Interactive runs ask before probing pins.
 
+Pass --allow-skips (or set HW_VALIDATION_ALLOW_SKIPS=1) to exit 0 when no check
+failed even though some were skipped for a missing bench fixture (for example
+no jumper wires). Without it any skip makes the run exit 1. The flag may appear
+anywhere on the command line, e.g. ``python -m app.hw_validation codec
+--allow-skips`` or ``python -m app.hw_validation --allow-skips``.
+
 Requires:
     - MAX1000 board connected via USB (FTDI FT2232H)
     - FPGA programmed with OLS_Logic_Analyzer bitstream
@@ -115,9 +121,36 @@ WATCHDOG_DEFAULTS = {
     "soak": 300,
 }
 
+ALLOW_SKIPS_FLAG = "--allow-skips"
+ALLOW_SKIPS_ENV = "HW_VALIDATION_ALLOW_SKIPS"
+_ALLOW_SKIPS_ARGV = False
+
+
+def _positional(argv):
+    """argv[1:] without option flags (so --allow-skips may come first)."""
+    return [a for a in argv[1:] if not a.startswith("--")]
+
+
+def _allow_skips():
+    return _ALLOW_SKIPS_ARGV or os.environ.get(ALLOW_SKIPS_ENV) == "1"
+
+
+def _exit_code():
+    """0 when nothing failed and skips are absent or explicitly allowed."""
+    if FAIL == 0 and SKIPPED:
+        if _allow_skips():
+            print(f"  SKIPPED: {SKIPPED} check(s) skipped for missing bench "
+                  f"fixtures; allowed by {ALLOW_SKIPS_FLAG} (exit 0)")
+        else:
+            print(f"  SKIPPED: {SKIPPED} check(s) skipped; exit 1 "
+                  f"(pass {ALLOW_SKIPS_FLAG} to accept missing-fixture skips)")
+    return 0 if FAIL == 0 and (SKIPPED == 0 or _allow_skips()) else 1
+
+
 def _suite_mode(argv):
-    if len(argv) > 1 and argv[1] in ("new", "jumper", "analog", "codec", "soak"):
-        return argv[1]
+    args = _positional(argv)
+    if args and args[0] in ("new", "jumper", "analog", "codec", "soak"):
+        return args[0]
     return "full"
 
 def _watchdog_timeout(mode):
@@ -229,7 +262,7 @@ def write_run_summary(mode):
         "failed": FAIL,
         "total": TOTAL,
         "skipped": SKIPPED,
-        "exit_ok": FAIL == 0 and SKIPPED == 0,
+        "exit_ok": FAIL == 0 and (SKIPPED == 0 or _allow_skips()),
         "artifacts": list(RUN_ARTIFACTS),
         "failures": list(RUN_FAILURES),
     }
@@ -4232,6 +4265,173 @@ def _read_lead_words():
     return _p.SDRAM_READ_LEAD_WORDS
 
 
+# ====================================================================
+# Test 40: A cut-short held-CS stream leaves nothing behind
+
+CUT_SHORT_RATE_HZ = 1_000_000
+CUT_SHORT_WINDOW = 4096
+CUT_SHORT_COUNT = 16384
+CUT_SHORT_BAND_BACK = 8192
+CUT_SHORT_TIMEOUT_S = 120
+
+
+def _cut_short_arm_and_freeze(dev):
+    """Arm the live ring for two windows, abort, return a frozen start sample
+    (or None when the status has no ring cursor)."""
+    dev.reset(); dev.spi.flush()
+    dev.pkt.transaction(CMD_ABORT_CAPTURE, timeout=0.5)
+    dev.set_debug_ch0(True, freq_hz=10_000)
+    dev.set_readback_compression('rle')
+    stop = threading.Event()
+    watchdog = threading.Timer(5.0, stop.set)
+    watchdog.start()
+    windows = 0
+    try:
+        for _data, _total, _w, _over in dev.stream_ring_capture(
+                CUT_SHORT_RATE_HZ, CUT_SHORT_WINDOW, stop):
+            windows += 1
+            if windows >= 2:
+                stop.set()
+    finally:
+        watchdog.cancel()
+    dev.pkt.transaction(CMD_ABORT_CAPTURE, timeout=0.5)
+    oldest = dev.pkt.get_status().get("oldest_index")
+    dev.spi.flush()
+    if oldest is None:
+        return None
+    return (int(oldest) + 1024) & 0xFFFFFFFF
+
+
+def _cut_after(gen, n_items):
+    """Yield at most n_items from gen, then close it (which raises CS)."""
+    count = 0
+    try:
+        for item in gen:
+            count += 1
+            yield item
+            if count >= n_items:
+                break
+    finally:
+        gen.close()
+
+
+def _cut_short_offset(got, band):
+    """Sample offset of ``got`` inside ``band`` relative to the requested start
+    (negative = early), or None when it is not found."""
+    probe = got[:1024]
+    if len(probe) < 1024:
+        return None
+    k = band.find(probe)
+    while k >= 0 and k % 2:
+        k = band.find(probe, k + 1)
+    if k < 0:
+        return None
+    return k // 2 - CUT_SHORT_BAND_BACK
+
+
+def _cut_short_once(dev, kind, start):
+    """Cut one ``kind`` ('rle' or 'raw') stream short; return a result dict."""
+    import driver.spi_protocol as sp
+    dev.set_readback_compression('raw')
+    band = dev.read_capture_range((start - CUT_SHORT_BAND_BACK) & 0xFFFFFFFF,
+                                  CUT_SHORT_COUNT + 2 * CUT_SHORT_BAND_BACK)
+    ref = band[CUT_SHORT_BAND_BACK * 2:(CUT_SHORT_BAND_BACK + CUT_SHORT_COUNT) * 2]
+    spi = dev.spi
+    if kind == 'rle':
+        dev.set_readback_compression('rle')
+        read = dev.pkt.start_rle_stream_read
+        orig = spi.stream_command_chunks
+        orig_bytes = sp.RLE_STREAM_CHUNK_BYTES
+        sp.RLE_STREAM_CHUNK_BYTES = 65
+        spi.stream_command_chunks = (
+            lambda request, **kw: _cut_after(orig(request, **kw), 2))
+
+        def restore():
+            spi.stream_command_chunks = orig
+            sp.RLE_STREAM_CHUNK_BYTES = orig_bytes
+    else:
+        read = dev.pkt.start_raw_stream_read
+        orig = spi.stream_command_clock
+        calls = [0]
+
+        def cut_clock(n_bytes, stop_evt=None):
+            calls[0] += 1
+            if calls[0] > 1:
+                raise RuntimeError("raw stream cut short")
+            return orig(min(n_bytes, 4096), stop_evt=stop_evt)
+
+        spi.stream_command_clock = cut_clock
+
+        def restore():
+            spi.stream_command_clock = orig
+    cut_error = "no exception"
+    try:
+        read(start, CUT_SHORT_COUNT)
+    except Exception as exc:  # noqa: BLE001 - the cut is the expected path
+        cut_error = f"{type(exc).__name__}: {exc}"
+    finally:
+        restore()
+    spi.flush()
+    got = b""
+    post_error = None
+    try:
+        got = bytes(read(start, CUT_SHORT_COUNT)[2])
+    except Exception as exc:  # noqa: BLE001 - reported as a failure below
+        post_error = f"{type(exc).__name__}: {exc}"
+    offset = 0 if got == ref else _cut_short_offset(got, band)
+    return {"kind": kind, "cut_error": cut_error, "post_error": post_error,
+            "equal": got == ref, "len": len(got), "ref_len": len(ref),
+            "offset": offset}
+
+
+def _cut_short_body(dev):
+    if (getattr(dev.pkt, "start_rle_stream_read", None) is None
+            or getattr(dev.pkt, "start_raw_stream_read", None) is None):
+        skip("cut-short stream: rle/raw stream reads not available")
+        return
+    dev.set_analog_config(MODE_DIGITAL)
+    try:
+        start = _cut_short_arm_and_freeze(dev)
+        if start is None:
+            skip("cut-short stream: status has no ring cursor in this image")
+            return
+        for kind in ('rle', 'raw'):
+            r = _cut_short_once(dev, kind, start)
+            log(f"  {kind}: cut=[{r['cut_error']}] equal={r['equal']} "
+                f"offset={r['offset']} got {r['len']}B of {r['ref_len']}B")
+            check(r['cut_error'] != "no exception",
+                  f"cut-short {kind} stream was actually cut (CS raised early)")
+            if r['post_error'] is not None:
+                check(False, f"cut-short {kind} stream: next read raised "
+                      f"{r['post_error']}")
+                continue
+            off = "not found in band" if r['offset'] is None else r['offset']
+            if r['equal']:
+                check(True, f"cut-short {kind} stream: next read matches the "
+                      f"block reference at offset 0")
+            else:
+                check(False, f"cut-short {kind} stream: next read differs from "
+                      f"the block reference, sample offset={off} "
+                      f"({r['len']}B vs {r['ref_len']}B)")
+    finally:
+        dev.set_readback_compression('rle')
+        dev.set_debug_ch0(False)
+        dev.pkt.transaction(CMD_ABORT_CAPTURE, timeout=0.5)
+
+
+def test_cut_short_stream_offset(dev):
+
+    # A held-CS rle/raw stream cut short (CS raised early) must leave nothing
+    # behind: the next read of the same frozen range is byte-identical to a
+    # block-read reference (sample offset 0). Before the 2026-11-23 FPGA fix
+    # the next read came back 247-297 samples late.
+    print_header("Test 40: Cut-short rle/raw stream leaves the next read at offset 0")
+    try:
+        run_with_timeout(CUT_SHORT_TIMEOUT_S, _cut_short_body, dev)
+    except TimeoutError as exc:
+        check(False, f"cut-short stream check timed out: {exc}")
+
+
 def main():
     global PASS, FAIL, TOTAL, _JUMPER_PAIR_CACHE, _JUMPER_PAIR_SEARCHED
     begin_run()
@@ -4359,6 +4559,8 @@ def main():
 
         test_readback_codec_speed(dev)
 
+        test_cut_short_stream_offset(dev)
+
 
         log("\n--- Noise floor test (debug OFF + ON) ---")
         run_with_debug(test_noise_floor, dev, "Noise floor")
@@ -4420,7 +4622,7 @@ def main():
         print(f"  {FAIL} TEST(S) FAILED")
 
     write_run_summary("full")
-    return 0 if FAIL == 0 and SKIPPED == 0 else 1
+    return _exit_code()
 
 def main_new_only():
     """Run only the newer regression tests (argv: 'new')."""
@@ -4460,7 +4662,7 @@ def main_new_only():
             pass
     print(f"\n  RESULTS: {PASS}/{TOTAL} passed, {FAIL} failed, {SKIPPED} skipped")
     write_run_summary("new")
-    return 0 if FAIL == 0 and SKIPPED == 0 else 1
+    return _exit_code()
 
 
 def main_codec_only():
@@ -4483,6 +4685,8 @@ def main_codec_only():
 
         test_readback_codec_speed(dev)
 
+        test_cut_short_stream_offset(dev)
+
     except Exception as e:
         log(f"\nERROR: {e}")
         import traceback
@@ -4495,7 +4699,7 @@ def main_codec_only():
             pass
     print(f"\n  RESULTS: {PASS}/{TOTAL} passed, {FAIL} failed, {SKIPPED} skipped")
     write_run_summary("codec")
-    return 0 if FAIL == 0 and SKIPPED == 0 else 1
+    return _exit_code()
 
 
 def main_jumper_only():
@@ -4532,7 +4736,7 @@ def main_jumper_only():
             pass
     print(f"\n  RESULTS: {PASS}/{TOTAL} passed, {FAIL} failed, {SKIPPED} skipped")
     write_run_summary("jumper")
-    return 0 if FAIL == 0 and SKIPPED == 0 else 1
+    return _exit_code()
 
 
 def main_analog_only():
@@ -4558,7 +4762,7 @@ def main_analog_only():
             pass
     print(f"\n  RESULTS: {PASS}/{TOTAL} passed, {FAIL} failed, {SKIPPED} skipped")
     write_run_summary("analog")
-    return 0 if FAIL == 0 and SKIPPED == 0 else 1
+    return _exit_code()
 
 
 def main_soak_only():
@@ -4588,7 +4792,7 @@ def main_soak_only():
             pass
     print(f"\n  RESULTS: {PASS}/{TOTAL} passed, {FAIL} failed, {SKIPPED} skipped")
     write_run_summary("soak")
-    return 0 if FAIL == 0 and SKIPPED == 0 else 1
+    return _exit_code()
 
 
 def cli(argv=None):
@@ -4597,7 +4801,10 @@ def cli(argv=None):
     watchdog_rc = _run_under_watchdog()
     if watchdog_rc is not None:
         return watchdog_rc
-    command = argv[1] if len(argv) > 1 else None
+    global _ALLOW_SKIPS_ARGV
+    _ALLOW_SKIPS_ARGV = ALLOW_SKIPS_FLAG in argv[1:]
+    positional = _positional(argv)
+    command = positional[0] if positional else None
     if command == 'new':
         return main_new_only()
     if command == 'jumper':
@@ -4620,11 +4827,11 @@ def cli(argv=None):
             except Exception:
                 pass
         print(f"\n  RESULTS: {PASS}/{TOTAL} passed, {FAIL} failed, {SKIPPED} skipped")
-        return 0 if FAIL == 0 and SKIPPED == 0 else 1
+        return _exit_code()
     if command == 'uart':
         test_uart_cmd_id()
         print(f"\n  RESULTS: {PASS}/{TOTAL} passed, {FAIL} failed, {SKIPPED} skipped")
-        return 0 if FAIL == 0 and SKIPPED == 0 else 1
+        return _exit_code()
     return main()
 
 
