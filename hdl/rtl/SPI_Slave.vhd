@@ -42,6 +42,7 @@ architecture rtl of SPI_Slave2 is
   -- edge) reads the value driven on the rising edge, before the SCK
   -- falling edge changes MOSI.  Fixes sampling at 30 MHz SCK.
   signal mosi_d : std_logic := '0';
+  signal mosi_d2 : std_logic := '0';
 
   -- Source-synchronous MISO shifter, clocked by the real SCK RISING edge -
   -- the edge on which the FT2232H samples MISO (MPSSE 0x31). The bit the
@@ -141,8 +142,13 @@ begin
         rx_valid_f <= '0';
       end if;
 
-      -- Pipeline MOSI so sck_rise samples the correct rising-edge value
-      mosi_d <= MOSI;
+      -- Pipeline MOSI two stages. sck_rise is registered about 10-15 ns after
+      -- SCK rises at the pin (two-FF SCK synchroniser), so mosi_d2 holds MOSI
+      -- as sampled 5-10 ns after the edge. The FT2232H changes MOSI 1-7.15 ns
+      -- after SCK falls (16.7 ns after the rise at 30 MHz), so this centres the
+      -- sample with about 7 ns of late margin instead of 1.5-2.5 ns with mosi_d.
+      mosi_d  <= MOSI;
+      mosi_d2 <= mosi_d;
 
       if reset = '1' then
         bit_cnt <= 0;
@@ -156,9 +162,9 @@ begin
         bit_cnt <= 0;
       elsif cs_active = '1' then
         if sck_rise = '1' then
-          rx_shift <= rx_shift(6 downto 0) & mosi_d;
+          rx_shift <= rx_shift(6 downto 0) & mosi_d2;
           if bit_cnt = 7 then
-            rx_byte_f  <= rx_shift(6 downto 0) & mosi_d;
+            rx_byte_f  <= rx_shift(6 downto 0) & mosi_d2;
             rx_valid_cnt <= 24;
             bit_cnt    <= 0;
           else

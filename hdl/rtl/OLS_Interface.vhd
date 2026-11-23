@@ -591,8 +591,15 @@ BEGIN
     -- disabling the megafunction's gate lets the registered producer run at
     -- the capture rate, while the host aborts a stream if the FIFO ever fills.
     overflow_checking => "OFF",
+    -- wrsync_delaypipe 5: three synchroniser registers on the read pointer's
+    -- way into the write (fast_clk) domain. At 4 (two registers) Quartus's
+    -- metastability report gave these chains the design's worst-case MTBF
+    -- (313 s at the slow corner on seed 42; typical silicon over 10^9 years),
+    -- with little settling time left after placement at 99% fill. rdsync
+    -- stays 4, and the capture FIFO (afifo) keeps 4/4: a third stage there
+    -- as well did not close timing on any of 40 seeds.
     rdsync_delaypipe => 4,
-    wrsync_delaypipe => 4,
+    wrsync_delaypipe => 5,
     intended_device_family => "MAX 10"
   )
   PORT MAP (

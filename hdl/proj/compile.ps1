@@ -6,14 +6,16 @@ param(
     [switch]$RawOnly,
     # Keep the old direct PLL c4 forward instead of the DDIO clock forward.
     [switch]$LegacyClkForward,
-    # Verified full mixed-signal seed under Quartus 25.1: 42 (best of 13
-    # seeds swept with seed_sweep_parallel.ps1 after the 2026-11-23 cut-short
-    # stream cancel; slow-85C setup slack fast_clk +0.089, sdram_core_clk
-    # +0.151, sys_clk +0.332; 8,026/8,064 LEs). This is a dense, fitter-seed-
-    # sensitive build: at 99% occupancy every seed gives a different slack mix
-    # (and some seeds need 505 of the 504 LABs), so re-sweep
-    # (seed_sweep_parallel.ps1) after any RTL or pin change.
-    [int]$Seed = 42
+    # Verified full mixed-signal seed under Quartus 25.1: 1 (the only seed of
+    # 44 swept with seed_sweep_parallel.ps1 that closed after the 2026-11-23
+    # MOSI second stage and live_fifo synchroniser stage; built here, slow-85C
+    # setup slack fast_clk +0.026, sys_clk +0.043, sdram_core_clk +0.044;
+    # 8,035/8,064 LEs). This is a dense, fitter-seed-sensitive build: at 99%
+    # occupancy every seed gives a different slack mix (the sweep's copy of
+    # seed 1 placed differently, worst +0.047), and some RTL changes need 505
+    # of the 504 LABs, so re-sweep (seed_sweep_parallel.ps1) after any RTL or
+    # pin change.
+    [int]$Seed = 1
 )
 
 # Every path below is relative to this script's folder (the wrapper and QSF are
