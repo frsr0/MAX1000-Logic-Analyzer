@@ -8,13 +8,11 @@ param(
     [switch]$LegacyClkForward,
     # Verified full mixed-signal seed under Quartus 25.1: 1 (the only seed of
     # 44 swept with seed_sweep_parallel.ps1 that closed after the 2026-11-23
-    # MOSI second stage and live_fifo synchroniser stage; built here, slow-85C
-    # setup slack fast_clk +0.026, sys_clk +0.043, sdram_core_clk +0.044;
-    # 8,035/8,064 LEs). This is a dense, fitter-seed-sensitive build: at 99%
-    # occupancy every seed gives a different slack mix (the sweep's copy of
-    # seed 1 placed differently, worst +0.047), and some RTL changes need 505
-    # of the 504 LABs, so re-sweep (seed_sweep_parallel.ps1) after any RTL or
-    # pin change.
+    # MOSI second stage and live_fifo synchroniser stage; clean build, slow-85C
+    # setup slack sys_clk +0.047, sdram_core_clk +0.096, fast_clk +0.103).
+    # This is a dense, fitter-seed-sensitive build: at 99% occupancy every seed
+    # gives a different slack mix, and some RTL changes need 505 of the 504
+    # LABs, so re-sweep (seed_sweep_parallel.ps1) after any RTL or pin change.
     [int]$Seed = 1
 )
 
@@ -323,6 +321,16 @@ if (-not (Test-Path $QUARTUS)) {
     Write-Host "ERROR: Quartus not found at $QUARTUS"
     Write-Host "Set QUARTUS_ROOT_DIR or install Quartus 18.1"
     exit 1
+}
+
+# Always compile from a clean database. Quartus reuses db/ and incremental_db/
+# from earlier compiles, and at 99% fill that changes placement: on 2026-11-23
+# seed 1 built here on top of old databases closed at +0.026 ns, while the same
+# seed from a clean copy (what seed_sweep_parallel.ps1 builds) closed at
+# +0.047 ns with a byte-identical POF on every clean rebuild. Cleaning makes a
+# sweep result exactly what this script ships.
+foreach ($stale in @("db", "incremental_db")) {
+    if (Test-Path $stale) { Remove-Item -Recurse -Force $stale }
 }
 
 # Compile using QSF assignments (physical synthesis enabled in QSF)
