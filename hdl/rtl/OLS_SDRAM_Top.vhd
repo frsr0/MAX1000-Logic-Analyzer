@@ -526,15 +526,24 @@ BEGIN
   -- auxiliary CS route moves chip-select to a GPIO instead, while the
   -- auxiliary MISO selector changes the Bit_Engine RX source to a pin-pool
   -- input.  This keeps the fixed sensor route backward compatible.
-  SEN_CS <= '0' when (gen_busy = '1' and gen_spi_test = '1'
-                      and gen_cs_enable = '0') else '1';
+  -- Drive the sensor bus only for bursts aimed at it (Accel_Attach, REG_GEN_DATA
+  -- bit 4, which every accelerometer path in the host driver sets). Before
+  -- 2026-11-18 every generator burst drove SEN_SPC/SEN_SDI, so UART/SPI tests on
+  -- the MKR/PMOD pins also clocked random I2C traffic into the LIS3DH; when a
+  -- burst ended while it drove a data bit it held SDA low and the next real
+  -- read NACKed (host/debug/lis3dh_stuck_bus_probe.py), and stray writes could
+  -- reach its registers.
+  SEN_CS <= '0' when (gen_busy = '1' and gen_accel_attach = '1'
+                      and gen_spi_test = '1' and gen_cs_enable = '0') else '1';
   gen_cs_capture <= '0' when (gen_busy = '1' and gen_spi_test = '1') else '1';
   -- SDI doubles as I2C SDA (bidirectional: the slave drives ACK/read bits),
   -- so drive it OPEN-DRAIN for non-SPI bursts (the QSF weak pull-up supplies
   -- the high level); SPI MOSI stays push-pull.
-  SEN_SDI <= gen_tx when (gen_busy = '1' and gen_spi_test = '1') else
-             '0'    when (gen_busy = '1' and gen_tx = '0') else 'Z';
-  SEN_SPC <= gen_scl when gen_busy = '1' else 'Z';
+  SEN_SDI <= gen_tx when (gen_busy = '1' and gen_accel_attach = '1'
+                         and gen_spi_test = '1') else
+             '0'    when (gen_busy = '1' and gen_accel_attach = '1'
+                         and gen_tx = '0') else 'Z';
+  SEN_SPC <= gen_scl when (gen_busy = '1' and gen_accel_attach = '1') else 'Z';
   -- CDC: synchronize capture_data_fast (fast_clk domain) into sys_clk domain.
   -- The fast capture path has correctly-sampled pin+generator data; this 2-FF
   -- sync replaces the old pin_pool(pin_map(i)) mux which carried ADC scan

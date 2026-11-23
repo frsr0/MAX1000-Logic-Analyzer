@@ -6,13 +6,13 @@ param(
     [switch]$RawOnly,
     # Keep the old direct PLL c4 forward instead of the DDIO clock forward.
     [switch]$LegacyClkForward,
-    # Verified full mixed-signal seed under Quartus 25.1: 16 (best of 21
-    # seeds swept on the current RTL; slow-85C setup slack sys_clk +0.043,
-    # fast_clk +0.047, sdram_core_clk +0.311; all 66 checks pass; 8,014/8,064
-    # LEs). This is a dense, fitter-seed-sensitive build: at 99% occupancy
-    # every seed gives a different slack mix, so re-sweep (seed_sweep.ps1)
-    # after any RTL or pin change.
-    [int]$Seed = 16
+    # Verified full mixed-signal seed under Quartus 25.1: 2 (best of 12
+    # seeds swept with seed_sweep_parallel.ps1 after the 2026-11-18 sensor-bus
+    # gating; slow-85C setup slack fast_clk +0.054, sdram_core_clk +0.061,
+    # sys_clk +0.446; 8,026/8,064 LEs). This is a dense, fitter-seed-sensitive
+    # build: at 99% occupancy every seed gives a different slack mix, so
+    # re-sweep (seed_sweep_parallel.ps1) after any RTL or pin change.
+    [int]$Seed = 2
 )
 
 $FastRawBuild = if ($RawOnly) { 'true' } else { 'false' }

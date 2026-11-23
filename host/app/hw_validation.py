@@ -911,7 +911,12 @@ def test_gen_uart(dev, debug_on=False):
             if expected and actual == expected:
                 ok = True
                 break
-        check(ok, "Bit_Engine RX FIFO matches UART symbols exactly")
+        # Informational only (see the comment above): the default RX source is the
+        # accelerometer's SDA pin, which echoed UART bursts only while the FPGA drove
+        # the sensor bus for every burst. Since the 2026-11-23 image it drives that
+        # bus only for accelerometer (Accel_Attach) bursts, so no echo is expected.
+        log(f"  [INFO] Bit_Engine RX FIFO echoes UART symbols: {ok} "
+            "(no return path on this board; informational)")
     else:
         log("  [INFO] UART RX oracle has no physical return loopback on this board")
     save_result(f"test8_gen_uart_debug_{debug_on}", None, {"baud": 115200})
