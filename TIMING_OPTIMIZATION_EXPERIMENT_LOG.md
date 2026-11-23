@@ -513,3 +513,20 @@ times in a row and the full suite 427/427, and the isolation probe shows 0/5
 non-accelerometer bursts reaching the sensor. It is the current image. The
 seed-30 MOSI second stage was rejected on the same latch-confounded evidence
 and could be re-tested the same way.
+
+## Shipped (2026-11-23): cancel the readout when CS ends a raw stream early
+
+The leftover-sample mechanism described above is fixed in RTL. On the CS rise
+that ends a raw stream (one that issued an SDRAM readout since the last CS
+rise) OLS_Interface toggles Blk_Rd_Cancel_Tog, the FLA drops the stream, its
+pending read and any word written in that cycle, and the residual drain runs
+until the next command has left IDLE instead of stopping on its first empty
+cycle. The drain also pops every other cycle: the GHDL dcfifo model showed the
+old back-to-back pops reading an empty FIFO after the last word.
+
+The first version held the drain with a 5-bit counter; 4 of 9 seeds then
+needed 505 of the 504 LABs. Tying the drain's end to the next command costs
+almost nothing, and seed 42 closes with more margin than seed 2 (fast_clk
++0.089, sdram_core_clk +0.151, sys_clk +0.332). On the board the cut-short
+probe went from 6/6 offset (rle 247, raw 297 samples) to 12/12 byte-identical
+with offset 0; codec suite 42/42 three times, full suite 427/427.

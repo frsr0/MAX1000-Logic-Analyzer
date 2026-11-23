@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-11-23 - LIS3DH isolation and cut-short stream cleanup
+
+- FPGA: the onboard LIS3DH bus is driven only for accelerometer bursts
+  (REG_GEN_DATA bit 4), so other generator tests no longer leave it holding
+  SDA low and the intermittent first-read NACK is gone. Test 8's Bit_Engine RX
+  echo check is informational on this board.
+- FPGA: a CS rise that ends a raw or rle stream early cancels the SDRAM
+  readout, and the residual drain runs until the next command. The next read
+  used to start 247 (rle) or 297 (raw) samples late; it now matches a block
+  read exactly.
+- FPGA: the current image is seed 42 (slow 85 °C setup slack fast_clk
+  +0.089 ns, sdram_core_clk +0.151 ns, sys_clk +0.332 ns; 8,026 of 8,064
+  logic elements).
+- Host: the live-stream capability is probed per capture instead of being
+  latched off for the whole process after one failure.
+- Host: accelerometer I2C reads and writes retry once after a bus clear.
+- Tests: tb_core_stream cuts two raw streams short and checks the next block
+  reads start at their own address.
+
 ## 2026-11-18 - FPGA timing and readback throughput
 
 - FPGA: three narrow compares are taken out of the worst timing paths (the

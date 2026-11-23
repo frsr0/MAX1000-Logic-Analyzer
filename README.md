@@ -310,7 +310,7 @@ python -m app.hw_validation
 
 ## Rebuilding The FPGA Image
 
-The current image is seed `2`, built on 2026-11-23. It drives the onboard accelerometer's bus only for accelerometer bursts, so other generator traffic no longer reaches the LIS3DH. Slow 85 °C post-fit setup slack is `fast_clk` +0.054 ns, `sdram_core_clk` +0.061 ns and `sys_clk` +0.446 ns, with all 66 timing checks passing. It uses 8,026 of 8,064 logic elements. Its POF SHA-256 is `0D9FE1D80A5D8DB113B269CC5F15CC2580DAC87CA7C434BC80577E1F84AF4FB2` (Programmer checksum `0x01DE0056`).
+The current image is seed `42`, built on 2026-11-23. It drives the onboard accelerometer's bus only for accelerometer bursts, so other generator traffic no longer reaches the LIS3DH, and a raw or rle stream that the host cuts short no longer leaves samples behind for the next read. Slow 85 °C post-fit setup slack is `fast_clk` +0.089 ns, `sdram_core_clk` +0.151 ns and `sys_clk` +0.332 ns, with all 66 timing checks passing. It uses 8,026 of 8,064 logic elements. Its POF SHA-256 is `D9FE64C7E323B88C2B364B58C8BFA06FEA108D1C1FB439D43E63B083FE664329` (Programmer checksum `0x01DF83A3`).
 
 ```powershell
 cd hdl\proj

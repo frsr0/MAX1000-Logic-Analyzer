@@ -100,7 +100,33 @@ recur in 7 later runs), the codec suite (28/28), the 75-testbench GHDL
 regression, bit-exact live checks, and continuous capture at 100.2, 50.1 and
 25.1 MS/s under maximum live readback with the dropped-sample counter at 0.
 
-## 2026-11-23 build (seed 2, current)
+## 2026-11-23 build (seed 42, current)
+
+Cancels the SDRAM readout when a CS rise ends a raw or rle stream early. The
+FLA used to keep streaming the rest of the abandoned request into the response
+FIFO while the CS-rise drain stopped on its first empty cycle, so the next read
+began with leftover samples: on seed 2, host/debug/live_rle_cut_short_probe.py
+measured every post-cut read 247 (rle) or 297 (raw) samples late. OLS_Interface
+now toggles a cancel (Blk_Rd_Cancel_Tog) on the CS rise that ends a raw stream,
+the FLA drops the stream and its pending read, and the drain runs until the
+next command has started. Block reads are not affected. Also includes the
+LIS3DH bus gating of the seed-2 build below.
+
+Seed 42 is the best of 13 seeds swept with seed_sweep_parallel.ps1 (a first
+version with a 5-bit drain-hold counter needed 505 of the 504 LABs on 4 of 9
+seeds): slow 85 °C setup slack `fast_clk` +0.089 ns, `sdram_core_clk`
++0.151 ns, `sys_clk` +0.332 ns; hold `fast_clk` +0.278 ns, `sdram_core_clk`
++0.330 ns, `sys_clk` +0.320 ns; all 66 checks pass; 8,026 of 8,064 logic
+elements. POF SHA-256
+`D9FE64C7E323B88C2B364B58C8BFA06FEA108D1C1FB439D43E63B083FE664329`
+(Programmer checksum `0x01DF83A3`). On the attached board: the cut-short probe
+12/12 iterations byte-identical to the block reference with sample offset 0
+(6 rle, 6 raw), the codec suite 42/42 three times in a row (rle readback
+4.95-5.04 MS/s against raw 1.15-1.17 MS/s), the hardware validation suite 427/427 (8 jumper checks
+skipped), and the 75-testbench GHDL regression, where tb_core_stream now cuts
+two streams short and fails on the old RTL.
+
+## 2026-11-23 build (seed 2)
 
 Gates the onboard LIS3DH bus on the generator's Accel_Attach flag
 (REG_GEN_DATA bit 4, set by every accelerometer path in the host driver):

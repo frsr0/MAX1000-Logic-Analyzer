@@ -1,5 +1,17 @@
 # Software roadmap release notes
 
+## 2026-11-23 - LIS3DH isolation and cut-short stream cleanup
+
+The FPGA image is now seed 42. Generator tests no longer disturb the onboard
+accelerometer, and a stream the host stops early no longer shifts the next
+read.
+
+- FPGA: LIS3DH bus driven only for accelerometer bursts (no more intermittent first-read NACK).
+- FPGA: a CS rise that ends a raw or rle stream early cancels the SDRAM readout (next read was 247/297 samples late; now exact).
+- FPGA: current image is seed 42 (fast_clk +0.089 ns, sdram_core_clk +0.151 ns, sys_clk +0.332 ns; 8,026/8,064 LEs).
+- Host: live-stream capability probed per capture, not latched off after one failure.
+- Host: accelerometer I2C retries once after a bus clear.
+
 ## 2026-11-18 - FPGA timing closure and faster readback
 
 The FPGA image is now seed 16. MISO is constrained at its real 30 MHz (setup
