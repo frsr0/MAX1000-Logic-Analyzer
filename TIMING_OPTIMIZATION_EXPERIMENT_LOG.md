@@ -466,7 +466,7 @@ to its own call, an over-driven case that degrades inside itself is re-probed
 by the next call (10 kHz @30 MS/s case: overruns=1633, next case
 `rle_supported=True`), and three consecutive codec runs pass 42/42.
 
-Two things were ruled out while chasing this:
+Four things were established while chasing this:
 
 - The wire is pair-aligned. `host/debug/rle_stream_alignment_probe.py` records
   the bytes after every stream ACK on a healthy 1 MS/s stream: all 30 windows
@@ -474,12 +474,31 @@ Two things were ruled out while chasing this:
   offset (`ack_end=34`) and the decoder's leading skip is 2 or 4 bytes, never
   odd. A one-byte leak would also raise "decoded past requested sample count"
   for the Test 37 square wave rather than silently misalign it (checked
-  against synthetic pair streams), so the misaligned-window reports match the
-  latch plus a degraded fallback, not a byte handoff bug.
+  against synthetic pair streams), so a byte handoff bug is not the
+  misalignment mechanism either.
+- The misaligned-window state itself was never reproduced: about 340 overload
+  cases plus three codec runs ended with `bad runs=0` and
+  `other-bit changes=0`, so the mechanism behind those windows remains open.
+  It is not the fallback's data either: the block fallback returns bit-exact
+  windows; what a negative latch changed was the transport (stream vs block)
+  and the rate, which is what Tests 38 and 39 measured. The remaining
+  suspects are the untimed asynchronous crossings named above (ring cursor
+  snapshot, response FIFO, raw_comp FSM); a seed sweep that closes timing is
+  necessary but would not rule them out, because STA does not time those
+  paths.
 - The stall itself is bounded and transport-neutral: the same 6 s stall
   appeared in a delta_rle (block-read) case of a healthy codec run and the
   next case ran at full rate. It is a host read that waits for a response the
   FPGA never sends; the case watchdog releases it and no state survives now.
+- A cut-short stream does leave readout state behind, but only at sample
+  granularity: `host/debug/live_rle_cut_short_probe.py --control` shows both
+  held-CS transports byte-identical to a block read of the same frozen range
+  (6/6, sample offset 0), while after one cut the next read starts 230-235
+  (rle) or 297 (raw) samples late and stays there (stable over 6 iterations,
+  never an odd byte shift). The response FIFO still holds words of the
+  abandoned request because the CS-rise drain stops on the first empty cycle
+  and the SDRAM readout is not cancelled. That offsets the first window after
+  an aborted read; it cannot produce word misalignment.
 
 The reverted live read-ahead therefore was not the cause either: it multiplied
 how often a multi-window stream was cut short, but the permanence was the
