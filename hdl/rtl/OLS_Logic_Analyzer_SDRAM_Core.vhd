@@ -125,6 +125,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_Logic_Analyzer IS
   SIGNAL LA_Address       : NATURAL          range 0 to Max_Samples := 0;
   -- Block-readout response-FIFO interface (OLS_Interface <-> FLA)
   SIGNAL blk_rd_req_tog_i : STD_LOGIC := '0';
+  SIGNAL blk_rd_cancel_tog_i : STD_LOGIC := '0';
   SIGNAL blk_rd_base_i    : NATURAL range 0 to Max_Samples := 0;
   SIGNAL blk_rd_count_i   : NATURAL range 0 to Max_Samples := 0;
   SIGNAL auto_renew_i     : STD_LOGIC := '0';
@@ -271,6 +272,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_Logic_Analyzer IS
        Gen_RX_Used      : IN  STD_LOGIC_VECTOR(7 downto 0) := (others => '0');
        Gen_RX_Re        : OUT STD_LOGIC := '0';
        Blk_Rd_Req_Tog : OUT STD_LOGIC := '0';
+       Blk_Rd_Cancel_Tog : OUT STD_LOGIC := '0';
        Blk_Rd_Base    : OUT NATURAL range 0 to Max_Samples := 0;
        Blk_Rd_Count   : OUT NATURAL range 0 to Max_Samples := 0;
        Auto_Renew     : OUT STD_LOGIC := '0';
@@ -347,6 +349,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_Logic_Analyzer IS
      Live_Stream_Data  : OUT STD_LOGIC_VECTOR(15 downto 0) := (others => '0');
      Live_Stream_Valid : OUT STD_LOGIC := '0';
      Blk_Rd_Req_Tog : IN  STD_LOGIC := '0';
+     Blk_Rd_Cancel_Tog : IN  STD_LOGIC := '0';
      Blk_Rd_Base    : IN  NATURAL range 0 to Max_Samples := 0;
      Blk_Rd_Count   : IN  NATURAL range 0 to Max_Samples := 0;
      Auto_Renew     : IN  STD_LOGIC := '0';
@@ -478,6 +481,7 @@ BEGIN
     Gen_RX_Used      => Gen_RX_Used_i,
     Gen_RX_Re        => Gen_RX_Re_i,
     Blk_Rd_Req_Tog     => blk_rd_req_tog_i,
+    Blk_Rd_Cancel_Tog  => blk_rd_cancel_tog_i,
     Blk_Rd_Base        => blk_rd_base_i,
     Blk_Rd_Count       => blk_rd_count_i,
     Auto_Renew         => auto_renew_i,
@@ -524,6 +528,7 @@ BEGIN
     Live_Stream_Data  => live_stream_data_i,
     Live_Stream_Valid => live_stream_valid_i,
     Blk_Rd_Req_Tog    => blk_rd_req_tog_i,
+    Blk_Rd_Cancel_Tog => blk_rd_cancel_tog_i,
     Blk_Rd_Base       => blk_rd_base_i,
     Blk_Rd_Count      => blk_rd_count_i,
     Auto_Renew        => auto_renew_i,

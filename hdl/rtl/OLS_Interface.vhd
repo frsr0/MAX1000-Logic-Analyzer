@@ -93,6 +93,9 @@ PORT (
          -- Block readout (CMD_READ_CAPTURE) via the FLA response FIFO. Replaces
          -- the fixed-latency Address/Outputs latch and its prime/drain hack.
          Blk_Rd_Req_Tog : OUT STD_LOGIC := '0';
+         -- Toggles when a CS rise ends a raw SDRAM stream: the FLA stops the
+         -- readout so no words of the abandoned request reach the FIFO later.
+         Blk_Rd_Cancel_Tog : OUT STD_LOGIC := '0';
          Blk_Rd_Base    : OUT NATURAL range 0 to Max_Samples := 0;
          Blk_Rd_Count   : OUT NATURAL range 0 to Max_Samples := 0;
          -- Auto-renew block read (pass-through to FLA, controlled by dispatch)
@@ -402,6 +405,16 @@ ARCHITECTURE BEHAVIORAL OF OLS_Interface IS
   SIGNAL sig_rd_pend_d1       : STD_LOGIC := '0';
   -- Drives the OUT request toggle so the FSM can read/flip it (port is OUT).
   SIGNAL blk_req_tog_i        : STD_LOGIC := '0';
+  -- Cut-short raw stream teardown. raw_rd_issued: a raw stream has requested
+  -- an SDRAM readout since the last CS rise. On the CS rise that ends it the
+  -- FLA readout is cancelled (blk_cancel_tog_i), and the residual drain (see
+  -- raw_fifo_drain_active) keeps running until the next command has started,
+  -- which covers the cancel's pclk crossing and the last in-flight word.
+  -- Before this the drain stopped on the first empty cycle while the readout
+  -- kept streaming the rest of the request, so the next read started 200-300
+  -- samples late.
+  SIGNAL blk_cancel_tog_i     : STD_LOGIC := '0';
+  SIGNAL raw_rd_issued        : STD_LOGIC := '0';
 -- Max entries per block read: 512 uncompressed, 192 when compression is active in streaming mode
 SIGNAL blk_rd_samples : INTEGER range 0 to 512 := BLOCK_SAMPLES;
 SIGNAL blk_rsp_words : INTEGER range 0 to 512 := BLOCK_SAMPLES;
@@ -1322,6 +1335,7 @@ BEGIN
   Gen_Accel_Attach <= gen_accel_attach_int;
   Fast_Mode      <= fast_mode_i;
   Blk_Rd_Req_Tog <= blk_req_tog_i;
+  Blk_Rd_Cancel_Tog <= blk_cancel_tog_i;
   Blk_Rd_Base    <= raw_blk_rd_base_cfg when raw_stream_req_active = '1'
                     else TO_INTEGER(UNSIGNED(block_rd_addr(22 downto 1)));
   Blk_Rd_Count   <= raw_blk_rd_count_cfg when raw_stream_req_active = '1'
@@ -1597,10 +1611,20 @@ BEGIN
         raw_live_pack_marker := false;
         raw_live_pack_sync_sent := false;
       end if;
+        if raw_blk_req_fire = '1' then
+          raw_rd_issued <= '1';
+        end if;
         -- Clear streaming mode on CS rise (host drops SPI chip select).
         -- Also flag the residual Rd_Fifo entries so the drain logic below
         -- flushes them before the next command reuses the FIFO read path.
+        -- A raw stream's readout is cancelled first (see raw_rd_issued).
+        -- Block reads never set raw_rd_issued, so a CS rise between a
+        -- CMD_READ_CAPTURE request and its response is not affected.
         if spi_cs_rise = '1' then
+          if raw_rd_issued = '1' or raw_blk_req_fire = '1' then
+            blk_cancel_tog_i <= not blk_cancel_tog_i;
+          end if;
+          raw_rd_issued <= '0';
           raw_stream_tx_sel <= '0';
           raw_stream_req_active <= '0';
           raw_stream_comp_mode <= '0';
@@ -1704,10 +1728,19 @@ BEGIN
       -- straggler words that were enqueued but never read by the raw-stream
       -- byte shifter remain.  Without this drain, the next CMD_READ_CAPTURE
       -- reads stale FIFO data first, corrupting the block payload.
+      -- Pop every other cycle: rdreq is registered, so on the cycle after a
+      -- pop Rd_Fifo_Empty does not yet reflect it, and popping again there
+      -- read an empty FIFO whenever the last word was taken.
+      -- The drain ends on an empty FIFO only once the next command has left
+      -- IDLE. A command is a whole SPI packet after the CS rise (microseconds),
+      -- far longer than a cancelled readout's last word needs to arrive; an
+      -- earlier end let late words through to the next read.
       if raw_fifo_drain_active = '1' then
         if Rd_Fifo_Empty = '0' then
-          raw_fifo_rdreq <= '1';
-        else
+          if raw_fifo_rdreq = '0' then
+            raw_fifo_rdreq <= '1';
+          end if;
+        elsif st /= IDLE then
           raw_fifo_drain_active <= '0';
         end if;
       end if;

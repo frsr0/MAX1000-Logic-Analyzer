@@ -206,6 +206,7 @@ for tb in "${TBS[@]}"; do
   run_timeout="$RUN_TIMEOUT"
   case "$tb" in
     tb_continuous_wedge)  stop_time="30ms" ;;  # four complete full-block stream scenarios
+    tb_core_stream)       stop_time="20ms" ;;  # full stream, then two cut-short streams with block reads after each
     tb_gen_loopback)      stop_time="30ms" ;;  # real-pin SDRAM model, two capture scenarios
     # The generator-capture truncation scenario MUST exceed the RTL's
     # 5,000,000-clock (50 ms) limit to prove a longer burst survives, so its

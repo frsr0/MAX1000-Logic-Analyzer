@@ -85,6 +85,7 @@ port (
     -- pclk readout domain and the CLK domain, replacing the old fixed-latency
     -- Address/Outputs latch that corrupted the first sample(s) of each block.
     Blk_Rd_Req_Tog : in  std_logic := '0';   -- toggle edge starts a stream
+    Blk_Rd_Cancel_Tog : in std_logic := '0'; -- toggle edge stops a stream
     Blk_Rd_Base    : in  natural range 0 to Max_Samples := 0;  -- base sample idx
     Blk_Rd_Count   : in  natural range 0 to Max_Samples := 0;  -- samples to stream
     Auto_Renew     : in  std_logic := '0';  -- auto-renew stream (no deassert on block end)
@@ -484,6 +485,10 @@ architecture rtl of Fast_Logic_Analyzer_SDRAM is
   signal blk_req_s1    : std_logic := '0';
   signal blk_req_s2    : std_logic := '0';
   signal blk_req_edge_r : std_logic := '0';
+  -- Cancel toggle from OLS_Interface (CS rise ended a raw stream early).
+  signal blk_cancel_s1     : std_logic := '0';
+  signal blk_cancel_s2     : std_logic := '0';
+  signal blk_cancel_edge_r : std_logic := '0';
 
   -- Pre-trigger BRAM (dual-port M9K, FAST_CLK write / CLK read)
   constant BRAM_SIZE : natural := 1024;
@@ -2019,6 +2024,9 @@ begin
       blk_req_s1 <= Blk_Rd_Req_Tog;
       blk_req_s2 <= blk_req_s1;
       blk_req_edge_r <= blk_req_s1 xor blk_req_s2;
+      blk_cancel_s1 <= Blk_Rd_Cancel_Tog;
+      blk_cancel_s2 <= blk_cancel_s1;
+      blk_cancel_edge_r <= blk_cancel_s1 xor blk_cancel_s2;
       -- ----------------------------------------------------------------
       -- SDRAM write pump (pull-based burst). Runs every cycle, including
       -- while the readout owns the bus (it then aborts and drains).
@@ -2425,6 +2433,18 @@ begin
         end if;
 
       end if; -- end rd_mode
+
+      -- Cancel (a CS rise ended a raw stream early). Applied last so it
+      -- overrides a read the streaming branch issued this cycle; the word it
+      -- would have written is dropped and a late s_rvalid from an outstanding
+      -- read is ignored because the stream is no longer active. The next
+      -- request (blk_req_edge_r) reloads the whole stream state.
+      if blk_cancel_edge_r = '1' then
+        stream_active := false;
+        rd_pend2      := '0';
+        s_rd          <= '0';
+        rdfifo_wr     <= '0';
+      end if;
       end if; -- end run_edge_r else
 
       -- Status
