@@ -503,3 +503,13 @@ Four things were established while chasing this:
 The reverted live read-ahead therefore was not the cause either: it multiplied
 how often a multi-window stream was cut short, but the permanence was the
 latch, and its per-window data path was the same one that passes today.
+
+## Shipped (2026-11-23): LIS3DH bus gating on Accel_Attach
+
+The gating held back above failed the codec suite only because of the host
+stream-capability latch fixed in e239d20, not because of the RTL. With that fix
+the same seed-2 image (POF 0d9fe1d8...) passed the codec suite 42/42 three
+times in a row and the full suite 427/427, and the isolation probe shows 0/5
+non-accelerometer bursts reaching the sensor. It is the current image. The
+seed-30 MOSI second stage was rejected on the same latch-confounded evidence
+and could be re-tested the same way.

@@ -82,7 +82,7 @@ test (10/10), the hardware validation suite (415/415, 8 jumper checks
 skipped), the codec suite (28/28), the 75-testbench GHDL regression and
 bit-exact live and readback checks.
 
-## 2026-11-18 build (seed 16, current)
+## 2026-11-18 build (seed 16)
 
 This image (2026-11-18, seed 16) also shortens the idle gap after each
 16-read burst of continuous-capture SDRAM reads from 80 to 16 cycles. The
@@ -99,3 +99,27 @@ skipped; one earlier run had a single LIS3DH I2C NACK at 50 kHz that did not
 recur in 7 later runs), the codec suite (28/28), the 75-testbench GHDL
 regression, bit-exact live checks, and continuous capture at 100.2, 50.1 and
 25.1 MS/s under maximum live readback with the dropped-sample counter at 0.
+
+## 2026-11-23 build (seed 2, current)
+
+Gates the onboard LIS3DH bus on the generator's Accel_Attach flag
+(REG_GEN_DATA bit 4, set by every accelerometer path in the host driver):
+SEN_CS, SEN_SDI and SEN_SPC are driven only for accelerometer bursts. Before,
+every generator burst also drove the sensor's SCL/SDA, so UART/SPI tests on the
+MKR/PMOD pins clocked random I2C traffic into it and could leave it holding SDA
+low; the next accelerometer read then NACKed (the intermittent Test 36 failure).
+host/debug/lis3dh_isolation_probe.py: a non-accelerometer burst reached the
+sensor in 5/5 trials on seed 16 and 0/5 on this image. As a consequence Test
+8's "Bit_Engine RX echoes UART symbols" oracle (the default RX source is the
+sensor's SDA pin) is now informational.
+
+Seed 2 is the best of 12 seeds swept with seed_sweep_parallel.ps1: slow 85 °C
+setup slack `fast_clk` +0.054 ns, `sdram_core_clk` +0.061 ns, `sys_clk`
++0.446 ns; hold `fast_clk` +0.269 ns, `sdram_core_clk` +0.297 ns, `sys_clk`
++0.340 ns; all 66 checks pass; 8,026 of 8,064 logic elements. POF SHA-256
+`0D9FE1D80A5D8DB113B269CC5F15CC2580DAC87CA7C434BC80577E1F84AF4FB2`
+(Programmer checksum `0x01DE0056`). On the attached board, with the host
+driver at the stream-latch fix (e239d20) and the I2C bus-clear (9c21f91): smoke
+10/10, the hardware validation suite 427/427 (8 jumper checks skipped), the
+codec suite 42/42 three times in a row, the isolation probe 0/5, and the
+75-testbench GHDL regression.
