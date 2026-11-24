@@ -157,7 +157,7 @@ $results = @()
 $stop = $false
 
 try {
-    while ($pending.Count -gt 0 -or $running.Count -gt 0) {
+    while ((-not $stop -and $pending.Count -gt 0) -or $running.Count -gt 0) {
         while (-not $stop -and $pending.Count -gt 0 -and $running.Count -lt $Jobs) {
             $s = [int]$pending[0]
             $pending.RemoveAt(0)
