@@ -228,33 +228,38 @@ def test_uart_cmd_id_import_ports_success_nonmatch_and_error():
     serial = SimpleNamespace(Serial=MagicMock())
     good = MagicMock(); good.read.return_value = b'1ALS'
     empty = MagicMock(); empty.read.return_value = b''
-    for platform, glob_results in (
-        ('win32', [['COM3', 'COM1', 'COM2']]),
-        ('linux', [['COM3', 'COM1', 'COM2'], []]),
-    ):
-        serial.Serial.reset_mock()
-        serial.Serial.side_effect = [OSError('busy'), empty, good]
-        with patch.object(hv.sys, 'platform', platform), \
-             patch.dict('sys.modules', {'serial': serial}), \
-             patch('glob.glob', side_effect=glob_results) as glob, \
-             patch.object(hv.time, 'sleep'), \
-             patch.object(hv, 'check') as check:
-            hv.test_uart_cmd_id()
-        expected_globs = ([call('COM*')] if platform == 'win32' else
-                          [call('/dev/ttyUSB*'), call('/dev/ttyACM*')])
-        assert glob.call_args_list == expected_globs
-        assert serial.Serial.call_args_list == [
-            call('COM1', 115200, timeout=1),
-            call('COM2', 115200, timeout=1),
-            call('COM3', 115200, timeout=1),
-        ]
-        check.assert_called_once_with(True, 'UART ID match on COM3')
+    serial.Serial.side_effect = [OSError('busy'), empty, good]
+    with patch.dict('sys.modules', {'serial': serial}),          patch.object(hv, '_serial_ports', return_value=['COM3', 'COM1', 'COM2']),          patch.object(hv.time, 'sleep'),          patch.object(hv, 'check') as check:
+        hv.test_uart_cmd_id()
+    assert serial.Serial.call_args_list == [
+        call('COM1', 115200, timeout=1),
+        call('COM2', 115200, timeout=1),
+        call('COM3', 115200, timeout=1),
+    ]
+    check.assert_called_once_with(True, 'UART ID match on COM3')
 
     serial.Serial.side_effect = OSError('none')
-    with patch.dict('sys.modules', {'serial': serial}), patch('glob.glob', return_value=['COM1']), \
-         patch.object(hv.time, 'sleep'), patch.object(hv, 'check') as check:
+    with patch.dict('sys.modules', {'serial': serial}),          patch.object(hv, '_serial_ports', return_value=['COM1']),          patch.object(hv.time, 'sleep'), patch.object(hv, 'check') as check:
         hv.test_uart_cmd_id()
     check.assert_called_once_with(False, 'No UART device found with OLS ID')
+
+
+def test_uart_cmd_id_skips_without_serial_ports():
+    serial = SimpleNamespace(Serial=MagicMock())
+    with patch.dict('sys.modules', {'serial': serial}),          patch.object(hv, '_serial_ports', return_value=[]),          patch.object(hv.time, 'sleep'), patch.object(hv, 'check') as check:
+        hv.test_uart_cmd_id()
+    check.assert_not_called()
+    serial.Serial.assert_not_called()
+    assert hv.SKIPPED == 1
+
+
+def test_serial_ports_lists_port_devices_not_files():
+    ports = [SimpleNamespace(device='COM7'), SimpleNamespace(device='COM3')]
+    list_ports = SimpleNamespace(comports=MagicMock(return_value=ports))
+    tools = SimpleNamespace(list_ports=list_ports)
+    with patch.dict('sys.modules', {'serial.tools': tools,
+                                    'serial.tools.list_ports': list_ports}):
+        assert hv._serial_ports() == ['COM7', 'COM3']
 
 
 def _patched_hardware_tests(stack):
@@ -372,7 +377,7 @@ def test_specialized_mains_fail_when_fixture_checks_skip(entry):
 def test_module_uart_entrypoint_is_safe_without_ports(capsys):
     with patch.dict(os.environ, {hv.WATCHDOG_CHILD_ENV: '1'}), \
          patch.object(hv.sys, 'argv', [hv.__file__, 'uart']), patch.object(hv.time, 'sleep'), \
-         patch('glob.glob', return_value=[]):
+         patch('serial.tools.list_ports.comports', return_value=[]):
         with pytest.raises(SystemExit) as exc:
             runpy.run_path(hv.__file__, run_name='__main__')
     assert exc.value.code == 1

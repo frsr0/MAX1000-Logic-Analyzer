@@ -433,6 +433,12 @@ def run_with_debug(test_fn, dev, label, *args, timeout_s=None, **kwargs):
 # ====================================================================
 # Test 1: UART CMD_ID
 # ====================================================================
+def _serial_ports():
+    """Serial port device names (glob("COM*") finds files, not ports)."""
+    from serial.tools import list_ports
+    return [p.device for p in list_ports.comports()]
+
+
 def test_uart_cmd_id():
     print_header("Test 1: UART CMD_ID query")
     try:
@@ -440,10 +446,14 @@ def test_uart_cmd_id():
     except ImportError:
         log("SKIP: pyserial not installed")
         return
-    import glob
     time.sleep(2)  # wait for COM port enumeration after program
-    ports = glob.glob("COM*") if sys.platform == "win32" else glob.glob("/dev/ttyUSB*") + glob.glob("/dev/ttyACM*")
+    ports = _serial_ports()
     log(f"available ports: {ports}")
+    if not ports:
+        # Current images drive the FTDI channel as SPI (MPSSE) and have no
+        # UART, so on this bench there is nothing to probe.
+        skip("UART CMD_ID: no serial ports on this host")
+        return
     found = False
     for p in sorted(ports):
         log(f"trying {p}...")
