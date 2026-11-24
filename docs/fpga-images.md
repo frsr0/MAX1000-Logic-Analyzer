@@ -150,7 +150,7 @@ elements. POF SHA-256
 skipped), and the 75-testbench GHDL regression, where tb_core_stream now cuts
 two streams short and fails on the old RTL.
 
-## 2026-11-23 build (seed 1, current)
+## 2026-11-23 build (seed 1)
 
 Two margin changes on top of the seed-42 build above, which it otherwise
 matches:
@@ -181,3 +181,34 @@ hdl/proj/flash_and_verify.ps1 with the host at 7dcb8b7 (read-ahead and the
 times in a row (rle readback 5.06-5.33 MS/s against raw 1.18 MS/s; no live case
 stalled in 396), the hardware validation suite 431/431 (8 jumper checks
 skipped), and the 75-testbench GHDL regression.
+
+## 2026-11-24 build (seed 52, current)
+
+The same RTL as the seed-1 build above (e853e9d: MOSI second stage and the
+third live_fifo synchroniser register), built from a clean Quartus database
+with a different fitter seed. Seed 1's worst setup slack was +0.047 ns in the
+sweep (+0.026 ns when built locally from a stale database). A sweep of seeds
+1-55 on this RTL
+closed timing only at seeds 1 and 52.
+
+Slow 85 °C setup slack `sys_clk` +0.232 ns, `fast_clk` +0.094 ns,
+`sdram_core_clk` +0.098 ns (worst +0.094 ns); all 66 checks pass; 8,003 of
+8,064 logic elements. POF SHA-256
+`87771D0A1E75ACF22C1802706F7EB84D219ABDBF93DF04FD97FC17E15A02967C`
+(Programmer checksum `0x01DE87CA`, assembler checksum `0x0058826E`).
+Metastability (Quartus report_metastability, worst-case silicon, slow 85 °C):
+design worst-case MTBF 608 s, against 1,930 s on seed 1 and 313 s on seed 42;
+typical silicon about 10^9 years on all three. Seed 52 was chosen for timing
+margin: a setup miss corrupts data, while the worst MTBF chains are Gray-coded
+dcfifo pointers, where a late resolution only delays a full/empty flag by a
+cycle.
+
+On the attached board (2026-11-24), through hdl/proj/flash_and_verify.ps1: all
+steps passed (the cut-short probe, the codec suite 46/46 three times in a row,
+and the hardware validation suite 431/431 with 8 skips for the missing jumper
+fixture). Other modes: new 126/126, analog 3/3, accel 6/6, soak 4/4 (60 s live
+rle at 3.34 MS/s, lossless); jumper 5 skipped (no jumper fitted). Live rle
+sustained 3.335-3.368 MS/s. The live browser hardware e2e (Playwright against
+the board) passed 39 with 1 skipped, including all 5 hardware feature tests.
+The opt-in `uart` mode cannot pass on this image, which has no UART (the
+FT2232H channel is driven as SPI).

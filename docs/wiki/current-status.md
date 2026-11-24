@@ -2,22 +2,26 @@
 
 The full-device reference signoff below describes the 2026-09-09 seed-10 image
 (kept as a historical benchmark). The board runs the current checked-in RTL,
-built 2026-11-23 with Quartus fitter seed **1**. The POF SHA-256 is
-`4A0D8E38DDFA1B9BC05A0441A3CF2FF995BFBE299992CA1F48B9C0F097B4CA3A` and the
-Programmer checksum is `0x01DD7F0F`. The fit uses **8,035/8,064** logic elements
-(99.6%), 504/504 LABs, 5,185 registers, and 112,004 / 387,072 memory bits (29%).
-All 66 setup/hold/recovery/removal/pulse checks pass on the slow 1200 mV 85 C
-model; worst setup slack is `fast_clk` **+0.026 ns**, `sdram_core_clk`
-**+0.044 ns**, and `sys_clk` **+0.043 ns**. Worst hold slack is `fast_clk`
-**+0.198 ns**, `sys_clk` **+0.289 ns**, and `sdram_core_clk` **+0.305 ns**.
+built 2026-11-24 with Quartus fitter seed **52** from a clean database. The POF
+SHA-256 is `87771D0A1E75ACF22C1802706F7EB84D219ABDBF93DF04FD97FC17E15A02967C`
+and the Programmer checksum is `0x01DE87CA`. The fit uses **8,003/8,064** logic
+elements (99%) and 504/504 LABs. All 66 setup/hold/recovery/removal/pulse checks
+pass on the slow 1200 mV 85 C model; worst setup slack is `sys_clk`
+**+0.232 ns**, `fast_clk` **+0.094 ns** and `sdram_core_clk` **+0.098 ns**; worst
+hold slack is `sys_clk` +0.313 ns.
 
-Compared with the earlier 2026-11-23 seed-42 image, this build samples SPI MOSI
-one `fast_clk` stage earlier (about 7 ns of late margin, up from 1.5-2.5 ns) and
-gives the live FIFO's write-side pointer synchroniser a third register. The
-worst-case MTBF of its chains rose from 0.0 to 227 years; the design's worst-case
-figure rose from 313 s to 1,930 s (typical silicon over 10^9 years either way).
+The RTL is the same as the 2026-11-23 seed-1 image (e853e9d). Compared with the
+earlier 2026-11-23 seed-42 image, it samples SPI MOSI one `fast_clk` stage earlier
+(about 7 ns of late margin, up from 1.5-2.5 ns) and gives the live FIFO's
+write-side pointer synchroniser a third register. The design's worst-case MTBF
+(Quartus `report_metastability`, slow 85 C) is 608 s on seed 52, 1,930 s on seed 1
+and 313 s on seed 42; typical silicon is about 10^9 years on all three. Seed 52
+was chosen for timing margin: a setup miss corrupts data, while the worst MTBF
+chains are Gray-coded dcfifo pointers, where a late resolution only delays a
+full/empty flag by a cycle. A sweep of seeds 1-55 closed timing only at seeds 1
+(worst setup +0.047 ns) and 52.
 
-Current bench results on this image: the connected-board suite
+Current bench results on this image (2026-11-24): the connected-board suite
 (`python -m app.hw_validation`, run from `host/`) passes **431/431**, with 8
 skipped because they need the digital/analogue jumper fixture, which this bench
 does not have. The codec suite (`python -m app.hw_validation codec`) passes

@@ -89,9 +89,9 @@ matrix and measured ratios.
 
 ## Current timing note
 
-The current Quartus 25.1 seed-1 build (2026-11-23) closes slow-85C setup
-with `fast_clk` **+0.026 ns**, `sdram_core_clk` **+0.044 ns**, and `sys_clk`
-**+0.043 ns**; all 66 reported timing checks are positive. It includes the
+The current Quartus 25.1 seed-52 build (2026-11-24) closes slow-85C setup
+with `fast_clk` **+0.094 ns**, `sdram_core_clk` **+0.098 ns**, and `sys_clk`
+**+0.232 ns**; all 66 reported timing checks are positive. It includes the
 24-bit generator divider and carry-chain fast capture budget. See
 [Build Flow](build-flow.md).
 
@@ -100,7 +100,7 @@ with `fast_clk` **+0.026 ns**, `sdram_core_clk` **+0.044 ns**, and `sys_clk`
 | FPGA | Intel MAX 10 10M08SAU169C8G |
 | Speed grade | C8 |
 | Build profile | FAST_SPEED (200 MHz sample clock) |
-| Toolchain / seed | Quartus Prime Lite 25.1 / seed 1 |
-| Current board validation | 2026-11-23; POF SHA-256 `4A0D8E38…B4CA3A`, checksum `0x01DD7F0F`; connected-board suite 431/431 (8 skipped, no jumper fixture), codec 46/46, GHDL 75/75 |
-| Utilisation | 8,035/8,064 LEs (99.6%); 504/504 LABs; 5,185 registers; 112,004 / 387,072 memory bits (29%) |
+| Toolchain / seed | Quartus Prime Lite 25.1 / seed 52 |
+| Current board validation | 2026-11-24; POF SHA-256 `87771D0A…02967C`, checksum `0x01DE87CA`; connected-board suite 431/431 (8 skipped, no jumper fixture), codec 46/46, GHDL 75/75 |
+| Utilisation | 8,003/8,064 LEs (99%); 504/504 LABs |
 | Historical reference | 2026-09-09, seed 10, SOF `0x0050492F`: 7,713 LEs (96%), 4,802 registers; unplug/replug full suite 436/436, browser hardware 5/5 and 34/34 |

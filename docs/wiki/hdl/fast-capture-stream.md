@@ -55,14 +55,14 @@ A later timing pass (2026-07-23) registered the Packed_Ready five-term AND
   combinational path to `analog_packer`'s BRAM address register. Those stages
   remain in the current full MSO image. The later Quartus 25.1 seed-10 build
   reported **+0.253 ns** slow-85C FAST setup slack and **+0.178 ns** for the
-  SDRAM core on the 2026-09-09 seed-10 image. The current 2026-11-23 seed-1 image
-  reports **+0.026 ns** on `fast_clk` and **+0.044 ns** on `sdram_core_clk`.
+  SDRAM core on the 2026-09-09 seed-10 image. The current 2026-11-24 seed-52 image
+  reports **+0.094 ns** on `fast_clk` and **+0.098 ns** on `sdram_core_clk`.
   See [Capture Engine](capture-engine.md) for the detailed stages.
 
-The most recent board validation of the full image is the 2026-11-23 seed-1
+The most recent board validation of the full image is the 2026-11-24 seed-52
 image, which passes 431/431 on the connected-board suite (8 skipped). The
 2026-09-09 seed-10 image (SOF checksum `0x0050492F`) and the earlier 2026-11-23
-seed-42 image (427/427, 8 skipped) are kept as history. See
+seed-1 and seed-42 images (431/431 and 427/427, 8 skipped) are kept as history. See
 [Verification and Change Traceability](../verification-traceability.md).
 
 The budget is represented as a modular carry-chain accumulator. Carry is the

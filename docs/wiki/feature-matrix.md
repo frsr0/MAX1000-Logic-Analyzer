@@ -88,11 +88,11 @@ has an explicit scope boundary.
 | Item | Current validated value |
 |---|---|
 | FPGA | Intel MAX 10 `10M08SAU169C8G` |
-| Full build | `FAST_SPEED=true`, `FAST_RAW_BUILD=false`, Quartus 25.1, seed 1 (2026-11-23) |
-| Timing | Slow-85C setup: `fast_clk` **+0.026 ns**, `sdram_core_clk` **+0.044 ns**, `sys_clk` **+0.043 ns**; all timing checks clean (66/66) |
-| Logic use | 8,035/8,064 LEs (99.6%); 5,185 registers; 112,004 / 387,072 memory bits (29%) |
+| Full build | `FAST_SPEED=true`, `FAST_RAW_BUILD=false`, Quartus 25.1, seed 52 (2026-11-24) |
+| Timing | Slow-85C setup: `fast_clk` **+0.094 ns**, `sdram_core_clk` **+0.098 ns**, `sys_clk` **+0.232 ns**; all timing checks clean (66/66) |
+| Logic use | 8,003/8,064 LEs (99%) |
 | Generator divider | 24-bit `REG_GEN_BAUD`; feature-advertised through metadata |
-| Current POF | SHA-256 `4A0D8E38DDFA1B9BC05A0441A3CF2FF995BFBE299992CA1F48B9C0F097B4CA3A`, checksum `0x01DD7F0F` |
+| Current POF | SHA-256 `87771D0A1E75ACF22C1802706F7EB84D219ABDBF93DF04FD97FC17E15A02967C`, checksum `0x01DE87CA` |
 | Current regression | 431/431 connected-board suite (8 skipped, no jumper fixture); codec 46/46; 75/75 GHDL |
 | Historical full-device reference SOF | `0x0050492F` (seed 10), programmed into configuration flash 2026-09-09 |
 | Historical full-device reference regression | 436/436 cold-power-cycle full suite; 57/57 GHDL (2026-09-09); browser hardware suites 5/5 and 34/34. Later MCP4725 pin-map work has [focused evidence](../evidence/mcp4725-fast-2026-09-28/README.md), not this full-suite signoff. |

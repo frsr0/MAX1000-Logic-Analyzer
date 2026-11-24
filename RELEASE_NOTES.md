@@ -1,8 +1,23 @@
 # Software roadmap release notes
 
+## 2026-11-24 - Seed 52 image, faster raw readback
+
+The FPGA image is now seed 52 (same RTL as seed 1, better timing margin), raw
+readback is about 29% faster, and live rle on a busy source is 2.4x faster.
+
+- FPGA: current image is seed 52 (sys_clk +0.232 ns, fast_clk +0.094 ns, sdram_core_clk +0.098 ns; 8,003/8,064 LEs); POF SHA-256 `87771D0A...02967C`, programmer checksum `0x01DE87CA`. Seeds 1-55 swept: only 1 and 52 close.
+- FPGA: design worst-case MTBF 608 s (seed 1: 1,930 s, seed 42: 313 s); typical about 10^9 years. Chosen for setup margin; the worst chains are Gray-coded dcfifo pointers.
+- Host: raw readback through held-CS raw streams (~1.15 -> ~1.5 MS/s); throughput is set by USB round trips, not the 3.3 MB/s link.
+- Host: live rle stream chunk scales with the request (live rle on a busy source x2.4).
+- Host: batched compressed read slot keeps its window when the gap changes (first rle readback after a raw stream 4.0-4.25 -> 4.75-4.9 MS/s).
+- Build: compile.ps1 always starts from a clean Quartus database and reproduces the sweep POF byte for byte; default seed 52. seed_sweep_parallel.ps1 no longer hangs after a seed reaches the target.
+- Tests: Test 39 requires rle >= 2.5x raw; Test 40 forces its small chunk; `uart` mode finds real serial ports (cannot pass on this image, which has no UART); GHDL runner uses a source snapshot (75/75).
+- Validated on the board: flash_and_verify.ps1 all steps passed (codec 46/46 x3, full suite 431/431 with 8 jumper skips); new 126/126, analog 3/3, accel 6/6, soak 4/4 (60 s live rle at 3.34 MS/s lossless); live browser hardware e2e 39 passed, 1 skipped (all 5 hardware feature tests).
+- Rejected: afifo rdsync/wrsync_delaypipe 4/4 -> 5/5 (12 of seeds 1-15 did not fit; seed 10 closed at +0.070 ns but worst-case MTBF only 3,930 s).
+
 ## 2026-11-23 - LIS3DH isolation, cut-short stream cleanup, live-stream fixes
 
-The FPGA image is now seed 1. Generator tests no longer disturb the onboard
+The FPGA image was seed 1 (superseded by seed 52 on 2026-11-24). Generator tests no longer disturb the onboard
 accelerometer, a stream the host stops early no longer shifts the next read,
 live rle with 4,096-sample windows is about twice as fast, and the occasional
 6 s live stall at 16 MS/s is gone.
@@ -10,13 +25,13 @@ live rle with 4,096-sample windows is about twice as fast, and the occasional
 - FPGA: LIS3DH bus driven only for accelerometer bursts (no more intermittent first-read NACK).
 - FPGA: a CS rise that ends a raw or rle stream early cancels the SDRAM readout (next read was 247/297 samples late; now exact).
 - FPGA: MOSI sampled a stage earlier (late margin ~2 -> ~7 ns); third live_fifo synchroniser register (worst-case MTBF 0.0 -> 227 years for its chains).
-- FPGA: current image is seed 1 (fast_clk +0.026 ns, sys_clk +0.043 ns, sdram_core_clk +0.044 ns; 8,035/8,064 LEs).
+- FPGA: image was seed 1 (fast_clk +0.026 ns, sys_clk +0.043 ns, sdram_core_clk +0.044 ns; 8,035/8,064 LEs).
 - Host: live-stream capability probed per capture, not latched off after one failure.
 - Host: accelerometer I2C retries once after a bus clear.
 - Host: live rle read-ahead back (4,096-sample windows 2.1 -> 4.0-4.4 MS/s).
 - Host: 16 MS/s live-stream livelock fixed (full ring reads as count + 1).
 - Tests: hardware Test 40 (cut-short contract), `--allow-skips`, `flash_and_verify.ps1` release gate; full suite 431/431 (8 jumper skips), codec 46/46 x3.
-- Measured, not changed: raw readback is at the USB transport's limit (~2.2 MB/s); afifo's third synchroniser stage does not close timing at this fill.
+- Measured, not changed on 2026-11-23 (held-CS raw readback followed on 2026-11-24): raw readback is at the USB transport's limit (~2.2 MB/s); afifo's third synchroniser stage does not close timing at this fill.
 
 ## 2026-11-18 - FPGA timing closure and faster readback
 

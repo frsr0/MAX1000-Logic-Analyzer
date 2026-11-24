@@ -617,3 +617,66 @@ of the MOSI stage does not reproduce: that codec failure was the host latch.
 The trade is timing margin: seed 42 had +0.089 ns worst setup, seed 1 has
 +0.026 ns. Both pass at the slow corner; the gain is input-sampling margin on
 the one untimed SPI path and a stronger synchroniser on the live stream.
+
+## Rejected (2026-11-24): a fifth afifo synchroniser stage with the rest unchanged
+
+Capture FIFO afifo rdsync/wrsync_delaypipe 4/4 -> 5/5, hoping to lift the
+design's worst-case MTBF (set by afifo on seed 1). Of seeds 1-15, 12 did not
+fit (505-506 of 504 LABs). Seed 10 closed at +0.070 ns with 8,046/8,064 LEs
+(100%), but the worst-case MTBF was only 3,930 s because the worst chain moved
+to rdfifo. Not adopted.
+
+## Shipped (2026-11-24): seed 52, same RTL
+
+The flashed image is now seed 52 of the same RTL as the seed-1 image (e853e9d),
+built from a clean Quartus database. Slow 85 C setup slack: sys_clk +0.232 ns,
+fast_clk +0.094 ns, sdram_core_clk +0.098 ns (worst +0.094 ns; seed 1 was
++0.047 ns: sys_clk +0.047, sdram_core_clk +0.096, fast_clk +0.103); 8,003 of
+8,064 LEs. POF SHA-256
+`87771D0A1E75ACF22C1802706F7EB84D219ABDBF93DF04FD97FC17E15A02967C`, programmer
+checksum `0x01DE87CA`, assembler checksum `0x0058826E`. A sweep of seeds 1-55
+on this RTL closed timing only at seeds 1 and 52.
+
+Metastability (report_metastability, worst-case silicon, slow 85 C): design
+worst-case MTBF 608 s on seed 52 (seed 1: 1,930 s; seed 42: 313 s); typical
+silicon about 10^9 years on all. Seed 52 was chosen for timing margin: a setup
+miss corrupts data, while the worst MTBF chains are Gray-coded dcfifo pointers,
+where a late resolution only delays a full/empty flag by a cycle.
+
+Build reproducibility: a stale Quartus database made a local seed-1 build close
+at +0.026 ns instead of the sweep's +0.047 ns. compile.ps1 now always starts
+from a clean database, and a local build reproduces the sweep POF byte for byte
+(verified for seeds 10 and 52).
+
+Board (2026-11-24), flash_and_verify.ps1: all steps passed (cut-short probe,
+codec suite 46/46 three times, full suite 431/431 with 8 skips for the missing
+jumper fixture). Other modes: new 126/126, analog 3/3, accel 6/6, soak 4/4 (60 s
+live rle at 3.34 MS/s, lossless); jumper 5 skipped (no jumper fitted). Live rle
+sustained 3.335-3.368 MS/s. Live browser hardware e2e (Playwright against the
+board): 39 passed, 1 skipped, including all 5 hardware feature tests. The
+opt-in `uart` mode cannot pass on this image, which has no UART (the FT2232H
+channel is driven as SPI); its port enumeration used glob('COM*'), which never
+finds ports on Windows, and now finds the FT2232H VCP (COM4), which gets no
+reply.
+
+## Measured and changed (2026-11-24): raw readback through held-CS raw streams
+
+The 2026-11-23 measurement above (raw readback at the transport's limit) held
+for the framing it tested; reading through held-CS raw streams (755240a) takes
+raw readback from about 1.15 to about 1.5 MS/s (+29%). The FT2232H MPSSE link
+carries 3.3 MB/s at 30 MHz SCK; throughput is set by the number of USB round
+trips (about 1-2 ms each), not the wire.
+
+Related host fixes the same day: the live rle stream chunk scales with the
+request (half the samples, 1,024-8,192 B; live rle on a busy source x2.4), and
+batched compressed reads learned their reply slot relative to the request gap,
+so a stale block latency made the first rle readback after a raw-stream
+readback redo a batch. The slot now keeps its window when the gap changes
+(first rle readback after a raw stream 4.0-4.25 -> 4.75-4.9 MS/s). Hardware
+Test 39 now requires rle >= 2.5x raw (about 3.2x on the first read, about 4x
+after), timing two rle reads and keeping the faster; Test 40 forces its small
+chunk through rle_stream_chunk_bytes.
+
+Ring cursor check: a frozen ring reports producer - oldest = N, occasionally
+N+1 (more often while capture runs). It is not a data bug: readers start at
+max(oldest, producer - n).

@@ -206,7 +206,7 @@ clear; it does not prove that a browser transport queue is empty.
 
 The 2026-09-09 persistent seed-10 image (SOF `0x0050492F`) passed the on-board
 accelerometer checks as part of the **436/436** connected-board regression.
-The current 2026-11-23 seed-1 image also passes them, within the 431/431 full suite.
+The current 2026-11-24 seed-52 image also passes them (accel mode 6/6), within the 431/431 full suite.
 The persistent 2026-08-27 image retains its historical **383/383** evidence.
 The test covers:
 
@@ -234,7 +234,7 @@ register mode.
 The current software transport checks were also run on 2026-09-16 with the
 board connected: the backend five-second live-backlog watch passed, and the
 frontend connected binary-packet decoder test reported 11/11 passing cases.
-These focused checks complement the full board regression (431/431 with 8 jumper skips on the 2026-11-23 seed-1 image); they do not
+These focused checks complement the full board regression (431/431 with 8 jumper skips on the 2026-11-24 seed-52 image); they do not
 replace a full-duration FIFO/USB soak or sensor calibration test.
 
 The temporary live server was stopped and disconnected after validation. A

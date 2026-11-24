@@ -1,35 +1,41 @@
 # Timing Report Summary
-## Current status (2026-11-23)
+## Current status (2026-11-24)
 
-The flashed image is generation 4, built with fitter seed 1 (QSF `SEED 1`,
+The flashed image is generation 4, built with fitter seed 52 on 2026-11-24 (QSF `SEED 52`,
 `compile.ps1` default). It is timing-clean at every corner: all 66
 setup/hold/recovery/removal/pulse checks pass.
 
 ```text
-Total logic elements : 8,035 / 8,064 ( 100 % )  (504 / 504 LABs)
+Total logic elements : 8,003 / 8,064 (  99 % )  (504 / 504 LABs)
 Total registers      : 5,185
 Total memory bits    : 112,004 / 387,072 ( 29 % )
 ```
 
-| Slow 1200 mV 85 C | Setup | Hold |
-| --- | --- | --- |
-| `fast_clk` (200.4 MHz) | +0.026 ns | +0.198 ns |
-| `sdram_core_clk` (167.0 MHz) | +0.044 ns | +0.305 ns |
-| `sys_clk` (100.2 MHz) | +0.043 ns | +0.289 ns |
-| `SDRAM_CHIP_CLK_OUT` | +1.098 ns | +1.808 ns |
-| `SPI_SCK_EXT` (30 MHz) | +12.55 ns | +0.394 ns |
+| Slow 1200 mV 85 C | Setup |
+| --- | --- |
+| `fast_clk` (200.4 MHz) | +0.094 ns |
+| `sdram_core_clk` (167.0 MHz) | +0.098 ns |
+| `sys_clk` (100.2 MHz) | +0.232 ns |
+
+The seed-1 image (2026-11-23) was +0.047 ns worst (sys_clk +0.047,
+sdram_core_clk +0.096, fast_clk +0.103 from a clean build). Seed 52 hold slack
+is +0.313 ns (`sys_clk`), +0.328 ns (`sdram_core_clk`) and +0.331 ns
+(`fast_clk`); `SDRAM_CHIP_CLK_OUT` is +1.098/+1.808 ns and `SPI_SCK_EXT`
++10.879/+0.394 ns (setup/hold). All 66 checks are positive.
 
 Since 2026-11-18 the SDC constrains the SPI link at the 30 MHz the host runs
 (it was 15 MHz) and MISO launches on the SCK rising edge, the edge the
 FT2232H samples on. The 2026-11-23 images add the LIS3DH bus gating, the
-cut-short stream cancel and (seed 1) the MOSI second stage and a third
+cut-short stream cancel and (seed 1 and seed 52, same RTL) the MOSI second stage and a third
 live_fifo synchroniser register (see docs/fpga-images.md).
 
 Synchroniser MTBF (Quartus `report_metastability`, worst-case silicon at the
-slow corner): 1,930 s for the design on seed 1, up from 313 s on seed 42;
-typical silicon over 10^9 years on both. The weakest chains are the capture
+slow corner): 608 s for the design on seed 52 (1,930 s on seed 1, 313 s on seed 42);
+typical silicon about 10^9 years on all three. Seed 52 was chosen for its timing
+margin: a setup miss corrupts data, while the worst MTBF chains are Gray-coded
+dcfifo pointers, where a late resolution only delays a full/empty flag by a cycle. The weakest chains are the capture
 FIFO's (afifo) gray-pointer synchronisers; adding a third register there as
-well closed on none of 40 seeds. The design uses every LAB, so the slack mix is dominated by the
+well closed on none of 40 seeds. A sweep of seeds 1-55 on the current RTL closed timing only at seeds 1 and 52. The design uses every LAB, so the slack mix is dominated by the
 fitter seed: re-sweep (`hdl/proj/seed_sweep_parallel.ps1`) after any RTL, SDC or pin
 change. Narrow cone fixes did not help at this fill (see
 `TIMING_OPTIMIZATION_EXPERIMENT_LOG.md`, 2026-11-18). The image record with
@@ -55,7 +61,7 @@ link has passed every hardware run). Taking MOSI from a second delay stage
 sample with roughly 7 ns of late margin for one extra register; it is a
 placement-changing RTL edit, so it needs a seed sweep.
 
-Tried on 2026-11-18: it closed timing at seed 30 (+0.049 ns) but the image failed the codec suite's live-stream checks, so it was not adopted (see TIMING_OPTIMIZATION_EXPERIMENT_LOG.md). That failure was later traced to the host capability latch (e239d20), not the RTL. Shipped on 2026-11-23 in the seed-1 image, which samples MOSI from `mosi_d2` and passes the codec suite 46/46 three times and the full suite 431/431.
+Tried on 2026-11-18: it closed timing at seed 30 (+0.049 ns) but the image failed the codec suite's live-stream checks, so it was not adopted (see TIMING_OPTIMIZATION_EXPERIMENT_LOG.md). That failure was later traced to the host capability latch (e239d20), not the RTL. Shipped on 2026-11-23 in the seed-1 and seed-52 images, which sample MOSI from `mosi_d2` and pass the codec suite 46/46 three times and the full suite 431/431.
 
 ## Earlier status (2026-07-29)
 

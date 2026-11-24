@@ -1,5 +1,59 @@
 # Changelog
 
+## 2026-11-24 - Seed 52 image, faster raw readback
+
+- FPGA: the current image is seed 52, same RTL as the 2026-11-23 seed-1 image
+  (e853e9d), built from a clean Quartus database. Slow 85 °C setup slack
+  sys_clk +0.232 ns, fast_clk +0.094 ns, sdram_core_clk +0.098 ns (worst
+  +0.094 ns, seed 1 was +0.047 ns); 8,003 of 8,064 logic elements. POF SHA-256
+  `87771D0A...02967C`, programmer checksum `0x01DE87CA`. A sweep of seeds 1-55
+  closed timing only at seeds 1 and 52.
+- FPGA: metastability (report_metastability, worst-case silicon, slow 85 °C):
+  design MTBF 608 s on seed 52 (seed 1 1,930 s, seed 42 313 s); typical
+  silicon about 10^9 years on all. Seed 52 was chosen for timing margin: a
+  setup miss corrupts data, while the worst MTBF chains are Gray-coded dcfifo
+  pointers, where a late resolution only delays a full/empty flag by a cycle.
+- Host: raw capture readback uses held-CS raw streams (755240a), about 1.15 ->
+  1.5 MS/s (+29%). The FT2232H MPSSE link carries 3.3 MB/s at 30 MHz SCK;
+  throughput is set by the number of USB round trips (about 1-2 ms each), not
+  the wire.
+- Host: the live rle stream chunk scales with the request (half the samples,
+  1,024-8,192 B); live rle on a busy source is 2.4x faster.
+- Host: batched compressed reads learned their reply slot relative to the
+  request gap, so a stale block latency made the first rle readback after a raw
+  stream redo a batch. The slot now keeps its window when the gap changes
+  (first rle readback after a raw stream 4.0-4.25 -> 4.75-4.9 MS/s).
+- Build: compile.ps1 always starts from a clean Quartus database (a stale
+  database made a local seed-1 build close at +0.026 ns instead of the sweep's
+  +0.047 ns); a local build now reproduces the sweep POF byte for byte
+  (verified for seeds 10 and 52). Its default seed is 52.
+- Build: seed_sweep_parallel.ps1 no longer hangs after a seed reaches the
+  target slack.
+- Tests: hardware Test 39 requires rle >= 2.5x raw (raw got faster; the ratio
+  is about 3.2x on the first read, about 4x after) and times two rle reads,
+  keeping the faster; Test 40 forces its small chunk through
+  rle_stream_chunk_bytes. The opt-in `uart` mode lists real serial ports
+  (it used glob('COM*'), which finds none on Windows) and finds the FT2232H VCP
+  (COM4); it cannot pass on this image, which has no UART (that channel is
+  driven as SPI).
+- Tests: the GHDL runner (hdl/tb/run_all_tbs.sh) analyses a snapshot of the
+  sources, so editing RTL mid-run no longer breaks it; 75/75 testbenches pass.
+- Validated on the board (flash_and_verify.ps1, all steps passed): cut-short
+  probe, codec suite 46/46 three times, full suite 431/431 (8 skips for the
+  missing jumper fixture). Other modes: new 126/126, analog 3/3, accel 6/6,
+  soak 4/4 (60 s live rle at 3.34 MS/s, lossless); jumper skipped (no jumper
+  fitted). Live rle sustained 3.335-3.368 MS/s. Live browser hardware e2e
+  (Playwright against the board): 39 passed, 1 skipped, including all 5
+  hardware feature tests.
+- Measured: a frozen ring reports producer - oldest = N, occasionally N+1
+  (more often while capture runs); not a data bug, readers start at
+  max(oldest, producer - n).
+- Rejected: capture FIFO afifo rdsync/wrsync_delaypipe 4/4 -> 5/5. Of seeds
+  1-15, 12 did not fit (505-506 of 504 LABs); seed 10 closed at +0.070 ns with
+  8,046/8,064 LEs (100%), but the worst-case MTBF was only 3,930 s because the
+  worst chain moved to rdfifo.
+- Repo: five stale worktree-agent branches deleted.
+
 ## 2026-11-23 - LIS3DH isolation, cut-short stream cleanup, live-stream fixes
 
 - FPGA: the onboard LIS3DH bus is driven only for accelerometer bursts
@@ -14,9 +68,10 @@
   1.5-2.5 ns -> about 7 ns at 30 MHz), and live_fifo's write-side pointer
   synchroniser has a third register (its worst-case MTBF 0.0 -> 227 years;
   design 313 s -> 1,930 s, typical silicon over 10^9 years).
-- FPGA: the current image is seed 1 (slow 85 °C setup slack fast_clk
+- FPGA: the image was seed 1 (slow 85 °C setup slack fast_clk
   +0.026 ns, sys_clk +0.043 ns, sdram_core_clk +0.044 ns; 8,035 of 8,064
-  logic elements), after seed 2 and seed 42 earlier the same day.
+  logic elements), after seed 2 and seed 42 earlier the same day;
+  superseded by seed 52 on 2026-11-24.
 - Host: the live-stream capability is probed per capture instead of being
   latched off for the whole process after one failure.
 - Host: accelerometer I2C reads and writes retry once after a bus clear.

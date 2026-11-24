@@ -115,13 +115,13 @@ bench must terminate explicitly rather than timing out at `--stop-time`.
 ## Notes
 
 - The generated wrapper in `proj/` is overwritten by `compile.ps1`.
-- The current image (2026-11-23) uses Quartus fitter seed 1. Utilisation is
-  8,035/8,064 logic elements (99.6%), 504/504 LABs, 5,185 registers, and 112,004 /
-  387,072 memory bits (29%). All 66 setup/hold/recovery/removal/pulse checks
-  pass; slow 1200 mV 85 C worst setup slack is **+0.026 ns** on `fast_clk`,
-  **+0.044 ns** on `sdram_core_clk`, and **+0.043 ns** on `sys_clk`. The POF
-  checksum is `0x01DD7F0F` and its SHA-256 is
-  `4A0D8E38DDFA1B9BC05A0441A3CF2FF995BFBE299992CA1F48B9C0F097B4CA3A`.
+- The current image (2026-11-24) uses Quartus fitter seed 52. Utilisation is
+  8,003/8,064 logic elements (99%) and 504/504 LABs. All 66
+  setup/hold/recovery/removal/pulse checks pass; slow 1200 mV 85 C worst setup
+  slack is **+0.094 ns** on `fast_clk`, **+0.098 ns** on `sdram_core_clk`, and
+  **+0.232 ns** on `sys_clk`. The POF checksum is `0x01DE87CA` and its SHA-256 is
+  `87771D0A1E75ACF22C1802706F7EB84D219ABDBF93DF04FD97FC17E15A02967C`. `compile.ps1` defaults to seed 52 and always builds from a clean
+  Quartus database.
 - Historical: the 2026-09-09 reference image used seed 10 (SOF checksum
   `0x0050492F`, 7,713 LEs). It is kept for the record only.
 - No feature removals are implied by the timing work; the current build keeps

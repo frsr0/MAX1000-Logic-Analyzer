@@ -11,8 +11,8 @@
 | Speed grade | C8 |
 | Toolchain | Quartus Prime Lite 25.1 |
 | Default profile | `FAST_SPEED=true`, `FAST_RAW_BUILD=false` |
-| Fitter seed (current 2026-11-23 image) | 1 (seed 1 also closed the 2026-10-13 image; the earlier 2026-11-23 image used seed 42) |
-| Logic use | 8,035/8,064 LEs (99.6%) |
+| Fitter seed (current 2026-11-24 image) | 52 (seed 1 built the 2026-11-23 image from the same RTL; the earlier 2026-11-23 image used seed 42) |
+| Logic use | 8,003/8,064 LEs (99%) |
 | Registers / memory | 5,185 registers; 112,004/387,072 memory bits (29%) |
 
 ## Project inputs
@@ -57,12 +57,13 @@ Arrow USB Programmer2.
 
 ## Timing gate
 
-The current 2026-11-23 image (fitter seed 1) passes all 66 post-fit timing
+The current 2026-11-24 image (fitter seed 52) passes all 66 post-fit timing
 checks at the slow 1200 mV, 85 C corner. Worst setup slack is `fast_clk`
-+0.026 ns, `sdram_core_clk` +0.044 ns, and `sys_clk` +0.043 ns; worst hold slack
-is `fast_clk` +0.198 ns, `sys_clk` +0.289 ns, and `sdram_core_clk` +0.305 ns.
-Utilisation is 8,035/8,064 LEs (99.6%), so the margin is thin and the fit is
-highly placement-sensitive. The earlier 2026-11-23 seed-42 image (8,026/8,064
++0.094 ns, `sdram_core_clk` +0.098 ns, and `sys_clk` +0.232 ns; worst hold slack
+is `sys_clk` +0.313 ns. Utilisation is 8,003/8,064 LEs (99%), so the margin is thin and
+the fit is highly placement-sensitive. The 2026-11-23 seed-1 image (same RTL,
+8,035/8,064 LEs) had a worst setup of +0.047 ns in the sweep (+0.026 ns when built
+from a stale database; `compile.ps1` now always starts from a clean one). The earlier 2026-11-23 seed-42 image (8,026/8,064
 LEs) closed at `fast_clk` +0.089 ns, `sdram_core_clk` +0.151 ns, and `sys_clk`
 +0.332 ns.
 
@@ -80,8 +81,8 @@ continuous-budget reload pulse from the wide seed mux. This removes the live
 
 The build is seed-sensitive. On the 2026-10-13 RTL, only seed 1 closed timing;
 every other placement tested failed by −0.082 ns or worse and seed 3 could not
-fit at all (506 LABs required vs. 504 available). The 2026-11-23 image uses seed
-1 (the earlier 2026-11-23 image used seed 42). Re-run a seed sweep after any RTL, pin, SDC, QSF, tool-version, or
+fit at all (506 LABs required vs. 504 available). On the current RTL a sweep of seeds 1-55 closed timing only at seeds 1 and 52; the
+2026-11-24 image uses seed 52 (the 2026-11-23 images used seed 1 and seed 42). Re-run a seed sweep after any RTL, pin, SDC, QSF, tool-version, or
 fitter-option change:
 
 ```powershell
@@ -104,7 +105,7 @@ The signoff artifacts are under `hdl/proj/output_files/`:
 | `OLS_Logic_Analyzer.sof` | Volatile SRAM image |
 | `OLS_Logic_Analyzer.pof` | Persistent CFM image |
 
-The current (2026-11-23, seed 1) build's checksum is `0x01DD7F0F` (the
+The current (2026-11-24, seed 52) build's checksum is `0x01DE87CA` (the
 2026-09-09 seed-10 reference SOF was `0x0050492F`). A checksum identifies a build for bench
 records; it is not a cryptographic integrity proof. The current SOF and POF
 SHA-256 hashes are recorded in [Current Status](../current-status.md).
@@ -132,6 +133,6 @@ flowchart LR
 | Raw-only | true | true | Diagnostic image without the packed MSO pipeline |
 | Slow/debug | false | profile-specific | Low-speed simulation or hardware investigation |
 
-The current timing and connected-board claims apply only to the full seed-1
-profile (2026-11-23). See [Wide-Divider Rebuild](../../../hdl/proj/WIDE_DIVIDER_REBUILD.md)
+The current timing and connected-board claims apply only to the full seed-52
+profile (2026-11-24). See [Wide-Divider Rebuild](../../../hdl/proj/WIDE_DIVIDER_REBUILD.md)
 and [Verification Traceability](../verification-traceability.md).

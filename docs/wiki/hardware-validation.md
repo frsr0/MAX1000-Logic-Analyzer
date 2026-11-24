@@ -4,30 +4,41 @@ Hardware validation runs against the FPGA image flashed on the MAX1000. These
 tests exercise register writes, capture timing, SDRAM readback, SPI transport,
 and lossless decompression on the real board.
 
-## Current exact-image result — 2026-11-23 (fitter seed 1)
+## Current exact-image result — 2026-11-24 (fitter seed 52)
 
 The board runs the current checked-in RTL built with Quartus Prime Lite 25.1,
-fitter seed `1`. POF SHA-256
-`4A0D8E38DDFA1B9BC05A0441A3CF2FF995BFBE299992CA1F48B9C0F097B4CA3A`; Programmer
-checksum `0x01DD7F0F`. Utilisation is **8,035/8,064** logic elements (99.6%),
-504/504 LABs, 5,185 registers, and 112,004 / 387,072 memory bits (29%). All 66
+fitter seed `52` from a clean database (same RTL as the 2026-11-23 seed-1 image).
+POF SHA-256 `87771D0A1E75ACF22C1802706F7EB84D219ABDBF93DF04FD97FC17E15A02967C`;
+Programmer checksum `0x01DE87CA`. Utilisation is **8,003/8,064** logic elements (99%),
+504/504 LABs. All 66
 setup, hold, recovery, removal, and minimum pulse-width checks pass on the slow
-1200 mV 85 C model; worst setup slack is `fast_clk` **+0.026 ns**,
-`sdram_core_clk` **+0.044 ns**, and `sys_clk` **+0.043 ns**. Worst hold slack is
-`fast_clk` **+0.198 ns**, `sys_clk` **+0.289 ns**, and `sdram_core_clk` **+0.305 ns**.
+1200 mV 85 C model; worst setup slack is `fast_clk` **+0.094 ns**,
+`sdram_core_clk` **+0.098 ns**, and `sys_clk` **+0.232 ns**. Hold slack was not
+re-recorded for this seed.
 
 | Suite | Result | Scope |
 |---|---:|---|
 | `python -m app.hw_validation` (run from `host/`) | **431/431 passed, 8 skipped** | Full connected-board suite, including the cut-short stream check (Test 40). The 8 skips need the digital/analogue jumper fixture, which this bench does not have |
 | `python -m app.hw_validation codec` | **46/46**, three consecutive runs | Codec suite |
+| `hdl/proj/flash_and_verify.ps1` | **all steps passed** | Flash, checksum check, cut-short probe, codec suite three times, full suite |
+| `python -m app.hw_validation new` / `analog` / `accel` / `soak` | **126/126** / **3/3** / **6/6** / **4/4** | Soak is 60 s of live rle at 3.34 MS/s, lossless; `jumper` (5 checks) is skipped with no jumper fitted |
+| Live browser hardware e2e (Playwright against the board) | **39 passed, 1 skipped** | Includes all 5 hardware feature tests; the capture matrix covers every advertised mode/rate |
 | `host/debug/live_rle_cut_short_probe.py --mode both` | **12/12** byte-identical | Cut-short held-CS streams followed by a block read at offset 0; see [ADR 003](../adr/003-cut-short-stream-contract.md) |
 | `bash hdl/tb/run_all_tbs.sh` | **75/75** | Every HDL bench, zero XFAIL/XPASS/exclusions |
+
+## Earlier exact-image result — 2026-11-23 (fitter seed 1, superseded)
+
+The 2026-11-23 seed-1 image (same RTL, POF SHA-256
+`4A0D8E38DDFA1B9BC05A0441A3CF2FF995BFBE299992CA1F48B9C0F097B4CA3A`, checksum
+`0x01DD7F0F`, 8,035/8,064 LEs, worst setup +0.047 ns in the sweep) is superseded
+by the seed-52 image above. It passed the connected-board suite 431/431 (8
+skipped) and the codec suite 46/46 three times.
 
 ## Earlier exact-image result — 2026-11-23 (fitter seed 42, superseded)
 
 The earlier 2026-11-23 seed-42 image (POF SHA-256
 `D9FE64C7E323B88C2B364B58C8BFA06FEA108D1C1FB439D43E63B083FE664329`, checksum
-`0x01DF83A3`, 8,026/8,064 LEs) is superseded by the seed-1 image above. It passed
+`0x01DF83A3`, 8,026/8,064 LEs) is superseded by the seed-1 and seed-52 images above. It passed
 the connected-board suite 427/427 (8 skipped) and the codec suite 42/42.
 
 ## Historical exact-image result — 2026-10-13 (fitter seed 1)
@@ -220,7 +231,7 @@ focused live-transport checks reported:
 The hardware-gated tests are opt-in (`MAX1000_LIVE_BACKLOG_TEST=1` for the
 backend and `LIVE_HW_TEST=1` for the frontend), so an ordinary software run
 reports them as skipped rather than silently claiming board coverage. These
-focused checks complement the full connected-board regression (431/431 with 8 jumper skips on the 2026-11-23 seed-1 image); they do not
+focused checks complement the full connected-board regression (431/431 with 8 jumper skips on the 2026-11-24 seed-52 image); they do not
 replace a full-duration FIFO/USB soak or sensor calibration test.
 
 The temporary live server was stopped and disconnected after validation. A
