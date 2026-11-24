@@ -243,6 +243,35 @@ def test_slot_covers_the_response_end_when_latency_exceeds_the_gap():
     assert spi.sent == [2 * (12 + 160 + 430), 2 * (12 + 160 + 72)]
 
 
+def test_slot_keeps_its_window_when_a_stale_latency_is_corrected():
+    """Hardware: a capture left a stale 252 B latency, so the first rle batch
+    used a wide gap and learned the 48 B minimum slot. The batch measured the
+    real 210 B latency and the gap shrank; the slot must grow by the same
+    amount or the next batch loses its replies and has to redo."""
+    spi = _batch_spi(size=4, latency=210)
+    pkt = SPIDevice(spi)
+    pkt.note_block_latency(252)
+    wide_gap = pkt.batch_gap_pad
+    assert pkt.read_capture_blocks([0, 1024], compressed=True) == [b"" * 4] * 2
+    assert pkt._compressed_slot == 48 and pkt._compressed_slot_gap == wide_gap
+    assert pkt.batch_gap_pad < wide_gap
+    assert pkt.compressed_rsp_pad == 48 + wide_gap - pkt.batch_gap_pad
+    assert pkt.read_capture_blocks([0, 1024], compressed=True) == [b"" * 4] * 2
+    assert len(spi.sent) == 2                        # no regrow-and-redo
+    # the clean second batch relearns the slot at the current gap
+    assert pkt._compressed_slot_gap == pkt.batch_gap_pad
+
+
+def test_slot_adjusted_for_the_gap_stays_within_bounds():
+    pkt = SPIDevice(object())
+    pkt._compressed_slot = SPIDevice.MAX_COMPRESSED_SLOT
+    pkt._compressed_slot_gap = pkt.batch_gap_pad + 500
+    assert pkt.compressed_rsp_pad == SPIDevice.MAX_COMPRESSED_SLOT
+    pkt._compressed_slot = 48
+    pkt._compressed_slot_gap = pkt.batch_gap_pad - 500
+    assert pkt.compressed_rsp_pad == SPIDevice.COMPRESSED_SLOT_MIN
+
+
 def test_raw_batches_never_change_the_compressed_slot():
     spi = _batch_spi(size=1024)
     pkt = SPIDevice(spi)

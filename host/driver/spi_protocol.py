@@ -348,6 +348,10 @@ class SPIDevice:
         # Response slot (bytes) for compressed batches as adapted from the last
         # clean batch (None = use BATCH_RSP_PAD_COMPRESSED).
         self._compressed_slot = None
+        # batch_gap_pad when _compressed_slot was learned (None = treat the slot
+        # as learned at the current gap). A response may start inside the gap,
+        # so the slot only means something together with its gap.
+        self._compressed_slot_gap = None
         # Last value this host knows the FPGA register holds (set by a
         # successful write or read through this object, dropped on any failure
         # or by invalidate_registers()). Only used to skip a write/read that
@@ -681,9 +685,17 @@ class SPIDevice:
     @property
     def compressed_rsp_pad(self) -> int:
         """Response slot (bytes) used for compressed batched reads."""
-        if self._compressed_slot is not None:
-            return self._compressed_slot
-        return self.BATCH_RSP_PAD_COMPRESSED
+        if self._compressed_slot is None:
+            return self.BATCH_RSP_PAD_COMPRESSED
+        slot = self._compressed_slot
+        if self._compressed_slot_gap is not None:
+            # Keep the learned response window (gap + slot): when the observed
+            # latency, and with it the gap, has since shrunk, the slot grows
+            # by the same amount instead of losing the responses that used to
+            # start inside the wider gap.
+            slot += self._compressed_slot_gap - self.batch_gap_pad
+        return max(self.COMPRESSED_SLOT_MIN,
+                   min(self.MAX_COMPRESSED_SLOT, slot))
 
     @_serialised
     def read_capture_blocks(self, byte_addrs, stop_evt=None, compressed=False,
@@ -770,6 +782,7 @@ class SPIDevice:
                     self._compressed_slot = min(
                         self.MAX_COMPRESSED_SLOT,
                         max(self.BATCH_RSP_PAD_COMPRESSED, 2 * rsp_pad))
+                    self._compressed_slot_gap = gap
                     slot_regrow = True
                     if not _retried and (stop_evt is None
                                          or not stop_evt.is_set()):
@@ -781,6 +794,7 @@ class SPIDevice:
                         self.COMPRESSED_SLOT_MIN,
                         min(self.MAX_COMPRESSED_SLOT,
                             max_need + self.COMPRESSED_SLOT_MARGIN))
+                    self._compressed_slot_gap = gap
             if (not slot_regrow and self._block_latency is not None
                     and lost * 4 >= len(seqs) and lost > 0):
                 # A quarter or more of the batch was lost to a latency the slot
