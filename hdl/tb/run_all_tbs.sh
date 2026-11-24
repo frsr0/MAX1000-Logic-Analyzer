@@ -79,6 +79,20 @@ rm -rf "$WORK_DIR" "$LOG_DIR"
 mkdir -p "$WORK_DIR" "$LOG_DIR" || exit 1
 cd "$WORK_DIR" || exit 1
 
+# Analyse a snapshot of the sources, taken now. GHDL re-checks every analysed
+# file when a later unit depends on it, so editing RTL while the suite runs
+# used to fail every remaining bench with "file ... has changed and must be
+# reanalysed". The snapshot keeps a run self-consistent with the tree as it
+# was when the run started.
+SNAP_DIR="$WORK_DIR/src"
+mkdir -p "$SNAP_DIR/tb" "$SNAP_DIR/rtl" || exit 1
+cp "$TB_DIR"/*.vhd "$SNAP_DIR/tb/" || exit 1
+cp -r "$SUPPORT_DIR" "$SNAP_DIR/tb/support" || exit 1
+cp "$RTL_DIR"/*.vhd "$SNAP_DIR/rtl/" || exit 1
+TB_DIR="$SNAP_DIR/tb"
+SUPPORT_DIR="$TB_DIR/support"
+RTL_DIR="$SNAP_DIR/rtl"
+
 # ---------------------------------------------------------------------------
 # Shared support/RTL analysis (once). Any failure aborts the suite.
 # ---------------------------------------------------------------------------
