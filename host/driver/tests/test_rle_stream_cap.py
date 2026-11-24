@@ -119,6 +119,10 @@ def test_rle_stream_reads_in_the_rle_chunk_size(monkeypatch):
     monkeypatch.setattr(proto, "MAX_RLE_STREAM_SAMPLES", 16384)
     fake = _FakeRleTransport()
     SPIDevice(fake).start_rle_stream_read(0x80, 4096)
+    # half the requested samples, within [1024, 8192] bytes
+    assert fake.chunk_bytes == [2048]
+    fake = _FakeRleTransport()
+    SPIDevice(fake).start_rle_stream_read(0x80, 448)
     assert fake.chunk_bytes == [RLE_STREAM_CHUNK_BYTES]
 
 

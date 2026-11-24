@@ -127,9 +127,9 @@ def run_rle(dev, start, iterations, control=False):
         band = reference(dev, band_start, BAND)
         dev.set_readback_compression("rle")
         orig_chunks = dev.spi.stream_command_chunks
-        orig_chunk_bytes = sp.RLE_STREAM_CHUNK_BYTES
+        orig_chunk_fn = sp.rle_stream_chunk_bytes
         if not control:
-            sp.RLE_STREAM_CHUNK_BYTES = 65
+            sp.rle_stream_chunk_bytes = lambda _count: 65
             dev.spi.stream_command_chunks = (
                 lambda request, _o=orig_chunks, **kw:
                 _cut_after(_o(request, **kw), 2))
@@ -143,7 +143,7 @@ def run_rle(dev, start, iterations, control=False):
                 cut_error = f"{type(exc).__name__}: {exc}"
             finally:
                 dev.spi.stream_command_chunks = orig_chunks
-                sp.RLE_STREAM_CHUNK_BYTES = orig_chunk_bytes
+                sp.rle_stream_chunk_bytes = orig_chunk_fn
         dev.spi.flush()
         got = b""
         try:

@@ -113,3 +113,15 @@ def test_compressed_codec_keeps_block_reads():
     dev.pkt.read_register.return_value = 0
     dev.read_capture_range(0, MIN_SAMPLES)
     dev.pkt.start_raw_stream_read.assert_not_called()
+
+
+@pytest.mark.parametrize("count, chunk", [
+    (448, 1024),      # accelerometer window: small chunk, little filler
+    (2048, 1024),
+    (4096, 2048),
+    (16384, 8192),    # read-ahead request: capped
+    (100000, 8192),
+])
+def test_rle_stream_chunk_scales_with_the_request(count, chunk):
+    from driver.spi_protocol import rle_stream_chunk_bytes
+    assert rle_stream_chunk_bytes(count) == chunk

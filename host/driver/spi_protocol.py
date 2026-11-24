@@ -253,6 +253,24 @@ RLE_STREAM_TIMEOUT_S = 0.20
 # chunk 1024 gives 2.32 and 4.19 MS/s; chunk 256 gives 2.25 and 3.41 MS/s.
 # 1024 is the best of the three for the RLE stream path.
 RLE_STREAM_CHUNK_BYTES = 1024
+# Upper bound for the chunk of a long RLE stream; see rle_stream_chunk_bytes.
+RLE_STREAM_CHUNK_BYTES_MAX = 8192
+
+
+def rle_stream_chunk_bytes(sample_count):
+    """Chunk size for an RLE stream of ``sample_count`` source samples.
+
+    Each chunk is one USB write-then-read round trip. The 1024-byte chunk was
+    tuned for one 4096-sample window per request; with read-ahead a request
+    is often 16384 samples, and on a busy signal 1024-byte chunks held live rle
+    to ~1.95 MS/s where 8192-byte chunks reach ~4.66 MS/s (10 kHz source:
+    ~4.8 -> ~5.2 MS/s). Short requests, such as the accelerometer's
+    448-sample windows, keep the small chunk so they do not clock kilobytes
+    of filler. Half the sample count, clamped to
+    [RLE_STREAM_CHUNK_BYTES, RLE_STREAM_CHUNK_BYTES_MAX].
+    """
+    return max(RLE_STREAM_CHUNK_BYTES,
+               min(RLE_STREAM_CHUNK_BYTES_MAX, int(sample_count) // 2))
 
 
 # 256-entry lookup table for the reflected 0xA001 polynomial. The old
@@ -1423,7 +1441,8 @@ class SPIDevice:
         samples decode, then break (which raises CS)."""
         gen = self.spi.stream_command_chunks(
             req, ack_pad=pad, stop_evt=stop_evt,
-            chunk_bytes=RLE_STREAM_CHUNK_BYTES, merge_first_chunk=True)
+            chunk_bytes=rle_stream_chunk_bytes(sample_count),
+            merge_first_chunk=True)
         acc = bytearray()
         producer = oldest = None
         out = bytearray()
