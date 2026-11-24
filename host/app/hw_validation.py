@@ -4122,7 +4122,10 @@ def test_readback_codec_speed(dev):
 
     # One 1M-sample idle capture is read back raw and rle. rle must be
 
-    # byte-identical to raw and at least 3x faster (measured ~4.8x).
+    # byte-identical to raw (both rle reads) and at least 2.5x faster. Raw
+    # readback uses held-CS raw streams since 2026-11-23 (~1.5 MS/s, was
+    # ~1.15 MS/s with block reads), so rle measures ~3.2x on a process's
+    # first read and ~4x after (it was ~4.8x against block-read raw).
 
     print_header("Test 39: Readback codec speed (raw vs rle, idle CH0)")
 
@@ -4164,11 +4167,16 @@ def test_readback_codec_speed(dev):
 
     dev.set_readback_compression('rle')
 
-    t0 = time.time()
-
-    got = dev.read_capture_range(0, nsamp)[:nsamp * 2]
-
-    rle_dt = max(time.time() - t0, 1e-6)
+    # Two rle reads, the faster one timed: a single read can lose ~50 ms to
+    # host scheduling, which is a large share of a ~0.2 s read.
+    rle_dts = []
+    rle_reads = []
+    for _ in range(2):
+        t0 = time.time()
+        rle_reads.append(dev.read_capture_range(0, nsamp)[:nsamp * 2])
+        rle_dts.append(max(time.time() - t0, 1e-6))
+    got = rle_reads[0] if rle_reads[0] != raw else rle_reads[1]
+    rle_dt = min(rle_dts)
 
     dev.set_readback_compression('raw')
 
@@ -4188,7 +4196,7 @@ def test_readback_codec_speed(dev):
 
           f"({len(got)}/{len(raw)} bytes)")
 
-    check(rle_rate >= 3.0 * raw_rate, f"rle readback >= 3x raw speed "
+    check(rle_rate >= 2.5 * raw_rate, f"rle readback >= 2.5x raw speed "
 
           f"(rle {rle_rate/1e6:.2f} vs raw {raw_rate/1e6:.2f} MS/s)")
 
@@ -4341,14 +4349,14 @@ def _cut_short_once(dev, kind, start):
         dev.set_readback_compression('rle')
         read = dev.pkt.start_rle_stream_read
         orig = spi.stream_command_chunks
-        orig_bytes = sp.RLE_STREAM_CHUNK_BYTES
-        sp.RLE_STREAM_CHUNK_BYTES = 65
+        orig_chunk_fn = sp.rle_stream_chunk_bytes
+        sp.rle_stream_chunk_bytes = lambda _count: 65
         spi.stream_command_chunks = (
             lambda request, **kw: _cut_after(orig(request, **kw), 2))
 
         def restore():
             spi.stream_command_chunks = orig
-            sp.RLE_STREAM_CHUNK_BYTES = orig_bytes
+            sp.rle_stream_chunk_bytes = orig_chunk_fn
     else:
         read = dev.pkt.start_raw_stream_read
         orig = spi.stream_command_clock

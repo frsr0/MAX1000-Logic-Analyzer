@@ -265,43 +265,58 @@ def test_rle_sustained_rate_stream_exception_disables_debug():
 
 # ---------------------------------------------------------------- test 39
 
-def _codec_device(raw=None, rle=None, capture_len=None):
+def _codec_device(raw=None, rle=None, rle2=None, capture_len=None):
     dev = MagicMock()
     good = bytes(range(256)) * (NSAMP * 2 // 256)
     dev.capture.return_value = good if capture_len is None else bytes(capture_len)
     dev.read_capture_range.side_effect = [
         good if raw is None else raw,
         good if rle is None else rle,
+        good if rle2 is None else rle2,
     ]
     return dev, good
 
 
+# time.time() pairs: raw read, first rle read, second rle read
+FAST = [0.0, 4.0, 4.0, 5.5, 5.5, 6.5]       # raw 4 s, rle best 1 s: 4x
+
+
 def test_codec_speed_passes_when_rle_is_identical_and_4x_faster():
     dev, good = _codec_device()
-    with patch.object(hv.time, "time", side_effect=[0.0, 4.0, 4.0, 5.0]):
+    with patch.object(hv.time, "time", side_effect=FAST):
         hv.test_readback_codec_speed(dev)
     assert hv.PASS == 3 and hv.FAIL == 0
+    assert dev.read_capture_range.call_count == 3
     assert dev.set_readback_compression.call_args_list[-2:] == [call("rle"), call("raw")]
     dev.set_debug_ch0.assert_called_with(False)
 
 
-def test_codec_speed_fails_when_rle_not_3x_faster():
+def test_codec_speed_times_the_faster_rle_read():
     dev, _good = _codec_device()
-    with patch.object(hv.time, "time", side_effect=[0.0, 1.0, 1.0, 2.0]):
+    # first rle read 2 s (2x, would fail), second 1 s (4x)
+    with patch.object(hv.time, "time", side_effect=[0.0, 4.0, 4.0, 6.0, 6.0, 7.0]):
+        hv.test_readback_codec_speed(dev)
+    assert hv.PASS == 3 and hv.FAIL == 0
+
+
+def test_codec_speed_fails_when_rle_not_2_5x_faster():
+    dev, _good = _codec_device()
+    with patch.object(hv.time, "time", side_effect=[0.0, 1.0, 1.0, 2.0, 2.0, 3.0]):
         hv.test_readback_codec_speed(dev)
     assert hv.PASS == 2 and hv.FAIL == 1
 
 
-def test_codec_speed_fails_when_rle_is_not_byte_identical():
-    dev, _good = _codec_device(rle=bytes(NSAMP * 2))
-    with patch.object(hv.time, "time", side_effect=[0.0, 4.0, 4.0, 5.0]):
+@pytest.mark.parametrize("which", ["rle", "rle2"])
+def test_codec_speed_fails_when_either_rle_read_differs(which):
+    dev, _good = _codec_device(**{which: bytes(NSAMP * 2)})
+    with patch.object(hv.time, "time", side_effect=FAST):
         hv.test_readback_codec_speed(dev)
     assert hv.FAIL == 1 and hv.PASS == 2
 
 
 def test_codec_speed_fails_on_short_raw_reference():
     dev, _good = _codec_device(raw=b"short")
-    with patch.object(hv.time, "time", side_effect=[0.0, 4.0, 4.0, 5.0]):
+    with patch.object(hv.time, "time", side_effect=FAST):
         hv.test_readback_codec_speed(dev)
     assert hv.FAIL == 2 and hv.PASS == 1
 
