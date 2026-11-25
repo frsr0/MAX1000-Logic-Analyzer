@@ -1389,6 +1389,47 @@ def test_capture_range_handles_missing_retry_api_partial_probe_and_empty_blocks(
     assert dev.read_capture_range(0, 2) == b""
 
 
+def test_uncompressed_block_fallback_keeps_packed_mode_the_image_does_not_read_back():
+    # Images up to seed 52 drop REG_FLAGS bit 20 on READ_REG; the raw re-read
+    # must not write packed mode off while the host still decodes packed data.
+    packed = 1 << 20
+    dev = _device()
+    dev._raw_flags |= device_module.MODE_PACKED_MSO
+    dev.pkt.read_register.return_value = REG_FLAGS_COMPRESS_MASK | 3
+    dev.pkt.read_capture_blocks.return_value = [b"a"]
+    assert dev._read_blocks_uncompressed([0]) == [b"a"]
+    assert dev.pkt.write_register.call_args_list == [
+        call(REG_FLAGS, packed | 3),
+        call(REG_FLAGS, packed | REG_FLAGS_COMPRESS_MASK | 3),
+    ]
+
+
+@pytest.mark.parametrize("host_packed, read_back, expected", [
+    (False, 0x5, 0x5),
+    (True, 0x5, 0x5 | (1 << 20)),
+    (True, (1 << 20) | 0x5, (1 << 20) | 0x5),
+    (True, -1, -1),
+])
+def test_flags_read_from_device_restores_packed_bit_from_host_shadow(
+        host_packed, read_back, expected):
+    dev = _device()
+    if host_packed:
+        dev._raw_flags |= device_module.MODE_PACKED_MSO
+    else:
+        dev._raw_flags &= ~device_module.MODE_PACKED_MSO
+    dev.pkt.read_register.return_value = read_back
+    assert dev._read_flags_from_device() == expected
+
+
+def test_compression_probe_clear_keeps_packed_mode():
+    dev = _device()
+    dev._raw_flags |= device_module.MODE_PACKED_MSO
+    dev._compressed_block_reads_supported = {"rle": False}
+    dev.pkt.read_register.return_value = REG_FLAGS_COMPRESS_MASK | 1
+    assert dev.set_readback_compression("rle") is True
+    dev.pkt.write_register.assert_called_once_with(REG_FLAGS, (1 << 20) | 1)
+
+
 def test_uncompressed_blocks_without_batch_api_use_individual_reads():
     class Packet:
         def read_register(self, addr):

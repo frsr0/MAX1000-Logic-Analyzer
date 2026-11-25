@@ -733,7 +733,7 @@ class OLSDeviceSPI:
         codec = self._readback_codec()
         if (mode != 'raw' and not force_hardware
                 and self._compressed_block_reads_supported.get(codec) is False):
-            cur = self.pkt.read_register(REG_FLAGS)
+            cur = self._read_flags_from_device()
             if cur >= 0 and (cur & REG_FLAGS_COMPRESS_MASK):
                 try:
                     self.pkt.write_register(REG_FLAGS, cur & ~REG_FLAGS_COMPRESS_MASK)
@@ -798,7 +798,21 @@ class OLSDeviceSPI:
         reader = getattr(self.pkt, 'read_register_cached', None)
         if self.pkt.fast_transactions is True and reader is not None:
             return reader(REG_FLAGS)
-        return self.pkt.read_register(REG_FLAGS)
+        return self._read_flags_from_device()
+
+    def _read_flags_from_device(self):
+        """REG_FLAGS as the FPGA holds it, for read-modify-write.
+
+        Images up to seed 52 do not return bit 20 (packed mode) on READ_REG,
+        although the bit is written and active. Writing a read-back value
+        unchanged would switch packed mode off while this host still decodes
+        packed data, so restore the bit from the host's own mode shadow
+        (MODE_PACKED_MSO is the same bit).
+        """
+        cur = self.pkt.read_register(REG_FLAGS)
+        if cur >= 0 and (self._raw_flags & MODE_PACKED_MSO):
+            cur |= MODE_PACKED_MSO
+        return cur
 
     def _write_flags(self, value):
         if self.pkt.fast_transactions is True:
@@ -2652,7 +2666,7 @@ class OLSDeviceSPI:
         byte_addrs = list(byte_addrs)
         if not byte_addrs:
             return []
-        cur = self.pkt.read_register(REG_FLAGS)
+        cur = self._read_flags_from_device()
         restore = cur >= 0 and (cur & REG_FLAGS_COMPRESS_MASK)
         if restore:
             self.pkt.write_register(REG_FLAGS, cur & ~REG_FLAGS_COMPRESS_MASK)
