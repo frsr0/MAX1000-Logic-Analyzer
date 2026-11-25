@@ -439,6 +439,23 @@ def _serial_ports():
     return [p.device for p in list_ports.comports()]
 
 
+def _spi_image_answers():
+    """True when the FTDI channel answers CMD_GET_METADATA as SPI, i.e. the
+    flashed image is an SPI image and has no UART to probe."""
+    dev = OLSDeviceSPI()
+    try:
+        dev.open()
+        result = dev.pkt.transaction(CMD_GET_METADATA)
+        return bool(result) and result[0] == ST_OK
+    except Exception:  # noqa: BLE001 - no SPI answer means "not an SPI image"
+        return False
+    finally:
+        try:
+            dev.close()
+        except Exception:  # noqa: BLE001 - best effort
+            pass
+
+
 def test_uart_cmd_id():
     print_header("Test 1: UART CMD_ID query")
     try:
@@ -474,7 +491,13 @@ def test_uart_cmd_id():
         except Exception as e:
             log(f"  error on {p}: {e}")
     if not found:
-        check(False, "No UART device found with OLS ID")
+        if _spi_image_answers():
+            # The serial port seen is the FT2232H's own VCP, whose channel
+            # this image drives as SPI: there is no UART to answer.
+            skip("UART CMD_ID: the flashed image answers over SPI and has "
+                 "no UART")
+        else:
+            check(False, "No UART device found with OLS ID")
 
 # ====================================================================
 # Test 2: SPI handoff + CMD_ID

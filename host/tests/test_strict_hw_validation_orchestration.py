@@ -229,7 +229,10 @@ def test_uart_cmd_id_import_ports_success_nonmatch_and_error():
     good = MagicMock(); good.read.return_value = b'1ALS'
     empty = MagicMock(); empty.read.return_value = b''
     serial.Serial.side_effect = [OSError('busy'), empty, good]
-    with patch.dict('sys.modules', {'serial': serial}),          patch.object(hv, '_serial_ports', return_value=['COM3', 'COM1', 'COM2']),          patch.object(hv.time, 'sleep'),          patch.object(hv, 'check') as check:
+    with patch.dict('sys.modules', {'serial': serial}), \
+         patch.object(hv, '_serial_ports', return_value=['COM3', 'COM1', 'COM2']), \
+         patch.object(hv.time, 'sleep'), \
+         patch.object(hv, 'check') as check:
         hv.test_uart_cmd_id()
     assert serial.Serial.call_args_list == [
         call('COM1', 115200, timeout=1),
@@ -239,14 +242,53 @@ def test_uart_cmd_id_import_ports_success_nonmatch_and_error():
     check.assert_called_once_with(True, 'UART ID match on COM3')
 
     serial.Serial.side_effect = OSError('none')
-    with patch.dict('sys.modules', {'serial': serial}),          patch.object(hv, '_serial_ports', return_value=['COM1']),          patch.object(hv.time, 'sleep'), patch.object(hv, 'check') as check:
+    with patch.dict('sys.modules', {'serial': serial}), \
+         patch.object(hv, '_serial_ports', return_value=['COM1']), \
+         patch.object(hv, '_spi_image_answers', return_value=False), \
+         patch.object(hv.time, 'sleep'), patch.object(hv, 'check') as check:
         hv.test_uart_cmd_id()
     check.assert_called_once_with(False, 'No UART device found with OLS ID')
 
 
+def test_uart_cmd_id_skips_when_the_image_answers_over_spi():
+    serial = SimpleNamespace(Serial=MagicMock())
+    port = MagicMock(); port.read.return_value = b''
+    serial.Serial.return_value = port
+    with patch.dict('sys.modules', {'serial': serial}), \
+         patch.object(hv, '_serial_ports', return_value=['COM4']), \
+         patch.object(hv, '_spi_image_answers', return_value=True), \
+         patch.object(hv.time, 'sleep'), patch.object(hv, 'check') as check:
+        hv.test_uart_cmd_id()
+    check.assert_not_called()
+    assert hv.SKIPPED == 1
+
+
+@pytest.mark.parametrize("reply, expected", [
+    ((hv.ST_OK, 0, b'meta'), True),
+    ((0x80, 0, b''), False),
+    (None, False),
+])
+def test_spi_image_answers_follows_the_metadata_reply(reply, expected):
+    dev = MagicMock()
+    dev.pkt.transaction.return_value = reply
+    with patch.object(hv, 'OLSDeviceSPI', return_value=dev):
+        assert hv._spi_image_answers() is expected
+    dev.close.assert_called_once()
+
+
+def test_spi_image_answers_is_false_when_open_fails_and_close_raises():
+    dev = MagicMock()
+    dev.open.side_effect = OSError('no ftdi')
+    dev.close.side_effect = RuntimeError('not open')
+    with patch.object(hv, 'OLSDeviceSPI', return_value=dev):
+        assert hv._spi_image_answers() is False
+
+
 def test_uart_cmd_id_skips_without_serial_ports():
     serial = SimpleNamespace(Serial=MagicMock())
-    with patch.dict('sys.modules', {'serial': serial}),          patch.object(hv, '_serial_ports', return_value=[]),          patch.object(hv.time, 'sleep'), patch.object(hv, 'check') as check:
+    with patch.dict('sys.modules', {'serial': serial}), \
+         patch.object(hv, '_serial_ports', return_value=[]), \
+         patch.object(hv.time, 'sleep'), patch.object(hv, 'check') as check:
         hv.test_uart_cmd_id()
     check.assert_not_called()
     serial.Serial.assert_not_called()
