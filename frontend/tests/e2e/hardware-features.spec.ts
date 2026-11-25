@@ -9,12 +9,15 @@ const runHardwareMatrix = process.env.PLAYWRIGHT_HARDWARE_MATRIX === '1';
 // Bench wiring for the single-shot digital cases: a jumper from a generator
 // pool pin (TX) to a capture channel (RX). Defaults are the original
 // pool-pin-22 -> CH13 jumper; override for other benches, e.g.
-// PLAYWRIGHT_JUMPER_TX_PIN=2 PLAYWRIGHT_JUMPER_RX_CHANNEL=1.
-const jumperTxPin = Number(process.env.PLAYWRIGHT_JUMPER_TX_PIN ?? 22);
+// PLAYWRIGHT_JUMPER_TX_PIN=2 PLAYWRIGHT_JUMPER_RX_CHANNEL=1. A bench with no
+// jumper sets PLAYWRIGHT_JUMPER_TX_PIN=none: every other check still runs, the
+// jumper assertion is skipped and recorded as a test annotation.
+const jumperInstalled = process.env.PLAYWRIGHT_JUMPER_TX_PIN !== 'none';
+const jumperTxPin = jumperInstalled ? Number(process.env.PLAYWRIGHT_JUMPER_TX_PIN ?? 22) : 22;
 const jumperRxChannel = Number(process.env.PLAYWRIGHT_JUMPER_RX_CHANNEL ?? 13);
 if (!Number.isInteger(jumperTxPin) || jumperTxPin < 0
   || !Number.isInteger(jumperRxChannel) || jumperRxChannel < 0 || jumperRxChannel > 15) {
-  throw new Error('PLAYWRIGHT_JUMPER_TX_PIN must be a pool pin >= 0 and PLAYWRIGHT_JUMPER_RX_CHANNEL a capture channel 0-15');
+  throw new Error('PLAYWRIGHT_JUMPER_TX_PIN must be a pool pin >= 0 (or "none") and PLAYWRIGHT_JUMPER_RX_CHANNEL a capture channel 0-15');
 }
 /**
  * Screenshot with retry: Windows Defender briefly locks freshly-written PNGs
@@ -434,7 +437,8 @@ test('hardware capture matrix validates every advertised mode and rate before ev
         // chunk, so an edge is phase-dependent and cannot be required at every
         // advertised rate; rolling still validates a non-empty, well-formed
         // digital payload below.
-        const jumperDriven = item.digital && item.apiMode !== 'digital_narrow' && item.acquisition === 'single';
+        const jumperDriven = jumperInstalled
+          && item.digital && item.apiMode !== 'digital_narrow' && item.acquisition === 'single';
         if (jumperDriven) {
           await stopJumperStimulus().catch(() => {});
           const stimulus = await startJumperStimulus();
@@ -607,7 +611,14 @@ test('hardware capture matrix validates every advertised mode and rate before ev
     { write: (filePath, data) => fs.promises.writeFile(filePath, data).then(() => undefined) },
   );
   expect([...evidence, ...failures]).toHaveLength(37);
-  const stopped = await stopJumperStimulus();
-  expect(stopped.ok, `pool-pin-${jumperTxPin} jumper stimulus did not stop: ${JSON.stringify(stopped.body)}`).toBeTruthy();
+  if (jumperInstalled) {
+    const stopped = await stopJumperStimulus();
+    expect(stopped.ok, `pool-pin-${jumperTxPin} jumper stimulus did not stop: ${JSON.stringify(stopped.body)}`).toBeTruthy();
+  } else {
+    test.info().annotations.push({
+      type: 'skip',
+      description: 'PLAYWRIGHT_JUMPER_TX_PIN=none: the single-shot jumper observation was not checked',
+    });
+  }
   expect(failures, JSON.stringify(failures, null, 2)).toHaveLength(0);
 });
