@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-11-25 - CI hygiene and hardware-matrix wiring
+
+- CI: a new `source-hygiene` job runs `scripts/check_source_hygiene.py` (control
+  bytes in any tracked text file; joined backslash continuations in Python) and
+  compiles every tracked Python file on Python 3.10, the oldest supported. It
+  flags all 15 damaged lines that 5cea93d repaired.
+- Fixed two scripts that never compiled: `host/debug/debug_i2c_direct.py` (an
+  unmatched parenthesis) and `backend/hw_api_sweep.py` (nested same-quote
+  f-strings, valid only from Python 3.12).
+- CI: the Hardware Matrix workflow takes `jumper_tx_pin` / `jumper_rx_channel`
+  manual inputs, else the `PLAYWRIGHT_JUMPER_TX_PIN` / `_RX_CHANNEL` repository
+  variables, so a bench without the jumper can pass `none`. An empty value now
+  means the default (pin 22, CH13); before, it silently selected pool pin 0.
+- Backend: requires mcp 1.30, which clears the FastMCP settings warning.
+
 ## 2026-11-24 - Seed 52 image, faster raw readback
 
 - FPGA: the current image is seed 52, same RTL as the 2026-11-23 seed-1 image

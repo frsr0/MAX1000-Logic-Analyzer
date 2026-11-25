@@ -143,7 +143,7 @@ if not samples:
     if q:
         rx = d.read(q)
         print(f"Extra bytes available: {len(rx)} -> {rx[:50].hex()}")
-        print(f"Total: {len(rx)} bytes"))
+        print(f"Total: {len(rx)} bytes")
 
 # Analyze
 if samples:

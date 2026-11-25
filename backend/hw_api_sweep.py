@@ -170,12 +170,14 @@ def digital_after_mixed_capture():
 check("digital capture after mixed recovery", digital_after_mixed_capture)
 
 # ── waveform endpoints ──
-check("GET waveform binary", lambda: f"{len(req('GET', f'/api/sessions/{sid['d']}/waveform?start=0&end=20000&max_points=2000', raw=True))} bytes")
-check("GET overview", lambda: f"{len(req('GET', f'/api/sessions/{sid['d']}/overview', raw=True))} bytes binary")
-check("GET edges d0", lambda: f"{len(req('GET', f'/api/sessions/{sid['d']}/edges?channel=d0&start=0&limit=100')['edges'])} edges")
+# Plain "%d" formatting outside, so the inner f-strings may quote keys: an
+# f-string nested in another with the same quotes needs Python 3.12.
+check("GET waveform binary", lambda: "%d bytes" % len(req("GET", f"/api/sessions/{sid['d']}/waveform?start=0&end=20000&max_points=2000", raw=True)))
+check("GET overview", lambda: "%d bytes binary" % len(req("GET", f"/api/sessions/{sid['d']}/overview", raw=True)))
+check("GET edges d0", lambda: "%d edges" % len(req("GET", f"/api/sessions/{sid['d']}/edges?channel=d0&start=0&limit=100")["edges"]))
 check("GET value-at", lambda: str(req("GET", f"/api/sessions/{sid['d']}/value-at?sample=1000&channels=d0,d3")["values"]))
-check("GET sanity", lambda: f"{len(req('GET', f'/api/sessions/{sid['d']}/sanity'))} findings")
-check("GET spectrum (analog)", lambda: f"{len(req('GET', f'/api/sessions/{sid['a']}/spectrum?channel=a1')['freqs'])} bins")
+check("GET sanity", lambda: "%d findings" % len(req("GET", f"/api/sessions/{sid['d']}/sanity")))
+check("GET spectrum (analog)", lambda: "%d bins" % len(req("GET", f"/api/sessions/{sid['a']}/spectrum?channel=a1")["freqs"]))
 
 # ── generator loopbacks via API ──
 
@@ -281,7 +283,7 @@ check("markers CRUD", markers)
 
 # ── exports ──
 for kind in ("csv", "json", "vcd", "npz", "report"):
-    check(f"export {kind}", lambda k=kind: f"{len(req('POST', f'/api/sessions/{sid['d']}/export/{k}', {}, raw=True))} bytes")
+    check(f"export {kind}", lambda k=kind: "%d bytes" % len(req("POST", f"/api/sessions/{sid['d']}/export/{k}", {}, raw=True)))
 
 # ── sessions CRUD ──
 

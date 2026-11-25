@@ -83,6 +83,27 @@ jobs:
           name: backend-coverage
           path: backend/coverage.xml
 
+  source-hygiene:
+    # Damage that compiles and passes tests anyway: control bytes and joined
+    # backslash continuations (see scripts/check_source_hygiene.py), plus a
+    # syntax check of every tracked Python file -- debug and bench scripts
+    # included, which no test imports -- on the oldest supported Python
+    # (pyproject requires-python >= 3.10).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Check tracked sources for silent damage
+        run: python scripts/check_source_hygiene.py
+      - name: Compile every tracked Python file
+        run: git ls-files -z '*.py' | xargs -0 python -m py_compile
+      - name: Test the hygiene check itself
+        run: |
+          pip install pytest
+          cd scripts && python -m pytest test_check_source_hygiene.py -q -p no:cacheprovider
+
   frontend:
     runs-on: ubuntu-latest
     defaults:
