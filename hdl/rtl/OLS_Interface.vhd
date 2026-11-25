@@ -2092,6 +2092,7 @@ BEGIN
                     reg_val(13) := narrow_enable_i;
                     reg_val(17 downto 14) := std_logic_vector(to_unsigned(narrow_channel_i, 4));
                     reg_val(19 downto 18) := compress_mode_i;
+                    reg_val(20) := packed_mode_i;
                   when REG_CONT_MODE =>
                     reg_val(0) := continuous_mode_i;
                   when REG_GEN_PROTO =>
@@ -2464,7 +2465,8 @@ BEGIN
             -- producer/consumer gap in the live path.
             if spi_tx_ready_i = '1' then
               raw_stream_tx_sel <= '1';
-              if live_fifo_overflow = '1' then
+              -- _s2: the latch is FAST_CLK; read only its CLK-domain copy.
+              if live_fifo_overflow_s2 = '1' then
                 -- Overflow checking is disabled inside the megafunction to
                 -- remove its 200 MHz write-enable feedback path. Surface the
                 -- resulting diagnostic explicitly before terminating, so a
@@ -2641,7 +2643,7 @@ BEGIN
               raw_stream_tx_sel <= '1';
               raw_stream_tx_byte <= x"00";
             end if;
-          elsif raw_live_source and live_fifo_overflow = '1' then
+          elsif raw_live_source and live_fifo_overflow_s2 = '1' then
             -- Do not continue after a direct FIFO overrun. The host sees a
             -- truncated CS-held response and resets its waveform decoder;
             -- sending old words would be indistinguishable from real time.

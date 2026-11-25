@@ -84,6 +84,7 @@ PORT (
     Packed_Data   : IN  STD_LOGIC_VECTOR(15 downto 0) := (others => '0');
     Packed_Valid  : IN  STD_LOGIC := '0';
     Packed_Ready  : OUT STD_LOGIC := '0';
+    Packed_Run_F  : OUT STD_LOGIC := '0';  -- FAST_CLK Run: mso_capture reset release
     Pin_Map_Write  : OUT STD_LOGIC := '0';
     Pin_Map_Channel : OUT NATURAL range 0 to 15 := 0;
     Pin_Map_Pin     : OUT NATURAL range 0 to 31 := 0;
@@ -346,6 +347,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_Logic_Analyzer IS
      Packed_Data  : IN  STD_LOGIC_VECTOR(15 downto 0) := (others => '0');
      Packed_Valid : IN  STD_LOGIC := '0';
      Packed_Ready : OUT STD_LOGIC := '0';
+     Packed_Run_F : OUT STD_LOGIC := '0';
      Live_Stream_Data  : OUT STD_LOGIC_VECTOR(15 downto 0) := (others => '0');
      Live_Stream_Valid : OUT STD_LOGIC := '0';
      Blk_Rd_Req_Tog : IN  STD_LOGIC := '0';
@@ -515,6 +517,10 @@ BEGIN
     Narrow_Channel => narrow_channel_i,
     FAST_CLK     => FAST_CLK,
     Continuous_Mode => continuous_mode_i,
+    -- Freezes the pclk ring-index snapshot while a status packet is decoded.
+    -- Unmapped before 2026-11-25, so the input sat at its '0' default and the
+    -- hold never applied (map.rpt: "index_hold ... Stuck at GND").
+    Index_Hold      => index_hold_i,
     Buffer_Full     => buffer_full_i,
     Buffer_Ack      => buffer_ack_i,
     Analog_Frame_Data => Analog_Frame_Data,
@@ -525,6 +531,7 @@ BEGIN
     Packed_Data  => Packed_Data,
     Packed_Valid => Packed_Valid,
     Packed_Ready => Packed_Ready,
+    Packed_Run_F => Packed_Run_F,
     Live_Stream_Data  => live_stream_data_i,
     Live_Stream_Valid => live_stream_valid_i,
     Blk_Rd_Req_Tog    => blk_rd_req_tog_i,

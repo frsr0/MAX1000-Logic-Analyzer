@@ -194,6 +194,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_SDRAM_Top IS
   signal packed_data  : std_logic_vector(15 downto 0) := (others => '0');
   signal packed_valid : std_logic := '0';
   signal packed_ready : std_logic := '0';
+  signal packed_run_f : std_logic := '0';
   signal adc_frame_toggle : std_logic := '0';
   signal adc_div   : natural range 0 to 255 := 0;
   signal adc_conv_clk   : std_logic := '0';  -- dedicated 12 MHz ADC conversion clock (PLL c3 in both profiles)
@@ -344,6 +345,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_SDRAM_Top IS
     Packed_Data   : IN  STD_LOGIC_VECTOR(15 downto 0) := (others => '0');
     Packed_Valid  : IN  STD_LOGIC := '0';
     Packed_Ready  : OUT STD_LOGIC := '0';
+    Packed_Run_F  : OUT STD_LOGIC := '0';
     Pin_Map_Write  : OUT STD_LOGIC := '0';
     Pin_Map_Channel : OUT NATURAL range 0 to 15 := 0;
     Pin_Map_Pin     : OUT NATURAL range 0 to 31 := 0;
@@ -1017,6 +1019,14 @@ BEGIN
   -- so mso_capture must latch them in sys_clk, not adc_conv_clk.
   gen_mso_cap : if not FAST_RAW_BUILD generate
   begin
+    -- Reset: mso_capture's rst is a synchronous fast_clk reset on about 600
+    -- registers. It used to be "not armed_i", a sys_clk level used with no
+    -- synchroniser, released at arm. With a hardware trigger the FLA keeps
+    -- Packed_Ready low from arm until Run, so the packer stalled on its first
+    -- block and dropped the deltas arriving meanwhile (delta_calc cannot be
+    -- held off), and the first frames after the trigger carried data from arm
+    -- time. packed_run_f is the FLA's FAST_CLK Run (already synchronised), so
+    -- the pipeline leaves reset on one fast_clk edge, at the trigger.
     MSO_CAP : entity work.mso_capture
       generic map (
         DIGITAL_INPUT_ALREADY_SYNC => true
@@ -1024,7 +1034,7 @@ BEGIN
       port map (
         fast_clk      => fast_clk,
         adc_clk       => sys_clk,
-        rst           => not armed_i,
+        rst           => not packed_run_f,
         adc_ch0       => adc0_result, adc_ch0_valid => adc0_valid,
         adc_ch1       => adc1_result, adc_ch1_valid => adc1_valid,
         adc_ch2       => adc2_result, adc_ch2_valid => adc2_valid,
@@ -1110,6 +1120,7 @@ BEGIN
     Packed_Data   => packed_data,
     Packed_Valid  => packed_valid,
     Packed_Ready  => packed_ready,
+    Packed_Run_F  => packed_run_f,
     Pin_Map_Write  => pin_map_write,
     Pin_Map_Channel => pin_map_channel,
     Pin_Map_Pin     => pin_map_pin,

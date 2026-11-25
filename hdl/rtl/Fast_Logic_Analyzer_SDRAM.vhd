@@ -74,6 +74,10 @@ port (
     Packed_Data  : in  std_logic_vector(15 downto 0) := (others => '0');
     Packed_Valid : in  std_logic := '0';
     Packed_Ready : out std_logic := '0';
+    -- Run in the FAST_CLK domain (run_f_level). The top holds mso_capture in
+    -- reset until it rises, so the packer and digital RLE start at the
+    -- trigger instead of at arm and never stall with blocks from before it.
+    Packed_Run_F : out std_logic := '0';
     -- Registered tap of the accepted capture words. OLS_Interface uses this
     -- for CMD_START_LIVE_STREAM; the SDRAM writer remains an independent
     -- consumer of the same capture stream.
@@ -1724,6 +1728,7 @@ begin
     );
 
   Packed_Ready <= Packed_Ready_r;
+  Packed_Run_F <= run_f_level;
 
   -- Non-packed FAST_CLK skid buffer: registers fifo_wdata and fifo_wr from the
   -- producer processes so the dcfifo write port sees clean registered signals.
