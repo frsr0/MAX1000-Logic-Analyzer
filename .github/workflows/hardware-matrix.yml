@@ -17,6 +17,20 @@ name: Hardware Matrix
 
 on:
   workflow_dispatch:
+    inputs:
+      jumper_tx_pin:
+        description: >-
+          Generator pool pin wired to the matrix jumper, or "none" when the
+          bench has no jumper (skips only the jumper observation). Empty uses
+          the repository variable PLAYWRIGHT_JUMPER_TX_PIN, else pin 22.
+        required: false
+        default: ''
+      jumper_rx_channel:
+        description: >-
+          Capture channel the jumper lands on (0-15). Empty uses the
+          repository variable PLAYWRIGHT_JUMPER_RX_CHANNEL, else CH13.
+        required: false
+        default: ''
   pull_request:
     branches: [main, master]
   schedule:
@@ -106,6 +120,10 @@ jobs:
         working-directory: frontend
         env:
           PLAYWRIGHT_HARDWARE_MATRIX: '1'
+          # Manual input first, then a repository variable for a bench whose
+          # wiring never changes (scheduled and PR runs have no inputs).
+          PLAYWRIGHT_JUMPER_TX_PIN: ${{ inputs.jumper_tx_pin || vars.PLAYWRIGHT_JUMPER_TX_PIN }}
+          PLAYWRIGHT_JUMPER_RX_CHANNEL: ${{ inputs.jumper_rx_channel || vars.PLAYWRIGHT_JUMPER_RX_CHANNEL }}
         run: npm run test:e2e -- hardware-features.spec.ts
 
       - name: Run live hardware.spec.ts suite (non-mock)

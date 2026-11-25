@@ -11,10 +11,11 @@ const runHardwareMatrix = process.env.PLAYWRIGHT_HARDWARE_MATRIX === '1';
 // pool-pin-22 -> CH13 jumper; override for other benches, e.g.
 // PLAYWRIGHT_JUMPER_TX_PIN=2 PLAYWRIGHT_JUMPER_RX_CHANNEL=1. A bench with no
 // jumper sets PLAYWRIGHT_JUMPER_TX_PIN=none: every other check still runs, the
-// jumper assertion is skipped and recorded as a test annotation.
+// jumper assertion is skipped and recorded as a test annotation. An empty
+// value (as CI passes for an unset input) means the default, not pin 0.
 const jumperInstalled = process.env.PLAYWRIGHT_JUMPER_TX_PIN !== 'none';
-const jumperTxPin = jumperInstalled ? Number(process.env.PLAYWRIGHT_JUMPER_TX_PIN ?? 22) : 22;
-const jumperRxChannel = Number(process.env.PLAYWRIGHT_JUMPER_RX_CHANNEL ?? 13);
+const jumperTxPin = jumperInstalled ? Number(process.env.PLAYWRIGHT_JUMPER_TX_PIN || 22) : 22;
+const jumperRxChannel = Number(process.env.PLAYWRIGHT_JUMPER_RX_CHANNEL || 13);
 if (!Number.isInteger(jumperTxPin) || jumperTxPin < 0
   || !Number.isInteger(jumperRxChannel) || jumperRxChannel < 0 || jumperRxChannel > 15) {
   throw new Error('PLAYWRIGHT_JUMPER_TX_PIN must be a pool pin >= 0 (or "none") and PLAYWRIGHT_JUMPER_RX_CHANNEL a capture channel 0-15');

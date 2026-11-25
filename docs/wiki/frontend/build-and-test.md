@@ -81,7 +81,7 @@ exclusive.
 | `PLAYWRIGHT_USE_MOCK=0` | Starts/reuses Vite and the real backend, then runs against hardware |
 | unset | Specs may probe the backend and choose their supported path |
 | `PLAYWRIGHT_HARDWARE_MATRIX=1` | Enables the strict 37-capture physical matrix |
-| `PLAYWRIGHT_JUMPER_TX_PIN` | Generator pool pin driving the matrix jumper (default `22`; `none` on a bench with no jumper skips only the jumper observation) |
+| `PLAYWRIGHT_JUMPER_TX_PIN` | Generator pool pin driving the matrix jumper (default `22`, also when empty; `none` on a bench with no jumper skips only the jumper observation). The Hardware Matrix workflow takes it from its `jumper_tx_pin` manual input, else the `PLAYWRIGHT_JUMPER_TX_PIN` repository variable (`jumper_rx_channel` / `PLAYWRIGHT_JUMPER_RX_CHANNEL` likewise) |
 | `PLAYWRIGHT_JUMPER_RX_CHANNEL` | Capture channel 0-15 that must see that jumper (default `13`) |
 
 ```powershell
