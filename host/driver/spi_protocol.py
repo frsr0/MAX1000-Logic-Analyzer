@@ -1298,7 +1298,7 @@ class SPIDevice:
         # Clock the first ACK-hunt bytes (0x11 idle, as stream_command_clock
         # sends) in the same transfer as the request: one USB round trip less.
         acc = bytearray(self.spi.stream_command_begin(
-            req + b"" * RAW_STREAM_FIRST_HUNT_BYTES, stop_evt=stop_evt))
+            req + b"\x11" * RAW_STREAM_FIRST_HUNT_BYTES, stop_evt=stop_evt))
         producer = oldest = None
         data = bytearray()
         try:

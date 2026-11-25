@@ -1905,7 +1905,8 @@ class TestOLSDeviceSPIRolling:
              'overrun_count': max(0, 4 * n - 64)}
             for n in range(1, 40)
         ]
-        with patch('driver.ols_spi_device.RING_SAMPLE_COUNT', 64),                 patch('driver.ols_spi_device.RING_SAMPLE_HALF', 32):
+        with patch('driver.ols_spi_device.RING_SAMPLE_COUNT', 64), \
+                patch('driver.ols_spi_device.RING_SAMPLE_HALF', 32):
             results = self._wrapped_ring_stream(device_spi, statuses)
         starts = [c.args[0] for c in device_spi.read_capture_range.call_args_list]
         assert len(starts) >= 18                       # past the wrap (64)
@@ -1925,7 +1926,8 @@ class TestOLSDeviceSPIRolling:
              'overrun_count': 136 + 4 * n}
             for n in range(1, 30)
         ]
-        with patch('driver.ols_spi_device.RING_SAMPLE_COUNT', 64),                 patch('driver.ols_spi_device.RING_SAMPLE_HALF', 32):
+        with patch('driver.ols_spi_device.RING_SAMPLE_COUNT', 64), \
+                patch('driver.ols_spi_device.RING_SAMPLE_HALF', 32):
             results = self._wrapped_ring_stream(device_spi, statuses)
         starts = [c.args[0] for c in device_spi.read_capture_range.call_args_list]
         assert starts[0] == 0

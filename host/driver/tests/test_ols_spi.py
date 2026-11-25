@@ -861,7 +861,7 @@ class TestSPIPacketProtocol:
         # bytes; this ACK and its data all fit there, so nothing more is
         # clocked.
         from driver.spi_protocol import RAW_STREAM_FIRST_HUNT_BYTES
-        assert fake.request.endswith(b"" * RAW_STREAM_FIRST_HUNT_BYTES)
+        assert fake.request.endswith(b"\x11" * RAW_STREAM_FIRST_HUNT_BYTES)
         assert fake.clock_calls == []
 
     class FakeChunkSPI:

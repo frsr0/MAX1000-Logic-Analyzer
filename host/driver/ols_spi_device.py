@@ -1043,7 +1043,8 @@ class OLSDeviceSPI:
         generation is reported, else 1023), and OLS_RLE_STREAM_MAX_SAMPLES
         pins it.
         """
-        self.image_generation, self.image_features =             _proto.image_features_from_metadata(meta)
+        self.image_generation, self.image_features = \
+            _proto.image_features_from_metadata(meta)
         lead, guard = _proto.image_compensations(meta)
         rle_max = _proto.rle_stream_max_samples(meta)
         lead_env = os.environ.get("OLS_SDRAM_READ_LEAD_WORDS")
