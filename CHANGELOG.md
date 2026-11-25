@@ -34,8 +34,15 @@
   keeping the faster; Test 40 forces its small chunk through
   rle_stream_chunk_bytes. The opt-in `uart` mode lists real serial ports
   (it used glob('COM*'), which finds none on Windows) and finds the FT2232H VCP
-  (COM4); it cannot pass on this image, which has no UART (that channel is
-  driven as SPI).
+  (COM4). When no port answers, it asks the same channel for metadata over
+  SPI and, if the image answers, skips: this image has no UART (that channel
+  is driven as SPI).
+- Tests: the 37-capture Playwright hardware matrix accepts
+  PLAYWRIGHT_JUMPER_TX_PIN=none on a bench with no jumper; only the
+  single-shot jumper observation is skipped (it was failing all 14 single-shot
+  cases there and hiding the mixed-mode analog checks).
+- Host: repaired source mangled by shell heredocs (lost backslash line
+  continuations, raw 0x11 bytes in string literals); no behaviour change.
 - Tests: the GHDL runner (hdl/tb/run_all_tbs.sh) analyses a snapshot of the
   sources, so editing RTL mid-run no longer breaks it; 75/75 testbenches pass.
 - Validated on the board (flash_and_verify.ps1, all steps passed): cut-short
@@ -44,7 +51,10 @@
   soak 4/4 (60 s live rle at 3.34 MS/s, lossless); jumper skipped (no jumper
   fitted). Live rle sustained 3.335-3.368 MS/s. Live browser hardware e2e
   (Playwright against the board): 39 passed, 1 skipped, including all 5
-  hardware feature tests.
+  hardware feature tests; the opt-in 37-capture matrix passes 37/37 with
+  PLAYWRIGHT_JUMPER_TX_PIN=none. The opt-in live checks also pass: backend
+  ring backlog watch (MAX1000_LIVE_BACKLOG_TEST=1) and the frontend live
+  LIS3DH binary decoder (LIVE_HW_TEST=1, 11/11).
 - Measured: a frozen ring reports producer - oldest = N, occasionally N+1
   (more often while capture runs); not a data bug, readers start at
   max(oldest, producer - n).
