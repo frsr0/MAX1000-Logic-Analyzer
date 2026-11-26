@@ -174,7 +174,11 @@ begin
             -- Issue a single-sample command for the current channel if it was
             -- requested; otherwise skip to the next, ending the sweep after 3.
             if ch_req(ch_index) = '1' then
-              cmd_channel <= std_logic_vector(to_unsigned(sel_arr(ch_index), 5));
+              -- Bit 4 is held at 0: the board's inputs are channels 0-8, and
+              -- channels 17 (temperature sensor) and 31 (recalibrate) are
+              -- never requested. A constant bit 4 lets synthesis remove the
+              -- Altera FSM's temperature-averaging and recalibration logic.
+              cmd_channel <= '0' & std_logic_vector(to_unsigned(sel_arr(ch_index) mod 16, 4));
               cmd_valid <= '1';
               cmd_sop <= '1';
               cmd_eop <= '1';
