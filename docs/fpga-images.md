@@ -182,7 +182,65 @@ times in a row (rle readback 5.06-5.33 MS/s against raw 1.18 MS/s; no live case
 stalled in 396), the hardware validation suite 431/431 (8 jumper checks
 skipped), and the 75-testbench GHDL regression.
 
-## 2026-11-25 build (seed 7, current)
+## 2026-11-26 build (seed 55, current)
+
+Area-recovery RTL (c85153a, e60b1de, ea5eb4d, 6eb736c) with no host-visible
+change. `ADC_Controller` holds `cmd_channel` bit 4 at 0 (only channels 0-8 are
+used; temperature sensor 17 and recalibrate 31 are unreachable), so synthesis
+drops the Altera ADC FSM's averaging and recalibration logic. `Bit_Engine` sets
+`no_rw_check` on the generator TX RAM (no read-during-write bypass).
+`spi_packet_rx` uses one CRC update cone (received CRC low byte folded into the
+running CRC; no `crc_rx` register). `rle_compressor` loses `pend_val` (always
+equal to `prev`). `Generic_Pattern_Trigger` takes the previous clock/start bits
+as one-cycle delays of the selected bits (one 16:1 mux per lane instead of two)
+and counts its bit timer down to 1 with reload (no Baud_Div-1 / Baud_Div/2-1
+adders or 16-bit compares), timing unchanged; the new testbench
+`hdl/tb/tb_pattern_trigger_equiv.vhd` runs the previous implementation beside
+the new one over 400 random configurations: 6,512 triggers, 0 mismatches.
+`Fast_Logic_Analyzer_SDRAM` loses the dead `FAST_SPEED` pre-trigger BRAM branch;
+power-of-two rings wrap the stream address by masking; row-aligned rings drop
+the pump's `Max_Samples - waddr` subtractor; only the live producer count and a
+filled flag are kept, and Oldest/Newest/Overrun are derived from the held
+snapshot (oldest = producer - ring once filled, newest = producer - 1).
+`tb_pump_integrity` gained a 1,024-word ring case and a newest check.
+`OLS_Interface` compares the `ACK_CAPTURE_DONE` sequence straight from the
+received header (no 32-bit `disp_ack_seq` copy) and reads the raw-stream base as
+`block_rd_issue_addr / 2` (no separate 22-bit copy); `tb_ols_capture_contract`
+now checks stale and current-sequence ACKs. The `quartus_map` estimate fell from
+9,836 to 9,371 LEs (465 fewer); the GHDL suite is 77/77. A sweep of seeds 1-55
+on this RTL (6eb736c) closed timing at 21 seeds; 34 have negative slack and none
+fail to fit (the seed-7 RTL: 3 closed, 22 did not fit). Best: seed 55 +0.335 ns
+worst setup, then seed 48 +0.300 and seed 43 +0.274.
+
+Built 2026-11-26 with Quartus Prime Lite 25.1, full mixed-signal profile
+(`FAST_SPEED=true`, `FAST_RAW_BUILD=false`). Slow 1200 mV 85 °C setup slack
+`sys_clk` +0.549 ns, `fast_clk` +0.335 ns, `sdram_core_clk` +0.428 ns,
+`SDRAM_CHIP_CLK_OUT` +1.098 ns, `SPI_SCK_EXT` +11.600 ns. Slow-corner hold
+`sys_clk` +0.282 ns, `fast_clk` +0.302 ns, `sdram_core_clk` +0.329 ns,
+`SPI_SCK_EXT` +0.394 ns, `SDRAM_CHIP_CLK_OUT` +1.808 ns; fast 0 °C hold
+`fast_clk` +0.095 ns, `sys_clk` +0.101 ns, `sdram_core_clk` +0.110 ns,
+`SPI_SCK_EXT` +0.166 ns, `SDRAM_CHIP_CLK_OUT` +1.918 ns. All 66 checks are
+positive. 7,933 of 8,064 logic elements (98%), 4,887 registers, 504 of 504 LABs
+(average 15.74 LEs per LAB, was 15.88), 111,236 of 387,072 memory bits (29%),
+78 of 130 pins. POF SHA-256
+`AFF621F5EECEE5CC13583BDD57D15EEB460A7B5A1EEC07211211F3A4307ECBAF2`
+(Programmer checksum `0x01DC7F73`, assembler checksum `0x0053E503`). A clean
+local build (`compile.ps1 -Seed 55`) reproduces the sweep POF byte for byte;
+`compile.ps1` and the QSF default to seed 55. Metastability (Quartus
+report_metastability, worst-case silicon, slow 85 °C): design worst-case MTBF
+about 4,000 s (seed 7 was 1,210 s); typical silicon about 10^9 years.
+
+On the attached board (2026-11-26), with the D1-D2 digital jumper and the
+MCP4725 DAC fitted, through hdl/proj/flash_and_verify.ps1
+`-ExpectedChecksum 0x01DC7F73` with `HW_VALIDATION_JUMPER_PRESENT=1`: all steps
+passed (checksum, codec suite 46/46 three times in a row, full suite 449/449
+with 0 skipped; jumper 2 -> 1). Other modes: new 126/126, analog 3/3, accel 6/6,
+soak 4/4. The MCP4725 through the backend API: codes 0, 2048, 4095 and 400,
+3600, 2048 were all acknowledged, with AIN4 within 9 mV of expected (2048 ->
+1.6512 V, 3600 -> 2.9011 V); the 1 Hz 16-step sine passed, actual 1.0003 Hz,
+0.2007-3.1078 V, max error 7.6 mV.
+
+## 2026-11-25 build (seed 7, superseded 2026-11-26)
 
 New RTL (ee664b8) with four bug fixes: the FLA's `Index_Hold` input is now
 wired in the core (ring-index snapshots no longer tear across clock domains);

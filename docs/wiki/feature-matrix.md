@@ -88,12 +88,12 @@ has an explicit scope boundary.
 | Item | Current validated value |
 |---|---|
 | FPGA | Intel MAX 10 `10M08SAU169C8G` |
-| Full build | `FAST_SPEED=true`, `FAST_RAW_BUILD=false`, Quartus 25.1, seed 7 (2026-11-25) |
-| Timing | Slow-85C setup: `fast_clk` **+0.204 ns**, `sdram_core_clk` **+0.114 ns**, `sys_clk` **+0.526 ns**; all timing checks clean (66/66) |
-| Logic use | 8,013/8,064 LEs (99%), 504/504 LABs |
+| Full build | `FAST_SPEED=true`, `FAST_RAW_BUILD=false`, Quartus 25.1, seed 55 (2026-11-26) |
+| Timing | Slow-85C setup: `fast_clk` **+0.335 ns**, `sdram_core_clk` **+0.428 ns**, `sys_clk` **+0.549 ns**; all timing checks clean (66/66) |
+| Logic use | 7,933/8,064 LEs (98%), 504/504 LABs |
 | Generator divider | 24-bit `REG_GEN_BAUD`; feature-advertised through metadata |
-| Current POF | SHA-256 `8D8A23ADD2A373A87FCBAAEC93479EB34B331C089C59985E3E4C69D21E89FF05`, checksum `0x01DDE292` |
-| Current regression | 449/449 connected-board suite (0 skipped, jumper fitted, `HW_VALIDATION_JUMPER_PRESENT=1`); codec 46/46; 76/76 GHDL |
+| Current POF | SHA-256 `AFF621F5EECEE5CC13583BDD57D15EEB460A7B5A1EEC07211211F3A4307ECBAF2`, checksum `0x01DC7F73` |
+| Current regression | 449/449 connected-board suite (0 skipped, jumper fitted, `HW_VALIDATION_JUMPER_PRESENT=1`); codec 46/46; 77/77 GHDL |
 | Historical full-device reference SOF | `0x0050492F` (seed 10), programmed into configuration flash 2026-09-09 |
 | Historical full-device reference regression | 436/436 cold-power-cycle full suite; 57/57 GHDL (2026-09-09); browser hardware suites 5/5 and 34/34. Later MCP4725 pin-map work has [focused evidence](../evidence/mcp4725-fast-2026-09-28/README.md), not this full-suite signoff. |
 

@@ -45,15 +45,15 @@ MCP4725 work has separate, focused physical evidence from 2026-09-28; the
 earlier full-device counts do not establish a full regression on that later
 pin-map change.
 
-Latest full-device validation baseline (fitter seed 7 image, built 2026-11-25, unless marked):
+Latest full-device validation baseline (fitter seed 55 image, built 2026-11-26, unless marked):
 
 - `backend/app/tests`: `542/542` passed at 100% statement/branch coverage
 - Host unit tests: `1,551` passed with the 100% branch-coverage gate
 - `frontend`: `292/292` passed at 100% statement/branch/function/line coverage; production build passed
-- Connected-fixture hardware regression (`python -m app.hw_validation`, run from `host/`): **449/449 passed, 0 failed, 0 skipped** (2026-11-25/26, D1-D2 jumper fitted, run with `HW_VALIDATION_JUMPER_PRESENT=1`; without the variable a fitted jumper makes Test 15b fail, and on a bench without the jumper the jumper-dependent checks skip, where `--allow-skips` makes the run exit 0)
+- Connected-fixture hardware regression (`python -m app.hw_validation`, run from `host/`): **449/449 passed, 0 failed, 0 skipped** (2026-11-26, D1-D2 jumper fitted, run with `HW_VALIDATION_JUMPER_PRESENT=1`; without the variable a fitted jumper makes Test 15b fail, and on a bench without the jumper the jumper-dependent checks skip, where `--allow-skips` makes the run exit 0)
 - Codec suite (`python -m app.hw_validation codec`): **46/46**, three consecutive runs
 - Release gate: `hdl\proj\flash_and_verify.ps1` flashes the POF, checks the programmer checksum, then runs the cut-short probe, the codec suite three times and the full suite
-- Native GHDL regression: **76/76 passed**, with zero XFAIL/XPASS/exclusions
+- Native GHDL regression: **77/77 passed**, with zero XFAIL/XPASS/exclusions
 - Real-browser hardware validation (last run on the seed-10 image, 2026-09-09): **5/5 feature tests** (including all 37 advertised mode/rate combinations) and **34/34 hardware-aligned UI tests**
 
 ## What The Current Bitstream Actually Does
@@ -312,12 +312,12 @@ python -m app.hw_validation
 
 ## Rebuilding The FPGA Image
 
-The current image is seed `7`, built on 2026-11-25 from a clean Quartus database. Its RTL adds four bug fixes (ee664b8) to the 2026-11-23/24 design: the FLA's `Index_Hold` is now wired (status reads no longer tear the ring indices across clock domains), `live_fifo_overflow` is read through its synchroniser, the `mso_capture` reset follows the FLA's fast_clk Run (a hardware trigger no longer stalls the analog packer or leaves stale first frames), and `REG_FLAGS` reads back bit 20 (packed mode). It keeps the earlier changes: the accelerometer bus is driven only for accelerometer bursts, a raw or rle stream that the host cuts short leaves nothing behind for the next read, SPI MOSI is sampled one `fast_clk` stage earlier, and the live FIFO's write-side pointer synchroniser has a third register. Slow 85 °C post-fit setup slack is `sys_clk` +0.526 ns, `fast_clk` +0.204 ns and `sdram_core_clk` +0.114 ns, with all 66 timing checks passing. It uses 8,013 of 8,064 logic elements and 504 of 504 LABs. Its POF SHA-256 is `8D8A23ADD2A373A87FCBAAEC93479EB34B331C089C59985E3E4C69D21E89FF05` (Programmer checksum `0x01DDE292`). On this RTL a sweep of seeds 1-55 closed timing only at seeds 7, 11 and 1; 22 seeds do not fit. The seed-52 image (2026-11-24, old RTL) is superseded.
+The current image is seed `55`, built on 2026-11-26 from a clean Quartus database. Its RTL is the area-reduced version of the 2026-11-25 design (c85153a, e60b1de, ea5eb4d, 6eb736c; no host-visible change): synthesis estimate 9,836 -> 9,371 LEs. Slow 85 °C post-fit setup slack is `sys_clk` +0.549 ns, `fast_clk` +0.335 ns and `sdram_core_clk` +0.428 ns, with all 66 timing checks passing. It uses 7,933 of 8,064 logic elements and 504 of 504 LABs. Its POF SHA-256 is `AFF621F5EECEE5CC13583BDD57D15EEB460A7B5A1EEC07211211F3A4307ECBAF2` (Programmer checksum `0x01DC7F73`). On this RTL a sweep of seeds 1-55 closed timing at 21 seeds (best seed 55, then 48 and 43) and no seed fails to fit. The seed-7 image (2026-11-25) is superseded; its RTL added four bug fixes (ee664b8) to the 2026-11-23/24 design: the FLA's `Index_Hold` is now wired (status reads no longer tear the ring indices across clock domains), `live_fifo_overflow` is read through its synchroniser, the `mso_capture` reset follows the FLA's fast_clk Run (a hardware trigger no longer stalls the analog packer or leaves stale first frames), and `REG_FLAGS` reads back bit 20 (packed mode). It keeps the earlier changes: the accelerometer bus is driven only for accelerometer bursts, a raw or rle stream that the host cuts short leaves nothing behind for the next read, SPI MOSI is sampled one `fast_clk` stage earlier, and the live FIFO's write-side pointer synchroniser has a third register. Seed 7 had setup slack `sys_clk` +0.526 ns, `fast_clk` +0.204 ns and `sdram_core_clk` +0.114 ns, 8,013 of 8,064 logic elements, POF SHA-256 `8D8A23ADD2A373A87FCBAAEC93479EB34B331C089C59985E3E4C69D21E89FF05` (Programmer checksum `0x01DDE292`); on its RTL a sweep of seeds 1-55 closed timing only at seeds 7, 11 and 1 and 22 seeds did not fit. The seed-52 image (2026-11-24, old RTL) is also superseded.
 
 ```powershell
 cd hdl\proj
-.\compile.ps1          # default seed 7
-.\flash_and_verify.ps1 -ExpectedChecksum 0x01DDE292
+.\compile.ps1          # default seed 55
+.\flash_and_verify.ps1 -ExpectedChecksum 0x01DC7F73
 ```
 
 With the digital D1-D2 jumper fitted, set `HW_VALIDATION_JUMPER_PRESENT=1` before an unattended run; otherwise the suite does not look for the jumper and Test 15b (crosstalk) fails.

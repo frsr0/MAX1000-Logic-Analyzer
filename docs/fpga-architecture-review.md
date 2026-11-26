@@ -7,6 +7,15 @@ was built or flashed for it. The seed-7 image (2026-11-25, checksum
 `0x01DDE292`) replaced that image with the bug fixes in section 3; the area
 numbers below still describe the design within about 10 LEs.
 
+Status update (2026-11-26): the Tier 1 area recovery was done (-465 LEs at
+synthesis, 9,836 -> 9,371): the ADC command channel, generator TX RAM bypass,
+CRC cone, RLE `pend_val`, pattern-trigger muxes and timer, SDRAM ring
+addressing and snapshot, and two `OLS_Interface` register copies. The 16-bit
+`block_buf`, pump single-shot budget removal, readout width trims, rate-reload
+merge and power-up counter merge were not done. The result is the seed-55 image
+(checksum `0x01DC7F73`, 7,933 LEs, 21 of 55 seeds close timing). The rest of
+this document is the point-in-time review.
+
 How to read the numbers: **measured** figures come from the fit or map report.
 Savings figures are **estimates** from reading the RTL, good to about ±30%.
 Fitter entity totals are not additive (packing crosses hierarchy boundaries,

@@ -108,22 +108,24 @@ The HDL simulation suite covers:
 
 Use GHDL from `hdl/` or run the focused regression scripts in `hdl/tb/`.
 
-The current GHDL 6.0 gate runs all **76/76** `tb_*.vhd` benches as required
+The current GHDL 6.0 gate runs all **77/77** `tb_*.vhd` benches as required
 tests. There are no excluded benches, XFAILs, or XPASSes, and every passing
 bench must terminate explicitly rather than timing out at `--stop-time`.
 
 ## Notes
 
 - The generated wrapper in `proj/` is overwritten by `compile.ps1`.
-- The current image (2026-11-25) uses Quartus fitter seed 7 and the RTL with the
-  ee664b8 fixes (`Index_Hold` wired, `live_fifo_overflow` synchronised,
-  `mso_capture` reset from the FLA's fast_clk Run, `REG_FLAGS` bit 20).
-  Utilisation is 8,013/8,064 logic elements (99%) and 504/504 LABs. All 66
-  setup/hold/recovery/removal/pulse checks pass; slow 1200 mV 85 C worst setup
-  slack is **+0.114 ns** on `sdram_core_clk`, **+0.204 ns** on `fast_clk`, and
-  **+0.526 ns** on `sys_clk`. The POF checksum is `0x01DDE292` and its SHA-256 is
-  `8D8A23ADD2A373A87FCBAAEC93479EB34B331C089C59985E3E4C69D21E89FF05`. `compile.ps1` and the QSF default to seed 7 and `compile.ps1` always builds from a clean
-  Quartus database. The seed-52 image (2026-11-24, old RTL) is superseded.
+- The current image (2026-11-26) uses Quartus fitter seed 55 and the area-reduced
+  RTL (c85153a, e60b1de, ea5eb4d, 6eb736c; no host-visible change, synthesis
+  estimate 9,836 -> 9,371 LEs) on top of the ee664b8 fixes (`Index_Hold` wired,
+  `live_fifo_overflow` synchronised, `mso_capture` reset from the FLA's fast_clk
+  Run, `REG_FLAGS` bit 20). Utilisation is 7,933/8,064 logic elements (98%) and
+  504/504 LABs. All 66 setup/hold/recovery/removal/pulse checks pass; slow
+  1200 mV 85 C worst setup slack is **+0.335 ns** on `fast_clk`, **+0.428 ns** on
+  `sdram_core_clk`, and **+0.549 ns** on `sys_clk`. The POF checksum is `0x01DC7F73` and its SHA-256 is
+  `AFF621F5EECEE5CC13583BDD57D15EEB460A7B5A1EEC07211211F3A4307ECBAF2`. `compile.ps1` and the QSF default to seed 55 and `compile.ps1` always builds from a clean
+  Quartus database. The seed-7 image (2026-11-25) and the seed-52 image
+  (2026-11-24, old RTL) are superseded.
 - Historical: the 2026-09-09 reference image used seed 10 (SOF checksum
   `0x0050492F`, 7,713 LEs). It is kept for the record only.
 - No feature removals are implied by the timing work; the current build keeps

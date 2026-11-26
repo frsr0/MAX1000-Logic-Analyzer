@@ -316,7 +316,7 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
   ~12–18 MHz (completion waited on an exact write-count the producer never quite
   reached). Open-page policy + producer-done completion fix both: single-shot
   deep capture now completes and reads back clean at every rate up to the full
-  200 MHz sample clock (covered by the hardware regression, 449/449 on the current 2026-11-25 seed-7 image; 0 isolated dropped samples,
+  200 MHz sample clock (covered by the hardware regression, 449/449 on the current 2026-11-26 seed-55 image; 0 isolated dropped samples,
   18–200 MHz, full 4,194,304-word depth).
 - `CMD_GEN_CAPTURE` UART, RS-485, and SPI loopback routes are covered by the
   smoke/API tests; I²C is additionally validated against the on-board LIS3DH
@@ -367,10 +367,10 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
 - Mixed/analog/digital recovery is validated by back-to-back hardware tests;
   each capture setup writes the complete mode state.
 - Continuous `Rate_Div=1` startup is covered by HDL and hardware validation.
-- FPGA utilization on the current image (fitter seed 7, 2026-11-25) is
-  8,013/8,064 LEs (99%), 504/504 LABs, 5,188 registers, and 78 of 130 pins. Timing
+- FPGA utilization on the current image (fitter seed 55, 2026-11-26) is
+  7,933/8,064 LEs (98%), 504/504 LABs, 4,887 registers, and 78 of 130 pins. Timing
   closes on all 66 setup/hold/recovery/removal/pulse checks (worst setup slack
-  +0.114 ns on sdram_core_clk, slow 1200 mV 85 C). Planned: trim duplicate
+  +0.335 ns on fast_clk, slow 1200 mV 85 C). Planned: trim duplicate
   debug/test mux logic guided by synthesis reports; do not block feature fixes
   on logic cleanup unless compile fails.
 

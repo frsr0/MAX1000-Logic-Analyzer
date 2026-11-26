@@ -4,9 +4,38 @@ Hardware validation runs against the FPGA image flashed on the MAX1000. These
 tests exercise register writes, capture timing, SDRAM readback, SPI transport,
 and lossless decompression on the real board.
 
-## Current exact-image result — 2026-11-25 (fitter seed 7)
+## Current exact-image result — 2026-11-26 (fitter seed 55)
 
-The board runs the current checked-in RTL (with the ee664b8 fixes) built on
+The board runs the current checked-in RTL (the area-recovery commits c85153a,
+e60b1de, ea5eb4d and 6eb736c; no host-visible change) built on 2026-11-26 with
+Quartus Prime Lite 25.1, full mixed-signal profile (`FAST_SPEED=true`,
+`FAST_RAW_BUILD=false`), fitter seed `55`.
+POF SHA-256 `AFF621F5EECEE5CC13583BDD57D15EEB460A7B5A1EEC07211211F3A4307ECBAF2`;
+Programmer checksum `0x01DC7F73`, assembler checksum `0x0053E503`. Utilisation is
+**7,933/8,064** logic elements (98%), 4,887 registers, 504/504 LABs. All 66
+setup, hold, recovery, removal, and minimum pulse-width checks pass on the slow
+1200 mV 85 C model; worst setup slack is `fast_clk` **+0.335 ns**,
+`sdram_core_clk` **+0.428 ns**, and `sys_clk` **+0.549 ns**; slow-corner hold
+slack is at least +0.282 ns. Design worst-case MTBF is about 4,000 s. A clean local
+build (`compile.ps1 -Seed 55`) reproduces the sweep POF byte for byte.
+
+Bench: the D1-D2 digital jumper and the MCP4725 DAC were fitted. Set
+`HW_VALIDATION_JUMPER_PRESENT=1` when the jumper is fitted (see the 2026-11-25
+result below for what happens without it).
+
+| Suite | Result | Scope |
+|---|---:|---|
+| `hdl/proj/flash_and_verify.ps1 -ExpectedChecksum 0x01DC7F73` | **all steps passed** | Flash, checksum check, cut-short probe, codec suite three times, full suite; jumper 2 -> 1 |
+| `python -m app.hw_validation` (run from `host/`) | **449/449 passed, 0 skipped** | Full connected-board suite with `HW_VALIDATION_JUMPER_PRESENT=1` |
+| `python -m app.hw_validation codec` | **46/46**, three consecutive runs | Codec suite |
+| `python -m app.hw_validation new` / `analog` / `accel` / `soak` | **126/126** / **3/3** / **6/6** / **4/4** | |
+| MCP4725 via backend API | codes 0, 2048, 4095 and 400, 3600, 2048 all acknowledged | AIN4 within 9 mV of expected (2048 -> 1.6512 V, 3600 -> 2.9011 V) |
+| MCP4725 waveform | **passed** | 1 Hz 16-step sine: actual 1.0003 Hz, 0.2007-3.1078 V, max error 7.6 mV |
+| `bash hdl/tb/run_all_tbs.sh` | **77/77** | Every HDL bench, including the new `tb_pattern_trigger_equiv` |
+
+## Earlier exact-image result — 2026-11-25 (fitter seed 7, superseded 2026-11-26)
+
+The board ran the checked-in RTL (with the ee664b8 fixes) built on
 2026-11-25 with Quartus Prime Lite 25.1, full mixed-signal profile
 (`FAST_SPEED=true`, `FAST_RAW_BUILD=false`), fitter seed `7`.
 POF SHA-256 `8D8A23ADD2A373A87FCBAAEC93479EB34B331C089C59985E3E4C69D21E89FF05`;
@@ -34,7 +63,7 @@ so a fitted adjacent D1-D2 jumper makes Test 15b (crosstalk) report CH2->CH1 at
 | MCP4725 waveform (`/api/mil/mcp4725/waveform`) | **passed** | 1 Hz 16-step sine: actual 0.9997 Hz, 0.2007-3.1046 V, max error 6.8 mV |
 | `bash hdl/tb/run_all_tbs.sh` | **76/76** | Every HDL bench, including the new `tb_top_wiring` |
 
-## Earlier exact-image result — 2026-11-24 (fitter seed 52, superseded 2026-11-25)
+## Earlier exact-image result — 2026-11-24 (fitter seed 52, superseded)
 
 The board ran the 2026-11-24 RTL (before the ee664b8 fixes) built with Quartus Prime Lite 25.1,
 fitter seed `52` from a clean database (same RTL as the 2026-11-23 seed-1 image).
@@ -175,7 +204,7 @@ installed, which the 2026-10-13 bench does not.
 | Cold-power-cycle `python host/app/hw_validation.py` | **436/436**, 0 failed, 0 skipped | Unplug/replug boot followed by the full suite, including active five-rate bit-exact codecs, 75-case crosstalk sweep, LIS3DH, physical-jumper generic trigger and exact protocols, analogue/MSO, lifecycle, concurrent readout, live codec ceilings, and both strict 60-second stress runs |
 | Two-run repeat validation | **842/842**, 0 failed, 0 skipped | Two consecutive full runs, 57 artifacts each, from 17:45:56–18:04:26 on 2026-09-09 |
 | Browser hardware suites | **5/5** feature tests and **34/34** hardware-aligned UI tests | Includes all 37 advertised acquisition mode/rate combinations against the attached board |
-| `bash hdl/tb/run_all_tbs.sh` | **57/57** (2026-09-09; the current gate is 76/76) | Every HDL bench, zero XFAIL/XPASS/exclusions |
+| `bash hdl/tb/run_all_tbs.sh` | **57/57** (2026-09-09; the current gate is 77/77) | Every HDL bench, zero XFAIL/XPASS/exclusions |
 
 The browser suites and all 37 hardware-matrix acquisitions were rerun on
 2026-09-16 after strengthening the screenshot contract. Each live gallery
@@ -261,7 +290,7 @@ focused live-transport checks reported:
 The hardware-gated tests are opt-in (`MAX1000_LIVE_BACKLOG_TEST=1` for the
 backend and `LIVE_HW_TEST=1` for the frontend), so an ordinary software run
 reports them as skipped rather than silently claiming board coverage. These
-focused checks complement the full connected-board regression (449/449 with 0 skips on the 2026-11-25 seed-7 image); they do not
+focused checks complement the full connected-board regression (449/449 with 0 skips on the 2026-11-26 seed-55 image); they do not
 replace a full-duration FIFO/USB soak or sensor calibration test.
 
 The temporary live server was stopped and disconnected after validation. A

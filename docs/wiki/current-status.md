@@ -2,15 +2,40 @@
 
 The full-device reference signoff below describes the 2026-09-09 seed-10 image
 (kept as a historical benchmark). The board runs the current checked-in RTL,
-built 2026-11-25 with Quartus fitter seed **7** from a clean database. The POF
-SHA-256 is `8D8A23ADD2A373A87FCBAAEC93479EB34B331C089C59985E3E4C69D21E89FF05`
-and the Programmer checksum is `0x01DDE292`. The fit uses **8,013/8,064** logic
-elements (99%), 5,188 registers and 504/504 LABs. All 66 setup/hold/recovery/removal/pulse checks
+built 2026-11-26 with Quartus fitter seed **55** from a clean database. The POF
+SHA-256 is `AFF621F5EECEE5CC13583BDD57D15EEB460A7B5A1EEC07211211F3A4307ECBAF2`
+and the Programmer checksum is `0x01DC7F73`. The fit uses **7,933/8,064** logic
+elements (98%), 4,887 registers and 504/504 LABs. All 66 setup/hold/recovery/removal/pulse checks
 pass on the slow 1200 mV 85 C model; worst setup slack is `sys_clk`
-**+0.526 ns**, `fast_clk` **+0.204 ns** and `sdram_core_clk` **+0.114 ns**; worst
-slow-corner hold slack is `fast_clk` +0.315 ns.
+**+0.549 ns**, `fast_clk` **+0.335 ns** and `sdram_core_clk` **+0.428 ns**; worst
+slow-corner hold slack is `sys_clk` +0.282 ns.
 
-The RTL adds four bug fixes (ee664b8) to the 2026-11-23/24 design. (1) The core
+The RTL is the 2026-11-25 design after an area recovery (c85153a, e60b1de,
+ea5eb4d, 6eb736c; no host-visible change): the synthesis estimate fell from
+9,836 to 9,371 LEs (465 fewer), and the new `tb_pattern_trigger_equiv` testbench
+checks the rewritten pattern trigger against the previous one (400 random
+configurations, 6,512 triggers, 0 mismatches). The design's worst-case MTBF
+(Quartus `report_metastability`, slow 85 C) is about 4,000 s (seed 7 was 1,210 s);
+typical silicon is about 10^9 years. A sweep of seeds 1-55 on this RTL closed
+timing at 21 seeds (best seed 55 +0.335 ns, then 48 +0.300 and 43 +0.274); 34 have
+negative slack and none fail to fit (the seed-7 RTL: 3 closed, 22 did not fit).
+
+Current bench results on this image (2026-11-26, with the D1-D2 digital jumper
+and the MCP4725 DAC fitted): the connected-board suite
+(`python -m app.hw_validation`, run from `host/` with
+`HW_VALIDATION_JUMPER_PRESENT=1`) passes **449/449** with 0 skipped. Without that
+variable an unattended run does not look for the jumper, and a fitted jumper
+makes Test 15b (crosstalk) report CH2->CH1 at 100% and fail. The codec suite
+(`python -m app.hw_validation codec`) passes **46/46** on three consecutive runs,
+and the GHDL gate passes **77/77** benches with zero exclusions or expected
+failures. The MCP4725 acknowledged every tested code with AIN4 within 9 mV of
+expected, and a 1 Hz 16-step sine passed (max error 7.6 mV).
+
+The seed-7 image (2026-11-25; POF SHA-256 `8D8A23AD...89FF05`, Programmer
+checksum `0x01DDE292`, 8,013/8,064 LEs, `sys_clk` +0.526 ns, `fast_clk` +0.204 ns,
+`sdram_core_clk` +0.114 ns, MTBF 1,210 s, 449/449 with 0 skipped) is superseded
+and kept as a historical record. Its RTL added four bug fixes (ee664b8) to the
+2026-11-23/24 design, and the seed-55 RTL keeps them. (1) The core
 now connects the FLA's `Index_Hold` input, so the ring-index snapshot hold
 (1dfb694) applies and status reads no longer tear the 32-bit
 producer/oldest/newest indices across clock domains. (2) `live_fifo_overflow`
@@ -24,23 +49,9 @@ the trigger carried data from arm time. (4) `READ_REG REG_FLAGS` returns bit 20
 the real top level and fails on the old RTL. The earlier changes remain: SPI MOSI
 is sampled one `fast_clk` stage earlier (about 7 ns of late margin, up from
 1.5-2.5 ns) and the live FIFO's write-side pointer synchroniser has a third
-register. The design's worst-case MTBF (Quartus `report_metastability`, slow
-85 C) is 1,210 s (seed 52 was 608 s); typical silicon is about 10^9 years. A sweep
-of seeds 1-55 on the new RTL closed timing only at seeds 7, 11 and 1 (+0.114,
-+0.089, +0.075 ns worst setup); 22 seeds need 505 of the 504 LABs and do not fit.
-The old RTL fitted on all 55 and closed on 2 (1 and 52).
-
-Current bench results on this image (2026-11-25/26, with the D1-D2 digital jumper
-and the MCP4725 DAC fitted): the connected-board suite
-(`python -m app.hw_validation`, run from `host/` with
-`HW_VALIDATION_JUMPER_PRESENT=1`) passes **449/449** with 0 skipped. Without that
-variable an unattended run does not look for the jumper, and a fitted jumper
-makes Test 15b (crosstalk) report CH2->CH1 at 100% and fail (430/431 observed
-2026-11-25). The codec suite (`python -m app.hw_validation codec`) passes
-**46/46** on three consecutive runs, and the GHDL gate passes **76/76** benches
-with zero exclusions or expected failures. The MCP4725 (SDA D3, SCL D4, VOUT
-AIN4, address 0x60) acknowledged every tested code with AIN4 within 6 mV of
-expected, and a 1 Hz 16-step sine passed (max error 6.8 mV).
+register. A sweep of seeds 1-55 on the seed-7 RTL closed timing only at seeds 7,
+11 and 1 (+0.114, +0.089, +0.075 ns worst setup); 22 seeds needed 505 of the 504
+LABs and did not fit. The old RTL fitted on all 55 and closed on 2 (1 and 52).
 
 The seed-52 image (2026-11-24, old RTL; POF SHA-256 `87771D0A...02967C`,
 Programmer checksum `0x01DE87CA`, `sys_clk` +0.232 ns, `fast_clk` +0.094 ns,

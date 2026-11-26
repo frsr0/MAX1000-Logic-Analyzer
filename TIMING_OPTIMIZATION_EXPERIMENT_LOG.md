@@ -659,7 +659,7 @@ channel is driven as SPI); its port enumeration used glob('COM*'), which never
 finds ports on Windows, and now finds the FT2232H VCP (COM4), which gets no
 reply.
 
-## Superseded (2026-11-25): seed 7 on RTL with four bug fixes
+## Superseded (2026-11-25; itself superseded 2026-11-26 by seed 55): seed 7 on RTL with four bug fixes
 
 The seed-52 image above is superseded by seed 7 built from new RTL (ee664b8).
 Four bugs fixed: (1) the core never connected the FLA's Index_Hold input, so the
@@ -729,3 +729,30 @@ chunk through rle_stream_chunk_bytes.
 Ring cursor check: a frozen ring reports producer - oldest = N, occasionally
 N+1 (more often while capture runs). It is not a data bug: readers start at
 max(oldest, producer - n).
+
+## Shipped (2026-11-26): area recovery, seed 55
+
+Aim: more LAB headroom, so that a seed sweep closes more often (the seed-7 RTL
+closed 3 of 55 and 22 did not fit). Tier 1 of docs/fpga-architecture-review.md,
+four commits (c85153a, e60b1de, ea5eb4d, 6eb736c), no host-visible change:
+ADC_Controller cmd_channel bit 4 held at 0 (drops the ADC averaging and
+recalibration logic), Bit_Engine no_rw_check on the generator TX RAM,
+spi_packet_rx single CRC cone, rle_compressor pend_val removed,
+Generic_Pattern_Trigger one mux per lane and a count-down bit timer,
+Fast_Logic_Analyzer_SDRAM dead FAST_SPEED branch removed with simpler ring
+addressing and snapshot-derived Oldest/Newest/Overrun, and two OLS_Interface
+register copies removed. The pattern-trigger change is checked by the new
+tb_pattern_trigger_equiv (previous implementation beside the new one, 400 random
+configurations, 6,512 triggers, 0 mismatches); GHDL 77/77.
+
+Result: quartus_map estimate 9,836 -> 9,371 LEs (465 fewer). Sweep of seeds 1-55
+on 6eb736c: 21 close timing (was 3 of 55), 34 have negative slack, 0 fail to fit
+(was 22). Best: seed 55 +0.335 ns worst setup, seed 48 +0.300, seed 43 +0.274.
+Seed 55 was shipped (POF SHA-256 `AFF621F5...ECBAF2`, programmer checksum
+`0x01DC7F73`); a clean local compile.ps1 -Seed 55 reproduces the sweep POF byte
+for byte. 7,933/8,064 LEs (98%), 4,887 registers, 504/504 LABs (15.74 LEs per
+LAB, was 15.88). Slow 85 C setup: sys_clk +0.549, fast_clk +0.335,
+sdram_core_clk +0.428, SDRAM_CHIP_CLK_OUT +1.098, SPI_SCK_EXT +11.600 ns; all 66
+checks positive. Metastability: design MTBF about 4,000 s (seed 7 was 1,210 s).
+Board validation (flash_and_verify.ps1 -ExpectedChecksum 0x01DC7F73): all steps
+passed, full suite 449/449 with 0 skipped.

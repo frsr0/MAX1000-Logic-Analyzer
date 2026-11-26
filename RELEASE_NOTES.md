@@ -1,8 +1,16 @@
 # Software roadmap release notes
 
-## 2026-11-25 - Seed 7 image: Index_Hold, clock-crossing and packed-mode fixes
+## 2026-11-26 - Seed 55 image: area recovery
 
-The FPGA image is now seed 7, built from RTL with four bug fixes (ee664b8).
+The FPGA image is now seed 55, built from area-reduced RTL (c85153a, e60b1de, ea5eb4d, 6eb736c) with no host-visible change.
+
+- FPGA: removed unreachable or duplicate logic in `ADC_Controller` (ADC averaging and recalibration), `Bit_Engine` (TX RAM read-during-write bypass), `spi_packet_rx` (one CRC cone), `rle_compressor` (`pend_val`), `Generic_Pattern_Trigger` (one mux per lane, count-down bit timer), `Fast_Logic_Analyzer_SDRAM` (dead pre-trigger branch, simpler ring addressing and snapshot-derived Oldest/Newest/Overrun) and `OLS_Interface` (two register copies). Synthesis estimate 9,836 -> 9,371 LEs. New `tb_pattern_trigger_equiv` (400 random configurations, 6,512 triggers, 0 mismatches); GHDL 77/77.
+- Image: seed 55 (sys_clk +0.549 ns, fast_clk +0.335 ns, sdram_core_clk +0.428 ns; 7,933/8,064 LEs, 504/504 LABs); POF SHA-256 `AFF621F5...ECBAF2`, programmer checksum `0x01DC7F73`. Seeds 1-55 swept on the new RTL: 21 close, 34 have negative slack, none fail to fit (the seed-7 RTL: 3 closed, 22 did not fit). Design worst-case MTBF about 4,000 s (seed 7: 1,210 s). `compile.ps1` defaults to seed 55.
+- Validated on the board (D1-D2 jumper and MCP4725 DAC fitted): flash_and_verify.ps1 with `HW_VALIDATION_JUMPER_PRESENT=1` all steps passed (codec 46/46 x3, full suite 449/449, 0 skipped); new 126/126, analog 3/3, accel 6/6, soak 4/4; MCP4725 within 9 mV on AIN4, 1 Hz sine max error 7.6 mV.
+
+## 2026-11-25 - Seed 7 image: Index_Hold, clock-crossing and packed-mode fixes (superseded by seed 55 on 2026-11-26)
+
+The FPGA image was seed 7, built from RTL with four bug fixes (ee664b8).
 
 - FPGA: `Index_Hold` is now wired, so status reads no longer tear the 32-bit ring indices across clock domains; `live_fifo_overflow` uses its synchroniser in both dispatcher branches; `mso_capture` reset follows the FLA's fast_clk Run (new `Packed_Run_F`), fixing dropped deltas and stale first frames with a hardware trigger; `READ_REG REG_FLAGS` returns bit 20 (packed mode). New `tb_top_wiring` testbench; GHDL 76/76.
 - Host (cbd2e4c): uncached `REG_FLAGS` read-modify-writes restore bit 20 from the `MODE_PACKED_MSO` shadow, so older images keep packed mode. Host suite 1,551 tests.
@@ -10,7 +18,7 @@ The FPGA image is now seed 7, built from RTL with four bug fixes (ee664b8).
 - Validated on the board (D1-D2 jumper and MCP4725 DAC fitted): flash_and_verify.ps1 with `HW_VALIDATION_JUMPER_PRESENT=1` all steps passed (codec 46/46 x3, full suite 449/449, 0 skipped); new 126/126, analog 3/3, accel 6/6, soak 4/4; MCP4725 within 6 mV on AIN4, 1 Hz sine max error 6.8 mV.
 - Note: with the jumper fitted, set `HW_VALIDATION_JUMPER_PRESENT=1`; an unattended run without it fails Test 15b (crosstalk).
 
-## 2026-11-24 - Seed 52 image, faster raw readback (superseded by seed 7 on 2026-11-25)
+## 2026-11-24 - Seed 52 image, faster raw readback (superseded by seed 7 on 2026-11-25, then seed 55 on 2026-11-26)
 
 The FPGA image was seed 52 (same RTL as seed 1, better timing margin), raw
 readback is about 29% faster, and live rle on a busy source is 2.4x faster.

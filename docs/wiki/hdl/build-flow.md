@@ -11,9 +11,9 @@
 | Speed grade | C8 |
 | Toolchain | Quartus Prime Lite 25.1 |
 | Default profile | `FAST_SPEED=true`, `FAST_RAW_BUILD=false` |
-| Fitter seed (current 2026-11-25 image) | 7 (seed 52 built the superseded 2026-11-24 image; seed 1 the 2026-11-23 image; the earlier 2026-11-23 image used seed 42) |
-| Logic use | 8,013/8,064 LEs (99%) |
-| Registers / memory | 5,185 registers; 112,004/387,072 memory bits (29%) |
+| Fitter seed (current 2026-11-26 image) | 55 (seed 7 built the superseded 2026-11-25 image; seed 52 the 2026-11-24 image; seed 1 the 2026-11-23 image; the earlier 2026-11-23 image used seed 42) |
+| Logic use | 7,933/8,064 LEs (98%) |
+| Registers / memory | 4,887 registers; 111,236/387,072 memory bits (29%) |
 
 ## Project inputs
 
@@ -35,15 +35,15 @@
 
 ```powershell
 cd hdl\proj
-.\compile.ps1 -NoFlash -Seed 1
-.\compile.ps1 -Flash -Seed 1
+.\compile.ps1 -NoFlash          # default seed 55
+.\compile.ps1 -Flash
 ```
 
 Parameters:
 
 | Parameter | Meaning |
 |---|---|
-| `-Seed` | Fitter seed; default 1, the first seed that closes timing on the current RTL |
+| `-Seed` | Fitter seed; default 55, the best of the seeds 1-55 swept on the current RTL |
 | `-NoFlash` | Compile without programming |
 | `-Flash` | Program `output_files\OLS_Logic_Analyzer.pof` into CFM |
 | `-RawOnly` | Set `FAST_RAW_BUILD=true` and omit the packed MSO pipeline |
@@ -57,12 +57,14 @@ Arrow USB Programmer2.
 
 ## Timing gate
 
-The current 2026-11-25 image (fitter seed 7) passes all 66 post-fit timing
+The current 2026-11-26 image (fitter seed 55) passes all 66 post-fit timing
 checks at the slow 1200 mV, 85 C corner. Worst setup slack is `fast_clk`
-+0.204 ns, `sdram_core_clk` +0.114 ns, and `sys_clk` +0.526 ns; worst slow-corner
-hold slack is `fast_clk` +0.315 ns (fast 0 C hold at least +0.108 ns). Utilisation
-is 8,013/8,064 LEs (99%) and 504/504 LABs, so the margin is thin and
-the fit is highly placement-sensitive. The superseded 2026-11-24 seed-52 image
++0.335 ns, `sdram_core_clk` +0.428 ns, and `sys_clk` +0.549 ns; worst slow-corner
+hold slack is `sys_clk` +0.282 ns (fast 0 C hold at least +0.095 ns). Utilisation
+is 7,933/8,064 LEs (98%) and 504/504 LABs (15.74 LEs per LAB), so the margin is
+still thin and the fit is placement-sensitive. The superseded 2026-11-25 seed-7
+image (8,013/8,064 LEs) closed at `fast_clk` +0.204 ns, `sdram_core_clk` +0.114 ns
+and `sys_clk` +0.526 ns. The superseded 2026-11-24 seed-52 image
 (old RTL, 8,003/8,064 LEs) closed at `fast_clk` +0.094 ns, `sdram_core_clk`
 +0.098 ns and `sys_clk` +0.232 ns. The 2026-11-23 seed-1 image (same RTL,
 8,035/8,064 LEs) had a worst setup of +0.047 ns in the sweep (+0.026 ns when built
@@ -84,9 +86,11 @@ continuous-budget reload pulse from the wide seed mux. This removes the live
 
 The build is seed-sensitive. On the 2026-10-13 RTL, only seed 1 closed timing;
 every other placement tested failed by −0.082 ns or worse and seed 3 could not
-fit at all (506 LABs required vs. 504 available). On the current RTL (ee664b8) a sweep of seeds 1-55 closed timing only at seeds 7, 11
-and 1, and 22 seeds need 505 of the 504 LABs (no fit); on the previous RTL only seeds
-1 and 52 closed. The 2026-11-25 image uses seed 7 (the 2026-11-24 image used seed 52,
+fit at all (506 LABs required vs. 504 available). On the current area-reduced RTL (6eb736c) a sweep of seeds 1-55 closed timing at 21
+seeds (best 55, then 48 and 43), 34 have negative slack and none fail to fit; on the
+ee664b8 RTL only seeds 7, 11 and 1 closed and 22 seeds needed 505 of the 504 LABs (no
+fit); on the one before only seeds 1 and 52 closed. The 2026-11-26 image uses seed 55
+(the 2026-11-25 image used seed 7, the 2026-11-24 image used seed 52,
 the 2026-11-23 images seed 1 and seed 42). Re-run a seed sweep after any RTL, pin, SDC, QSF, tool-version, or
 fitter-option change:
 
@@ -110,7 +114,7 @@ The signoff artifacts are under `hdl/proj/output_files/`:
 | `OLS_Logic_Analyzer.sof` | Volatile SRAM image |
 | `OLS_Logic_Analyzer.pof` | Persistent CFM image |
 
-The current (2026-11-25, seed 7) build's Programmer (POF) checksum is `0x01DDE292` (the
+The current (2026-11-26, seed 55) build's Programmer (POF) checksum is `0x01DC7F73` (the
 2026-09-09 seed-10 reference SOF was `0x0050492F`). A checksum identifies a build for bench
 records; it is not a cryptographic integrity proof. The current SOF and POF
 SHA-256 hashes are recorded in [Current Status](../current-status.md).
@@ -138,6 +142,6 @@ flowchart LR
 | Raw-only | true | true | Diagnostic image without the packed MSO pipeline |
 | Slow/debug | false | profile-specific | Low-speed simulation or hardware investigation |
 
-The current timing and connected-board claims apply only to the full seed-7
-profile (2026-11-25). See [Wide-Divider Rebuild](../../../hdl/proj/WIDE_DIVIDER_REBUILD.md)
+The current timing and connected-board claims apply only to the full seed-55
+profile (2026-11-26). See [Wide-Divider Rebuild](../../../hdl/proj/WIDE_DIVIDER_REBUILD.md)
 and [Verification Traceability](../verification-traceability.md).

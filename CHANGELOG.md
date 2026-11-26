@@ -1,6 +1,56 @@
 # Changelog
 
-## 2026-11-25 - Seed 7 image: Index_Hold, clock-crossing and packed-mode fixes
+## 2026-11-26 - Seed 55 image: area recovery
+
+- FPGA (c85153a, e60b1de, ea5eb4d, 6eb736c): area recovery, no host-visible
+  change. `ADC_Controller` holds `cmd_channel` bit 4 at 0 (only channels 0-8 are
+  used; temperature sensor 17 and recalibrate 31 are unreachable), so synthesis
+  drops the Altera ADC FSM's averaging and recalibration logic. `Bit_Engine`
+  sets `no_rw_check` on the generator TX RAM (no read-during-write bypass).
+  `spi_packet_rx` uses one CRC update cone (received CRC low byte folded into the
+  running CRC; no `crc_rx` register). `rle_compressor` loses `pend_val` (always
+  equal to `prev`). `Generic_Pattern_Trigger`: the previous clock/start bits are
+  one-cycle delays of the selected bits (one 16:1 mux per lane instead of two),
+  and the bit timer counts down to 1 with reload (no Baud_Div-1 / Baud_Div/2-1
+  adders or 16-bit compares), timing unchanged. New testbench
+  `hdl/tb/tb_pattern_trigger_equiv.vhd` runs the previous implementation beside
+  the new one over 400 random configurations: 6,512 triggers, 0 mismatches.
+  `Fast_Logic_Analyzer_SDRAM` loses the dead `FAST_SPEED` pre-trigger BRAM
+  branch; power-of-two rings wrap the stream address by masking; row-aligned
+  rings drop the pump's `Max_Samples - waddr` subtractor; only the live producer
+  count and a filled flag are kept, and Oldest/Newest/Overrun are derived from the
+  held snapshot (oldest = producer - ring once filled, newest = producer - 1).
+  `tb_pump_integrity` gained a 1,024-word ring case and a newest check.
+  `OLS_Interface` compares the `ACK_CAPTURE_DONE` sequence straight from the
+  received header (no 32-bit `disp_ack_seq` copy) and reads the raw-stream base
+  as `block_rd_issue_addr / 2` (no separate 22-bit copy); `tb_ols_capture_contract`
+  now checks stale and current-sequence ACKs.
+- Synthesis (quartus_map) estimate 9,836 -> 9,371 LEs (465 fewer). GHDL suite
+  77/77.
+- Seed sweep: seeds 1-55 on the new RTL (6eb736c). 21 seeds close timing, 34 have
+  negative slack, 0 fail to fit (the seed-7 RTL: 3 closed, 22 did not fit). Best
+  is seed 55 at +0.335 ns worst setup, then seed 48 (+0.300) and seed 43 (+0.274).
+- The current image is seed 55, built 2026-11-26 with Quartus Prime Lite 25.1,
+  full mixed-signal profile. POF SHA-256 `AFF621F5...ECBAF2`, programmer
+  checksum `0x01DC7F73`, assembler checksum `0x0053E503`. A clean local build
+  (`compile.ps1 -Seed 55`) reproduces the sweep POF byte for byte; `compile.ps1`
+  and the QSF now default to seed 55. 7,933/8,064 logic elements (98%), 4,887
+  registers, 504/504 LABs (average 15.74 LEs per LAB, was 15.88), 111,236/387,072
+  memory bits (29%), 78/130 pins.
+- Timing: slow 1200 mV 85 °C setup slack sys_clk +0.549 ns, fast_clk +0.335 ns,
+  sdram_core_clk +0.428 ns, SDRAM_CHIP_CLK_OUT +1.098 ns, SPI_SCK_EXT +11.600 ns;
+  all 66 checks positive. Design worst-case MTBF about 4,000 s (seed 7 was
+  1,210 s); typical silicon about 10^9 years.
+- Board (2026-11-26, D1-D2 digital jumper and MCP4725 DAC fitted):
+  `flash_and_verify.ps1 -ExpectedChecksum 0x01DC7F73` with
+  `HW_VALIDATION_JUMPER_PRESENT=1` passed every step: codec 46/46 three times,
+  full suite 449/449 with 0 skipped (jumper 2 -> 1). New 126/126, analog 3/3,
+  accel 6/6, soak 4/4. MCP4725 through the backend API: codes 0/2048/4095 and
+  400/3600/2048 all acknowledged, AIN4 within 9 mV (2048 -> 1.6512 V, 3600 ->
+  2.9011 V); 1 Hz 16-step sine passed (actual 1.0003 Hz, 0.2007-3.1078 V, max
+  error 7.6 mV).
+
+## 2026-11-25 - Seed 7 image: Index_Hold, clock-crossing and packed-mode fixes (superseded 2026-11-26)
 
 - FPGA (ee664b8): four bugs fixed. (1) The core never connected the FLA's
   `Index_Hold` input, so the ring-index snapshot hold added in 1dfb694 never
@@ -22,7 +72,7 @@
   +0.089, +0.075 ns worst setup); 22 seeds need 505 of the 504 LABs (no fit); the
   rest have negative slack. The old RTL fitted on all 55 and closed on 2 (1 and
   52).
-- The current image is seed 7, built 2026-11-25 with Quartus Prime Lite 25.1,
+- The image (superseded by seed 55 on 2026-11-26) was seed 7, built 2026-11-25 with Quartus Prime Lite 25.1,
   full mixed-signal profile. POF SHA-256 `8D8A23AD...89FF05`, programmer
   checksum `0x01DDE292`, assembler checksum `0x005888C6`. A clean local build
   (`compile.ps1 -Seed 7`) reproduces the sweep POF byte for byte; `compile.ps1`
@@ -59,7 +109,7 @@
 
 ## 2026-11-24 - Seed 52 image, faster raw readback
 
-- FPGA: the image (superseded by seed 7 on 2026-11-25) was seed 52, same RTL as the 2026-11-23 seed-1 image
+- FPGA: the image (superseded by seed 7 on 2026-11-25, then seed 55 on 2026-11-26) was seed 52, same RTL as the 2026-11-23 seed-1 image
   (e853e9d), built from a clean Quartus database. Slow 85 °C setup slack
   sys_clk +0.232 ns, fast_clk +0.094 ns, sdram_core_clk +0.098 ns (worst
   +0.094 ns, seed 1 was +0.047 ns); 8,003 of 8,064 logic elements. POF SHA-256
