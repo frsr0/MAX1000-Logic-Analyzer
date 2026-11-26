@@ -307,17 +307,14 @@ ARCHITECTURE BEHAVIORAL OF OLS_Interface IS
   -- FIFO never fills). Without this the dispatch hangs in WAIT_BLOCK forever
   -- and every later command is ignored (the unrecoverable continuous wedge).
   SIGNAL block_rd_kill        : STD_LOGIC := '0';
-  -- Each 1024-byte read block packs 2 samples per 32-bit block_buf entry
-  -- (even sample in bits 15:0, odd in 31:16), so one block carries 512 samples
-  -- on the wire as contiguous 16-bit little-endian words (no wasted high half).
+  -- Each 1024-byte read block holds one sample per 16-bit block_buf entry, so
+  -- one block carries 512 samples on the wire as contiguous 16-bit
+  -- little-endian words.
   CONSTANT BLOCK_SAMPLES      : INTEGER := 512;
   -- Block readout now streams the 512 samples through the FLA response FIFO
   -- (a true CLK<->pclk CDC), so there is no fixed-latency latch to warm and the
   -- old prime/drain read-ahead/read-behind padding has been removed.
   SIGNAL block_rd_j           : INTEGER range 0 to BLOCK_SAMPLES := 0;
-  -- Holds the even sample so the odd cycle can write the full 32-bit block_buf
-  -- entry in one go (partial-width writes don't infer correctly on the RAM).
-  SIGNAL block_pack_lo        : STD_LOGIC_VECTOR(15 downto 0) := (others => '0');
   SIGNAL capture_seq          : STD_LOGIC_VECTOR(31 downto 0) := (others => '0');
   SIGNAL done_latched         : STD_LOGIC := '0';
   SIGNAL done_suppressed      : STD_LOGIC := '0';
@@ -426,7 +423,6 @@ SIGNAL blk_rsp_words : INTEGER range 0 to 512 := BLOCK_SAMPLES;
   -- the tick conversion must respect. A 6-bit counter is cheaper than a
   -- 1-clock-resolution tick, so this stays on its own CLK count.
   SIGNAL comp_wait_cnt : INTEGER range 0 to 63 := 0;
-  SIGNAL pad_req       : STD_LOGIC := '0';
   SIGNAL comp_rst_i    : STD_LOGIC := '0';
   SIGNAL comp_feed_i   : STD_LOGIC := '0';
   SIGNAL comp_flush_i  : STD_LOGIC := '0';
@@ -441,7 +437,7 @@ SIGNAL blk_rsp_words : INTEGER range 0 to 512 := BLOCK_SAMPLES;
   SIGNAL codec_out_valid : STD_LOGIC := '0';
   SIGNAL codec_busy      : STD_LOGIC := '0';
   SIGNAL codec_in_ready  : STD_LOGIC := '1';
-  TYPE block_buf_t IS ARRAY(0 TO 255) OF STD_LOGIC_VECTOR(31 DOWNTO 0);
+  TYPE block_buf_t IS ARRAY(0 TO BLOCK_SAMPLES - 1) OF STD_LOGIC_VECTOR(15 DOWNTO 0);
   SIGNAL block_buf            : block_buf_t := (others => (others => '0'));
   -- The block is filled completely before FEED_TX reads it.  There is no
   -- architecturally visible read-during-write case, so avoid Quartus' large
@@ -931,8 +927,8 @@ BEGIN
       raw_comp_done <= '0';
     end if;
 
-    -- Store path: pack compressor output words (raw passthrough or delta
-    -- stream) 2-per-32-bit block_buf entry. Clamped at BLOCK_SAMPLES words:
+    -- Store path: one compressor output word (raw passthrough or delta
+    -- stream) per 16-bit block_buf entry. Clamped at BLOCK_SAMPLES words:
     -- incompressible content can emit MORE words than went in (overflow
     -- keyframes); a truncated payload decompresses short and the host
     -- retries that block uncompressed.
@@ -958,19 +954,9 @@ BEGIN
           report "raw RLE output FIFO overflow" severity failure;
         end if;
       ELSIF block_rd_j < BLOCK_SAMPLES THEN
-        IF (block_rd_j MOD 2) = 0 THEN
-          block_pack_lo <= comp_out_data;
-        ELSE
-          block_buf(block_rd_j / 2) <= comp_out_data & block_pack_lo;
-        END IF;
+        block_buf(block_rd_j) <= comp_out_data;
         block_rd_j <= block_rd_j + 1;
       END IF;
-    ELSIF pad_req = '1' THEN
-      -- Odd word count: zero-pad the high half of the final entry.
-      IF (block_rd_j MOD 2) = 1 THEN
-        block_buf(block_rd_j / 2) <= x"0000" & block_pack_lo;
-      END IF;
-      pad_req <= '0';
     END IF;
 
     IF block_rd_release = '1' THEN
@@ -991,7 +977,6 @@ BEGIN
       block_rd_j <= 0;
       drain_in_cnt <= 0;
       blk_rsp_words <= 0;
-      pad_req <= '0';
       comp_rst_i <= '1';   -- fresh anchor per block: each response payload
                            -- must be independently decodable by the host
       block_rd_state <= 1;
@@ -1035,19 +1020,16 @@ BEGIN
         -- short payload is caught by the host's uncompressed retry.
         IF (comp_busy_i = '0' AND comp_out_valid = '0')
            OR comp_wait_cnt = 63 THEN
-          pad_req <= '1';   -- executed by the single block_buf write site
           block_rd_state <= 5;
         ELSE
           comp_wait_cnt <= comp_wait_cnt + 1;
         END IF;
       WHEN 5 =>
-        IF pad_req = '0' THEN
-          blk_rsp_words <= block_rd_j;
-          block_rd_ack <= '1';
-          IF block_rd_pending = '0' THEN
-            block_rd_ack <= '0';
-            block_rd_state <= 0;
-          END IF;
+        blk_rsp_words <= block_rd_j;
+        block_rd_ack <= '1';
+        IF block_rd_pending = '0' THEN
+          block_rd_ack <= '0';
+          block_rd_state <= 0;
         END IF;
       WHEN OTHERS =>
         null;
@@ -1486,8 +1468,6 @@ BEGIN
     variable rsp_buf_idx : natural range 0 to 24 := 0;
     variable reg_val : std_logic_vector(31 downto 0) := (others => '0');
     -- Block-read streaming state
-    variable blk_wc : natural range 0 to 255 := 0;  -- word counter
-    variable blk_bc : natural range 0 to 3 := 0;    -- byte-within-word counter
     variable blk_bytes_sent : natural range 0 to MAX_TX_PAYLOAD_BYTES := 0;
     -- Flag: true when payload comes from block_buf, not rsp_buf
     variable feeding_block : boolean := false;
@@ -2227,8 +2207,6 @@ BEGIN
           if block_rd_ack = '1' then
             rsp_len_v := blk_rsp_words * 2;
             block_rd_release <= '1';
-            blk_wc := 0;
-            blk_bc := 0;
             blk_bytes_sent := 0;
             feeding_block := true;
             st := BUILD_RSP;
@@ -2266,7 +2244,14 @@ BEGIN
           elsif pkt_tx_payload_ready = '1' then
             if feeding_block then
               -- Stream from block_buf; rsp_len_v carries the exact byte count.
-              disp_tx_payload_in <= block_buf(blk_wc)(blk_bc * 8 + 7 downto blk_bc * 8);
+              -- One byte counter addresses the buffer: entry = byte / 2, low
+              -- byte first. The last byte index is 1023, so the mod only
+              -- keeps the simulator in range (it is bits 9:1 in hardware).
+              if (blk_bytes_sent mod 2) = 0 then
+                disp_tx_payload_in <= block_buf((blk_bytes_sent / 2) mod BLOCK_SAMPLES)(7 downto 0);
+              else
+                disp_tx_payload_in <= block_buf((blk_bytes_sent / 2) mod BLOCK_SAMPLES)(15 downto 8);
+              end if;
               disp_tx_payload_vld <= '1';
               feed_wait_ready_low := true;
               block_last_v := (blk_bytes_sent + 1 >= rsp_len_v);
@@ -2274,14 +2259,6 @@ BEGIN
                 st := WAIT_TX;
               else
                 blk_bytes_sent := blk_bytes_sent + 1;
-                if blk_bc < 3 then
-                  blk_bc := blk_bc + 1;
-                else
-                  blk_bc := 0;
-                  if blk_wc < 255 then
-                    blk_wc := blk_wc + 1;
-                  end if;
-                end if;
               end if;
             else
               -- Stream from rsp_buf
