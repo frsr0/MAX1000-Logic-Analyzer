@@ -25,7 +25,13 @@ entity Fast_Logic_Analyzer_SDRAM is
     Page_Latency  : natural := 3;
     -- Compile-time diagnostic instrumentation. Kept off in production builds
     -- because the five wide counters cost timing/area; benches may enable it.
-    Enable_Pump_Metrics : boolean := false
+    Enable_Pump_Metrics : boolean := false;
+    -- Largest Blk_Rd_Count the requester ever issues. Sizes the stream
+    -- remaining-count registers; the core passes the OLS_Interface maximum
+    -- (16384, 15 bits); FLA-direct benches keep the 2**22 default, which
+    -- covers every ring they build. (A generic default cannot name
+    -- Max_Samples in VHDL-93.)
+    Max_Blk_Count : natural := 4194304
   );
 port (
   CLK          : in  std_logic;
@@ -186,6 +192,11 @@ architecture rtl of Fast_Logic_Analyzer_SDRAM is
 
   -- Config handshake: CLK -> FAST_CLK
   signal cfg_rate_div  : natural range 1 to MAX_RATE_DIV := 12;
+  -- FAST_SPEED divider reload (Rate_Div - 1, clamped to 16 bits), latched
+  -- with cfg_rate_div. Direct waveform transport runs at 2 MS/s, so the
+  -- 200 MHz divider fits in a timing-clean 16-bit counter.
+  constant FAST_MAX_RATE_DIV : natural := 65535;
+  signal cfg_rate_reload : natural range 0 to FAST_MAX_RATE_DIV := 11;
   signal cfg_samples   : natural range 1 to Max_Samples := Max_Samples;
   signal cfg_valid_toggle : std_logic := '0';
   -- Config handshake: FAST_CLK domain
@@ -451,7 +462,6 @@ architecture rtl of Fast_Logic_Analyzer_SDRAM is
   -- drains). Depth >= one block so a whole block streams without backpressure.
   constant RDFIFO_DEPTH  : natural := 1024;
   constant RDFIFO_WIDTHU : natural := 10;
-  signal rdfifo_wdata  : std_logic_vector(15 downto 0) := (others => '0');
   signal rdfifo_wr     : std_logic := '0';
   signal rdfifo_wrfull : std_logic := '0';
   signal rdfifo_wrusedw : std_logic_vector(RDFIFO_WIDTHU - 1 downto 0) := (others => '0');
@@ -500,7 +510,7 @@ architecture rtl of Fast_Logic_Analyzer_SDRAM is
   -- Registered pre-decrement of stream_rem. Read completions are spaced by at
   -- least CAS latency plus the rd_gap bubble, so this 1-cycle look-ahead is
   -- always settled before any consumer needs it.
-  signal stream_rem_dec_r   : natural range 0 to Max_Samples := 0;
+  signal stream_rem_dec_r   : natural range 0 to Max_Blk_Count := 0;
   -- Registered "at most one sample left" predicate for the completion branch.
   -- It is computed from the same pre-decrement snapshot (stream_rem_cur) as
   -- stream_rem_dec_r, for the same spacing argument: read completions are
@@ -824,6 +834,11 @@ begin
       single_count_load_q <= '0';
       if run_edge_r = '1' and run_start_r = '1' then
         cfg_rate_div  <= Rate_Div;
+        if Rate_Div > FAST_MAX_RATE_DIV then
+          cfg_rate_reload <= FAST_MAX_RATE_DIV;
+        else
+          cfg_rate_reload <= Rate_Div - 1;
+        end if;
         cfg_samples   <= Samples;
         cfg_valid_toggle <= not cfg_valid_toggle;
         single_count_load_q <= '1';
@@ -938,14 +953,11 @@ begin
   -- Speed mode (200 MHz): 3-stage pipeline, no divider, no flush
   -- ============================================================
   gen_fast_speed : if FAST_SPEED generate
-    -- Direct waveform transport runs at 2 MS/s, so its divider fits in the
-    -- timing-clean 16-bit fast counter. The normal/ring path retains the
-    -- wider divider implementation in its non-fast clock domain.
-    constant FAST_MAX_RATE_DIV : natural := 65535;
+    -- The divider reloads from cfg_rate_reload (see its declaration). The
+    -- normal/ring path retains the wider divider in its non-fast domain.
     signal sample_word_r  : std_logic_vector(Channels-1 downto 0) := (others => '0');
     signal capture_en_r   : std_logic := '0';
     signal sample_div_cnt_r : natural range 0 to FAST_MAX_RATE_DIV := 0;
-    signal fast_rate_reload_r : natural range 0 to FAST_MAX_RATE_DIV := 0;
     signal sample_due_r : std_logic := '0';
     signal fast_sample_tick_r  : std_logic := '0';
     signal sample_rem_nonzero_r : std_logic := '0';
@@ -1077,16 +1089,18 @@ begin
         if cfg_valid_edge = '1' then
           sample_div_cnt_r <= 0;
           sample_due_r <= '0';
-          if cfg_rate_div > FAST_MAX_RATE_DIV then
-            fast_rate_reload_r <= FAST_MAX_RATE_DIV;
-          elsif cfg_rate_div > 1 then
-            fast_rate_reload_r <= cfg_rate_div - 1;
-          else
-            fast_rate_reload_r <= 0;
-          end if;
         elsif run_f_level = '1' and sample_rem_nonzero_r = '1' then
           if sample_div_cnt_r = 0 then
-            sample_div_cnt_r <= fast_rate_reload_r;
+            -- cfg_rate_reload is a pclk register read here without a
+            -- synchroniser (the clock groups leave the path untimed). It only
+            -- changes on a run-start edge, in the same pclk cycle that flips
+            -- cfg_valid_toggle, and the resulting cfg_valid_edge clears this
+            -- counter two or three FAST_CLK cycles later. A reload that
+            -- catches it mid-change can only mis-time ticks inside that
+            -- window, which still belongs to the previous configuration (the
+            -- old divider ran there before too); from cfg_valid_edge on the
+            -- value is static for the whole run.
+            sample_div_cnt_r <= cfg_rate_reload;
             sample_due_r <= '1';
           else
             sample_div_cnt_r <= sample_div_cnt_r - 1;
@@ -1817,7 +1831,11 @@ begin
     )
     port map (
       aclr     => rdfifo_aclr,
-      data     => rdfifo_wdata,
+      -- Straight from the controller's read-data register: it only changes
+      -- in ST_RD_DATA, and completions are at least five pclk cycles apart,
+      -- so it still holds the word on the edge after s_rvalid, when
+      -- rdfifo_wr (registered off s_rvalid) writes it.
+      data     => s_rdata,
       wrreq    => rdfifo_wr,
       wrclk    => pclk,
       rdreq    => Rd_Fifo_RdReq,
@@ -1867,7 +1885,7 @@ begin
     variable stream_active : boolean := false;
     variable stream_addr_u : unsigned(21 downto 0) := (others => '0');
     variable stream_addr_inc_pending : boolean := false;
-    variable stream_rem    : natural range 0 to Max_Samples := 0;
+    variable stream_rem    : natural range 0 to Max_Blk_Count := 0;
     variable rd_pend2      : std_logic := '0';
     -- The read latch samples inside the chip's CL3 data window now, so the
     -- throwaway prime reads that used to absorb the stale first read of a block
@@ -1904,7 +1922,7 @@ begin
     -- Snapshot the persistent readout state at the start of each pclk tick so
     -- current-cycle updates do not feed back into the same cycle's mux tree.
     variable rd_mode_cur       : boolean := false;
-    variable stream_rem_cur    : natural range 0 to Max_Samples := 0;
+    variable stream_rem_cur    : natural range 0 to Max_Blk_Count := 0;
     variable stream_active_cur : boolean := false;
     variable rd_pend2_cur      : std_logic := '0';
     variable rd_gap_cur        : std_logic := '0';
@@ -1932,10 +1950,6 @@ begin
       ring_wrap_v := false;
       s_wr <= '0';
       rdfifo_wr <= '0';
-      -- Response-FIFO data is loaded every cycle (it is only consumed when
-      -- rdfifo_wr is set, in the same cycle the old code loaded it), which keeps
-      -- rd_mode / s_rvalid out of the 16-bit data enable cone (167 MHz path).
-      rdfifo_wdata <= s_rdata;
       fifo_rdempty_r <= fifo_rdempty;
       -- wrusedw wraps to 0 at full on dcfifo, so OR in wrfull; both cones
       -- terminate in this FF instead of fanning out to the issue logic.

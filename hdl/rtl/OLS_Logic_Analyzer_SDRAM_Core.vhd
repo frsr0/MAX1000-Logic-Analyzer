@@ -305,7 +305,8 @@ ARCHITECTURE BEHAVIORAL OF OLS_Logic_Analyzer IS
     SAMPLE_CLK_HZ  : NATURAL := 200_000_000;
     Write_Latency  : natural := 10;
     Read_Latency   : natural := 3;
-    Page_Latency   : natural := 3
+    Page_Latency   : natural := 3;
+    Max_Blk_Count  : natural := 4194304
   );
   PORT (
     CLK : IN STD_LOGIC;
@@ -505,7 +506,10 @@ BEGIN
   fla_start_offset <= 0 when FAST_SPEED else OLS_Interface_Start_Offset;
   Fast_Logic_Analyzer_SDRAM1 : Fast_Logic_Analyzer_SDRAM
    GENERIC MAP (
-      Max_Samples  => Max_Samples,Channels     => Channels,Sim          => Sim,FAST_SPEED   => FAST_SPEED,FAST_RAW_BUILD => FAST_RAW_BUILD,CLK_Frequency => CLK_Frequency,SDRAM_CLK_HZ => SDRAM_CLK_HZ,SAMPLE_CLK_HZ => SAMPLE_CLK_HZ
+      Max_Samples  => Max_Samples,Channels     => Channels,Sim          => Sim,FAST_SPEED   => FAST_SPEED,FAST_RAW_BUILD => FAST_RAW_BUILD,CLK_Frequency => CLK_Frequency,SDRAM_CLK_HZ => SDRAM_CLK_HZ,SAMPLE_CLK_HZ => SAMPLE_CLK_HZ,
+      -- OLS_Interface never asks for more than 16384 samples per stream
+      -- (raw_blk_rd_count_cfg is 0..16384, a block read is 512).
+      Max_Blk_Count => 16384
   ) PORT MAP (
     CLK => CLK,
     SDRAM_CLK_IN => SDRAM_CLK_IN,
