@@ -17,7 +17,11 @@ architecture bench of tb_analog_packer is
   signal rst         : std_logic := '1';
   signal delta_in    : std_logic_vector(10 downto 0) := (others => '0');
   signal delta_valid : std_logic := '0';
-  signal anchor_ch0, anchor_ch1, anchor_ch2, anchor_ch3 : std_logic_vector(11 downto 0) := (others => '0');
+  -- Anchor RAM write port (delta_calc's role) and the block's bank.
+  signal anchor_we    : std_logic := '0';
+  signal anchor_waddr : std_logic_vector(2 downto 0) := (others => '0');
+  signal anchor_wdata : std_logic_vector(11 downto 0) := (others => '0');
+  signal anchor_bank  : std_logic := '0';
   signal anchor_valid : std_logic := '0';
   signal block_width  : std_logic_vector(3 downto 0) := (others => '0');
   signal block_done   : std_logic := '0';
@@ -65,8 +69,8 @@ begin
     port map (
       clk => clk, rst => rst, clk_en => '1',
       delta_in => delta_in, delta_valid => delta_valid,
-      anchor_ch0 => anchor_ch0, anchor_ch1 => anchor_ch1,
-      anchor_ch2 => anchor_ch2, anchor_ch3 => anchor_ch3,
+      anchor_we => anchor_we, anchor_waddr => anchor_waddr,
+      anchor_wdata => anchor_wdata, anchor_bank => anchor_bank,
       anchor_valid => anchor_valid, block_width => block_width,
       block_done => block_done,
       out_data => out_data, out_valid => out_valid, out_ready => out_ready,
@@ -116,15 +120,34 @@ begin
 
     variable acc : unsigned(179 downto 0);  -- generous scratch for repacking
     variable widx : integer;
+
+    -- Write four anchors into one bank, as delta_calc does during a frame's
+    -- anchor phase, and name that bank for the block. Bank 0 gets
+    -- 0x111..0x444 and bank 1 gets 0x555..0x888, so a wrong-bank read shows.
+    procedure write_anchors(bank : std_logic) is
+    begin
+      for ch in 0 to 3 loop
+        wait until rising_edge(clk);
+        anchor_we    <= '1';
+        anchor_waddr <= bank & std_logic_vector(to_unsigned(ch, 2));
+        if bank = '0' then
+          anchor_wdata <= std_logic_vector(to_unsigned(16#111# * (ch + 1), 12));
+        else
+          anchor_wdata <= std_logic_vector(to_unsigned(16#111# * (ch + 5), 12));
+        end if;
+      end loop;
+      wait until rising_edge(clk);
+      anchor_we   <= '0';
+      anchor_bank <= bank;
+    end procedure;
   begin
     rst <= '1';
-    anchor_ch0 <= x"111"; anchor_ch1 <= x"222";
-    anchor_ch2 <= x"333"; anchor_ch3 <= x"444";
     wait for PERIOD * 3;
     rst <= '0';
     wait until rising_edge(clk);
 
     -- ===== Block 1: W=5, held ends at 0 (12*5=60, no DRAIN emit) =====
+    write_anchors('0');
     run_block(clk, 5, deltas5, delta_in, delta_valid, block_width, block_done, anchor_valid);
 
     expect_word(x"2C00", "W5 header");  -- 0_0101_1_0000000000
@@ -152,13 +175,15 @@ begin
     -- residual -- i.e. no stray out_valid pulse appears first.
 
     -- ===== Block 2: W=8, held ends at 6 (12*8=96, DRAIN emits residual) =====
+    -- Bank 1 this time, so the bank select is exercised too.
+    write_anchors('1');
     run_block(clk, 8, deltas8, delta_in, delta_valid, block_width, block_done, anchor_valid);
 
     expect_word(x"4400", "W8 header");  -- 0_1000_1_0000000000
-    expect_word(x"0111", "W8 anchor0");
-    expect_word(x"0222", "W8 anchor1");
-    expect_word(x"0333", "W8 anchor2");
-    expect_word(x"0444", "W8 anchor3");
+    expect_word(x"0555", "W8 anchor0");
+    expect_word(x"0666", "W8 anchor1");
+    expect_word(x"0777", "W8 anchor2");
+    expect_word(x"0888", "W8 anchor3");
 
     acc := (others => '0');
     widx := 0;

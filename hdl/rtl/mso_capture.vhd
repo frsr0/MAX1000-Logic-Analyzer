@@ -83,7 +83,11 @@ architecture rtl of mso_capture is
   -- pipeline interconnect
   signal d_out  : std_logic_vector(10 downto 0);
   signal d_v    : std_logic;
-  signal a0, a1, a2, a3 : std_logic_vector(11 downto 0);
+  -- delta_calc -> analog_packer anchor RAM write port and block bank.
+  signal anc_we    : std_logic;
+  signal anc_waddr : std_logic_vector(2 downto 0);
+  signal anc_wdata : std_logic_vector(11 downto 0);
+  signal anc_bank  : std_logic;
   signal a_v    : std_logic;
   signal b_w    : std_logic_vector(3 downto 0);
   signal b_d    : std_logic;
@@ -167,7 +171,8 @@ begin
   u_delta : entity work.delta_calc
     port map(clk => fast_clk, rst => rst, clk_en => '1',
              sample_in => smp_data, sample_ch => smp_ch, sample_valid => smp_valid,
-             anchor_ch0 => a0, anchor_ch1 => a1, anchor_ch2 => a2, anchor_ch3 => a3,
+             anchor_we => anc_we, anchor_waddr => anc_waddr,
+             anchor_wdata => anc_wdata, anchor_bank => anc_bank,
              anchor_valid => a_v,
              delta_out => d_out, delta_valid => d_v,
              block_width => b_w, block_done => b_d);
@@ -175,7 +180,8 @@ begin
   u_pack : entity work.analog_packer
     port map(clk => fast_clk, rst => rst, clk_en => '1',
              delta_in => d_out, delta_valid => d_v,
-             anchor_ch0 => a0, anchor_ch1 => a1, anchor_ch2 => a2, anchor_ch3 => a3,
+             anchor_we => anc_we, anchor_waddr => anc_waddr,
+             anchor_wdata => anc_wdata, anchor_bank => anc_bank,
              anchor_valid => a_v,
              block_width => b_w, block_done => b_d,
              out_data => a_data, out_valid => a_valid, out_ready => a_ready,

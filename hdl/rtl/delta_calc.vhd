@@ -48,10 +48,15 @@ entity delta_calc is
     sample_ch    : in  std_logic_vector(1 downto 0);    -- source channel 0..3
     sample_valid : in  std_logic;                       -- strobe: sample_in valid
 
-    anchor_ch0   : out std_logic_vector(11 downto 0) := (others => '0');
-    anchor_ch1   : out std_logic_vector(11 downto 0) := (others => '0');
-    anchor_ch2   : out std_logic_vector(11 downto 0) := (others => '0');
-    anchor_ch3   : out std_logic_vector(11 downto 0) := (others => '0');
+    -- Anchor write port into the packer's two-bank anchor RAM: each anchor
+    -- sample is written to (bank, channel) as it arrives. The bank toggles
+    -- every frame, so the packer can still be emitting the previous block's
+    -- anchors from the other bank. anchor_bank names the bank of the block
+    -- that block_done/anchor_valid complete.
+    anchor_we    : out std_logic := '0';
+    anchor_waddr : out std_logic_vector(2 downto 0) := (others => '0'); -- bank & ch
+    anchor_wdata : out std_logic_vector(11 downto 0) := (others => '0');
+    anchor_bank  : out std_logic := '0';
     anchor_valid : out std_logic := '0';                -- pulses with block_done
 
     delta_out    : out std_logic_vector(10 downto 0) := (others => '0'); -- signed 11-bit
@@ -65,14 +70,30 @@ architecture rtl of delta_calc is
   constant CHANNELS      : natural := 4;
   constant FRAME_SAMPLES : natural := BLOCK_SAMPLES + CHANNELS;
 
-  -- One "previous sample" register per ADC channel.
-  type prev_array is array(0 to 3) of unsigned(11 downto 0);
+  -- One "previous sample" per ADC channel, in block RAM. Each sample reads
+  -- its channel's entry (registered into prev1) and the new value is
+  -- written one cycle later (prev_wr_*), so a read and a write of the same
+  -- entry never share a cycle unless two samples arrive on consecutive
+  -- FAST_CLK cycles, which ADC-rate samples never do (asserted below). The
+  -- RAM is not cleared by rst: every channel present in a profile appears
+  -- among a frame's first CHANNELS samples (the anchor phase, which emits no
+  -- delta), so its entry is written before any delta reads it.
+  type prev_array is array(0 to 3) of std_logic_vector(11 downto 0);
   signal prev : prev_array := (others => (others => '0'));
+  attribute ramstyle : string;
+  attribute ramstyle of prev : signal is "M9K, no_rw_check";
+  signal prev_wr_en   : std_logic := '0';
+  signal prev_wr_ch   : natural range 0 to 3 := 0;
+  signal prev_wr_data : std_logic_vector(11 downto 0) := (others => '0');
   signal count   : natural range 0 to FRAME_SAMPLES-1 := 0;  -- samples into current frame
   -- Separates first-frame anchor routing from the wide rolling sample count.
   -- This one-bit phase avoids putting the count compare in the anchor data
   -- register enable path at 200 MHz.
   signal anchor_phase : std_logic := '1';
+  -- Anchor RAM bank of the frame now arriving, and its copy piped with the
+  -- frame's last sample down to block_done.
+  signal fbank  : std_logic := '0';
+  signal bank1, bank2, bank3 : std_logic := '0';
   signal run_max : unsigned(3 downto 0) := (others => '0');  -- running max width (S3)
 
   -- S1 -> S2 pipeline registers
@@ -124,7 +145,6 @@ begin
   begin
     if rising_edge(clk) then
       if rst = '1' then
-        prev        <= (others => (others => '0'));
         count       <= 0;
         anchor_phase <= '1';
         run_max     <= (others => '0');
@@ -134,26 +154,39 @@ begin
         block_done  <= '0';
         delta_out   <= (others => '0');
         block_width <= (others => '0');
-        anchor_ch0  <= (others => '0');
-        anchor_ch1  <= (others => '0');
-        anchor_ch2  <= (others => '0');
-        anchor_ch3  <= (others => '0');
+        anchor_we   <= '0';
+        fbank       <= '0';
+        prev_wr_en  <= '0';
       elsif clk_en = '1' then
 
+        -- Delayed prev write for the sample taken last cycle (see prev).
+        if prev_wr_en = '1' then
+          prev(prev_wr_ch) <= prev_wr_data;
+        end if;
+        prev_wr_en <= sample_valid;
+
         -- ---------------- Stage 1: channel-relative subtract ----------------
+        anchor_we <= '0';
         if sample_valid = '1' then
           ch    := to_integer(unsigned(sample_ch));
           if anchor_phase = '1' then
-            case ch is
-              when 0 => anchor_ch0 <= sample_in;
-              when 1 => anchor_ch1 <= sample_in;
-              when 2 => anchor_ch2 <= sample_in;
-              when others => anchor_ch3 <= sample_in;
-            end case;
+            anchor_we    <= '1';
+            anchor_waddr <= fbank & sample_ch;
+            anchor_wdata <= sample_in;
+          end if;
+          if count = FRAME_SAMPLES - 1 then
+            bank1 <= fbank;                   -- this frame's bank, to block_done
+            fbank <= not fbank;               -- next frame writes the other bank
           end if;
           sample1 <= unsigned(sample_in);
-          prev1   <= prev(ch);
-          prev(ch) <= unsigned(sample_in);
+          -- synthesis translate_off
+          assert prev_wr_en = '0'
+            report "delta_calc: samples on consecutive cycles (prev RAM collision)"
+            severity error;
+          -- synthesis translate_on
+          prev1   <= unsigned(prev(ch));
+          prev_wr_ch   <= ch;
+          prev_wr_data <= sample_in;
           if count < CHANNELS then
             v1 <= '0';                        -- anchors replace the first 4 deltas
           else
@@ -178,6 +211,7 @@ begin
           v2     <= '1';
           first2 <= first1;
           last2  <= last1;
+          bank2  <= bank1;
         else
           v2 <= '0';
         end if;
@@ -195,6 +229,7 @@ begin
           v3     <= '1';
           first3 <= first2;
           last3  <= last2;
+          bank3  <= bank2;
         else
           v3 <= '0';
         end if;
@@ -215,6 +250,7 @@ begin
 
           if last3 = '1' then
             anchor_valid <= '1';
+            anchor_bank  <= bank3;
             block_width <= std_logic_vector(wmax);
             block_done  <= '1';
             run_max     <= (others => '0');

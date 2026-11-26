@@ -57,10 +57,12 @@ entity analog_packer is
     -- Delta input (from delta_calc)
     delta_in    : in  std_logic_vector(10 downto 0); -- signed 11-bit
     delta_valid : in  std_logic;                     -- delta_in valid
-    anchor_ch0  : in  std_logic_vector(11 downto 0);
-    anchor_ch1  : in  std_logic_vector(11 downto 0);
-    anchor_ch2  : in  std_logic_vector(11 downto 0);
-    anchor_ch3  : in  std_logic_vector(11 downto 0);
+    -- Anchor RAM write port (from delta_calc) and the bank holding the
+    -- anchors of the block that block_done completes.
+    anchor_we    : in  std_logic;
+    anchor_waddr : in  std_logic_vector(2 downto 0);  -- bank & channel
+    anchor_wdata : in  std_logic_vector(11 downto 0);
+    anchor_bank  : in  std_logic;
     anchor_valid : in std_logic;                     -- anchors valid with block_done
     block_width : in  std_logic_vector(3 downto 0);  -- max bits/sample for the block
     block_done  : in  std_logic;                     -- pulses with the block's last delta
@@ -92,11 +94,20 @@ architecture rtl of analog_packer is
   -- instead of adding read-during-write bypass muxes around this tiny RAM.
   attribute ramstyle : string;
   attribute ramstyle of buf : signal is "M9K, no_rw_check";
-  type anchor_array is array(0 to 3) of std_logic_vector(11 downto 0);
+  -- Two-bank anchor RAM (bank & channel), written by delta_calc as each
+  -- anchor sample arrives. delta_calc alternates banks per frame, so the
+  -- next frame's anchors land in the other bank while this block's are
+  -- still being emitted; a read and a write never address the same entry
+  -- unless emission falls a whole frame behind, which already loses that
+  -- frame's deltas (FILL is not accepting).
+  type anchor_ram_t is array(0 to 7) of std_logic_vector(11 downto 0);
+  signal anc_ram  : anchor_ram_t := (others => (others => '0'));
+  attribute ramstyle of anc_ram : signal is "M9K, no_rw_check";
+  signal anc_bank_r : std_logic := '0';                                -- bank of this block
+  signal anc_q      : std_logic_vector(11 downto 0) := (others => '0'); -- registered read
 
   signal w_lat    : unsigned(3 downto 0) := (others => '0');           -- latched block width
   signal mask_lat : unsigned(MAX_WIDTH-1 downto 0) := (others => '0'); -- precomputed 2^W-1
-  signal anc_lat  : anchor_array := (others => (others => '0'));
   signal acc      : unsigned(ACC_W-1 downto 0) := (others => '0');
   signal held     : natural range 0 to 14 := 0;                        -- bits queued in acc
   -- Keep the phase-local indexes separate.  Reusing one wide counter for
@@ -114,7 +125,6 @@ architecture rtl of analog_packer is
   signal hs_r     : natural range 0 to 14 := 0;                       -- shift amount for it
   signal emit_r   : std_logic := '0';                                 -- this sample fills a word
   signal chunk_shift_r : unsigned(ACC_W-1 downto 0) := (others => '0');
-  signal anchor_word_r : std_logic_vector(15 downto 0) := (others => '0');
   signal sample_hold_r : unsigned(10 downto 0) := (others => '0');    -- extra register stage for RAM output
   signal pack_last_r : std_logic := '0';                              -- latched end-of-block flag
   signal pack_commit_r : std_logic := '0';                            -- advance pack_count/state next cycle
@@ -124,6 +134,18 @@ architecture rtl of analog_packer is
   signal pending_valid_r : std_logic := '0';
 
 begin
+
+  -- Anchor RAM: write port from delta_calc, registered read of the current
+  -- block's (bank, channel) entry (see EMIT_ANCHOR_LOAD).
+  anchor_ram_proc: process(clk)
+  begin
+    if rising_edge(clk) then
+      if anchor_we = '1' then
+        anc_ram(to_integer(unsigned(anchor_waddr))) <= anchor_wdata;
+      end if;
+      anc_q <= anc_ram(to_integer(unsigned(std_logic_vector'(anc_bank_r & std_logic_vector(anchor_count)))));
+    end if;
+  end process;
 
   busy      <= '0' when state = FILL else '1';
   in_ready  <= '1' when state = FILL else '0';
@@ -174,10 +196,7 @@ begin
                   report "analog_packer: block_done before BLOCK_SAMPLES buffered"
                   severity error;
                 w_lat  <= unsigned(block_width);
-                anc_lat(0) <= anchor_ch0;
-                anc_lat(1) <= anchor_ch1;
-                anc_lat(2) <= anchor_ch2;
-                anc_lat(3) <= anchor_ch3;
+                anc_bank_r <= anchor_bank;
                 held   <= 0;
                 fill_count   <= 0;
                 anchor_count <= (others => '0');
@@ -199,16 +218,15 @@ begin
               state <= EMIT_ANCHOR_LOAD;
             end if;
 
-          -- Select the next anchor in its own cycle.  Keeping the variable
-          -- Keep the anchor-array mux off the output-register edge so the
-          -- anchor index does not sit on the 200 MHz output-data path.
+          -- One cycle for the anchor RAM read: anc_q latches the entry at
+          -- (anc_bank_r, anchor_count) on this edge and holds it while
+          -- EMIT_ANCHOR waits for the output slot (the address is stable).
           when EMIT_ANCHOR_LOAD =>
-            anchor_word_r <= "0000" & anc_lat(to_integer(anchor_count));
             state <= EMIT_ANCHOR;
 
           when EMIT_ANCHOR =>
             if pending_valid_r = '0' then
-              pending_data_r <= anchor_word_r;
+              pending_data_r <= "0000" & anc_q;
               pending_valid_r <= '1';
               if anchor_count = "11" then
                 pack_count <= 0;
