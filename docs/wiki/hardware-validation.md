@@ -4,34 +4,51 @@ Hardware validation runs against the FPGA image flashed on the MAX1000. These
 tests exercise register writes, capture timing, SDRAM readback, SPI transport,
 and lossless decompression on the real board.
 
-## Current exact-image result — 2026-11-26 (fitter seed 55)
+## Current exact-image result — 2026-11-26 (fitter seed 24)
 
-The board runs the current checked-in RTL (the area-recovery commits c85153a,
-e60b1de, ea5eb4d and 6eb736c; no host-visible change) built on 2026-11-26 with
+The board runs the current checked-in RTL (the second area-pass commits 2c7daa4,
+96c2f30 and f09e67d; no host-visible change) built on 2026-11-26 with
 Quartus Prime Lite 25.1, full mixed-signal profile (`FAST_SPEED=true`,
-`FAST_RAW_BUILD=false`), fitter seed `55`.
-POF SHA-256 `AFF621F5EECEE5CC13583BDD57D15EEB460A7B5A1EEC07211211F3A4307ECBAF2`;
-Programmer checksum `0x01DC7F73`, assembler checksum `0x0053E503`. Utilisation is
-**7,933/8,064** logic elements (98%), 4,887 registers, 504/504 LABs. All 66
+`FAST_RAW_BUILD=false`), fitter seed `24`.
+POF SHA-256 `86FD498AD5901AA8D7E99CA169BDFD0C3849ADA95695139376E2B8F54AA08E43`;
+Programmer checksum `0x01D933E1`, assembler checksum `0x0052A087`. Utilisation is
+**7,772/8,064** logic elements (96%), 4,758 registers. All 66
 setup, hold, recovery, removal, and minimum pulse-width checks pass on the slow
-1200 mV 85 C model; worst setup slack is `fast_clk` **+0.335 ns**,
-`sdram_core_clk` **+0.428 ns**, and `sys_clk` **+0.549 ns**; slow-corner hold
-slack is at least +0.282 ns. Design worst-case MTBF is about 4,000 s. A clean local
-build (`compile.ps1 -Seed 55`) reproduces the sweep POF byte for byte.
+1200 mV 85 C model; worst setup slack is `fast_clk` **+0.307 ns**,
+`sdram_core_clk` **+0.313 ns**, and `sys_clk` **+0.300 ns**; worst slow-corner
+hold slack is `fast_clk` +0.285 ns (fast 0 C worst hold `fast_clk` +0.103 ns).
+Design worst-case MTBF is about 2,810 s. A clean local
+build (`compile.ps1 -Seed 24`) reproduces the sweep POF byte for byte.
 
-Bench: the D1-D2 digital jumper and the MCP4725 DAC were fitted. Set
+Bench: the D1-D2 digital jumper and the MCP4725 DAC (SDA D3, SCL D4, VOUT AIN4) were fitted. Set
 `HW_VALIDATION_JUMPER_PRESENT=1` when the jumper is fitted (see the 2026-11-25
 result below for what happens without it).
 
 | Suite | Result | Scope |
 |---|---:|---|
-| `hdl/proj/flash_and_verify.ps1 -ExpectedChecksum 0x01DC7F73` | **all steps passed** | Flash, checksum check, cut-short probe, codec suite three times, full suite; jumper 2 -> 1 |
+| `hdl/proj/flash_and_verify.ps1 -ExpectedChecksum 0x01D933E1` | **all steps passed** | Flash, checksum check, cut-short probe, codec suite three times, full suite; jumper 2 -> 1 |
 | `python -m app.hw_validation` (run from `host/`) | **449/449 passed, 0 skipped** | Full connected-board suite with `HW_VALIDATION_JUMPER_PRESENT=1` |
 | `python -m app.hw_validation codec` | **46/46**, three consecutive runs | Codec suite |
 | `python -m app.hw_validation new` / `analog` / `accel` / `soak` | **126/126** / **3/3** / **6/6** / **4/4** | |
-| MCP4725 via backend API | codes 0, 2048, 4095 and 400, 3600, 2048 all acknowledged | AIN4 within 9 mV of expected (2048 -> 1.6512 V, 3600 -> 2.9011 V) |
-| MCP4725 waveform | **passed** | 1 Hz 16-step sine: actual 1.0003 Hz, 0.2007-3.1078 V, max error 7.6 mV |
-| `bash hdl/tb/run_all_tbs.sh` | **77/77** | Every HDL bench, including the new `tb_pattern_trigger_equiv` |
+| MCP4725 via backend API | six-point tests all acknowledged | AIN4 within 6.8 mV of expected |
+| MCP4725 waveform | **passed** | 1 Hz sine: actual 1.0003 Hz, max error 3.1 mV |
+| `bash hdl/tb/run_all_tbs.sh` | **77/77** | Every HDL bench, including `tb_pattern_trigger_equiv` |
+
+## Earlier exact-image result — 2026-11-26 (fitter seed 55, superseded 2026-11-26)
+
+The previous image was built from RTL 6eb736c (the first area-recovery pass)
+with fitter seed `55`: POF SHA-256
+`AFF621F5EECEE5CC13583BDD57D15EEB460A7B5A1EEC07211211F3A4307ECBAF2`, Programmer
+checksum `0x01DC7F73`, assembler checksum `0x0053E503`. Utilisation was
+**7,933/8,064** logic elements (98%), 4,887 registers, 504/504 LABs. All 66
+timing checks passed; setup slack `fast_clk` +0.335 ns, `sdram_core_clk`
++0.428 ns, `sys_clk` +0.549 ns; slow-corner hold at least +0.282 ns; MTBF about
+4,000 s. On the board (jumper and MCP4725 fitted,
+`HW_VALIDATION_JUMPER_PRESENT=1`) `flash_and_verify.ps1 -ExpectedChecksum
+0x01DC7F73` passed every step: codec 46/46 three times, full suite 449/449 with
+0 skipped, new 126/126, analog 3/3, accel 6/6, soak 4/4; the MCP4725 codes 0,
+2048, 4095 and 400, 3600, 2048 were acknowledged with AIN4 within 9 mV, and the
+1 Hz 16-step sine had actual 1.0003 Hz, max error 7.6 mV.
 
 ## Earlier exact-image result — 2026-11-25 (fitter seed 7, superseded 2026-11-26)
 
@@ -290,7 +307,7 @@ focused live-transport checks reported:
 The hardware-gated tests are opt-in (`MAX1000_LIVE_BACKLOG_TEST=1` for the
 backend and `LIVE_HW_TEST=1` for the frontend), so an ordinary software run
 reports them as skipped rather than silently claiming board coverage. These
-focused checks complement the full connected-board regression (449/449 with 0 skips on the 2026-11-26 seed-55 image); they do not
+focused checks complement the full connected-board regression (449/449 with 0 skips on the 2026-11-26 seed-24 image); they do not
 replace a full-duration FIFO/USB soak or sensor calibration test.
 
 The temporary live server was stopped and disconnected after validation. A

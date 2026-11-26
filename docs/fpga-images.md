@@ -182,7 +182,55 @@ times in a row (rle readback 5.06-5.33 MS/s against raw 1.18 MS/s; no live case
 stalled in 396), the hardware validation suite 431/431 (8 jumper checks
 skipped), and the 75-testbench GHDL regression.
 
-## 2026-11-26 build (seed 55, current)
+## 2026-11-26 build (seed 24, current)
+
+Second area pass (2c7daa4, 96c2f30, f09e67d) with no host-visible change; no
+host or backend code changed. `OLS_Interface` `block_buf` is 512 x 16 (was
+256 x 32) addressed by the byte counter; the pack register, odd-count pad step
+and word/byte counters are removed and the wire format is unchanged (2c7daa4,
+-108 LEs at synthesis). The SDRAM controller's own 20,000-cycle power-up wait
+counter is removed, since `SDRAM_Interface`'s 5 ms reset hold already covers the
+SDRAM 100 us power-up wait (96c2f30, -33). The stream remaining-count registers
+are sized by the new `Max_Blk_Count` generic (the core passes 16384; 23 -> 15
+bits), the response FIFO takes the SDRAM read-data register directly (the
+`rdfifo_wdata` copy is removed), and the 200 MHz sample divider reloads from one
+pclk register `cfg_rate_reload` (`fast_rate_reload_r` removed) (f09e67d, -58
+combined); the ring-end compare was already compiled out earlier. Removing the
+pclk single-shot budget was not done: in raw single-shot the 200 MHz producer
+keeps writing after its FAST_CLK budget is spent, so the pclk budget is what
+truncates to the exact sample count, and removing it would need new gating on
+the fast_clk path. The `quartus_map` estimate fell from 9,371 to 9,168 LEs (203
+fewer); the GHDL suite is 77/77. A sweep of seeds 1-55 on this RTL (f09e67d)
+closed timing at 19 seeds and none fail to fit (the previous RTL, 6eb736c: 21 of
+55 closed). Best: seed 24 +0.300 ns worst setup, then seed 3 +0.278 and seed 10
++0.221.
+
+Built 2026-11-26 with Quartus Prime Lite 25.1, full mixed-signal profile
+(`FAST_SPEED=true`, `FAST_RAW_BUILD=false`), image commit 3d0c75c. Slow 1200 mV
+85 °C setup slack `sys_clk` +0.300 ns, `fast_clk` +0.307 ns, `sdram_core_clk`
++0.313 ns, `SDRAM_CHIP_CLK_OUT` +1.098 ns, `SPI_SCK_EXT` +11.645 ns. Worst
+slow-corner hold `fast_clk` +0.285 ns; worst fast 0 °C hold `fast_clk` +0.103 ns.
+All 66 checks are positive. 7,772 of 8,064 logic elements (96%), 4,758 registers
+(4,738 dedicated logic registers), 111,236 of 387,072 memory bits (29%). POF
+SHA-256
+`86FD498AD5901AA8D7E99CA169BDFD0C3849ADA95695139376E2B8F54AA08E43`
+(Programmer checksum `0x01D933E1`, assembler checksum `0x0052A087`). A clean
+local build (`compile.ps1 -Seed 24`) reproduces the sweep POF byte for byte;
+`compile.ps1` and the QSF default to seed 24. Metastability (Quartus
+report_metastability, worst-case silicon, slow 85 °C): design worst-case MTBF
+about 2,810 s (seed 55 was about 4,000 s, seed 7 1,210 s); typical silicon
+about 10^9 years.
+
+On the attached board (2026-11-26), with the D1-D2 digital jumper and the
+MCP4725 DAC (SDA D3, SCL D4, VOUT AIN4) fitted, through
+hdl/proj/flash_and_verify.ps1 `-ExpectedChecksum 0x01D933E1` with
+`HW_VALIDATION_JUMPER_PRESENT=1`: all steps passed (cut-short probe, codec suite
+46/46 three times in a row, full suite 449/449 with 0 skipped). Other modes: new
+126/126, analog 3/3, accel 6/6, soak 4/4. The MCP4725 six-point tests were all
+acknowledged and within 6.8 mV; the 1 Hz sine ran at 1.0003 Hz, max error
+3.1 mV.
+
+## 2026-11-26 build (seed 55, superseded 2026-11-26)
 
 Area-recovery RTL (c85153a, e60b1de, ea5eb4d, 6eb736c) with no host-visible
 change. `ADC_Controller` holds `cmd_channel` bit 4 at 0 (only channels 0-8 are

@@ -10,11 +10,17 @@ numbers below still describe the design within about 10 LEs.
 Status update (2026-11-26): the Tier 1 area recovery was done (-465 LEs at
 synthesis, 9,836 -> 9,371): the ADC command channel, generator TX RAM bypass,
 CRC cone, RLE `pend_val`, pattern-trigger muxes and timer, SDRAM ring
-addressing and snapshot, and two `OLS_Interface` register copies. The 16-bit
-`block_buf`, pump single-shot budget removal, readout width trims, rate-reload
-merge and power-up counter merge were not done. The result is the seed-55 image
-(checksum `0x01DC7F73`, 7,933 LEs, 21 of 55 seeds close timing). The rest of
-this document is the point-in-time review.
+addressing and snapshot, and two `OLS_Interface` register copies. That gave the
+seed-55 image (checksum `0x01DC7F73`, 7,933 LEs, 21 of 55 seeds close timing).
+A second pass then did the 16-bit `block_buf` (512 x 16, addressed by the byte
+counter), the readout width trims (`Max_Blk_Count` generic), the rate-reload
+merge (`cfg_rate_reload`) and the SDRAM controller power-up counter merge (-203
+LEs at synthesis, 9,371 -> 9,168). The pump single-shot budget removal was
+rejected: in raw single-shot the 200 MHz producer keeps writing after its
+FAST_CLK budget is spent, so the pclk budget is what truncates to the exact
+sample count, and removing it would need new gating on the fast_clk path. The
+result is the seed-24 image (checksum `0x01D933E1`, 7,772 LEs, 19 of 55 seeds
+close timing). The rest of this document is the point-in-time review.
 
 How to read the numbers: **measured** figures come from the fit or map report.
 Savings figures are **estimates** from reading the RTL, good to about ±30%.

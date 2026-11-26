@@ -102,7 +102,7 @@ The repo includes unit and integration coverage in `tests/` and
 `driver/tests/`.
 
 Current baseline (2026-11-25): **1,551 host unit tests pass** with the 100%
-branch-coverage gate. On the attached MAX1000 running the 2026-11-26 seed-55 image
+branch-coverage gate. On the attached MAX1000 running the 2026-11-26 seed-24 image
 with the D1-D2 jumper fitted, the connected-board suite (`python -m app.hw_validation`,
 run from `host/` with `HW_VALIDATION_JUMPER_PRESENT=1`) passes **449/449** with 0
 skipped. Without that variable the suite does not look for the jumper, and a

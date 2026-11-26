@@ -1,6 +1,50 @@
 # Changelog
 
-## 2026-11-26 - Seed 55 image: area recovery
+## 2026-11-26 - Seed 24 image: second area pass
+
+- FPGA (2c7daa4, 96c2f30, f09e67d): second area recovery pass, no host-visible
+  change and no host or backend code changed. `OLS_Interface` `block_buf` is now
+  512 x 16 (was 256 x 32) addressed by the byte counter; the pack register, the
+  odd-count pad step and the word and byte counters are gone, and the wire format
+  is unchanged (2c7daa4, -108 LEs at synthesis). The SDRAM controller's own
+  20,000-cycle power-up wait counter is removed: `SDRAM_Interface`'s 5 ms reset
+  hold already covers the SDRAM 100 us power-up wait (96c2f30, -33). The stream
+  remaining-count registers are sized by a new `Max_Blk_Count` generic (the core
+  passes 16384; 23 -> 15 bits), the response FIFO takes the SDRAM read-data
+  register directly (the `rdfifo_wdata` copy is gone), and the 200 MHz sample
+  divider reloads from one pclk register `cfg_rate_reload` (`fast_rate_reload_r`
+  removed) (f09e67d, -58 combined). The ring-end compare was already compiled out
+  earlier.
+- Not done: removing the pclk single-shot budget. The review assumed the
+  FAST_CLK budget already caps the producers, but in raw single-shot the 200 MHz
+  producer keeps writing after its budget is spent; the pclk budget is what
+  truncates to the exact sample count, and removing it would need new gating on
+  the fast_clk path.
+- Synthesis (quartus_map) estimate 9,371 -> 9,168 LEs (203 fewer). GHDL suite
+  77/77.
+- Seed sweep: seeds 1-55 on the new RTL (f09e67d). 19 seeds close timing, 0 fail
+  to fit. Best is seed 24 at +0.300 ns worst setup, then seed 3 (+0.278) and seed
+  10 (+0.221). (Previous RTL 6eb736c: 21 of 55 closed, best seed 55 at +0.335.)
+- The current image is seed 24, built 2026-11-26 with Quartus Prime Lite 25.1,
+  full mixed-signal profile, from RTL commit f09e67d (image commit 3d0c75c). POF
+  SHA-256 `86FD498A...A08E43`, programmer checksum `0x01D933E1`, assembler
+  checksum `0x0052A087`. A clean local build (`compile.ps1 -Seed 24`) reproduces
+  the sweep POF byte for byte; `compile.ps1` and the QSF now default to seed 24.
+  7,772/8,064 logic elements (96%), 4,758 registers (4,738 dedicated logic
+  registers), 111,236/387,072 memory bits (29%).
+- Timing: slow 1200 mV 85 °C setup slack sys_clk +0.300 ns, fast_clk +0.307 ns,
+  sdram_core_clk +0.313 ns, SDRAM_CHIP_CLK_OUT +1.098 ns, SPI_SCK_EXT +11.645 ns;
+  worst slow-corner hold fast_clk +0.285 ns; fast 1200 mV 0 °C worst hold
+  fast_clk +0.103 ns; all 66 checks positive. Design worst-case MTBF about
+  2,810 s (seed 55 was about 4,000 s, seed 7 1,210 s).
+- Board (2026-11-26, D1-D2 digital jumper and MCP4725 DAC on SDA D3 / SCL D4 /
+  VOUT AIN4 fitted): `flash_and_verify.ps1 -ExpectedChecksum 0x01D933E1` with
+  `HW_VALIDATION_JUMPER_PRESENT=1` passed every step: cut-short probe, codec
+  46/46 three times, full suite 449/449 with 0 skipped. New 126/126, analog 3/3,
+  accel 6/6, soak 4/4. MCP4725 six-point tests all acknowledged and within
+  6.8 mV; 1 Hz sine at 1.0003 Hz, max error 3.1 mV.
+
+## 2026-11-26 - Seed 55 image: area recovery (superseded 2026-11-26)
 
 - FPGA (c85153a, e60b1de, ea5eb4d, 6eb736c): area recovery, no host-visible
   change. `ADC_Controller` holds `cmd_channel` bit 4 at 0 (only channels 0-8 are
@@ -30,7 +74,7 @@
 - Seed sweep: seeds 1-55 on the new RTL (6eb736c). 21 seeds close timing, 34 have
   negative slack, 0 fail to fit (the seed-7 RTL: 3 closed, 22 did not fit). Best
   is seed 55 at +0.335 ns worst setup, then seed 48 (+0.300) and seed 43 (+0.274).
-- The current image is seed 55, built 2026-11-26 with Quartus Prime Lite 25.1,
+- The image (superseded by seed 24 on 2026-11-26) was seed 55, built 2026-11-26 with Quartus Prime Lite 25.1,
   full mixed-signal profile. POF SHA-256 `AFF621F5...ECBAF2`, programmer
   checksum `0x01DC7F73`, assembler checksum `0x0053E503`. A clean local build
   (`compile.ps1 -Seed 55`) reproduces the sweep POF byte for byte; `compile.ps1`
@@ -72,7 +116,7 @@
   +0.089, +0.075 ns worst setup); 22 seeds need 505 of the 504 LABs (no fit); the
   rest have negative slack. The old RTL fitted on all 55 and closed on 2 (1 and
   52).
-- The image (superseded by seed 55 on 2026-11-26) was seed 7, built 2026-11-25 with Quartus Prime Lite 25.1,
+- The image (superseded by seed 55, then seed 24 on 2026-11-26) was seed 7, built 2026-11-25 with Quartus Prime Lite 25.1,
   full mixed-signal profile. POF SHA-256 `8D8A23AD...89FF05`, programmer
   checksum `0x01DDE292`, assembler checksum `0x005888C6`. A clean local build
   (`compile.ps1 -Seed 7`) reproduces the sweep POF byte for byte; `compile.ps1`
@@ -109,7 +153,7 @@
 
 ## 2026-11-24 - Seed 52 image, faster raw readback
 
-- FPGA: the image (superseded by seed 7 on 2026-11-25, then seed 55 on 2026-11-26) was seed 52, same RTL as the 2026-11-23 seed-1 image
+- FPGA: the image (superseded by seed 7 on 2026-11-25, then seed 55 and seed 24 on 2026-11-26) was seed 52, same RTL as the 2026-11-23 seed-1 image
   (e853e9d), built from a clean Quartus database. Slow 85 °C setup slack
   sys_clk +0.232 ns, fast_clk +0.094 ns, sdram_core_clk +0.098 ns (worst
   +0.094 ns, seed 1 was +0.047 ns); 8,003 of 8,064 logic elements. POF SHA-256

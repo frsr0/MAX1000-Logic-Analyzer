@@ -659,7 +659,7 @@ channel is driven as SPI); its port enumeration used glob('COM*'), which never
 finds ports on Windows, and now finds the FT2232H VCP (COM4), which gets no
 reply.
 
-## Superseded (2026-11-25; itself superseded 2026-11-26 by seed 55): seed 7 on RTL with four bug fixes
+## Superseded (2026-11-25; itself superseded 2026-11-26 by seed 55, then seed 24): seed 7 on RTL with four bug fixes
 
 The seed-52 image above is superseded by seed 7 built from new RTL (ee664b8).
 Four bugs fixed: (1) the core never connected the FLA's Index_Hold input, so the
@@ -730,7 +730,7 @@ Ring cursor check: a frozen ring reports producer - oldest = N, occasionally
 N+1 (more often while capture runs). It is not a data bug: readers start at
 max(oldest, producer - n).
 
-## Shipped (2026-11-26): area recovery, seed 55
+## Superseded (2026-11-26): area recovery, seed 55
 
 Aim: more LAB headroom, so that a seed sweep closes more often (the seed-7 RTL
 closed 3 of 55 and 22 did not fit). Tier 1 of docs/fpga-architecture-review.md,
@@ -755,4 +755,44 @@ LAB, was 15.88). Slow 85 C setup: sys_clk +0.549, fast_clk +0.335,
 sdram_core_clk +0.428, SDRAM_CHIP_CLK_OUT +1.098, SPI_SCK_EXT +11.600 ns; all 66
 checks positive. Metastability: design MTBF about 4,000 s (seed 7 was 1,210 s).
 Board validation (flash_and_verify.ps1 -ExpectedChecksum 0x01DC7F73): all steps
-passed, full suite 449/449 with 0 skipped.
+passed, full suite 449/449 with 0 skipped. Superseded the same day by seed 24
+(next section).
+
+## Shipped (2026-11-26): second area pass, seed 24
+
+Aim: more LAB headroom still, from the remaining items of
+docs/fpga-architecture-review.md; three commits (2c7daa4, 96c2f30, f09e67d), no
+host-visible change. 2c7daa4: OLS_Interface block_buf is 512 x 16 (was 256 x 32)
+addressed by the byte counter; the pack register, odd-count pad step and
+word/byte counters are removed (-108 LEs at synthesis, wire format unchanged).
+96c2f30: the SDRAM controller's own 20,000-cycle power-up wait counter is
+removed, since SDRAM_Interface's 5 ms reset hold already covers the SDRAM 100 us
+power-up wait (-33). f09e67d: stream remaining-count registers sized by the new
+Max_Blk_Count generic (core passes 16384; 23 -> 15 bits), the response FIFO
+takes the SDRAM read-data register directly (rdfifo_wdata copy removed), and the
+200 MHz sample divider reloads from one pclk register cfg_rate_reload
+(fast_rate_reload_r removed) (-58 combined). The ring-end compare was already
+compiled out earlier.
+
+Rejected: removing the pclk single-shot budget. The review assumed the FAST_CLK
+budget already caps the producers, but in raw single-shot the 200 MHz producer
+keeps writing after its budget is spent; the pclk budget is what truncates to
+the exact sample count, and removing it would need new gating on the fast_clk
+path.
+
+Result: quartus_map estimate 9,371 -> 9,168 LEs (203 fewer); GHDL 77/77. Sweep
+of seeds 1-55 on f09e67d: 19 close timing (6eb736c: 21), 0 fail to fit. Best:
+seed 24 +0.300 ns worst setup, seed 3 +0.278, seed 10 +0.221. Seed 24 was
+shipped (image commit 3d0c75c; POF SHA-256 `86FD498A...A08E43`, programmer
+checksum `0x01D933E1`, assembler checksum `0x0052A087`); a clean local
+compile.ps1 -Seed 24 reproduces the sweep POF byte for byte. 7,772/8,064 LEs
+(96%), 4,758 registers (4,738 dedicated logic registers), 111,236/387,072 memory
+bits (29%). Slow 85 C setup: sys_clk +0.300, fast_clk +0.307, sdram_core_clk
++0.313, SDRAM_CHIP_CLK_OUT +1.098, SPI_SCK_EXT +11.645 ns; worst slow hold
+fast_clk +0.285 ns; fast 0 C hold worst fast_clk +0.103 ns; all 66 checks
+positive. Metastability: design MTBF about 2,810 s (seed 55 was about 4,000 s,
+seed 7 1,210 s). Board validation (flash_and_verify.ps1 -ExpectedChecksum
+0x01D933E1, jumper and MCP4725 fitted): all steps passed, cut-short probe, codec
+46/46 three times, full suite 449/449 with 0 skipped; new 126/126, analog 3/3,
+accel 6/6, soak 4/4; MCP4725 six-point tests within 6.8 mV, 1 Hz sine max error
+3.1 mV.
