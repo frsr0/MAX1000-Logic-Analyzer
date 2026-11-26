@@ -26,12 +26,16 @@ class Time:
         self.now += seconds
 
 
-def healthy_status(t, **health):
+def healthy_status(t, progress=None, **health):
     base = {"mode": "rolling", "dropped_samples": 0, "gaps": 0,
             "truncated_captures": 0, "elapsed_seconds": t.now,
             "observed_fraction": 1.0}
     base.update(health)
+    # A new chunk every reading unless the test pins the progress.
+    if progress is None:
+        progress = {"repeat": int(t.now) + 1, "samples_read": 4096}
     return {"capture_state": "capturing", "capture_health": base,
+            "capture_progress": progress,
             "device_kind": "hardware", "last_error": None}
 
 
@@ -98,7 +102,8 @@ def test_defaults_match_the_documented_values():
     args = bls.parse_args([])
     assert args.base_url == "http://127.0.0.1:8002"
     assert args.duration == 60.0 and args.interval == 5.0
-    assert args.min_observed == 0.9 and args.max_mem_growth_mb == 200.0
+    assert args.min_observed is None and args.max_mem_growth_mb == 200.0
+    assert args.max_gap_growth is None and args.stall == 20.0
     assert args.modes == ["rolling", "digital_narrow", "analog_continuous",
                           "analog_all_continuous", "mixed_continuous"]
     assert args.pid is None and args.force is False
@@ -223,7 +228,14 @@ def test_growing_gaps_fail_but_a_steady_nonzero_count_does_not():
                          t.sleep).passed
     growing = FakeApi(t, status_fn=lambda t, n: healthy_status(
         t, gaps=4 if n < 3 else 6))
+    # Windowed Live views gap by design: growth is reported by default ...
     result = bls.soak_mode(growing, "rolling", args_for(), t.clock, t.sleep)
+    assert result.passed and result.gaps == 6
+    # ... and is a failure only beyond --max-gap-growth.
+    growing = FakeApi(t, status_fn=lambda t, n: healthy_status(
+        t, gaps=4 if n < 3 else 6))
+    result = bls.soak_mode(growing, "rolling", args_for("--max-gap-growth", "1"),
+                           t.clock, t.sleep)
     assert result.failures == ["gaps grew from 4 to 6"]
 
 
@@ -231,13 +243,35 @@ def test_low_observed_fraction_fails_only_after_the_warmup():
     t = Time()
     api = FakeApi(t, status_fn=lambda t, n: healthy_status(
         t, observed_fraction=0.5 if t.now < 10 else 0.95))
-    assert bls.soak_mode(api, "rolling", args_for(), t.clock, t.sleep).passed
+    assert bls.soak_mode(api, "rolling", args_for("--min-observed", "0.9"),
+                         t.clock, t.sleep).passed
     t2 = Time()
     api = FakeApi(t2, status_fn=lambda t, n: healthy_status(
         t, observed_fraction=0.5 if t.now >= 10 else 1.0))
-    result = bls.soak_mode(api, "rolling", args_for(), t2.clock, t2.sleep)
+    result = bls.soak_mode(api, "rolling", args_for("--min-observed", "0.9"),
+                           t2.clock, t2.sleep)
     assert result.min_fraction == 0.5
     assert result.failures == ["observed_fraction 0.500 below 0.9"]
+    # Without --min-observed a low fraction is only reported.
+    t3 = Time()
+    api = FakeApi(t3, status_fn=lambda t, n: healthy_status(
+        t, observed_fraction=0.001))
+    result = bls.soak_mode(api, "rolling", args_for(), t3.clock, t3.sleep)
+    assert result.passed and result.min_fraction == 0.001
+
+
+def test_a_stalled_live_stream_fails_and_chunks_are_counted():
+    t = Time()
+    api = FakeApi(t)
+    result = bls.soak_mode(api, "rolling", args_for(), t.clock, t.sleep)
+    assert result.passed and result.chunks == 4 and result.max_stall == 0.0
+    t = Time()
+    frozen = {"repeat": 3, "samples_read": 4096}
+    api = FakeApi(t, status_fn=lambda t, n: healthy_status(t, progress=frozen))
+    result = bls.soak_mode(api, "rolling", args_for(duration="40"),
+                           t.clock, t.sleep)
+    assert result.chunks == 0 and result.max_stall == 40.0
+    assert result.failures == ["no new chunk for 25 s (limit 20 s)"]
 
 
 def test_min_observed_threshold_and_missing_fraction():

@@ -6,13 +6,17 @@ the web UI uses, polls ``/api/status`` every few seconds for ``--duration``
 seconds, and fails the mode if
 
 * the capture state leaves streaming (or the backend errors),
-* ``capture_health.dropped_samples`` is above 0,
-* ``capture_health.gaps`` grows after the first streaming reading,
-* ``capture_health.observed_fraction`` falls below ``--min-observed``
-  (checked once ``--warmup`` seconds of the capture have elapsed), or
+* no new chunk arrives for ``--stall`` seconds (``capture_progress`` stops
+  advancing),
+* ``capture_health.dropped_samples`` is above 0, or
 * the backend's resident memory grows by more than ``--max-mem-growth-mb``
   (only measured with ``--pid`` and an installed ``psutil``; the backend
   exposes no memory endpoint, so otherwise memory is skipped).
+
+Live views take the newest window, so ``capture_health.gaps`` grows and
+``observed_fraction`` stays low by design at high rates; both are reported.
+``--max-gap-growth`` and ``--min-observed`` turn them into checks
+(observed_fraction only after ``--warmup`` seconds).
 
 The capture is always stopped, and control released (and the device
 disconnected, if this script connected it), on exit, including Ctrl-C.
@@ -40,30 +44,33 @@ MIB = 1024 * 1024
 # Settings the web Live view sends for each mode (see the hardware e2e matrix
 # in frontend/tests/e2e/hardware-features.spec.ts). Readback compression is
 # left at the backend default, which is what the UI uses for live digital.
+# auto_rearm is what makes Live keep streaming: without it a continuous mode
+# is one bounded capture that ends as 'done'.
 MODES = {
     "rolling": {
         "sample_rate": 1_000_000, "num_samples": 4096, "mode": "rolling",
         "analog_enabled": False, "enabled_digital": list(range(16)),
+        "auto_rearm": True,
     },
     "digital_narrow": {
         "sample_rate": 200_000_000, "num_samples": 4096,
         "mode": "digital_narrow", "analog_enabled": False,
-        "enabled_digital": [0],
+        "enabled_digital": [0], "auto_rearm": True,
     },
     "analog_continuous": {
         "sample_rate": 500_000, "num_samples": 1024,
         "mode": "analog_continuous", "analog_enabled": True,
-        "enabled_digital": [],
+        "enabled_digital": [], "auto_rearm": True,
     },
     "analog_all_continuous": {
         "sample_rate": 24_000, "num_samples": 1024,
         "mode": "analog_all_continuous", "analog_enabled": True,
-        "enabled_digital": [],
+        "enabled_digital": [], "auto_rearm": True,
     },
     "mixed_continuous": {
         "sample_rate": 125_000, "num_samples": 1024,
         "mode": "mixed_continuous", "analog_enabled": True,
-        "enabled_digital": list(range(16)),
+        "enabled_digital": list(range(16)), "auto_rearm": True,
     },
 }
 
@@ -121,6 +128,8 @@ class ModeResult:
         self.mem_growth_mb = None
         self.samples = None
         self.sample_rate = None
+        self.chunks = 0
+        self.max_stall = 0.0
 
     def fail(self, message):
         if message not in self.failures:
@@ -194,6 +203,8 @@ def _watch(api, result, args, clock, sleep, rss_reader):
     streaming_seen = False
     gaps_base = None
     mem_base = None
+    progress_key = None
+    progress_at = None
     while True:
         now = clock()
         result.elapsed = now - start
@@ -213,9 +224,22 @@ def _watch(api, result, args, clock, sleep, rss_reader):
             return
         if streaming_seen:
             _judge_health(result, args, health)
+            progress = status.get("capture_progress") or {}
+            key = (progress.get("repeat"), progress.get("samples_read"))
+            if key != progress_key:
+                if progress_key is not None:
+                    result.chunks += 1
+                progress_key, progress_at = key, now
+            else:
+                result.max_stall = max(result.max_stall, now - progress_at)
+                if now - progress_at > args.stall and not any(
+                        f.startswith("no new chunk") for f in result.failures):
+                    result.fail(f"no new chunk for {now - progress_at:.0f} s "
+                                f"(limit {args.stall:g} s)")
             if gaps_base is None:
                 gaps_base = result.gaps
-            elif result.gaps > gaps_base:
+            elif (args.max_gap_growth is not None
+                  and result.gaps - gaps_base > args.max_gap_growth):
                 result.fail(f"gaps grew from {gaps_base} to {result.gaps}")
             if rss_reader is not None:
                 try:
@@ -249,7 +273,7 @@ def _judge_health(result, args, health):
         fraction = float(fraction)
         if result.min_fraction is None or fraction < result.min_fraction:
             result.min_fraction = fraction
-        if fraction < args.min_observed:
+        if args.min_observed is not None and fraction < args.min_observed:
             result.fail(f"observed_fraction {fraction:.3f} below "
                         f"{args.min_observed:g}")
 
@@ -267,13 +291,15 @@ def _read_session(api, result):
 
 
 def format_table(results):
-    header = ("mode", "result", "secs", "reads", "dropped", "gaps", "trunc",
-              "min obs", "mem MB", "samples", "first failure")
+    header = ("mode", "result", "secs", "reads", "chunks", "stall s",
+              "dropped", "gaps", "trunc", "min obs", "mem MB", "samples",
+              "first failure")
     rows = [header]
     for r in results:
         rows.append((
             r.mode, "PASS" if r.passed else "FAIL", f"{r.elapsed:.0f}",
-            str(r.readings), "n/a" if r.dropped is None else str(r.dropped),
+            str(r.readings), str(r.chunks), f"{r.max_stall:.0f}",
+            "n/a" if r.dropped is None else str(r.dropped),
             str(r.gaps), str(r.truncated),
             "n/a" if r.min_fraction is None else f"{r.min_fraction:.3f}",
             "n/a" if r.mem_growth_mb is None else f"{r.mem_growth_mb:+.0f}",
@@ -322,8 +348,15 @@ def parse_args(argv=None):
                         help="seconds between health readings (default 5)")
     parser.add_argument("--modes", type=_mode_list, default=list(MODES),
                         help="comma-separated subset of: " + ", ".join(MODES))
-    parser.add_argument("--min-observed", type=_fraction, default=0.9,
-                        help="minimum observed_fraction (default 0.9)")
+    parser.add_argument("--min-observed", type=_fraction, default=None,
+                        help="fail below this observed_fraction (default: "
+                             "report only)")
+    parser.add_argument("--max-gap-growth", type=int, default=None,
+                        help="fail when gaps grow by more than this (default: "
+                             "report only)")
+    parser.add_argument("--stall", type=_positive_float, default=20.0,
+                        help="fail when no new chunk arrives for this many "
+                             "seconds (default 20)")
     parser.add_argument("--max-mem-growth-mb", type=_positive_float,
                         default=200.0)
     parser.add_argument("--pid", type=int, default=None,

@@ -540,9 +540,15 @@ The `soak` watchdog grows to soak + rollover + 120 s when that exceeds 300 s;
 bad values for either variable are rejected with exit code 2.
 `scripts/backend_live_soak.py` soaks the web Live modes (rolling,
 digital_narrow, analog_continuous, analog_all_continuous, mixed_continuous) of
-an already-running backend over HTTP, polling the capture health fields and
-optionally the backend's RSS (`--pid`, needs `psutil`); it exits non-zero on any
-failure and always stops the capture and releases control.
+an already-running backend over HTTP (with `auto_rearm`, as the Live view
+does), polling the capture state, progress and health fields and optionally the
+backend's RSS (`--pid`, needs `psutil`). A mode fails if it leaves streaming,
+no new chunk arrives for `--stall` seconds (default 20), samples are dropped,
+or memory grows past the limit. Gaps and observed fraction are reported only,
+because Live views take the newest window (`--max-gap-growth` and
+`--min-observed` make them checks). It exits non-zero on any failure and always
+stops the capture and releases control. First run (2026-11-26, 30 s per mode):
+all five modes streamed with no stall or dropped sample.
 
 ```
 set HW_VALIDATION_SOAK_S=600
