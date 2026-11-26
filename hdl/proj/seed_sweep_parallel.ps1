@@ -20,7 +20,8 @@ $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $projDir = $PSScriptRoot
 $hdlDir = Split-Path $projDir -Parent
-# Results are kept per design: a hash of the RTL, SDC and pin map names the
+# Results are kept per design: a hash of the RTL, SDC, pin map and the QSF
+# settings in compile.ps1 names the
 # folder, so sweeping changed RTL never overwrites an earlier design's images
 # (seed numbers alone collide across RTL versions).
 $designFiles = @(Get-ChildItem (Join-Path $projDir '..\rtl') -Filter *.vhd | Sort-Object Name | ForEach-Object { $_.FullName }) +
@@ -29,6 +30,13 @@ $designStream = New-Object System.IO.MemoryStream
 foreach ($f in $designFiles) {
     if (Test-Path $f) { $b = [System.IO.File]::ReadAllBytes($f); $designStream.Write($b, 0, $b.Length) }
 }
+# compile.ps1 generates the QSF (fitter and synthesis settings), so a settings
+# experiment is a different design. Its default-seed line is left out: picking
+# a new default after a sweep must not move that sweep's results.
+$compileText = (Get-Content (Join-Path $projDir 'compile.ps1')) |
+    Where-Object { $_ -notmatch '^\s*\[int\]\$Seed\s*=' }
+$b = [System.Text.Encoding]::UTF8.GetBytes(($compileText -join "`n"))
+$designStream.Write($b, 0, $b.Length)
 $designHash = [System.Security.Cryptography.SHA256]::Create().ComputeHash($designStream.ToArray())
 $designTag = (([BitConverter]::ToString($designHash)) -replace '-', '').Substring(0, 10).ToLower()
 $resultsDir = Join-Path (Join-Path $projDir 'seed_results') $designTag
