@@ -74,6 +74,13 @@ register arrays into M9K is the main structural lever.
 
 ## 3. Bugs found (all verified in the source)
 
+**Status (2026-11-25): all four are fixed** in ee664b8 (RTL, shipped in the
+seed-7 image) and cbd2e4c (host guard for bug 4 on older images). The
+packer stall below was fixed in the same RTL commit: mso_capture now leaves
+reset at Run instead of at arm. `hdl/tb/tb_top_wiring.vhd` checks the
+Index_Hold connection, the mso_capture reset and the bit 20 readback
+through the real top level; it fails on the old RTL.
+
 1. **Index_Hold never reaches the capture block.** OLS_Interface drives
    `Index_Hold` into `index_hold_i` (`OLS_Logic_Analyzer_SDRAM_Core.vhd:464`),
    but the `Fast_Logic_Analyzer_SDRAM` instance never maps its `Index_Hold`
@@ -107,10 +114,16 @@ register arrays into M9K is the main structural lever.
    shadow and is safe. The fix is one LE in RTL; a host-side guard (keep bit
    20 from the host's own `_raw_flags`) closes it today with no new image.
 
-**Plausible, needs a testbench:** `analog_packer.in_ready` is left open at
+**Packer stall (fixed with bug 3):** `analog_packer.in_ready` is left open at
 `mso_capture.vhd:182`, although the packer's header says `in_ready` holds the
-feeder off during a pack. Under a long SDRAM stall, deltas arriving mid-pack
-would be dropped and misalign the 12-delta block. Normal ADC spacing hides it.
+feeder off during a pack; `delta_calc` cannot be held off at all. Deltas
+arriving while the packer is not in FILL are dropped, and the next
+`block_done` resynchronises with stale values in the dropped positions. The
+long stall that causes it was real: mso_capture left reset at arm, but the
+FLA keeps `Packed_Ready` low until Run, so with a hardware trigger the packer
+sat on its first block for the whole wait. Releasing the reset at Run removes
+it. Short stalls from SDRAM backpressure stay well inside the gap of about
+1,000 fast_clk cycles before the next block's first delta.
 
 **Design limitations, not bugs:**
 - `internal_data_r` (16 bits sampled bit by bit from fast to sys) feeds the
