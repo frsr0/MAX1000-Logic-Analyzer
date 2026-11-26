@@ -659,6 +659,55 @@ channel is driven as SPI); its port enumeration used glob('COM*'), which never
 finds ports on Windows, and now finds the FT2232H VCP (COM4), which gets no
 reply.
 
+## Superseded (2026-11-25): seed 7 on RTL with four bug fixes
+
+The seed-52 image above is superseded by seed 7 built from new RTL (ee664b8).
+Four bugs fixed: (1) the core never connected the FLA's Index_Hold input, so the
+ring-index snapshot hold added in 1dfb694 never applied and status reads could
+tear the 32-bit producer/oldest/newest indices across clock domains; (2)
+live_fifo_overflow (fast_clk) was read without its synchroniser in two sys_clk
+dispatcher branches; (3) the mso_capture reset was "not armed_i", a sys_clk level
+used unsynchronised as a fast_clk reset and released at arm, so with a hardware
+trigger the FLA held Packed_Ready low until Run, the analog packer stalled on its
+first block and dropped deltas, and the first frames after the trigger carried
+data from arm time (it now follows the FLA's fast_clk Run through the new
+Packed_Run_F port); (4) READ_REG REG_FLAGS now returns bit 20 (packed mode). New
+testbench hdl/tb/tb_top_wiring.vhd checks these through the real top level and
+fails on the old RTL; GHDL 76/76. Host guard (cbd2e4c): uncached REG_FLAGS
+read-modify-writes restore bit 20 from the MODE_PACKED_MSO shadow, so older
+images that do not read bit 20 back keep packed mode.
+
+Sweep of seeds 1-55 on the new RTL: seeds 7, 11 and 1 close timing (+0.114,
++0.089, +0.075 ns worst setup); 22 seeds need 505 of the 504 LABs (no fit); the
+rest have negative slack. The old RTL fitted on all 55 and closed on 2 (1 and
+52). Seed 7 was shipped: built 2026-11-25, Quartus Prime Lite 25.1, full
+mixed-signal profile (FAST_SPEED=true, FAST_RAW_BUILD=false); POF SHA-256
+`8D8A23ADD2A373A87FCBAAEC93479EB34B331C089C59985E3E4C69D21E89FF05`, programmer
+checksum `0x01DDE292`, assembler checksum `0x005888C6`. A clean local build
+(compile.ps1 -Seed 7) reproduces the sweep POF byte for byte; compile.ps1 and the
+QSF default to seed 7. 8,013/8,064 LEs (99%), 5,188 registers, 504/504 LABs.
+
+Slow 1200 mV 85 C setup slack: sys_clk +0.526 ns, fast_clk +0.204 ns,
+sdram_core_clk +0.114 ns, SDRAM_CHIP_CLK_OUT +1.098 ns, SPI_SCK_EXT +11.133 ns
+(seed 52 on the old RTL: +0.232 / +0.094 / +0.098). Slow-corner hold: fast_clk
++0.315, sdram_core_clk +0.317, sys_clk +0.338, SPI_SCK_EXT +0.394,
+SDRAM_CHIP_CLK_OUT +1.808; fast 0 C hold: fast_clk +0.108, sdram_core_clk
++0.109, sys_clk +0.121, SPI_SCK_EXT +0.166. All 66 timing checks positive.
+Metastability (report_metastability, worst-case silicon, slow 85 C): design MTBF
+1,210 s (seed 52 was 608 s); typical silicon about 10^9 years.
+
+Board (2026-11-25/26), D1-D2 digital jumper and MCP4725 DAC fitted:
+flash_and_verify.ps1 -ExpectedChecksum 0x01DDE292 with
+HW_VALIDATION_JUMPER_PRESENT=1: all steps passed (checksum, cut-short probe,
+codec 46/46 three times, full suite 449/449 with 0 skipped; jumper discovered
+2 -> 1). new 126/126, analog 3/3, accel 6/6, soak 4/4. MCP4725 through the
+backend API: codes 0, 2048, 4095 and 400, 3600, 2048 all acknowledged, AIN4
+within 6 mV of expected; 1 Hz 16-step sine passed (actual 0.9997 Hz,
+0.2007-3.1046 V, max error 6.8 mV). An unattended run with
+HW_VALIDATION_JUMPER_PRESENT unset does not look for the jumper, so a fitted
+adjacent D1-D2 jumper makes Test 15b (crosstalk) report CH2->CH1 at 100% and
+fail (430/431 on 2026-11-25; 449/449 with the variable).
+
 ## Measured and changed (2026-11-24): raw readback through held-CS raw streams
 
 The 2026-11-23 measurement above (raw readback at the transport's limit) held

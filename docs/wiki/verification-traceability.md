@@ -37,12 +37,13 @@ has negative setup slack for `fast_clk` and `sys_clk`; see
 | Field | Current evidence |
 |---|---|
 | Source baseline | 2026-09-16; commit `47bce3d` (`Close global coverage gaps`) atop `a84501e` (`Harden accelerometer live transport`) |
-| Build (2026-11-24) | Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed 52 |
-| Image (2026-11-24) | POF SHA-256 `87771D0A1E75ACF22C1802706F7EB84D219ABDBF93DF04FD97FC17E15A02967C`; Programmer checksum `0x01DE87CA`; 8,003/8,064 LEs |
-| Timing (2026-11-24) | Slow-85C setup: fast +0.094 ns, SDRAM +0.098 ns, system +0.232 ns; worst hold +0.313 ns (system); all 66 setup/hold/recovery/removal/min-pulse checks positive |
-| Hardware suite (2026-11-23) | `python -m app.hw_validation`: 431/431 passed, 8 skipped (the 8 need the jumper fixture, not present on this bench); codec 46/46 over three consecutive runs |
+| Build (2026-11-25) | Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed 7 |
+| Image (2026-11-25) | POF SHA-256 `8D8A23ADD2A373A87FCBAAEC93479EB34B331C089C59985E3E4C69D21E89FF05`; Programmer checksum `0x01DDE292`; 8,013/8,064 LEs |
+| Timing (2026-11-25) | Slow-85C setup: fast +0.204 ns, SDRAM +0.114 ns, system +0.526 ns; worst slow-corner hold +0.315 ns (fast); all 66 setup/hold/recovery/removal/min-pulse checks positive |
+| Hardware suite (2026-11-25/26) | `python -m app.hw_validation` with `HW_VALIDATION_JUMPER_PRESENT=1`: 449/449 passed, 0 skipped (D1-D2 jumper fitted); codec 46/46 over three consecutive runs; GHDL 76/76 |
+| Superseded image (2026-11-24, seed 52) | POF SHA-256 `87771D0A...02967C`; checksum `0x01DE87CA`; 431/431 passed, 8 skipped (no jumper fixture) |
 | Historical image (2026-09-09, seed 10, SOF `0x0050492F`) | Timing fast +0.253 ns, SDRAM +0.178 ns, system +0.278 ns; smoke 10/10; cold-power-cycle full suite 436/436 with 0 failed and 0 skipped; two consecutive 421/421 runs, 842/842 combined; see the historical table below |
-| Host coverage | 1,516 host unit tests at the 100% branch-coverage gate (2026-11-23); the 2026-09-16 run was 1,010 tests, 8,342 statements and 2,488 branches at 100%, zero partial branches |
+| Host coverage | 1,551 host unit tests at the 100% branch-coverage gate (2026-11-25); the 2026-09-16 run was 1,010 tests, 8,342 statements and 2,488 branches at 100%, zero partial branches |
 | Backend coverage | 633 passed, 1 opt-in hardware skip; 10,968 statements and 3,386 branches at 100%, zero partial branches |
 | Frontend coverage | 391 passed, 1 opt-in hardware skip; 4,412 statements, 3,359 branches, 1,110 functions, and 3,780 lines at 100% |
 | Browser hardware matrix (last run on the seed-10 image, 2026-09-16) | 5/5 feature tests, including 37/37 advertised mode/rate combinations; 26 digital/mixed cases require physical 22→CH13 transitions (40–875 observed); broader hardware-aligned suite 34/34; 114 screenshots regenerated and visually checked using the 1440px documentation viewport plus targeted panel/full-content captures |
@@ -67,7 +68,7 @@ The fit, STA, and assembler reports are in `hdl/proj/output_files/`.
 | SDRAM init comparator register | `SDRAM_Controller_Custom.vhd` | Post-fit STA, full hardware regression | **BUILD + HW** |
 | Auto-discovered analogue jumper fixture | `host/app/hw_validation.py` | Current 427-check suite; missing fixture makes the suite fail via a nonzero skip result | **HW** |
 | Bounded final SPI plateau decode | `host/app/gui_decoders.py` | Host tests and full connected-board suite | **SW + HW** |
-| Expanded regression/coverage gates | CI workflows, backend/host/frontend tests, HDL runner | Backend 633-test and frontend 391-test production scopes at literal 100%; 75/75 HDL benches with no exclusions | **SW + SIM** |
+| Expanded regression/coverage gates | CI workflows, backend/host/frontend tests, HDL runner | Backend 633-test and frontend 391-test production scopes at literal 100%; 76/76 HDL benches with no exclusions | **SW + SIM** |
 | MCP4725 selectable bus, analogue test, and bounded waveform | `backend/app/mil/mcp4725.py`, host fast I²C RX FIFO, MIL card, corrected MKR/PMOD pin map | [2026-09-28 physical results](../evidence/mcp4725-fast-2026-09-28/README.md): D4/D3/AIN4 at `0x60`, three-point levels and ACKs, 20 writes/s pass, wrong-address NACK; 506 pin pairs covered in software only | **SW + focused HW** |
 
 ## Historical image records

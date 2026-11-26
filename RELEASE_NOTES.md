@@ -1,11 +1,21 @@
 # Software roadmap release notes
 
-## 2026-11-24 - Seed 52 image, faster raw readback
+## 2026-11-25 - Seed 7 image: Index_Hold, clock-crossing and packed-mode fixes
 
-The FPGA image is now seed 52 (same RTL as seed 1, better timing margin), raw
+The FPGA image is now seed 7, built from RTL with four bug fixes (ee664b8).
+
+- FPGA: `Index_Hold` is now wired, so status reads no longer tear the 32-bit ring indices across clock domains; `live_fifo_overflow` uses its synchroniser in both dispatcher branches; `mso_capture` reset follows the FLA's fast_clk Run (new `Packed_Run_F`), fixing dropped deltas and stale first frames with a hardware trigger; `READ_REG REG_FLAGS` returns bit 20 (packed mode). New `tb_top_wiring` testbench; GHDL 76/76.
+- Host (cbd2e4c): uncached `REG_FLAGS` read-modify-writes restore bit 20 from the `MODE_PACKED_MSO` shadow, so older images keep packed mode. Host suite 1,551 tests.
+- Image: seed 7 (sys_clk +0.526 ns, fast_clk +0.204 ns, sdram_core_clk +0.114 ns; 8,013/8,064 LEs, 504/504 LABs); POF SHA-256 `8D8A23AD...89FF05`, programmer checksum `0x01DDE292`. Seeds 1-55 swept on the new RTL: only 7, 11 and 1 close; 22 do not fit. Design worst-case MTBF 1,210 s. `compile.ps1` defaults to seed 7.
+- Validated on the board (D1-D2 jumper and MCP4725 DAC fitted): flash_and_verify.ps1 with `HW_VALIDATION_JUMPER_PRESENT=1` all steps passed (codec 46/46 x3, full suite 449/449, 0 skipped); new 126/126, analog 3/3, accel 6/6, soak 4/4; MCP4725 within 6 mV on AIN4, 1 Hz sine max error 6.8 mV.
+- Note: with the jumper fitted, set `HW_VALIDATION_JUMPER_PRESENT=1`; an unattended run without it fails Test 15b (crosstalk).
+
+## 2026-11-24 - Seed 52 image, faster raw readback (superseded by seed 7 on 2026-11-25)
+
+The FPGA image was seed 52 (same RTL as seed 1, better timing margin), raw
 readback is about 29% faster, and live rle on a busy source is 2.4x faster.
 
-- FPGA: current image is seed 52 (sys_clk +0.232 ns, fast_clk +0.094 ns, sdram_core_clk +0.098 ns; 8,003/8,064 LEs); POF SHA-256 `87771D0A...02967C`, programmer checksum `0x01DE87CA`. Seeds 1-55 swept: only 1 and 52 close.
+- FPGA: image was seed 52 (sys_clk +0.232 ns, fast_clk +0.094 ns, sdram_core_clk +0.098 ns; 8,003/8,064 LEs); POF SHA-256 `87771D0A...02967C`, programmer checksum `0x01DE87CA`. Seeds 1-55 swept: only 1 and 52 close.
 - FPGA: design worst-case MTBF 608 s (seed 1: 1,930 s, seed 42: 313 s); typical about 10^9 years. Chosen for setup margin; the worst chains are Gray-coded dcfifo pointers.
 - Host: raw readback through held-CS raw streams (~1.15 -> ~1.5 MS/s); throughput is set by USB round trips, not the 3.3 MB/s link.
 - Host: live rle stream chunk scales with the request (live rle on a busy source x2.4).

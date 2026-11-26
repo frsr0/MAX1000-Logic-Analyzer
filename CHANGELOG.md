@@ -1,5 +1,47 @@
 # Changelog
 
+## 2026-11-25 - Seed 7 image: Index_Hold, clock-crossing and packed-mode fixes
+
+- FPGA (ee664b8): four bugs fixed. (1) The core never connected the FLA's
+  `Index_Hold` input, so the ring-index snapshot hold added in 1dfb694 never
+  applied and status reads could tear the 32-bit producer/oldest/newest indices
+  across clock domains; it is now wired. (2) `live_fifo_overflow` (fast_clk) was
+  read without its synchroniser in two sys_clk dispatcher branches; it now uses
+  the synchronised copy. (3) The `mso_capture` reset was `not armed_i`, a sys_clk
+  level used unsynchronised as a fast_clk reset and released at arm. With a
+  hardware trigger the FLA held `Packed_Ready` low until Run, so the analog
+  packer stalled on its first block and dropped deltas, and the first frames
+  after the trigger carried data from arm time. It now follows the FLA's
+  fast_clk Run (new `Packed_Run_F` port). (4) `READ_REG REG_FLAGS` now returns
+  bit 20 (packed mode). New testbench `hdl/tb/tb_top_wiring.vhd` checks these
+  through the real top level and fails on the old RTL; GHDL suite 76/76.
+- Host (cbd2e4c): uncached `REG_FLAGS` read-modify-writes restore bit 20 from
+  the host's `MODE_PACKED_MSO` shadow, so older images that do not read bit 20
+  back no longer get packed mode switched off. The host suite is now 1,551 tests.
+- Seed sweep: seeds 1-55 on the new RTL. Seeds 7, 11 and 1 close timing (+0.114,
+  +0.089, +0.075 ns worst setup); 22 seeds need 505 of the 504 LABs (no fit); the
+  rest have negative slack. The old RTL fitted on all 55 and closed on 2 (1 and
+  52).
+- The current image is seed 7, built 2026-11-25 with Quartus Prime Lite 25.1,
+  full mixed-signal profile. POF SHA-256 `8D8A23AD...89FF05`, programmer
+  checksum `0x01DDE292`, assembler checksum `0x005888C6`. A clean local build
+  (`compile.ps1 -Seed 7`) reproduces the sweep POF byte for byte; `compile.ps1`
+  and the QSF now default to seed 7. 8,013/8,064 logic elements (99%), 5,188
+  registers, 504/504 LABs.
+- Timing: slow 1200 mV 85 °C setup slack sys_clk +0.526 ns, fast_clk +0.204 ns,
+  sdram_core_clk +0.114 ns; all 66 checks positive. Design worst-case MTBF
+  1,210 s (seed 52 was 608 s); typical silicon about 10^9 years.
+- Board (2026-11-25/26, D1-D2 digital jumper and MCP4725 DAC fitted):
+  `flash_and_verify.ps1 -ExpectedChecksum 0x01DDE292` with
+  `HW_VALIDATION_JUMPER_PRESENT=1` passed every step: codec 46/46 three times,
+  full suite 449/449 with 0 skipped. New 126/126, analog 3/3, accel 6/6, soak
+  4/4. MCP4725 through the backend API: every tested code acknowledged and AIN4
+  within 6 mV of expected; 1 Hz 16-step sine passed (max error 6.8 mV).
+- Hardware validation: an unattended run without `HW_VALIDATION_JUMPER_PRESENT`
+  does not look for the jumper, so a fitted adjacent D1-D2 jumper makes Test 15b
+  (crosstalk) report CH2->CH1 at 100% and fail (430/431 observed). Set
+  `HW_VALIDATION_JUMPER_PRESENT=1` when the jumper is fitted.
+
 ## 2026-11-25 - CI hygiene and hardware-matrix wiring
 
 - CI: a new `source-hygiene` job runs `scripts/check_source_hygiene.py` (control
@@ -17,7 +59,7 @@
 
 ## 2026-11-24 - Seed 52 image, faster raw readback
 
-- FPGA: the current image is seed 52, same RTL as the 2026-11-23 seed-1 image
+- FPGA: the image (superseded by seed 7 on 2026-11-25) was seed 52, same RTL as the 2026-11-23 seed-1 image
   (e853e9d), built from a clean Quartus database. Slow 85 °C setup slack
   sys_clk +0.232 ns, fast_clk +0.094 ns, sdram_core_clk +0.098 ns (worst
   +0.094 ns, seed 1 was +0.047 ns); 8,003 of 8,064 logic elements. POF SHA-256

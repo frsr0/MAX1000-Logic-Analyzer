@@ -182,7 +182,53 @@ times in a row (rle readback 5.06-5.33 MS/s against raw 1.18 MS/s; no live case
 stalled in 396), the hardware validation suite 431/431 (8 jumper checks
 skipped), and the 75-testbench GHDL regression.
 
-## 2026-11-24 build (seed 52, current)
+## 2026-11-25 build (seed 7, current)
+
+New RTL (ee664b8) with four bug fixes: the FLA's `Index_Hold` input is now
+wired in the core (ring-index snapshots no longer tear across clock domains);
+`live_fifo_overflow` (fast_clk) uses its synchroniser in both sys_clk
+dispatcher branches; the `mso_capture` reset follows the FLA's fast_clk Run
+(new `Packed_Run_F` port) instead of the unsynchronised sys_clk `not armed_i`,
+which stalled the analog packer and dropped deltas with a hardware trigger; and
+`READ_REG REG_FLAGS` returns bit 20 (packed mode). The new testbench
+`hdl/tb/tb_top_wiring.vhd` checks these through the top level; the GHDL suite
+is 76/76. A sweep of seeds 1-55 on this RTL closed timing at seeds 7, 11 and 1
+(+0.114, +0.089, +0.075 ns worst setup); 22 seeds need 505 of the 504 LABs and
+do not fit; the rest have negative slack. The old RTL fitted on all 55 and
+closed on 2.
+
+Built 2026-11-25 with Quartus Prime Lite 25.1, full mixed-signal profile
+(`FAST_SPEED=true`, `FAST_RAW_BUILD=false`). Slow 1200 mV 85 °C setup slack
+`sys_clk` +0.526 ns, `fast_clk` +0.204 ns, `sdram_core_clk` +0.114 ns,
+`SDRAM_CHIP_CLK_OUT` +1.098 ns, `SPI_SCK_EXT` +11.133 ns. Slow-corner hold
+`fast_clk` +0.315 ns, `sdram_core_clk` +0.317 ns, `sys_clk` +0.338 ns,
+`SPI_SCK_EXT` +0.394 ns, `SDRAM_CHIP_CLK_OUT` +1.808 ns; fast 0 °C hold
+`fast_clk` +0.108 ns, `sdram_core_clk` +0.109 ns, `sys_clk` +0.121 ns,
+`SPI_SCK_EXT` +0.166 ns. All 66 checks are positive. 8,013 of 8,064 logic
+elements (99%), 5,188 registers, 504 of 504 LABs. POF SHA-256
+`8D8A23ADD2A373A87FCBAAEC93479EB34B331C089C59985E3E4C69D21E89FF05`
+(Programmer checksum `0x01DDE292`, assembler checksum `0x005888C6`). A clean
+local build (`compile.ps1 -Seed 7`) reproduces the sweep POF byte for byte;
+`compile.ps1` and the QSF default to seed 7. Metastability (Quartus
+report_metastability, worst-case silicon, slow 85 °C): design worst-case MTBF
+1,210 s (seed 52 was 608 s); typical silicon about 10^9 years.
+
+On the attached board (2026-11-25/26), with the D1-D2 digital jumper and the
+MCP4725 DAC (SDA D3, SCL D4, VOUT AIN4, address 0x60) fitted, through
+hdl/proj/flash_and_verify.ps1 `-ExpectedChecksum 0x01DDE292` with
+`HW_VALIDATION_JUMPER_PRESENT=1`: all steps passed (checksum, cut-short probe,
+codec suite 46/46 three times in a row, full suite 449/449 with 0 skipped;
+jumper discovered 2 -> 1). Other modes: new 126/126, analog 3/3, accel 6/6,
+soak 4/4. The MCP4725 through the backend API (`/api/mil/mcp4725/test`): codes
+0, 2048, 4095 and 400, 3600, 2048 were all acknowledged, with AIN4 within 6 mV
+of expected (2048 -> 1.6512 V, 3600 -> 2.9059 V); the 1 Hz 16-step sine
+(`/api/mil/mcp4725/waveform`) passed, actual 0.9997 Hz, 0.2007-3.1046 V, max
+error 6.8 mV. An unattended run with `HW_VALIDATION_JUMPER_PRESENT` unset does
+not look for the jumper, so a fitted adjacent D1-D2 jumper makes Test 15b
+(crosstalk) report CH2->CH1 at 100% and fail (430/431 on 2026-11-25); set the
+variable to 1 when the jumper is fitted.
+
+## 2026-11-24 build (seed 52, superseded 2026-11-25)
 
 The same RTL as the seed-1 build above (e853e9d: MOSI second stage and the
 third live_fifo synchroniser register), built from a clean Quartus database

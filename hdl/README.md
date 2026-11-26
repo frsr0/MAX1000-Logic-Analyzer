@@ -108,20 +108,22 @@ The HDL simulation suite covers:
 
 Use GHDL from `hdl/` or run the focused regression scripts in `hdl/tb/`.
 
-The current GHDL 6.0 gate runs all **75/75** `tb_*.vhd` benches as required
+The current GHDL 6.0 gate runs all **76/76** `tb_*.vhd` benches as required
 tests. There are no excluded benches, XFAILs, or XPASSes, and every passing
 bench must terminate explicitly rather than timing out at `--stop-time`.
 
 ## Notes
 
 - The generated wrapper in `proj/` is overwritten by `compile.ps1`.
-- The current image (2026-11-24) uses Quartus fitter seed 52. Utilisation is
-  8,003/8,064 logic elements (99%) and 504/504 LABs. All 66
+- The current image (2026-11-25) uses Quartus fitter seed 7 and the RTL with the
+  ee664b8 fixes (`Index_Hold` wired, `live_fifo_overflow` synchronised,
+  `mso_capture` reset from the FLA's fast_clk Run, `REG_FLAGS` bit 20).
+  Utilisation is 8,013/8,064 logic elements (99%) and 504/504 LABs. All 66
   setup/hold/recovery/removal/pulse checks pass; slow 1200 mV 85 C worst setup
-  slack is **+0.094 ns** on `fast_clk`, **+0.098 ns** on `sdram_core_clk`, and
-  **+0.232 ns** on `sys_clk`. The POF checksum is `0x01DE87CA` and its SHA-256 is
-  `87771D0A1E75ACF22C1802706F7EB84D219ABDBF93DF04FD97FC17E15A02967C`. `compile.ps1` defaults to seed 52 and always builds from a clean
-  Quartus database.
+  slack is **+0.114 ns** on `sdram_core_clk`, **+0.204 ns** on `fast_clk`, and
+  **+0.526 ns** on `sys_clk`. The POF checksum is `0x01DDE292` and its SHA-256 is
+  `8D8A23ADD2A373A87FCBAAEC93479EB34B331C089C59985E3E4C69D21E89FF05`. `compile.ps1` and the QSF default to seed 7 and `compile.ps1` always builds from a clean
+  Quartus database. The seed-52 image (2026-11-24, old RTL) is superseded.
 - Historical: the 2026-09-09 reference image used seed 10 (SOF checksum
   `0x0050492F`, 7,713 LEs). It is kept for the record only.
 - No feature removals are implied by the timing work; the current build keeps

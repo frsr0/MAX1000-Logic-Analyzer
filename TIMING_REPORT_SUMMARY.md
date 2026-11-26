@@ -1,41 +1,47 @@
 # Timing Report Summary
-## Current status (2026-11-24)
+## Current status (2026-11-25)
 
-The flashed image is generation 4, built with fitter seed 52 on 2026-11-24 (QSF `SEED 52`,
-`compile.ps1` default). It is timing-clean at every corner: all 66
+The flashed image is built with fitter seed 7 on 2026-11-25 (QSF `SEED 7`,
+`compile.ps1` default) from RTL with four bug fixes (ee664b8; see
+docs/fpga-images.md). It is timing-clean at every corner: all 66
 setup/hold/recovery/removal/pulse checks pass.
 
 ```text
-Total logic elements : 8,003 / 8,064 (  99 % )  (504 / 504 LABs)
-Total registers      : 5,185
+Total logic elements : 8,013 / 8,064 (  99 % )  (504 / 504 LABs)
+Total registers      : 5,188
 Total memory bits    : 112,004 / 387,072 ( 29 % )
 ```
 
-| Slow 1200 mV 85 C | Setup |
-| --- | --- |
-| `fast_clk` (200.4 MHz) | +0.094 ns |
-| `sdram_core_clk` (167.0 MHz) | +0.098 ns |
-| `sys_clk` (100.2 MHz) | +0.232 ns |
+| Slow 1200 mV 85 C | Setup | Hold |
+| --- | --- | --- |
+| `fast_clk` (200.4 MHz) | +0.204 ns | +0.315 ns |
+| `sdram_core_clk` (167.0 MHz) | +0.114 ns | +0.317 ns |
+| `sys_clk` (100.2 MHz) | +0.526 ns | +0.338 ns |
+| `SDRAM_CHIP_CLK_OUT` | +1.098 ns | +1.808 ns |
+| `SPI_SCK_EXT` | +11.133 ns | +0.394 ns |
 
-The seed-1 image (2026-11-23) was +0.047 ns worst (sys_clk +0.047,
-sdram_core_clk +0.096, fast_clk +0.103 from a clean build). Seed 52 hold slack
-is +0.313 ns (`sys_clk`), +0.328 ns (`sdram_core_clk`) and +0.331 ns
-(`fast_clk`); `SDRAM_CHIP_CLK_OUT` is +1.098/+1.808 ns and `SPI_SCK_EXT`
-+10.879/+0.394 ns (setup/hold). All 66 checks are positive.
+Fast 0 C hold: `fast_clk` +0.108 ns, `sdram_core_clk` +0.109 ns, `sys_clk`
++0.121 ns, `SPI_SCK_EXT` +0.166 ns. All 66 checks are positive.
+
+The superseded seed-52 image (2026-11-24, old RTL) was +0.232 ns (`sys_clk`),
++0.094 ns (`fast_clk`) and +0.098 ns (`sdram_core_clk`); the seed-1 image
+(2026-11-23) was +0.047 ns worst (sys_clk +0.047, sdram_core_clk +0.096,
+fast_clk +0.103 from a clean build).
 
 Since 2026-11-18 the SDC constrains the SPI link at the 30 MHz the host runs
 (it was 15 MHz) and MISO launches on the SCK rising edge, the edge the
 FT2232H samples on. The 2026-11-23 images add the LIS3DH bus gating, the
-cut-short stream cancel and (seed 1 and seed 52, same RTL) the MOSI second stage and a third
+cut-short stream cancel and (seed 1 and seed 52, same RTL, kept in seed 7) the MOSI second stage and a third
 live_fifo synchroniser register (see docs/fpga-images.md).
 
 Synchroniser MTBF (Quartus `report_metastability`, worst-case silicon at the
-slow corner): 608 s for the design on seed 52 (1,930 s on seed 1, 313 s on seed 42);
-typical silicon about 10^9 years on all three. Seed 52 was chosen for its timing
+slow corner): 1,210 s for the design on seed 7 (608 s on the old-RTL seed 52, 1,930 s on seed 1,
+313 s on seed 42); typical silicon about 10^9 years. Seeds are chosen for timing
 margin: a setup miss corrupts data, while the worst MTBF chains are Gray-coded
 dcfifo pointers, where a late resolution only delays a full/empty flag by a cycle. The weakest chains are the capture
 FIFO's (afifo) gray-pointer synchronisers; adding a third register there as
-well closed on none of 40 seeds. A sweep of seeds 1-55 on the current RTL closed timing only at seeds 1 and 52. The design uses every LAB, so the slack mix is dominated by the
+well closed on none of 40 seeds. A sweep of seeds 1-55 on the current RTL closed timing only at seeds 7, 11 and 1
+(22 seeds need 505 of the 504 LABs and do not fit); the previous RTL closed only at seeds 1 and 52. The design uses every LAB, so the slack mix is dominated by the
 fitter seed: re-sweep (`hdl/proj/seed_sweep_parallel.ps1`) after any RTL, SDC or pin
 change. Narrow cone fixes did not help at this fill (see
 `TIMING_OPTIMIZATION_EXPERIMENT_LOG.md`, 2026-11-18). The image record with

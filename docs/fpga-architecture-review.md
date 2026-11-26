@@ -3,7 +3,9 @@
 Scope: the shipped image (seed 52, checksum `0x01DE87CA`, RTL as of 52ca474) on
 the MAX 10 10M08. This was a read-only review of every RTL file in the build,
 the QSF/SDC, the seed-52 fit/map/sta reports and the experiment log. Nothing
-was built or flashed for it.
+was built or flashed for it. The seed-7 image (2026-11-25, checksum
+`0x01DDE292`) replaced that image with the bug fixes in section 3; the area
+numbers below still describe the design within about 10 LEs.
 
 How to read the numbers: **measured** figures come from the fit or map report.
 Savings figures are **estimates** from reading the RTL, good to about ±30%.

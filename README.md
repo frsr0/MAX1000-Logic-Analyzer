@@ -45,15 +45,15 @@ MCP4725 work has separate, focused physical evidence from 2026-09-28; the
 earlier full-device counts do not establish a full regression on that later
 pin-map change.
 
-Latest full-device validation baseline (fitter seed 52 image, built 2026-11-24, unless marked):
+Latest full-device validation baseline (fitter seed 7 image, built 2026-11-25, unless marked):
 
 - `backend/app/tests`: `542/542` passed at 100% statement/branch coverage
-- Host unit tests: `1,516` passed with the 100% branch-coverage gate
+- Host unit tests: `1,551` passed with the 100% branch-coverage gate
 - `frontend`: `292/292` passed at 100% statement/branch/function/line coverage; production build passed
-- Connected-fixture hardware regression (`python -m app.hw_validation`, run from `host/`): **431/431 passed, 0 failed, 8 skipped** (2026-11-24; the 8 need the digital/analogue jumper fixture, which the current bench does not have; `--allow-skips` makes such a run exit 0)
+- Connected-fixture hardware regression (`python -m app.hw_validation`, run from `host/`): **449/449 passed, 0 failed, 0 skipped** (2026-11-25/26, D1-D2 jumper fitted, run with `HW_VALIDATION_JUMPER_PRESENT=1`; without the variable a fitted jumper makes Test 15b fail, and on a bench without the jumper the jumper-dependent checks skip, where `--allow-skips` makes the run exit 0)
 - Codec suite (`python -m app.hw_validation codec`): **46/46**, three consecutive runs
 - Release gate: `hdl\proj\flash_and_verify.ps1` flashes the POF, checks the programmer checksum, then runs the cut-short probe, the codec suite three times and the full suite
-- Native GHDL regression: **75/75 passed**, with zero XFAIL/XPASS/exclusions
+- Native GHDL regression: **76/76 passed**, with zero XFAIL/XPASS/exclusions
 - Real-browser hardware validation (last run on the seed-10 image, 2026-09-09): **5/5 feature tests** (including all 37 advertised mode/rate combinations) and **34/34 hardware-aligned UI tests**
 
 ## What The Current Bitstream Actually Does
@@ -312,13 +312,15 @@ python -m app.hw_validation
 
 ## Rebuilding The FPGA Image
 
-The current image is seed `52`, built on 2026-11-24 from a clean Quartus database. Its RTL is unchanged since e853e9d: it samples SPI MOSI one `fast_clk` stage earlier (about 7 ns of late margin at 30 MHz, up from 1.5-2.5 ns) and gives the live FIFO's write-side pointer synchroniser a third register. It keeps everything in the earlier 2026-11-23 images: the accelerometer bus is driven only for accelerometer bursts, and a raw or rle stream that the host cuts short leaves nothing behind for the next read. Slow 85 °C post-fit setup slack is `sys_clk` +0.232 ns, `fast_clk` +0.094 ns and `sdram_core_clk` +0.098 ns, with all 66 timing checks passing. It uses 8,003 of 8,064 logic elements. Its POF SHA-256 is `87771D0A1E75ACF22C1802706F7EB84D219ABDBF93DF04FD97FC17E15A02967C` (Programmer checksum `0x01DE87CA`). On this RTL a sweep of seeds 1-55 closed timing only at seeds 1 and 52; seed 1 (worst setup +0.047 ns) is the earlier image.
+The current image is seed `7`, built on 2026-11-25 from a clean Quartus database. Its RTL adds four bug fixes (ee664b8) to the 2026-11-23/24 design: the FLA's `Index_Hold` is now wired (status reads no longer tear the ring indices across clock domains), `live_fifo_overflow` is read through its synchroniser, the `mso_capture` reset follows the FLA's fast_clk Run (a hardware trigger no longer stalls the analog packer or leaves stale first frames), and `REG_FLAGS` reads back bit 20 (packed mode). It keeps the earlier changes: the accelerometer bus is driven only for accelerometer bursts, a raw or rle stream that the host cuts short leaves nothing behind for the next read, SPI MOSI is sampled one `fast_clk` stage earlier, and the live FIFO's write-side pointer synchroniser has a third register. Slow 85 °C post-fit setup slack is `sys_clk` +0.526 ns, `fast_clk` +0.204 ns and `sdram_core_clk` +0.114 ns, with all 66 timing checks passing. It uses 8,013 of 8,064 logic elements and 504 of 504 LABs. Its POF SHA-256 is `8D8A23ADD2A373A87FCBAAEC93479EB34B331C089C59985E3E4C69D21E89FF05` (Programmer checksum `0x01DDE292`). On this RTL a sweep of seeds 1-55 closed timing only at seeds 7, 11 and 1; 22 seeds do not fit. The seed-52 image (2026-11-24, old RTL) is superseded.
 
 ```powershell
 cd hdl\proj
-.\compile.ps1          # default seed 52
-.\flash_and_verify.ps1 -ExpectedChecksum 0x01DE87CA
+.\compile.ps1          # default seed 7
+.\flash_and_verify.ps1 -ExpectedChecksum 0x01DDE292
 ```
+
+With the digital D1-D2 jumper fitted, set `HW_VALIDATION_JUMPER_PRESENT=1` before an unattended run; otherwise the suite does not look for the jumper and Test 15b (crosstalk) fails.
 
 Earlier images, oldest first, with their timing, hashes and validation results, are in [docs/fpga-images.md](docs/fpga-images.md).
 

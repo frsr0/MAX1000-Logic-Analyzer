@@ -107,11 +107,12 @@ graph TB
   3,359 branches, 1,110 functions, and 3,780 lines with 391 passing tests plus
   one opt-in hardware skip. The frontend production build also passes.
 - Built with Quartus, targeting Intel MAX 10 `10M08SAU169C8G`, FAST_SPEED build
-- The current 2026-11-24 image was built with Quartus 25.1 and fitter **seed 52**
-  (POF SHA-256 `87771D0A…02967C`, checksum `0x01DE87CA`). Slow-85C setup slack is
-  `fast_clk +0.094 ns`, `sdram_core_clk +0.098 ns`, and `sys_clk +0.232 ns`; all
-  66 timing checks are clean. The connected-board suite passes 431/431 (8
-  skipped, no jumper fixture), the codec suite 46/46, and the GHDL gate 75/75.
+- The current 2026-11-25 image was built with Quartus 25.1 and fitter **seed 7**
+  (POF SHA-256 `8D8A23AD…89FF05`, checksum `0x01DDE292`). Slow-85C setup slack is
+  `fast_clk +0.204 ns`, `sdram_core_clk +0.114 ns`, and `sys_clk +0.526 ns`; all
+  66 timing checks are clean. The connected-board suite passes 449/449 (0
+  skipped, jumper fitted, `HW_VALIDATION_JUMPER_PRESENT=1`), the codec suite
+  46/46, and the GHDL gate 76/76. It supersedes the 2026-11-24 seed-52 image.
 - The 2026-09-09 full mixed-signal image was built with Quartus 25.1 and fitter
   **seed 10**, then programmed into configuration flash on 2026-09-09. Slow-85C setup
   slack is `fast_clk +0.253 ns`, `sdram_core_clk +0.178 ns`, and

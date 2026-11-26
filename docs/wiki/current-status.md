@@ -2,31 +2,50 @@
 
 The full-device reference signoff below describes the 2026-09-09 seed-10 image
 (kept as a historical benchmark). The board runs the current checked-in RTL,
-built 2026-11-24 with Quartus fitter seed **52** from a clean database. The POF
-SHA-256 is `87771D0A1E75ACF22C1802706F7EB84D219ABDBF93DF04FD97FC17E15A02967C`
-and the Programmer checksum is `0x01DE87CA`. The fit uses **8,003/8,064** logic
-elements (99%) and 504/504 LABs. All 66 setup/hold/recovery/removal/pulse checks
+built 2026-11-25 with Quartus fitter seed **7** from a clean database. The POF
+SHA-256 is `8D8A23ADD2A373A87FCBAAEC93479EB34B331C089C59985E3E4C69D21E89FF05`
+and the Programmer checksum is `0x01DDE292`. The fit uses **8,013/8,064** logic
+elements (99%), 5,188 registers and 504/504 LABs. All 66 setup/hold/recovery/removal/pulse checks
 pass on the slow 1200 mV 85 C model; worst setup slack is `sys_clk`
-**+0.232 ns**, `fast_clk` **+0.094 ns** and `sdram_core_clk` **+0.098 ns**; worst
-hold slack is `sys_clk` +0.313 ns.
+**+0.526 ns**, `fast_clk` **+0.204 ns** and `sdram_core_clk` **+0.114 ns**; worst
+slow-corner hold slack is `fast_clk` +0.315 ns.
 
-The RTL is the same as the 2026-11-23 seed-1 image (e853e9d). Compared with the
-earlier 2026-11-23 seed-42 image, it samples SPI MOSI one `fast_clk` stage earlier
-(about 7 ns of late margin, up from 1.5-2.5 ns) and gives the live FIFO's
-write-side pointer synchroniser a third register. The design's worst-case MTBF
-(Quartus `report_metastability`, slow 85 C) is 608 s on seed 52, 1,930 s on seed 1
-and 313 s on seed 42; typical silicon is about 10^9 years on all three. Seed 52
-was chosen for timing margin: a setup miss corrupts data, while the worst MTBF
-chains are Gray-coded dcfifo pointers, where a late resolution only delays a
-full/empty flag by a cycle. A sweep of seeds 1-55 closed timing only at seeds 1
-(worst setup +0.047 ns) and 52.
+The RTL adds four bug fixes (ee664b8) to the 2026-11-23/24 design. (1) The core
+now connects the FLA's `Index_Hold` input, so the ring-index snapshot hold
+(1dfb694) applies and status reads no longer tear the 32-bit
+producer/oldest/newest indices across clock domains. (2) `live_fifo_overflow`
+(fast_clk) is read through its synchroniser in the two sys_clk dispatcher
+branches that used it raw. (3) The `mso_capture` reset follows the FLA's fast_clk
+Run (new `Packed_Run_F` port) instead of the sys_clk level `not armed_i`; with a
+hardware trigger the old reset kept `Packed_Ready` low until Run, so the analog
+packer stalled on its first block and dropped deltas, and the first frames after
+the trigger carried data from arm time. (4) `READ_REG REG_FLAGS` returns bit 20
+(packed mode). The new testbench `hdl/tb/tb_top_wiring.vhd` checks these through
+the real top level and fails on the old RTL. The earlier changes remain: SPI MOSI
+is sampled one `fast_clk` stage earlier (about 7 ns of late margin, up from
+1.5-2.5 ns) and the live FIFO's write-side pointer synchroniser has a third
+register. The design's worst-case MTBF (Quartus `report_metastability`, slow
+85 C) is 1,210 s (seed 52 was 608 s); typical silicon is about 10^9 years. A sweep
+of seeds 1-55 on the new RTL closed timing only at seeds 7, 11 and 1 (+0.114,
++0.089, +0.075 ns worst setup); 22 seeds need 505 of the 504 LABs and do not fit.
+The old RTL fitted on all 55 and closed on 2 (1 and 52).
 
-Current bench results on this image (2026-11-24): the connected-board suite
-(`python -m app.hw_validation`, run from `host/`) passes **431/431**, with 8
-skipped because they need the digital/analogue jumper fixture, which this bench
-does not have. The codec suite (`python -m app.hw_validation codec`) passes
-**46/46** on three consecutive runs, and the GHDL gate passes **75/75** benches
-with zero exclusions or expected failures.
+Current bench results on this image (2026-11-25/26, with the D1-D2 digital jumper
+and the MCP4725 DAC fitted): the connected-board suite
+(`python -m app.hw_validation`, run from `host/` with
+`HW_VALIDATION_JUMPER_PRESENT=1`) passes **449/449** with 0 skipped. Without that
+variable an unattended run does not look for the jumper, and a fitted jumper
+makes Test 15b (crosstalk) report CH2->CH1 at 100% and fail (430/431 observed
+2026-11-25). The codec suite (`python -m app.hw_validation codec`) passes
+**46/46** on three consecutive runs, and the GHDL gate passes **76/76** benches
+with zero exclusions or expected failures. The MCP4725 (SDA D3, SCL D4, VOUT
+AIN4, address 0x60) acknowledged every tested code with AIN4 within 6 mV of
+expected, and a 1 Hz 16-step sine passed (max error 6.8 mV).
+
+The seed-52 image (2026-11-24, old RTL; POF SHA-256 `87771D0A...02967C`,
+Programmer checksum `0x01DE87CA`, `sys_clk` +0.232 ns, `fast_clk` +0.094 ns,
+`sdram_core_clk` +0.098 ns, 431/431 with 8 jumper skips) is superseded and kept
+as a historical record.
 
 The seed-1 image flashed on 2026-10-13 is superseded and kept as a historical
 record: fitter seed `1`, timing gate 66/66, `fast_clk` **+0.024 ns**, `sys_clk`
@@ -250,7 +269,7 @@ At the 2026-09-16 baseline, **391 frontend tests passed**, covering all
 configured production TypeScript/TSX scope. See
 [Frontend Build and Test](frontend/build-and-test.md).
 
-Current host unit tests (2026-11-23) pass **1,516 tests** with the 100%
+Current host unit tests (2026-11-25) pass **1,551 tests** with the 100%
 branch-coverage gate. At the 2026-09-16 software baseline, the host run passed **1,010 tests**, with
 all **8,342 statements** and **2,488 branches** covered (zero missing or partial
 branches). The backend run passed **633 tests**, covering all **10,968 statements**
