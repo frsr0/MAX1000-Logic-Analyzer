@@ -300,11 +300,12 @@ test('hardware capture controls screenshot matrix covers every advertised rate',
     coverage[`${item.mode} / ${item.acquisition ?? 'single'}`] = await screenshotRates(item.mode, item.acquisition ?? 'single');
   }
   expect(coverage['Digital capture / single']).toContain('200 MHz');
-  expect(coverage['Digital capture / live']).toContain('50 MHz');
-  expect(coverage['High-speed single channel / live']).toContain('200 MHz');
-  expect(coverage['Analog — one channel / single']).toContain('1 MHz');
+  expect(coverage['Digital capture / live']).toEqual(['10 kHz', '100 kHz', '500 kHz', '1 MHz']);
+  expect(coverage['High-speed single channel / live']).toContain('14 MHz');
+  expect(coverage['High-speed single channel / live']).not.toContain('20 MHz');
+  expect(coverage['Analog — one channel / single']).toEqual(['99.4 kHz']);
   expect(coverage['Analog — four channels / single']).toEqual(['24 kHz']);
-  expect(coverage['Digital + analog / single']).toEqual(['125 kHz']);
+  expect(coverage['Digital + analog / single']).toEqual(['49.7 kHz']);
 });
 
 test('hardware capture matrix validates every advertised mode and rate before evidence screenshots', async ({ page }) => {
@@ -327,20 +328,20 @@ test('hardware capture matrix validates every advertised mode and rate before ev
     },
     {
       mode: 'Digital capture', acquisition: 'live', apiMode: 'rolling',
-      rates: [10e3, 100e3, 500e3, 1e6, 2e6, 5e6, 10e6, 12.5e6, 14e6, 20e6, 50e6],
+      rates: [10e3, 100e3, 500e3, 1e6],
       analog: false, digital: true,
     },
     {
       mode: 'High-speed single channel', acquisition: 'live', apiMode: 'digital_narrow',
-      rates: [200e6], analog: false, digital: true,
+      rates: [10e3, 100e3, 500e3, 1e6, 2e6, 5e6, 10e6, 12.5e6, 14e6], analog: false, digital: true,
     },
     {
       mode: 'Analog — one channel', acquisition: 'single', apiMode: 'analog_fast',
-      rates: [100e3, 200e3, 500e3, 1e6], analog: true, digital: false,
+      rates: [99.4e3], analog: true, digital: false,
     },
     {
       mode: 'Analog — one channel', acquisition: 'live', apiMode: 'analog_continuous',
-      rates: [100e3, 200e3, 500e3, 1e6], analog: true, digital: false,
+      rates: [99.4e3], analog: true, digital: false,
     },
     {
       mode: 'Analog — four channels', acquisition: 'single', apiMode: 'analog_all',
@@ -352,11 +353,11 @@ test('hardware capture matrix validates every advertised mode and rate before ev
     },
     {
       mode: 'Digital + analog', acquisition: 'single', apiMode: 'mixed',
-      rates: [125e3], analog: true, digital: true,
+      rates: [49.7e3], analog: true, digital: true,
     },
     {
       mode: 'Digital + analog', acquisition: 'live', apiMode: 'mixed_continuous',
-      rates: [125e3], analog: true, digital: true,
+      rates: [49.7e3], analog: true, digital: true,
     },
   ];
 

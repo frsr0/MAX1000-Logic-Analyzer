@@ -6,13 +6,19 @@ const DIGITAL_FAST_DEPTH = 1024;
 const DIGITAL_SDRAM_DEPTH = 4_194_304;
 const DIGITAL_NARROW_MAX_SAMPLES = DIGITAL_SDRAM_DEPTH * 16;
 const DIGITAL_RATES = [10e3, 100e3, 500e3, 1e6, 2e6, 5e6, 10e6, 12.5e6, 14e6, 20e6, 50e6, 100e6, 200e6];
-// Live rolling uses repeated finite captures, so keep the selector below the
-// hardware-backed ceiling that still behaves cleanly on the real board.
-const DIGITAL_ROLLING_MAX_RATE = 50e6;
-const DIGITAL_ROLLING_RATES = DIGITAL_RATES.filter((rate) => rate <= DIGITAL_ROLLING_MAX_RATE);
+// Live capture streams the SDRAM ring with uncompressed readback and keeps
+// every sample only while the host link keeps up: 16-channel words up to
+// 1 MS/s, the one-channel narrow ring (16 samples per word) up to 14 MS/s.
+const DIGITAL_LIVE_MAX_RATE = 1e6;
+const DIGITAL_LIVE_RATES = DIGITAL_RATES.filter((rate) => rate <= DIGITAL_LIVE_MAX_RATE);
+const NARROW_LIVE_MAX_RATE = 14e6;
+const NARROW_LIVE_RATES = DIGITAL_RATES.filter((rate) => rate <= NARROW_LIVE_MAX_RATE);
 const DIGITAL_DEPTHS = [1024, 10_000, 50_000, 100_000, 250_000, 500_000, 1_048_576, 2_097_152, DIGITAL_SDRAM_DEPTH];
-const MIXED_RATES = [125e3];
-const ANALOG_FAST_RATES = [100e3, 200e3, 500e3, 1e6];
+// The ADC writes one frame per conversion whatever rate is requested, so the
+// analog time base is the measured frame rate: 11.93 MHz / 120 for one
+// channel, and half of that for the three-word mixed frame.
+const MIXED_RATES = [49.7e3];
+const ANALOG_FAST_RATES = [99.4e3];
 // Maximum analog uses the packed 4-lane MSO path: measured ~24 kS/s per lane
 // (4 ADC channels round-robin a ~96-100 kS/s aggregate conversion rate).
 const ANALOG_ALL_RATES = [24e3];
@@ -119,7 +125,7 @@ function acquisitionForMode(mode: CaptureMode): Acquisition {
 }
 
 function formatRate(rate: number) {
-  return rate >= 1e6 ? `${rate / 1e6} MHz` : `${rate / 1e3} kHz`;
+  return rate >= 1e6 ? `${+(rate / 1e6).toFixed(3)} MHz` : `${+(rate / 1e3).toFixed(3)} kHz`;
 }
 
 function formatWindow(seconds: number) {
@@ -165,8 +171,8 @@ function rateOptionsForMode(mode: CaptureMode) {
   if (mode === 'analog_fast' || mode === 'analog' || mode === 'analog_continuous') return ANALOG_FAST_RATES;
   if (mode === 'analog_all' || mode === 'analog_all_continuous') return ANALOG_ALL_RATES;
   if (mode === 'mixed' || mode === 'mixed_continuous') return MIXED_RATES;
-  if (mode === 'digital_narrow') return [200e6];
-  if (ROLLING_MODES.includes(mode)) return DIGITAL_ROLLING_RATES;
+  if (mode === 'digital_narrow') return NARROW_LIVE_RATES;
+  if (ROLLING_MODES.includes(mode)) return DIGITAL_LIVE_RATES;
   return DIGITAL_RATES;
 }
 
@@ -193,9 +199,10 @@ function hardwareSummary(mode: CaptureMode) {
     case 'single':
       return 'Deep digital capture uses the full 16-channel probe pool and SDRAM readback.';
     case 'rolling':
-      return 'Live digital capture uses the SDRAM ring. Above the readback ceiling, newest samples are retained.';
+    case 'continuous':
+      return 'Live digital capture streams the SDRAM ring uncompressed and keeps every sample, up to 1 MHz on 16 channels.';
     case 'digital_narrow':
-      return 'Packed narrow mode keeps one line at 200 MHz and stretches it to a much longer logical stream.';
+      return 'Packed narrow mode streams one line live without gaps, up to 14 MHz, as a much longer logical stream.';
     case 'mixed':
     case 'mixed_continuous':
       return 'Mixed mode captures 16 digital bits plus ADC1/AIN3 and ADC2/AIN1, sampled together at a shared scan frame rate.';
@@ -204,8 +211,10 @@ function hardwareSummary(mode: CaptureMode) {
     case 'analog_continuous':
       return 'High-speed analog captures one analog input (AIN3) at the best ADC rate.';
     case 'analog_all':
-    case 'analog_all_continuous':
       return 'Maximum analog captures the physical MAX1000 analog profile: AIN3, AIN1, AIN4, and AIN6.';
+    case 'analog_all_continuous':
+      return 'Maximum analog captures the physical MAX1000 analog profile: AIN3, AIN1, AIN4, and AIN6. '
+        + 'Live view repeats short captures and misses the time between them.';
     default:
       return 'This mode is selected by the MAX1000 hardware profile.';
   }
@@ -248,21 +257,15 @@ export function CaptureControls() {
   const digitalCompressionMode = !analogMode
     && captureSettings.mode !== 'mixed'
     && captureSettings.mode !== 'mixed_continuous';
-  const liveCompressionActive = rollingMode
-    && digitalCompressionMode
-    && captureSettings.readback_compression !== 'raw';
-  const liveCompressionStatus = liveCompressionActive
-    ? (() => {
-        const progress = status?.capture_progress;
-        if (capturing && progress?.samples_total) {
-          const pct = Math.max(0, Math.min(100,
-            Math.round((progress.samples_read / Math.max(1, progress.samples_total)) * 100)));
-          return `Live compression buffer: ${pct}% full (${progress.message})`;
-        }
-        if (capturing) return 'Live compression buffer: filling...';
-        return 'Live compression buffer: ready';
-      })()
-    : '';
+  // Live readback is always uncompressed (RLE throughput depends on the
+  // signal and would drop samples), whatever codec One capture has selected.
+  // The stored choice is kept so switching back to One capture restores it.
+  const effectiveSettings = useMemo(
+    () => (rollingMode && captureSettings.readback_compression !== 'raw'
+      ? { ...captureSettings, readback_compression: 'raw' as const }
+      : captureSettings),
+    [captureSettings, rollingMode],
+  );
   const captureHealth = status?.capture_health;
   const healthAlert = Number(captureHealth?.dropped_samples ?? 0) > 0
     || (captureHealth?.gaps ?? 0) > 0
@@ -312,7 +315,7 @@ export function CaptureControls() {
       return;
     }
     const t = setTimeout(() => {
-      api.validateSettings(captureSettings)
+      api.validateSettings(effectiveSettings)
         .then((r) => {
           if (request === validationRequest.current) setFindings(r.findings);
         })
@@ -321,7 +324,7 @@ export function CaptureControls() {
         });
     }, 300);
     return () => clearTimeout(t);
-  }, [captureSettings, connected]);
+  }, [effectiveSettings, connected]);
 
   useEffect(() => {
     const digitalSelectionOk = !analogOnlyMode
@@ -419,7 +422,7 @@ export function CaptureControls() {
 
   const start = async () => {
     try {
-      await api.startCapture(captureSettings, name);
+      await api.startCapture(effectiveSettings, name);
     } catch (e: any) {
       toast('error', e.message);
     }
@@ -434,7 +437,7 @@ export function CaptureControls() {
 
   const queue = async () => {
     try {
-      const created = await api.submitCaptureJob(captureSettings, name || 'Queued capture');
+      const created = await api.submitCaptureJob(effectiveSettings, name || 'Queued capture');
       setJob(created);
       const poll = async () => {
         const current = await api.captureJob(created.id);
@@ -477,12 +480,25 @@ export function CaptureControls() {
           )}
         </div>
       )}
-      {rollingMode && !analogOnlyMode && (
+      {rollingMode && !analogMode && (
         <div className="finding info">
           <strong>Live sample coverage</strong><br />
-          16 channels store every sample up to 100.2 MS/s; one channel stores every
-          sample up to 200 MHz. The host receives about 1 MS/s, so faster live views
-          are a sample of the signal.
+          Live keeps every sample: 16 channels up to 1 MHz, one channel up to 14 MHz.
+          Use One capture for faster rates.
+        </div>
+      )}
+      {captureSettings.mode === 'analog_all_continuous' && (
+        <div className="finding warning">
+          <strong>Live view has gaps</strong><br />
+          Four-channel analog live repeats short captures and misses the time
+          between them. Use One capture for an uninterrupted record.
+        </div>
+      )}
+      {(captureSettings.mode === 'analog_continuous' || captureSettings.mode === 'mixed_continuous') && (
+        <div className="finding info">
+          <strong>Live sample coverage</strong><br />
+          Live keeps every ADC frame at the measured frame rate
+          ({formatRate(captureSettings.sample_rate)}).
         </div>
       )}
       {accelerometerRunning && rollingMode && !analogMode ? (
@@ -611,7 +627,12 @@ export function CaptureControls() {
         <div className="advanced-options-body">
           <div className="field">
             <span>Transfer optimization</span>
-            {digitalCompressionMode ? (
+            {rollingMode && digitalCompressionMode ? (
+              <span className="mode-detail">
+                Live view always reads back uncompressed so every sample keeps up
+                with the link. RLE and Delta are available for One capture.
+              </span>
+            ) : digitalCompressionMode ? (
               <div className="seg-toggle" role="group" aria-label="Digital readback compression">
                 {READBACK_CHOICES.map(({ codec, label, title }) => (
                   <button
@@ -629,9 +650,6 @@ export function CaptureControls() {
             ) : (
               <span className="mode-detail">Analog and mixed captures transfer without compression.</span>
             )}
-            {liveCompressionActive && (
-              <span className="mode-detail">{liveCompressionStatus}</span>
-            )}
           </div>
           <div className="field">
             <label className="checkbox-label">
@@ -643,7 +661,7 @@ export function CaptureControls() {
               <span>Use packed rolling transfer</span>
             </label>
             {captureSettings.packed_mode && (
-              <span className="mode-detail">Capture-side packing is active; Rolling ceiling raised to 200 MHz.</span>
+              <span className="mode-detail">Capture-side packing is active; packed Live view repeats short captures and misses the time between them.</span>
             )}
           </div>
         </div>

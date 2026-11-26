@@ -31,13 +31,13 @@ it('maps every hardware source across single and live acquisition', () => {
   expect(screen.getByText(/full 16-channel probe pool/)).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: 'Continuous view' }));
-  expect(useApp.getState().captureSettings).toMatchObject({ mode: 'rolling', auto_rearm: true, sample_rate: 50e6 });
+  expect(useApp.getState().captureSettings).toMatchObject({ mode: 'rolling', auto_rearm: true, sample_rate: 1e6 });
   expect(screen.getByText(/SDRAM ring/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'One capture' }));
   expect(useApp.getState().captureSettings.mode).toBe('single');
 
   fireEvent.click(screen.getByRole('button', { name: /High-speed single channel/ }));
-  expect(useApp.getState().captureSettings).toMatchObject({ mode: 'digital_narrow', enabled_digital: [0], sample_rate: 200e6 });
+  expect(useApp.getState().captureSettings).toMatchObject({ mode: 'digital_narrow', enabled_digital: [0], sample_rate: 14e6 });
   expect(screen.getByText(/High-speed single-channel capture runs continuously/)).toBeTruthy();
   expect(screen.getByRole('button', { name: 'One capture' }).hasAttribute('disabled')).toBe(true);
 
@@ -77,25 +77,26 @@ it('updates rates, live windows, depth, compression, packing, repeat and name', 
     num_samples: 1, auto_rearm: true, readback_compression: 'delta_rle' }) });
   render(<CaptureControls />);
   fireEvent.click(screen.getByText('Advanced transfer options'));
-  expect(screen.getByText(/Live compression buffer: ready/)).toBeTruthy();
   expect(screen.getByRole('option', { name: /^5 s / })).toBeTruthy();
   expect(screen.getByRole('option', { name: /100 us/ })).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Sample rate'), { target: { value: '100000' } });
   expect(useApp.getState().captureSettings.sample_rate).toBe(100e3);
   fireEvent.change(screen.getByLabelText('Window duration'), { target: { value: '0.01' } });
   expect(useApp.getState().captureSettings.num_samples).toBe(1000);
+  fireEvent.click(screen.getByRole('checkbox', { name: /Use packed rolling transfer/ }));
+  expect(screen.getByText(/packed Live view repeats short captures/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Capture name'), { target: { value: 'bench run' } });
+
+  fireEvent.click(screen.getByRole('button', { name: /Digital capture/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'One capture' }));
+  // One capture keeps the codec choice that Live view ignored.
+  expect(useApp.getState().captureSettings.readback_compression).toBe('delta_rle');
   fireEvent.click(screen.getByRole('button', { name: 'Uncompressed' }));
   expect(useApp.getState().captureSettings.readback_compression).toBe('raw');
   fireEvent.click(screen.getByRole('button', { name: 'RLE' }));
   expect(useApp.getState().captureSettings.readback_compression).toBe('rle');
   fireEvent.click(screen.getByRole('button', { name: 'Delta + RLE' }));
   expect(useApp.getState().captureSettings.readback_compression).toBe('delta_rle');
-  fireEvent.click(screen.getByRole('checkbox', { name: /Use packed rolling transfer/ }));
-  expect(screen.getByText(/Rolling ceiling raised/)).toBeTruthy();
-  fireEvent.change(screen.getByLabelText('Capture name'), { target: { value: 'bench run' } });
-
-  fireEvent.click(screen.getByRole('button', { name: /Digital capture/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'One capture' }));
   fireEvent.change(screen.getByLabelText('Sample rate'), { target: { value: '100000000' } });
   fireEvent.change(screen.getByLabelText('Capture length'), { target: { value: '1024' } });
   fireEvent.change(screen.getByLabelText('Repeat N'), { target: { value: '0' } });
@@ -304,21 +305,11 @@ it('reports queue errors and tolerates scenario/validation service failures', as
   expect(screen.queryByText('validator down')).toBeNull();
 });
 
-it('shows each live compression progress state and normalizes legacy modes', () => {
+it('describes legacy modes', () => {
   const { rerender } = render(<CaptureControls />);
-  useApp.setState({ captureSettings: settings({ mode: 'continuous', sample_rate: 50e6,
-    num_samples: 100_000, auto_rearm: true, readback_compression: 'delta_rle' }),
-    status: status({ capture_state: 'capturing', capture_progress: {
-      samples_read: -10, samples_total: 100, message: 'reading',
-    } }) as never }); rerender(<CaptureControls />);
-  expect(screen.getByText(/0% full \(reading\)/)).toBeTruthy();
-
-  useApp.setState({ status: status({ capture_state: 'capturing', capture_progress: {
-    samples_read: 200, samples_total: 100, message: 'full',
-  } }) as never }); rerender(<CaptureControls />);
-  expect(screen.getByText(/100% full \(full\)/)).toBeTruthy();
-  useApp.setState({ status: status({ capture_state: 'capturing' }) as never }); rerender(<CaptureControls />);
-  expect(screen.getByText('Live compression buffer: filling...')).toBeTruthy();
+  useApp.setState({ captureSettings: settings({ mode: 'continuous', sample_rate: 1e6,
+    num_samples: 100_000, auto_rearm: true }) }); rerender(<CaptureControls />);
+  expect(screen.getByText(/keeps every sample, up to 1 MHz on 16 channels/)).toBeTruthy();
 
   useApp.setState({ captureSettings: settings({ mode: 'triggered' }) }); rerender(<CaptureControls />);
   expect(screen.getByText('This mode is selected by the MAX1000 hardware profile.')).toBeTruthy();
@@ -334,7 +325,7 @@ it('shows live dropped samples, gaps and observed share without alarming at zero
   });
   useApp.setState({
     captureSettings: settings({
-      mode: 'rolling', sample_rate: 50e6, num_samples: 1_000_000, auto_rearm: true,
+      mode: 'rolling', sample_rate: 1e6, num_samples: 1_000_000, auto_rearm: true,
     }),
     status: status({ capture_state: 'capturing', capture_health: health() }) as never,
   });
@@ -344,7 +335,8 @@ it('shows live dropped samples, gaps and observed share without alarming at zero
   expect(screen.getByText(/Flagged gaps: 2/)).toBeTruthy();
   expect(screen.getByText(/10.0% of real time/)).toBeTruthy();
   expect(screen.getByText('Live sample coverage')).toBeTruthy();
-  expect(screen.getByText(/host receives about 1 MS\/s/)).toBeTruthy();
+  expect(screen.getByText(/Live keeps every sample: 16 channels up to 1 MHz, one channel up to 14 MHz/)).toBeTruthy();
+  expect(screen.queryByText(/host receives about/)).toBeNull();
   expect(screen.getByRole('status').className).toContain('finding warning');
 
   useApp.setState({ status: status({
@@ -448,6 +440,8 @@ it('normalizes every invalid hardware-setting dimension and clears findings on d
   }) }));
   expect(useApp.getState().captureSettings.num_samples).toBeLessThanOrEqual(4_194_304);
   expect(useApp.getState().captureSettings.enabled_digital).toHaveLength(16);
+  // a saved 50 MHz live rate is no longer offered and snaps to the 1 MHz ceiling
+  expect(useApp.getState().captureSettings.sample_rate).toBe(1e6);
 
   act(() => useApp.setState({ captureSettings: settings({ mode: 'single', num_samples: 12_345 }) }));
   expect(useApp.getState().captureSettings.num_samples).toBe(10_000);
@@ -456,13 +450,141 @@ it('normalizes every invalid hardware-setting dimension and clears findings on d
     sample_rate: 12_345, num_samples: 12_345, enabled_digital: [1], readback_compression: 'delta_rle',
   }) }));
   expect(useApp.getState().captureSettings).toMatchObject({ analog_enabled: true,
-    sample_rate: 1e6, num_samples: 10_000, enabled_digital: [], readback_compression: 'raw' });
+    sample_rate: 99.4e3, num_samples: 10_000, enabled_digital: [], readback_compression: 'raw' });
 
   act(() => useApp.setState({ captureSettings: settings({ mode: 'mixed', analog_enabled: false,
     sample_rate: 125e3, num_samples: 100_000, readback_compression: 'delta_rle',
   }) }));
-  expect(useApp.getState().captureSettings.readback_compression).toBe('raw');
+  expect(useApp.getState().captureSettings).toMatchObject({
+    sample_rate: 49.7e3, readback_compression: 'raw' });
   rerender(<CaptureControls />);
+});
+
+const rateLabels = () => screen.getAllByRole('option')
+  .filter((option) => option.parentElement === screen.getByLabelText('Sample rate'))
+  .map((option) => option.textContent);
+
+it('offers only lossless rates in live digital modes and every rate for one capture', () => {
+  useApp.setState({ captureSettings: settings({ mode: 'rolling', auto_rearm: true, sample_rate: 1e6 }) });
+  const { rerender } = render(<CaptureControls />);
+  expect(rateLabels()).toEqual(['10 kHz', '100 kHz', '500 kHz', '1 MHz']);
+
+  useApp.setState({ captureSettings: settings({ mode: 'continuous', auto_rearm: true, sample_rate: 1e6 }) });
+  rerender(<CaptureControls />);
+  expect(rateLabels()).toEqual(['10 kHz', '100 kHz', '500 kHz', '1 MHz']);
+
+  useApp.setState({ captureSettings: settings({
+    mode: 'digital_narrow', auto_rearm: true, sample_rate: 14e6, enabled_digital: [0] }) });
+  rerender(<CaptureControls />);
+  expect(rateLabels()).toEqual([
+    '10 kHz', '100 kHz', '500 kHz', '1 MHz', '2 MHz', '5 MHz', '10 MHz', '12.5 MHz', '14 MHz']);
+
+  useApp.setState({ captureSettings: settings({ mode: 'single', sample_rate: 200e6 }) });
+  rerender(<CaptureControls />);
+  expect(rateLabels()).toEqual([
+    '10 kHz', '100 kHz', '500 kHz', '1 MHz', '2 MHz', '5 MHz', '10 MHz', '12.5 MHz', '14 MHz',
+    '20 MHz', '50 MHz', '100 MHz', '200 MHz']);
+});
+
+it('offers only the measured ADC frame rates for one-channel analog and mixed', () => {
+  const { rerender } = render(<CaptureControls />);
+  const cases: [Partial<CaptureSettings>, string][] = [
+    [{ mode: 'analog_fast', analog_enabled: true, enabled_digital: [] }, '99.4 kHz'],
+    [{ mode: 'analog_continuous', analog_enabled: true, enabled_digital: [], auto_rearm: true }, '99.4 kHz'],
+    [{ mode: 'mixed', analog_enabled: true }, '49.7 kHz'],
+    [{ mode: 'mixed_continuous', analog_enabled: true, auto_rearm: true }, '49.7 kHz'],
+  ];
+  for (const [overrides, label] of cases) {
+    useApp.setState({ captureSettings: settings({ sample_rate: 1e6, ...overrides }) });
+    rerender(<CaptureControls />);
+    expect(rateLabels()).toEqual([label]);
+    expect(screen.getByLabelText('Sample rate')).toHaveProperty('value', String(parseFloat(label) * 1e3));
+    expect(useApp.getState().captureSettings.sample_rate).toBe(parseFloat(label) * 1e3);
+  }
+});
+
+it('hides the codec choice in live modes and sends uncompressed readback', async () => {
+  const start = vi.spyOn(api, 'startCapture').mockResolvedValue({} as never);
+  const submit = vi.spyOn(api, 'submitCaptureJob').mockResolvedValue({ id: 'j1', state: 'done' } as never);
+  vi.spyOn(api, 'captureJob').mockResolvedValue({ id: 'j1', state: 'done' } as never);
+  useApp.setState({ captureSettings: settings({
+    mode: 'rolling', auto_rearm: true, sample_rate: 1e6, readback_compression: 'delta_rle' }) });
+  const { rerender } = render(<CaptureControls />);
+  fireEvent.click(screen.getByText('Advanced transfer options'));
+  expect(screen.queryByRole('group', { name: 'Digital readback compression' })).toBeNull();
+  expect(screen.getByText(/Live view always reads back uncompressed/)).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Capture' }));
+  await waitFor(() => expect(start).toHaveBeenCalledWith(
+    expect.objectContaining({ mode: 'rolling', readback_compression: 'raw' }), ''));
+  fireEvent.click(screen.getByRole('button', { name: 'Run in background' }));
+  await waitFor(() => expect(submit).toHaveBeenCalledWith(
+    expect.objectContaining({ readback_compression: 'raw' }), 'Queued capture'));
+  await waitFor(() => expect(api.validateSettings).toHaveBeenCalledWith(
+    expect.objectContaining({ mode: 'rolling', readback_compression: 'raw' })));
+  // the stored One capture choice is untouched
+  expect(useApp.getState().captureSettings.readback_compression).toBe('delta_rle');
+
+  // already-raw live settings are sent as they are
+  useApp.setState({ captureSettings: settings({
+    mode: 'digital_narrow', auto_rearm: true, sample_rate: 14e6, enabled_digital: [0],
+    readback_compression: 'raw' }) });
+  rerender(<CaptureControls />);
+  fireEvent.click(screen.getByRole('button', { name: 'Capture' }));
+  await waitFor(() => expect(start).toHaveBeenLastCalledWith(
+    expect.objectContaining({ mode: 'digital_narrow', readback_compression: 'raw' }), ''));
+
+  // One capture sends the chosen codec
+  useApp.setState({ captureSettings: settings({ mode: 'single', readback_compression: 'rle' }) });
+  rerender(<CaptureControls />);
+  fireEvent.click(screen.getByRole('button', { name: 'Capture' }));
+  await waitFor(() => expect(start).toHaveBeenLastCalledWith(
+    expect.objectContaining({ mode: 'single', readback_compression: 'rle' }), ''));
+});
+
+it('explains what Live keeps per source', () => {
+  useApp.setState({ captureSettings: settings({ mode: 'rolling', auto_rearm: true, sample_rate: 1e6 }) });
+  const { rerender } = render(<CaptureControls />);
+  expect(screen.getByText(/Live keeps every sample: 16 channels up to 1 MHz, one channel up to 14 MHz\. Use One capture for faster rates\./)).toBeTruthy();
+
+  useApp.setState({ captureSettings: settings({
+    mode: 'analog_continuous', analog_enabled: true, enabled_digital: [], auto_rearm: true }) });
+  rerender(<CaptureControls />);
+  expect(screen.getByText(/Live keeps every ADC frame at the measured frame rate/).textContent)
+    .toContain('99.4 kHz');
+  expect(screen.queryByText(/16 channels up to 1 MHz/)).toBeNull();
+  expect(screen.getByText(/one analog input \(AIN3\)/)).toBeTruthy();
+
+  useApp.setState({ captureSettings: settings({
+    mode: 'mixed_continuous', analog_enabled: true, auto_rearm: true }) });
+  rerender(<CaptureControls />);
+  expect(screen.getByText(/Live keeps every ADC frame at the measured frame rate/).textContent)
+    .toContain('49.7 kHz');
+
+  useApp.setState({ captureSettings: settings({
+    mode: 'analog_all_continuous', analog_enabled: true, enabled_digital: [], auto_rearm: true }) });
+  rerender(<CaptureControls />);
+  expect(screen.getByText('Live view has gaps')).toBeTruthy();
+  expect(screen.getByText(/repeats short captures and misses the time/, { selector: '.finding' }))
+    .toBeTruthy();
+  expect(screen.getAllByText(/misses the time between them/).length).toBeGreaterThan(1);
+  expect(screen.queryByText(/Live keeps every ADC frame/)).toBeNull();
+
+  useApp.setState({ captureSettings: settings({
+    mode: 'analog_all', analog_enabled: true, enabled_digital: [] }) });
+  rerender(<CaptureControls />);
+  expect(screen.queryByText('Live view has gaps')).toBeNull();
+
+  useApp.setState({ captureSettings: settings({ mode: 'single' }) });
+  rerender(<CaptureControls />);
+  expect(screen.queryByText('Live sample coverage')).toBeNull();
+});
+
+it('describes the narrow live ceiling in the mode summary', () => {
+  useApp.setState({ captureSettings: settings({
+    mode: 'digital_narrow', auto_rearm: true, sample_rate: 14e6, enabled_digital: [0] }) });
+  render(<CaptureControls />);
+  expect(screen.getByText(/streams one line live without gaps, up to 14 MHz/)).toBeTruthy();
 });
 
 it('defaults missing status to disconnected and ignores a stale validation rejection', async () => {
