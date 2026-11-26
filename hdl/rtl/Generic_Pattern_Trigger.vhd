@@ -41,28 +41,34 @@ architecture rtl of Generic_Pattern_Trigger is
   -- This adds one deterministic observation cycle and keeps the trigger
   -- sample order unchanged; it does not decimate or debounce the input.
   signal data_bit_q       : std_logic := '0';
-  signal prev_data_bit_q  : std_logic := '0';
   signal clock_bit_q      : std_logic := '0';
   signal prev_clock_bit_q : std_logic := '0';
   signal start_bit_q      : std_logic := '0';
   signal prev_start_bit_q : std_logic := '0';
 begin
+  -- Prev_Inputs is Inputs one sys_clk earlier, so the previous selected bit
+  -- is the selected bit's own one-cycle delay: one 16:1 mux per lane instead
+  -- of two (the selectors are static while a capture is armed).
+  -- Prev_Inputs is kept as a port for the caller's register map.
   process (CLK)
   begin
     if rising_edge(CLK) then
       data_bit_q       <= Inputs(Data_Channel_0);
-      prev_data_bit_q  <= Prev_Inputs(Data_Channel_0);
       clock_bit_q      <= Inputs(Clock_Channel);
-      prev_clock_bit_q <= Prev_Inputs(Clock_Channel);
+      prev_clock_bit_q <= clock_bit_q;
       start_bit_q      <= Inputs(Start_Channel);
-      prev_start_bit_q <= Prev_Inputs(Start_Channel);
+      prev_start_bit_q <= start_bit_q;
     end if;
   end process;
 
   process (CLK)
     variable frame       : std_logic_vector(31 downto 0) := (others => '0');
     variable bit_count   : natural range 0 to 32 := 0;
-    variable timer       : natural range 0 to 65535 := 0;
+    -- Down-counter that fires at 1 and reloads: no Baud_Div-1 or
+    -- Baud_Div/2-1 adders and no 16-bit equality compares. Holding
+    -- Baud_Div while disabled keeps the first free-running sample
+    -- Baud_Div cycles after enable, as before.
+    variable timer       : natural range 0 to 65535 := 1;
     variable sample_edge : boolean;
     variable start_edge  : boolean;
     variable started     : boolean := false;
@@ -74,7 +80,7 @@ begin
       if Enable = '0' then
         frame := (others => '0');
         bit_count := 0;
-        timer := 0;
+        timer := Baud_Div;
         started := false;
         waiting := false;
       else
@@ -87,7 +93,12 @@ begin
 
         if Start_Mode = '1' and not started and start_edge then
           started := true;
-          timer := 0;
+          -- Half a bit to the start-bit centre, at least one cycle.
+          if Baud_Div < 2 then
+            timer := 1;
+          else
+            timer := Baud_Div / 2;
+          end if;
           waiting := Clock_Source = '0';
         elsif Start_Mode = '0' then
           started := true;
@@ -104,24 +115,15 @@ begin
           -- A start-qualified internal-baud frame begins at the centre of the
           -- start bit, then waits one full bit before sampling data bit 0.
           -- This preserves the UART alignment of the legacy trigger.
-          if waiting then
-            if Baud_Div < 2 then
-              timer := 0;
-              waiting := false;
-            elsif timer = (Baud_Div / 2) - 1 then
-              timer := 0;
+          if timer <= 1 then
+            timer := Baud_Div;
+            if waiting then
               waiting := false;
             else
-              timer := timer + 1;
+              sample_edge := true;
             end if;
-          elsif Baud_Div < 2 then
-            timer := 0;
-            sample_edge := true;
-          elsif timer = Baud_Div - 1 then
-            timer := 0;
-            sample_edge := true;
           else
-            timer := timer + 1;
+            timer := timer - 1;
           end if;
         end if;
 
