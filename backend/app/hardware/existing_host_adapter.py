@@ -37,6 +37,12 @@ from .strategies import (
     narrow_digital as _narrow_digital_strategy,
 )
 from .packed_decoder import decode as packed_decode
+from .stream_decode import (
+    MixedStreamDecoder,
+    decode_analog_fast_words,
+    decode_digital_words,
+)
+from driver.wire_format import MODE_ANALOG_FAST, MODE_MIXED
 from ..triggers.hardware_support import to_register_config
 from ..triggers.software_trigger import project_generic_pattern_for_hardware
 
@@ -592,12 +598,37 @@ class ExistingHostAdapter(HardwareDevice):
                                  for c, codes in ana.items()}
             return result
 
+    # Modes the SDRAM ring can stream (Live). analog_all_continuous is packed
+    # MSO data whose Python decoder is too slow for live use: it stays on
+    # repeated finite captures.
+    STREAM_MODES = ("digital_narrow", "rolling", "continuous",
+                    "analog_continuous", "mixed_continuous")
+
+    @staticmethod
+    def _stream_window(rate_per_second: float, multiple: int = 1) -> int:
+        """Window in samples (words; frames * *multiple* for mixed).
+
+        About 50 ms of data, clamped to 1024..16384, and deliberately
+        independent of the retention window: tiny windows add per-chunk
+        overhead that makes the stream lossy.
+        """
+        frames = min(LIVE_WINDOW_MAX, max(
+            LIVE_WINDOW_MIN, int(rate_per_second * LIVE_WINDOW_SECONDS)))
+        return frames * multiple
+
     def stream_capture(self, settings: CaptureSettings,
                        progress: Optional[ProgressCb] = None,
                        stop_evt: Optional[threading.Event] = None):
-        if settings.mode != "digital_narrow":
+        """Stream the SDRAM ring as a sequence of gap-free CaptureResult chunks.
+
+        Always raw readback. 16-channel digital, one-channel narrow digital,
+        one-channel analog and mixed digital+analog are decoded with numpy.
+        """
+        mode = settings.mode
+        if mode not in self.STREAM_MODES:
             raise HardwareError(
-                "stream_capture is only implemented for digital_narrow")
+                "stream_capture is only implemented for digital_narrow, "
+                "rolling, continuous, analog_continuous and mixed_continuous")
         # The adapter lock is held only while the driver advances the stream
         # (and for setup/teardown), never while a chunk is handed to the
         # consumer: holding it for the whole stream blocked every other
@@ -607,24 +638,80 @@ class ExistingHostAdapter(HardwareDevice):
             if self._dev is None:
                 raise HardwareError("Device not connected")
             dev = self._dev
-            from driver.ols_spi_device import (
-                narrow_digital_flags,
-                unpack_narrow_digital_words,
-            )
-            channel = settings.enabled_digital[0] if settings.enabled_digital else 0
-            divider, actual_rate = self._actual_sample_rate(
-                dev, float(settings.sample_rate))
-            window_samples = max(1, int(settings.num_samples))
+            if mode in ("rolling", "continuous"):
+                ceiling = LIVE_DIGITAL_MAX_RATE_HZ
+            else:
+                ceiling = self._live_rate_ceiling(settings)
+            if ceiling is not None and settings.sample_rate > ceiling:
+                raise HardwareError(self._live_ceiling_message(settings, ceiling))
             old_flags = getattr(dev, "_raw_flags", 0)
-            dev._raw_flags = (old_flags & ~0x3E000) | narrow_digital_flags(channel)
-            dev.set_analog_config(0)
+            old_analog = getattr(dev, "analog_mode", 0)
+            old_channel = getattr(dev, "analog_channel", None)
+            # Live readback is always raw: RLE throughput is data dependent
+            # (as low as 0.6 MS/s on busy signals) and would drop samples.
+            dev.set_readback_compression("raw")
+            digital_flags = old_flags & ~0x3E000 & ~0x100000
+            divider: Optional[int] = None
+            warnings: List[str] = []
+            if mode == "digital_narrow":
+                from driver.ols_spi_device import (
+                    narrow_digital_flags,
+                    unpack_narrow_digital_words,
+                )
+                channel = settings.enabled_digital[0] if settings.enabled_digital else 0
+                divider, result_rate = self._actual_sample_rate(
+                    dev, float(settings.sample_rate))
+                rate_hz = float(settings.sample_rate)
+                window_samples = self._stream_window(rate_hz / 16.0)
+                warnings = [f"Packed 1-channel narrow digital mode on d{channel}"]
+                dev._raw_flags = (
+                    (old_flags & ~0x3E000) | narrow_digital_flags(channel))
+                dev.set_analog_config(0)
+
+                def decode(data, window_samp, gap):
+                    sample_count = min(len(data) // 2 * 16, window_samp * 16)
+                    return unpack_narrow_digital_words(
+                        data, channel=channel, sample_count=sample_count), {}
+            elif mode in ("rolling", "continuous"):
+                divider, result_rate = self._actual_sample_rate(
+                    dev, float(settings.sample_rate))
+                rate_hz = float(settings.sample_rate)
+                window_samples = self._stream_window(rate_hz)
+                dev._raw_flags = digital_flags
+                dev.set_analog_config(0)
+
+                def decode(data, window_samp, gap):
+                    return decode_digital_words(data), {}
+            elif mode == "analog_continuous":
+                result_rate = rate_hz = ADC_FAST_FRAME_RATE_HZ
+                window_samples = self._stream_window(rate_hz)
+                dev._raw_flags = digital_flags
+                dev.set_analog_config(MODE_ANALOG_FAST, adc_channel=1)
+
+                def decode(data, window_samp, gap):
+                    return None, {"a1": adc_to_volts(decode_analog_fast_words(data))}
+            else:
+                mixed = MixedStreamDecoder()
+                result_rate = ADC_SCAN_FRAME_RATE_HZ
+                # The ring gains three words per mixed frame.
+                rate_hz = ADC_SCAN_FRAME_RATE_HZ * 3
+                window_samples = self._stream_window(
+                    ADC_SCAN_FRAME_RATE_HZ, multiple=3)
+                dev._raw_flags = digital_flags
+                dev.set_analog_config(MODE_MIXED)
+
+                def decode(data, window_samp, gap):
+                    digital, adc1, adc2 = mixed.feed(data, gap)
+                    return digital, {"a1": adc_to_volts(adc1),
+                                     "a2": adc_to_volts(adc2)}
             driver_progress = _adapt_driver_progress(progress)
             stream = dev.stream_ring_capture(
-                rate_hz=float(settings.sample_rate),
+                rate_hz=rate_hz,
                 window_samples=window_samples,
                 stop_evt=stop_evt or threading.Event(),
                 progress_cb=driver_progress)
         previous_dropped: Optional[int] = None
+        previous_overrun = 0
         try:
             while True:
                 with self._lock:
@@ -632,15 +719,19 @@ class ExistingHostAdapter(HardwareDevice):
                         data, total, window_samp, overrun = next(stream)
                     except StopIteration:
                         break
-                sample_count = min(
-                    len(data) // 2 * 16, window_samp * 16)
-                digital = unpack_narrow_digital_words(
-                    data, channel=channel,
-                    sample_count=sample_count)
-                warnings = [
-                    f"Packed 1-channel narrow digital mode on d{channel}"]
-                if overrun:
-                    warnings.append(
+                    # A NEW discontinuity: the driver flags it, and its
+                    # cumulative overrun count rises. ``overrun`` alone stays
+                    # non-zero for the rest of the stream.
+                    new_gap = bool(dev.consume_stream_gap()) or overrun > previous_overrun
+                    previous_overrun = overrun
+                digital, analog = decode(data, window_samp, new_gap)
+                length = (len(digital) if digital is not None
+                          else len(analog["a1"]))
+                if length == 0:
+                    continue
+                chunk_warnings = list(warnings)
+                if new_gap:
+                    chunk_warnings.append(
                         f"Streaming ring overrun count is {overrun}")
                 dropped = getattr(dev, "dropped_samples", None)
                 chunk_dropped = None
@@ -651,13 +742,13 @@ class ExistingHostAdapter(HardwareDevice):
                         else dropped)
                     previous_dropped = dropped
                 yield CaptureResult(
-                    sample_rate=actual_rate,
-                    digital=digital[:window_samples],
-                    analog={},
+                    sample_rate=result_rate,
+                    digital=digital,
+                    analog=analog,
                     divider=divider,
-                    warnings=warnings,
+                    warnings=chunk_warnings,
                     dropped_samples=chunk_dropped,
-                    gaps=1 if overrun else 0)
+                    gaps=1 if new_gap else 0)
         finally:
             with self._lock:
                 try:
@@ -666,6 +757,7 @@ class ExistingHostAdapter(HardwareDevice):
                         close()
                 finally:
                     dev._raw_flags = old_flags
+                    dev.set_analog_config(old_analog, adc_channel=old_channel)
 
     @staticmethod
     def _actual_sample_rate(dev, requested_rate: float) -> tuple[int, float]:

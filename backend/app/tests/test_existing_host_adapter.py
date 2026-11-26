@@ -68,6 +68,7 @@ class FakeHostDevice:
         self.configure_pattern_trigger = Mock()
         self.dropped_samples = None
         self.read_dropped_samples = Mock(return_value=7)
+        self.consume_stream_gap = Mock(return_value=False)
 
     @property
     def raw_flags(self):

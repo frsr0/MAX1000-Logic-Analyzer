@@ -549,7 +549,7 @@ class CaptureManager:
                 "observed_seconds": 0.0, "dropped_samples": None, "gaps": 0,
                 "truncated_captures": 0}
         try:
-            if settings.mode == "digital_narrow" and hasattr(dev, "stream_capture"):
+            if self._use_ring_stream(dev, settings):
                 streamed_samples = 0
                 last_progress_event = 0.0
                 for result in dev.stream_capture(settings, stop_evt=self._stop_evt):
@@ -700,6 +700,25 @@ class CaptureManager:
             log.exception("Capture crashed")
             manager.publish_threadsafe("capture", "capture_error",
                                        {"message": str(e)})
+
+    @staticmethod
+    def _use_ring_stream(dev, settings: CaptureSettings) -> bool:
+        """Live captures that stream the SDRAM ring without gaps.
+
+        Narrow digital always streams; the other Live modes stream when they
+        auto-rearm. Four-channel analog (packed MSO), packed digital, bounded
+        (non-auto-rearm) captures and devices without a ring stream (the mock)
+        keep the repeated finite-capture loop.
+        """
+        if not hasattr(dev, "stream_capture"):
+            return False
+        if settings.mode == "digital_narrow":
+            return True
+        if not settings.auto_rearm:
+            return False
+        if settings.mode in ("analog_continuous", "mixed_continuous"):
+            return True
+        return settings.mode in ("rolling", "continuous") and not settings.packed_mode
 
     def _rolling_chunk_samples(self, settings: CaptureSettings, *, streaming=False) -> int:
         """Small-ish chunks make rolling mode feel alive while the configured
