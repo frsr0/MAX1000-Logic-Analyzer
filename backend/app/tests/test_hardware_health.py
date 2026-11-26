@@ -1,4 +1,6 @@
 """Hardware-stats plumbing: image-independent live health for the web app."""
+from types import SimpleNamespace
+
 import numpy as np
 
 from app.capture.capture_manager import CaptureManager
@@ -175,3 +177,23 @@ def test_single_shot_worker_counts_a_truncated_capture(tmp_path):
     assert manager.capture_state == "done"
     assert manager.capture_health["truncated_captures"] == 1
     assert manager.capture_health["dropped_samples"] is None
+
+
+def test_start_capture_rejects_live_rates_above_the_ceiling(tmp_path):
+    import pytest
+    from app.hardware.base import HardwareError
+    from app.hardware.existing_host_adapter import ExistingHostAdapter
+
+    manager = CaptureManager(SessionStore(tmp_path / "live-ceiling"))
+    adapter = ExistingHostAdapter()
+    adapter._dev = SimpleNamespace(sample_clk=200_000_000)
+    manager.device = adapter
+    manager.device_kind = "hardware"
+    for settings, limit in [
+            (CaptureSettings(mode="rolling", auto_rearm=True,
+                             sample_rate=2_000_000), "1 MHz"),
+            (CaptureSettings(mode="digital_narrow", enabled_digital=[0],
+                             sample_rate=20_000_000), "14 MHz")]:
+        with pytest.raises(HardwareError, match=f"exceeds the {limit} limit"):
+            manager.start_capture(settings)
+        assert manager.capture_state not in ("armed", "capturing")

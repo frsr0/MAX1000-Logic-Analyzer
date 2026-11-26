@@ -45,10 +45,19 @@ from ..triggers.software_trigger import project_generic_pattern_for_hardware
 # frame). The rate is ADC-paced and independent of the requested capture rate.
 ADC_SCAN_FRAME_RATE_HZ = 49_700.0
 ADC_FAST_FRAME_RATE_HZ = 99_400.0
-# The live rolling UI is built on repeated finite captures, not the old
-# retention-ring path. 50 MHz is the tested ceiling for that user-facing live
-# mode on this board revision.
-DIGITAL_LIVE_SAMPLE_RATE_HZ = 50_000_000.0
+# Live (auto-rearm) capture streams the SDRAM ring with raw readback and keeps
+# every sample only while the host link keeps up: 16-channel words are lossless
+# to 1 MS/s (the link tops out near 1.3 MS/s); the one-channel narrow ring
+# carries 16 samples per word and is lossless to 20 MS/s, capped at 14 MS/s for
+# margin. Faster rates must use single-shot capture.
+LIVE_DIGITAL_MAX_RATE_HZ = 1_000_000.0
+LIVE_NARROW_MAX_RATE_HZ = 14_000_000.0
+# Live ring-stream window in samples (words; frames for analog): about 50 ms of
+# data, never below 1024 (per-chunk overhead would make small windows lossy)
+# and never above 16384, independent of the retention window.
+LIVE_WINDOW_MIN = 1024
+LIVE_WINDOW_MAX = 16384
+LIVE_WINDOW_SECONDS = 0.05
 DIGITAL_FAST_BRAM_SAMPLES = 1024
 # Full 64 Mbit x16 SDRAM = 4,194,304 words. Raised from 1M after the deep-capture
 # write-path fix: hardware-validated end-to-end (1M/2M/4M captures all return 100%
@@ -474,18 +483,25 @@ class ExistingHostAdapter(HardwareDevice):
         # validation must not touch the hardware: it runs in an API thread,
         # possibly while a capture owns the SPI link, and writing the pattern
         # trigger registers here would also overwrite a running capture's setup
-        if self._requires_unavailable_high_rate_deep_path(
-                settings, self._build_trigger(settings, configure=False)):
+        ceiling = self._live_rate_ceiling(settings)
+        if ceiling is not None and settings.sample_rate > ceiling:
             findings.append({
-                "level": "warning",
-                "message": "Single-shot deep digital capture is clean up to the "
-                           "full 200 MHz sample clock. Live rolling capture has "
-                           f"a tested ceiling around {DIGITAL_LIVE_SAMPLE_RATE_HZ / 1_000_000:.0f} MHz "
-                           "on this board revision; above that the newest "
-                           "samples are kept and overruns are reported. Use "
-                           "single-shot for trustworthy high-rate deep capture.",
+                "level": "error",
+                "message": self._live_ceiling_message(settings, ceiling),
             })
         return findings
+
+    @staticmethod
+    def _live_ceiling_message(settings: CaptureSettings, ceiling: float) -> str:
+        return (
+            f"Live capture at {settings.sample_rate / 1_000_000:g} MHz exceeds "
+            f"the {ceiling / 1_000_000:g} MHz limit for "
+            + ("one-channel narrow digital" if settings.mode == "digital_narrow"
+               else "16-channel digital")
+            + " live mode, which keeps every sample (16 channels up to "
+            f"{LIVE_DIGITAL_MAX_RATE_HZ / 1_000_000:g} MHz, one channel up to "
+            f"{LIVE_NARROW_MAX_RATE_HZ / 1_000_000:g} MHz). Lower the live rate "
+            "or use single-shot capture for faster rates.")
 
     def _digital_readback_compression(self, settings: CaptureSettings) -> str:
         # Packed capture produces compressed data in SDRAM — readback must
@@ -510,15 +526,6 @@ class ExistingHostAdapter(HardwareDevice):
 
             # Build trigger (may configure hardware via dev.trigger_decode)
             trigger = self._build_trigger(settings)
-
-            # Validate rate against board limits
-            if (self._requires_unavailable_high_rate_deep_path(settings, trigger)
-                    and not self._use_rolling_single_shot(settings, trigger)):
-                raise HardwareError(
-                    "Live rolling capture above ~50 MHz exceeds the tested "
-                    "ceiling for this board revision. Use single-shot for "
-                    "trustworthy deep capture at any rate up to the full "
-                    "200 MHz sample clock, or lower the live rate.")
 
             # Resolve capture strategy
             strategy = self._strategy_for(settings)
@@ -665,40 +672,21 @@ class ExistingHostAdapter(HardwareDevice):
         divider = max(0, round(dev.sample_clk / requested_rate) - 1)
         return divider, float(dev.sample_clk) / float(divider + 1)
 
-    def _use_rolling_single_shot(self, settings: CaptureSettings, trigger) -> bool:
-        """Single-shot deep digital must not use the continuous ring path.
+    @staticmethod
+    def _live_rate_ceiling(settings: CaptureSettings) -> Optional[float]:
+        """Highest rate at which this Live request keeps every sample.
 
-        Hardware testing showed the ring is a retention window, not a lossless
-        high-rate acquisition path. Keep the Bit Engine waveform helper for
-        direct diagnostics/tests, but never select it for user captures.
+        None for anything that is not a rate-limited digital Live mode:
+        single-shot captures are clean to the full sample clock, packed MSO
+        runs through the repeated-capture path, and analog frames are
+        ADC-paced whatever rate is requested.
         """
-        return False
-
-    def _requires_unavailable_high_rate_deep_path(
-            self, settings: CaptureSettings, trigger) -> bool:
-        if settings.analog_enabled:
-            return False
-        if settings.mode in ("analog", "analog_fast", "analog_all"):
-            return False
         if settings.mode == "digital_narrow":
-            return False
-        if settings.mode not in ("single", "continuous", "rolling"):
-            return False
-        if trigger is not None or settings.trigger.pre_trigger_samples:
-            return False
-        if settings.mode in ("continuous", "rolling"):
-            # Rolling/continuous is a repeated finite-capture live view here,
-            # not the old ring streamer. The 50 MHz ceiling is caused by CDC
-            # sampling artifacts when sys_clk-domain signals cross to fast_clk.
-            # Packed mode (mso_capture) runs entirely in fast_clk with no CDC
-            # crossing — the ceiling does not apply.
-            if settings.packed_mode:
-                return False
-            return settings.sample_rate > DIGITAL_LIVE_SAMPLE_RATE_HZ
-        # Single-shot deep SDRAM capture is validated clean at every rate up to
-        # the full sample clock (open-page write path + producer-done completion),
-        # so it is no longer rate-limited.
-        return False
+            return LIVE_NARROW_MAX_RATE_HZ
+        if (settings.mode in ("continuous", "rolling") and settings.auto_rearm
+                and not settings.packed_mode):
+            return LIVE_DIGITAL_MAX_RATE_HZ
+        return None
 
     def _rolling_single_shot_capture(self, dev, *, rate: float, nsamp: int,
                                      progress: Optional[ProgressCb],
