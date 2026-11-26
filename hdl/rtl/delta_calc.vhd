@@ -103,6 +103,14 @@ architecture rtl of delta_calc is
   signal first1  : std_logic := '0';
   signal last1   : std_logic := '0';
 
+  -- S1b: one more register after the prev RAM. prev1 is the M9K output,
+  -- which arrives a RAM clock-to-output after the edge; feeding it straight
+  -- into the 13-bit subtract left too little of the 5 ns FAST_CLK period.
+  -- The rest of stage 1 is delayed with it.
+  signal sample1b : unsigned(11 downto 0) := (others => '0');
+  signal prev1b   : unsigned(11 downto 0) := (others => '0');
+  signal v1b, first1b, last1b, bank1b : std_logic := '0';
+
   -- S2 -> S3 pipeline registers
   signal diff1   : signed(12 downto 0) := (others => '0');
   signal v2      : std_logic := '0';
@@ -148,7 +156,7 @@ begin
         count       <= 0;
         anchor_phase <= '1';
         run_max     <= (others => '0');
-        v1 <= '0'; v2 <= '0';
+        v1 <= '0'; v1b <= '0'; v2 <= '0';
         anchor_valid <= '0';
         delta_valid <= '0';
         block_done  <= '0';
@@ -204,14 +212,22 @@ begin
           v1 <= '0';
         end if;
 
+        -- ------- Stage 1b: register the prev RAM output (see prev1b) ------
+        prev1b   <= prev1;
+        sample1b <= sample1;
+        v1b      <= v1;
+        first1b  <= first1;
+        last1b   <= last1;
+        bank1b   <= bank1;
+
         -- ------- Stage 2: select prev/ch sample pair into the subtract stage
-        if v1 = '1' then
-          diff1 <= signed(resize(sample1, 13))
-                   - signed(resize(prev1, 13));
+        if v1b = '1' then
+          diff1 <= signed(resize(sample1b, 13))
+                   - signed(resize(prev1b, 13));
           v2     <= '1';
-          first2 <= first1;
-          last2  <= last1;
-          bank2  <= bank1;
+          first2 <= first1b;
+          last2  <= last1b;
+          bank2  <= bank1b;
         else
           v2 <= '0';
         end if;

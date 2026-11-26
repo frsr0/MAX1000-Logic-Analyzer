@@ -105,6 +105,11 @@ architecture rtl of analog_packer is
   attribute ramstyle of anc_ram : signal is "M9K, no_rw_check";
   signal anc_bank_r : std_logic := '0';                                -- bank of this block
   signal anc_q      : std_logic_vector(11 downto 0) := (others => '0'); -- registered read
+  -- anc_q is the M9K output (a RAM clock-to-output after the edge); register
+  -- it once more before it reaches pending_data_r at 200 MHz, as buf's read
+  -- is (sample_r -> sample_hold_r). EMIT_ANCHOR_LOAD waits two cycles for it.
+  signal anc_q2     : std_logic_vector(11 downto 0) := (others => '0');
+  signal anc_wait   : std_logic := '0';
 
   signal w_lat    : unsigned(3 downto 0) := (others => '0');           -- latched block width
   signal mask_lat : unsigned(MAX_WIDTH-1 downto 0) := (others => '0'); -- precomputed 2^W-1
@@ -144,6 +149,7 @@ begin
         anc_ram(to_integer(unsigned(anchor_waddr))) <= anchor_wdata;
       end if;
       anc_q <= anc_ram(to_integer(unsigned(std_logic_vector'(anc_bank_r & std_logic_vector(anchor_count)))));
+      anc_q2 <= anc_q;
     end if;
   end process;
 
@@ -162,6 +168,7 @@ begin
         held      <= 0;
         fill_count   <= 0;
         anchor_count <= (others => '0');
+        anc_wait     <= '0';
         pack_count   <= 0;
         acc       <= (others => '0');
         out_valid_r <= '0';
@@ -218,15 +225,21 @@ begin
               state <= EMIT_ANCHOR_LOAD;
             end if;
 
-          -- One cycle for the anchor RAM read: anc_q latches the entry at
-          -- (anc_bank_r, anchor_count) on this edge and holds it while
-          -- EMIT_ANCHOR waits for the output slot (the address is stable).
+          -- Two cycles for the anchor RAM read: anc_q latches the entry at
+          -- (anc_bank_r, anchor_count) on the first edge and anc_q2 copies it
+          -- on the second; both hold while EMIT_ANCHOR waits for the output
+          -- slot (the address is stable).
           when EMIT_ANCHOR_LOAD =>
-            state <= EMIT_ANCHOR;
+            if anc_wait = '0' then
+              anc_wait <= '1';
+            else
+              anc_wait <= '0';
+              state <= EMIT_ANCHOR;
+            end if;
 
           when EMIT_ANCHOR =>
             if pending_valid_r = '0' then
-              pending_data_r <= "0000" & anc_q;
+              pending_data_r <= "0000" & anc_q2;
               pending_valid_r <= '1';
               if anchor_count = "11" then
                 pack_count <= 0;
