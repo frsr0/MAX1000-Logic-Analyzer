@@ -2,27 +2,27 @@
 
 The full-device reference signoff below describes the 2026-09-09 seed-10 image
 (kept as a historical benchmark). The board runs the current checked-in RTL,
-built 2026-11-26 with Quartus fitter seed **24** from a clean database. The POF
-SHA-256 is `86FD498AD5901AA8D7E99CA169BDFD0C3849ADA95695139376E2B8F54AA08E43`
-and the Programmer checksum is `0x01D933E1`. The fit uses **7,772/8,064** logic
-elements (96%) and 4,758 registers. All 66 setup/hold/recovery/removal/pulse checks
+built 2026-11-26 with Quartus fitter seed **6** from a clean database. The POF
+SHA-256 is `017AA139D79569A69A5800B17EC636241A8C9DB380168973648BC732F1884333`
+and the Programmer checksum is `0x01D61500`. The fit uses **7,676/8,064** logic
+elements (95%) and 4,573 registers. All 66 setup/hold/recovery/removal/pulse checks
 pass on the slow 1200 mV 85 C model; worst setup slack is `sys_clk`
-**+0.300 ns**, `fast_clk` **+0.307 ns** and `sdram_core_clk` **+0.313 ns**; worst
-slow-corner hold slack is `fast_clk` +0.285 ns.
+**+0.631 ns**, `fast_clk` **+0.395 ns** and `sdram_core_clk` **+0.464 ns**; worst
+fast 0 C hold slack is `sys_clk` +0.091 ns.
 
-The RTL is the 2026-11-26 area-reduced design after a second area pass (2c7daa4,
-96c2f30, f09e67d; no host-visible change, no host or backend code changed): the
-synthesis estimate fell from 9,371 to 9,168 LEs (203 fewer). `block_buf` is now
-512 x 16 addressed by the byte counter, the SDRAM controller's own power-up wait
-counter is gone (the 5 ms reset hold covers it), the stream remaining-count
-registers are sized by `Max_Blk_Count`, and the 200 MHz sample divider reloads
-from one `cfg_rate_reload` register. Removing the pclk single-shot budget was
-rejected: the pclk budget is what truncates raw single-shot to the exact sample
-count. The design's worst-case MTBF
-(Quartus `report_metastability`, slow 85 C) is about 2,810 s (seed 55 was about
-4,000 s, seed 7 1,210 s); typical silicon is about 10^9 years. A sweep of seeds
-1-55 on this RTL closed timing at 19 seeds (best seed 24 +0.300 ns, then 3 +0.278
-and 10 +0.221) and none fail to fit (the previous RTL, 6eb736c: 21 of 55 closed).
+The RTL is the 2026-11-26 area-reduced design after a block-RAM pass (d83086e,
+7e9416c, 3389102; no host-visible protocol change, no host or backend code
+changed): the synthesis estimate fell from 9,168 to 8,873 LEs (295 fewer) before
+the timing fix. `delta_calc` `prev[]` is in a 4 x 12 M9K, the analog anchors are
+in a two-bank 8 x 12 M9K in `analog_packer` (bank toggling per frame), and
+`capture_compressor`'s packed deltas are in a 5 x 15 M9K; one more register
+follows both 200 MHz RAM outputs (without it a 30-seed sweep closed none).
+"`rsp_buf` built at feed time" was tried and reverted (net +60 LEs). The design's
+worst-case MTBF (Quartus `report_metastability`, slow 85 C) is about 1,180 s
+(seed 24 was about 2,810 s, seed 55 about 4,000 s, seed 7 1,210 s); typical
+silicon is about 10^9 years. A sweep of seeds 1-40 on this RTL closed timing at
+21 seeds (best seed 6 +0.395 ns, then 29 +0.348 and 27 +0.345) and none fail to
+fit (the seed-24 RTL, f09e67d: 19 of 55 closed).
 
 Current bench results on this image (2026-11-26, with the D1-D2 digital jumper
 and the MCP4725 DAC fitted): the connected-board suite
@@ -32,8 +32,17 @@ variable an unattended run does not look for the jumper, and a fitted jumper
 makes Test 15b (crosstalk) report CH2->CH1 at 100% and fail. The codec suite
 (`python -m app.hw_validation codec`) passes **46/46** on three consecutive runs,
 and the GHDL gate passes **77/77** benches with zero exclusions or expected
-failures. The MCP4725 six-point tests were all acknowledged and within 6.8 mV,
-and a 1 Hz sine ran at 1.0003 Hz (max error 3.1 mV).
+failures. Soak mode passes 15/16: the known 50 MS/s rle lapping CH0 check fails
+(about 0.1% of runs; see [hardware-validation](hardware-validation.md)); the
+backend live soak had all five Live modes streaming with no stall and no dropped
+samples. The MCP4725 six-point tests were all acknowledged within 3.6 mV, and a
+1 Hz sine ran at 1.0003 Hz (max error 8 mV).
+
+The seed-24 image (2026-11-26, RTL f09e67d; POF SHA-256 `86FD498A...A08E43`,
+Programmer checksum `0x01D933E1`, 7,772/8,064 LEs, `sys_clk` +0.300 ns,
+`fast_clk` +0.307 ns, `sdram_core_clk` +0.313 ns, MTBF about 2,810 s, 449/449
+with 0 skipped) is superseded and kept as a historical record; on its RTL 19 of
+55 seeds closed timing.
 
 The seed-55 image (2026-11-26, RTL 6eb736c; POF SHA-256 `AFF621F5...ECBAF2`,
 Programmer checksum `0x01DC7F73`, 7,933/8,064 LEs, 504/504 LABs, `sys_clk`
@@ -45,7 +54,7 @@ The seed-7 image (2026-11-25; POF SHA-256 `8D8A23AD...89FF05`, Programmer
 checksum `0x01DDE292`, 8,013/8,064 LEs, `sys_clk` +0.526 ns, `fast_clk` +0.204 ns,
 `sdram_core_clk` +0.114 ns, MTBF 1,210 s, 449/449 with 0 skipped) is superseded
 and kept as a historical record. Its RTL added four bug fixes (ee664b8) to the
-2026-11-23/24 design, and the seed-55 and seed-24 RTL keep them. (1) The core
+2026-11-23/24 design, and the seed-55, seed-24 and seed-6 RTL keep them. (1) The core
 now connects the FLA's `Index_Hold` input, so the ring-index snapshot hold
 (1dfb694) applies and status reads no longer tear the 32-bit
 producer/oldest/newest indices across clock domains. (2) `live_fifo_overflow`

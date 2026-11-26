@@ -115,17 +115,19 @@ bench must terminate explicitly rather than timing out at `--stop-time`.
 ## Notes
 
 - The generated wrapper in `proj/` is overwritten by `compile.ps1`.
-- The current image (2026-11-26) uses Quartus fitter seed 24 and the twice
+- The current image (2026-11-26) uses Quartus fitter seed 6 and the three-times
   area-reduced RTL (first pass c85153a, e60b1de, ea5eb4d, 6eb736c: synthesis
   estimate 9,836 -> 9,371 LEs; second pass 2c7daa4, 96c2f30, f09e67d: 9,371 ->
-  9,168; no host-visible change) on top of the ee664b8 fixes (`Index_Hold` wired,
+  9,168; block-RAM pass d83086e, 7e9416c, 3389102: 9,168 -> 8,873; no
+  host-visible protocol change) on top of the ee664b8 fixes (`Index_Hold` wired,
   `live_fifo_overflow` synchronised, `mso_capture` reset from the FLA's fast_clk
-  Run, `REG_FLAGS` bit 20). Utilisation is 7,772/8,064 logic elements (96%).
+  Run, `REG_FLAGS` bit 20). Utilisation is 7,676/8,064 logic elements (95%).
   All 66 setup/hold/recovery/removal/pulse checks pass; slow
-  1200 mV 85 C worst setup slack is **+0.307 ns** on `fast_clk`, **+0.313 ns** on
-  `sdram_core_clk`, and **+0.300 ns** on `sys_clk`. The POF checksum is `0x01D933E1` and its SHA-256 is
-  `86FD498AD5901AA8D7E99CA169BDFD0C3849ADA95695139376E2B8F54AA08E43`. `compile.ps1` and the QSF default to seed 24 and `compile.ps1` always builds from a clean
-  Quartus database. The seed-55 image (2026-11-26, 7,933 LEs, checksum
+  1200 mV 85 C worst setup slack is **+0.395 ns** on `fast_clk`, **+0.464 ns** on
+  `sdram_core_clk`, and **+0.631 ns** on `sys_clk`. The POF checksum is `0x01D61500` and its SHA-256 is
+  `017AA139D79569A69A5800B17EC636241A8C9DB380168973648BC732F1884333`. `compile.ps1` and the QSF default to seed 6 and `compile.ps1` always builds from a clean
+  Quartus database. The seed-24 image (2026-11-26, 7,772 LEs, checksum
+  `0x01D933E1`), the seed-55 image (2026-11-26, 7,933 LEs, checksum
   `0x01DC7F73`), the seed-7 image (2026-11-25) and the seed-52 image
   (2026-11-24, old RTL) are superseded.
 - Historical: the 2026-09-09 reference image used seed 10 (SOF checksum

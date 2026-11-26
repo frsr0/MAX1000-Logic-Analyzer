@@ -4,21 +4,21 @@ Hardware validation runs against the FPGA image flashed on the MAX1000. These
 tests exercise register writes, capture timing, SDRAM readback, SPI transport,
 and lossless decompression on the real board.
 
-## Current exact-image result — 2026-11-26 (fitter seed 24)
+## Current exact-image result — 2026-11-26 (fitter seed 6)
 
-The board runs the current checked-in RTL (the second area-pass commits 2c7daa4,
-96c2f30 and f09e67d; no host-visible change) built on 2026-11-26 with
+The board runs the current checked-in RTL (the block-RAM pass commits d83086e,
+7e9416c and 3389102; no host-visible protocol change) built on 2026-11-26 with
 Quartus Prime Lite 25.1, full mixed-signal profile (`FAST_SPEED=true`,
-`FAST_RAW_BUILD=false`), fitter seed `24`.
-POF SHA-256 `86FD498AD5901AA8D7E99CA169BDFD0C3849ADA95695139376E2B8F54AA08E43`;
-Programmer checksum `0x01D933E1`, assembler checksum `0x0052A087`. Utilisation is
-**7,772/8,064** logic elements (96%), 4,758 registers. All 66
+`FAST_RAW_BUILD=false`), fitter seed `6`, image commit 661df24.
+POF SHA-256 `017AA139D79569A69A5800B17EC636241A8C9DB380168973648BC732F1884333`;
+Programmer checksum `0x01D61500`, assembler checksum `0x00508F67`. Utilisation is
+**7,676/8,064** logic elements (95%), 4,573 registers. All 66
 setup, hold, recovery, removal, and minimum pulse-width checks pass on the slow
-1200 mV 85 C model; worst setup slack is `fast_clk` **+0.307 ns**,
-`sdram_core_clk` **+0.313 ns**, and `sys_clk` **+0.300 ns**; worst slow-corner
-hold slack is `fast_clk` +0.285 ns (fast 0 C worst hold `fast_clk` +0.103 ns).
-Design worst-case MTBF is about 2,810 s. A clean local
-build (`compile.ps1 -Seed 24`) reproduces the sweep POF byte for byte.
+1200 mV 85 C model; worst setup slack is `fast_clk` **+0.395 ns**,
+`sdram_core_clk` **+0.464 ns**, and `sys_clk` **+0.631 ns**; fast 0 C worst hold
+slack is `sys_clk` +0.091 ns (`fast_clk` +0.104 ns, `sdram_core_clk` +0.151 ns).
+Design worst-case MTBF is about 1,180 s. A clean build reproduces the sweep POF
+byte for byte.
 
 Bench: the D1-D2 digital jumper and the MCP4725 DAC (SDA D3, SCL D4, VOUT AIN4) were fitted. Set
 `HW_VALIDATION_JUMPER_PRESENT=1` when the jumper is fitted (see the 2026-11-25
@@ -26,13 +26,34 @@ result below for what happens without it).
 
 | Suite | Result | Scope |
 |---|---:|---|
-| `hdl/proj/flash_and_verify.ps1 -ExpectedChecksum 0x01D933E1` | **all steps passed** | Flash, checksum check, cut-short probe, codec suite three times, full suite; jumper 2 -> 1 |
+| `hdl/proj/flash_and_verify.ps1 -ExpectedChecksum 0x01D61500` | **all steps passed** | Flash, checksum check, cut-short probe, codec suite three times, full suite; jumper 2 -> 1 |
 | `python -m app.hw_validation` (run from `host/`) | **449/449 passed, 0 skipped** | Full connected-board suite with `HW_VALIDATION_JUMPER_PRESENT=1` |
 | `python -m app.hw_validation codec` | **46/46**, three consecutive runs | Codec suite |
-| `python -m app.hw_validation new` / `analog` / `accel` / `soak` | **126/126** / **3/3** / **6/6** / **4/4** | |
-| MCP4725 via backend API | six-point tests all acknowledged | AIN4 within 6.8 mV of expected |
-| MCP4725 waveform | **passed** | 1 Hz sine: actual 1.0003 Hz, max error 3.1 mV |
-| `bash hdl/tb/run_all_tbs.sh` | **77/77** | Every HDL bench, including `tb_pattern_trigger_equiv` |
+| `python -m app.hw_validation new` / `analog` / `accel` | **126/126** / **3/3** / **6/6** | |
+| `python -m app.hw_validation soak` | **15/16** | The 60 s 3.34 MS/s live rle soak and every rollover 2**32 wrap check pass; the known 50 MS/s rle lapping CH0 check fails (2,289 bad of 1,042,965 runs; see "Known failure" below) |
+| `scripts/backend_live_soak.py` (30 s per mode) | **passed** | All five Live modes streaming, no stall, no dropped samples |
+| MCP4725 via backend API | six-point tests all acknowledged | AIN4 within 3.6 mV of expected |
+| MCP4725 waveform | **passed** | 1 Hz sine: actual 1.0003 Hz, max error 8 mV |
+| `bash hdl/tb/run_all_tbs.sh` | **77/77** | Every HDL bench |
+
+## Earlier exact-image result — 2026-11-26 (fitter seed 24, superseded 2026-11-26)
+
+The previous image was built from RTL f09e67d (the second area pass: 2c7daa4,
+96c2f30, f09e67d; no host-visible change) with fitter seed `24`, image commit
+3d0c75c: POF SHA-256
+`86FD498AD5901AA8D7E99CA169BDFD0C3849ADA95695139376E2B8F54AA08E43`, Programmer
+checksum `0x01D933E1`, assembler checksum `0x0052A087`. Utilisation was
+**7,772/8,064** logic elements (96%), 4,758 registers. All 66 timing checks
+passed; setup slack `fast_clk` +0.307 ns, `sdram_core_clk` +0.313 ns, `sys_clk`
++0.300 ns; slow-corner hold worst `fast_clk` +0.285 ns (fast 0 C worst hold
+`fast_clk` +0.103 ns); MTBF about 2,810 s. A clean local build
+(`compile.ps1 -Seed 24`) reproduced the sweep POF byte for byte. On the board
+(jumper and MCP4725 fitted, `HW_VALIDATION_JUMPER_PRESENT=1`)
+`flash_and_verify.ps1 -ExpectedChecksum 0x01D933E1` passed every step: cut-short
+probe, codec 46/46 three times, full suite 449/449 with 0 skipped, new 126/126,
+analog 3/3, accel 6/6, soak 4/4; the MCP4725 six-point tests were all
+acknowledged within 6.8 mV, and the 1 Hz sine had actual 1.0003 Hz, max error
+3.1 mV.
 
 ## Earlier exact-image result — 2026-11-26 (fitter seed 55, superseded 2026-11-26)
 
@@ -307,7 +328,7 @@ focused live-transport checks reported:
 The hardware-gated tests are opt-in (`MAX1000_LIVE_BACKLOG_TEST=1` for the
 backend and `LIVE_HW_TEST=1` for the frontend), so an ordinary software run
 reports them as skipped rather than silently claiming board coverage. These
-focused checks complement the full connected-board regression (449/449 with 0 skips on the 2026-11-26 seed-24 image); they do not
+focused checks complement the full connected-board regression (449/449 with 0 skips on the 2026-11-26 seed-6 image); they do not
 replace a full-duration FIFO/USB soak or sensor calibration test.
 
 The temporary live server was stopped and disconnected after validation. A
@@ -529,7 +550,7 @@ not checked. `HW_VALIDATION_ROLLOVER_RATE` (Hz) changes the rate; at or below
 3.34 MS/s the run is lossless and also requires the full rate with no gap or
 overrun, but the wrap then takes about 21 minutes (24 minutes with the margin).
 
-Known failure (2026-11-26, both the seed-55 and seed-24 images): at 50 MS/s
+Known failure (2026-11-26, the seed-55, seed-24 and seed-6 images): at 50 MS/s
 the `rle` live reader returns about one window in 40 with roughly 54 samples
 silently missing mid-window (no gap or overrun flag; about 0.1% of CH0 runs
 read wrong). Every bad window was read with the cursor 3.68-3.90 M samples

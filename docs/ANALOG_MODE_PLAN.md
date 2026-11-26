@@ -87,7 +87,7 @@ Remaining:
 Completed on the current bitstream:
 
 1. Quartus timing closes for the 100/200 MHz speed build.
-2. Hardware validation passes `449/449` on the current 2026-11-26 seed-24 image (0 skipped, jumper fitted; the 2026-09-09 seed-10 reference passed `436/436`), including mixed, high-speed analog,
+2. Hardware validation passes `449/449` on the current 2026-11-26 seed-6 image (0 skipped, jumper fitted; the 2026-09-09 seed-10 reference passed `436/436`), including mixed, high-speed analog,
    maximum analog, mixed/digital recovery, and 200 MHz narrow packed digital
    finite/continuous capture.
 3. Rate measurement confirms about 1 MSPS for high-speed single-channel analog

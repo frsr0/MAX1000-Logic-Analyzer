@@ -19,8 +19,25 @@ LEs at synthesis, 9,371 -> 9,168). The pump single-shot budget removal was
 rejected: in raw single-shot the 200 MHz producer keeps writing after its
 FAST_CLK budget is spent, so the pclk budget is what truncates to the exact
 sample count, and removing it would need new gating on the fast_clk path. The
-result is the seed-24 image (checksum `0x01D933E1`, 7,772 LEs, 19 of 55 seeds
-close timing). The rest of this document is the point-in-time review.
+result was the seed-24 image (checksum `0x01D933E1`, 7,772 LEs, 19 of 55 seeds
+close timing).
+
+A block-RAM pass then moved small register arrays into M9K (synthesis estimate
+9,168 -> 8,873 LEs, -295, before the timing fix): `delta_calc` `prev[]` in a
+4 x 12 M9K (write delayed one cycle, never a same-entry read and write), the
+analog anchors in a two-bank 8 x 12 M9K in `analog_packer` instead of registers
+in `delta_calc` plus a copy in the packer, and `capture_compressor`'s packed
+deltas in a 5 x 15 M9K (d83086e, 7e9416c). One more register after both 200 MHz
+RAM outputs (3389102) was needed: without it a 30-seed sweep closed none
+(fast_clk -0.87 ns or worse at every seed). "`rsp_buf` built at feed time" was
+implemented (GHDL 77/77) and reverted (a60838f, 2200df7): synthesis showed -122
+registers but +83 LUTs, a net +60 LEs, so the review's estimate did not hold.
+Tier 0 experiments: physical-synthesis combinational logic OFF closed 5 of 20
+seeds (best +0.095 ns) for about 45 LEs, so it stays ON; `OPTIMIZATION_TECHNIQUE
+AREA` instead of `SPEED` on `Fast_Logic_Analyzer_SDRAM` gave fits identical to
+SPEED on every seed (no effect). The result is the seed-6 image (checksum
+`0x01D61500`, 7,676 LEs, 21 of 40 seeds close timing, worst setup +0.395 ns).
+The rest of this document is the point-in-time review.
 
 How to read the numbers: **measured** figures come from the fit or map report.
 Savings figures are **estimates** from reading the RTL, good to about ±30%.

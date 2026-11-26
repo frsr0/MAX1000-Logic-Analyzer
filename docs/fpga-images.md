@@ -182,7 +182,65 @@ times in a row (rle readback 5.06-5.33 MS/s against raw 1.18 MS/s; no live case
 stalled in 396), the hardware validation suite 431/431 (8 jumper checks
 skipped), and the 75-testbench GHDL regression.
 
-## 2026-11-26 build (seed 24, current)
+## 2026-11-26 build (seed 6, current)
+
+Block-RAM pass (d83086e, 7e9416c, 3389102) with no host-visible protocol change;
+no host or backend code changed. `delta_calc` keeps `prev[]` in a 4 x 12 M9K
+(the write is delayed one cycle and the same entry is never read and written
+together), and the anchors are no longer registers in `delta_calc` plus a copy
+in `analog_packer`: `delta_calc` writes each anchor into a two-bank 8 x 12 M9K
+in the packer, the bank toggling per frame (d83086e). `capture_compressor` keeps
+its packed deltas in a 5 x 15 M9K; two deltas wait in a 10-bit partial register
+and the flush reads 2 cycles per word (7e9416c). One more register follows both
+200 MHz RAM outputs (`delta_calc` stage S1b, packer `anc_q2`) (3389102); without
+it a 30-seed sweep closed none (`fast_clk` -0.87 ns or worse at every seed). The
+`quartus_map` estimate fell from 9,168 to 8,873 LEs (295 fewer) before the
+timing fix; the GHDL suite is 77/77. A sweep of seeds 1-40 on this RTL (3389102)
+closed timing at 21 of 40 seeds and none fail to fit (the seed-24 RTL, f09e67d:
+19 of 55 closed). Best: seed 6 +0.395 ns worst setup, then seed 29 +0.348 and
+seed 27 +0.345.
+
+Tried and reverted: "`rsp_buf` built at feed time" (a60838f, reverted by
+2200df7). It passed GHDL 77/77, but synthesis showed -122 registers and +83
+LUTs, a net +60 LEs; the architecture review's estimate did not hold. Tier 0
+experiments on this RTL: physical-synthesis combinational logic OFF closed 5 of
+20 seeds (best +0.095 ns) for about 45 LEs, so it stays ON;
+`OPTIMIZATION_TECHNIQUE AREA` instead of `SPEED` on `Fast_Logic_Analyzer_SDRAM`
+gave fits identical to SPEED on every seed (no effect).
+
+Built 2026-11-26 with Quartus Prime Lite 25.1, full mixed-signal profile
+(`FAST_SPEED=true`, `FAST_RAW_BUILD=false`), RTL commit 3389102, image commit
+661df24. Slow 1200 mV 85 °C setup slack `sys_clk` +0.631 ns, `fast_clk`
++0.395 ns, `sdram_core_clk` +0.464 ns (worst setup overall +0.395 ns,
+`fast_clk`). Worst fast 0 °C hold `sys_clk` +0.091 ns (`fast_clk` +0.104 ns,
+`sdram_core_clk` +0.151 ns). All 66 checks pass. 7,676 of 8,064 logic elements
+(95%), 4,573 registers, 111,455 of 387,072 memory bits (29%). POF SHA-256
+`017AA139D79569A69A5800B17EC636241A8C9DB380168973648BC732F1884333`
+(Programmer checksum `0x01D61500`, assembler checksum `0x00508F67`). A clean
+build reproduces the sweep POF byte for byte; `compile.ps1` and the QSF default
+to seed 6. Metastability (Quartus report_metastability, worst-case silicon, slow
+85 °C): design worst-case MTBF about 1,180 s (seed 24 was about 2,810 s, seed 55
+about 4,000 s); typical silicon about 10^9 years.
+
+On the attached board (2026-11-26), with the D1-D2 digital jumper and the
+MCP4725 DAC (SDA D3, SCL D4, VOUT AIN4) fitted and
+`HW_VALIDATION_JUMPER_PRESENT=1`, through hdl/proj/flash_and_verify.ps1
+`-ExpectedChecksum 0x01D61500`: all steps passed (cut-short probe, codec suite
+46/46 three times in a row, full suite 449/449 with 0 skipped). Other modes: new
+126/126, analog 3/3, accel 6/6, soak mode 15/16. The 60 s 3.34 MS/s live rle
+soak and every rollover 2**32 wrap check pass; the known 50 MS/s rle lapping CH0
+check fails (2,289 bad of 1,042,965 runs; also present on seed 24 and seed 55).
+That check comes from the long live-mode soaks (6e896b2, 8f4b9c2:
+`HW_VALIDATION_SOAK_S`, the rollover soak, `HW_VALIDATION_ROLLOVER_RATE`,
+`scripts/backend_live_soak.py`): the host reader reads windows 3.68-3.90 M
+samples behind the producer and the writer laps them during the roughly 7 ms
+read, in about 0.1% of runs (raw transport is clean); not fixed yet. The backend
+live soak (30 s per mode) had all five Live modes streaming with no stall and no
+dropped samples. The MCP4725 six-point tests were all acknowledged within
+3.6 mV; the 1 Hz sine ran at 1.0003 Hz, max error 8 mV. The seed sweep results
+folder is now keyed on the `compile.ps1` settings too (7748a85).
+
+## 2026-11-26 build (seed 24, superseded 2026-11-26)
 
 Second area pass (2c7daa4, 96c2f30, f09e67d) with no host-visible change; no
 host or backend code changed. `OLS_Interface` `block_buf` is 512 x 16 (was

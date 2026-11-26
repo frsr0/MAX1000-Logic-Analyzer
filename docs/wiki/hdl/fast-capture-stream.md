@@ -55,11 +55,11 @@ A later timing pass (2026-07-23) registered the Packed_Ready five-term AND
   combinational path to `analog_packer`'s BRAM address register. Those stages
   remain in the current full MSO image. The later Quartus 25.1 seed-10 build
   reported **+0.253 ns** slow-85C FAST setup slack and **+0.178 ns** for the
-  SDRAM core on the 2026-09-09 seed-10 image. The current 2026-11-26 seed-24 image
-  reports **+0.307 ns** on `fast_clk` and **+0.313 ns** on `sdram_core_clk`.
+  SDRAM core on the 2026-09-09 seed-10 image. The current 2026-11-26 seed-6 image
+  reports **+0.395 ns** on `fast_clk` and **+0.464 ns** on `sdram_core_clk`.
   See [Capture Engine](capture-engine.md) for the detailed stages.
 
-The most recent board validation of the full image is the 2026-11-26 seed-24
+The most recent board validation of the full image is the 2026-11-26 seed-6
 image, which passes 449/449 on the connected-board suite (0 skipped, jumper fitted). The
 2026-09-09 seed-10 image (SOF checksum `0x0050492F`), the 2026-11-24 seed-52 image
 (431/431, 8 skipped) and the earlier 2026-11-23

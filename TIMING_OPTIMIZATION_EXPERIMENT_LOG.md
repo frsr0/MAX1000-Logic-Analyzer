@@ -659,7 +659,7 @@ channel is driven as SPI); its port enumeration used glob('COM*'), which never
 finds ports on Windows, and now finds the FT2232H VCP (COM4), which gets no
 reply.
 
-## Superseded (2026-11-25; itself superseded 2026-11-26 by seed 55, then seed 24): seed 7 on RTL with four bug fixes
+## Superseded (2026-11-25; itself superseded 2026-11-26 by seed 55, seed 24, then seed 6): seed 7 on RTL with four bug fixes
 
 The seed-52 image above is superseded by seed 7 built from new RTL (ee664b8).
 Four bugs fixed: (1) the core never connected the FLA's Index_Hold input, so the
@@ -758,7 +758,7 @@ Board validation (flash_and_verify.ps1 -ExpectedChecksum 0x01DC7F73): all steps
 passed, full suite 449/449 with 0 skipped. Superseded the same day by seed 24
 (next section).
 
-## Shipped (2026-11-26): second area pass, seed 24
+## Superseded (2026-11-26): second area pass, seed 24
 
 Aim: more LAB headroom still, from the remaining items of
 docs/fpga-architecture-review.md; three commits (2c7daa4, 96c2f30, f09e67d), no
@@ -795,4 +795,54 @@ seed 7 1,210 s). Board validation (flash_and_verify.ps1 -ExpectedChecksum
 0x01D933E1, jumper and MCP4725 fitted): all steps passed, cut-short probe, codec
 46/46 three times, full suite 449/449 with 0 skipped; new 126/126, analog 3/3,
 accel 6/6, soak 4/4; MCP4725 six-point tests within 6.8 mV, 1 Hz sine max error
-3.1 mV.
+3.1 mV. Superseded the same day by seed 6 (next section).
+
+## Shipped (2026-11-26): block-RAM pass, seed 6
+
+Aim: more LE headroom by moving small register arrays into M9K block RAM; three
+RTL commits (d83086e, 7e9416c, 3389102), no host-visible protocol change.
+d83086e: delta_calc prev[] in a 4 x 12 M9K (write delayed one cycle, the same
+entry is never read and written together); the anchors are no longer registers
+in delta_calc plus a copy in analog_packer, delta_calc writes each anchor into a
+two-bank 8 x 12 M9K in the packer, the bank toggling per frame. 7e9416c:
+capture_compressor packed deltas in a 5 x 15 M9K (two deltas wait in a 10-bit
+partial register; the flush reads 2 cycles per word). 3389102: one more register
+after both 200 MHz RAM outputs (delta_calc stage S1b, packer anc_q2); without it
+a 30-seed sweep closed none (fast_clk -0.87 ns or worse at every seed).
+
+Tried and reverted: "rsp_buf built at feed time" (a60838f, reverted by 2200df7).
+Implemented and GHDL 77/77, but synthesis showed -122 registers and +83 LUTs, a
+net +60 LEs; the review's estimate did not hold.
+
+Result: quartus_map estimate 9,168 -> 8,873 LEs (295 fewer) before the timing
+fix. Sweep of seeds 1-40 on the new RTL: 21 close timing, 0 fail to fit. Best:
+seed 6 +0.395 ns worst setup, seed 29 +0.348, seed 27 +0.345. (Seed-24 RTL
+f09e67d: 19 of 55 closed, best +0.300.) Seed 6 was shipped (image commit
+661df24, RTL commit 3389102; POF SHA-256 `017AA139...884333`, programmer
+checksum `0x01D61500`, assembler checksum `0x00508F67`); a clean build
+reproduces the sweep POF byte for byte, and compile.ps1 and the QSF default to
+seed 6. 7,676/8,064 LEs (95%), 4,573 registers, 111,455/387,072 memory bits
+(29%). Slow 85 C setup: sys_clk +0.631, fast_clk +0.395, sdram_core_clk +0.464
+ns (worst +0.395, fast_clk); fast 0 C hold worst sys_clk +0.091 ns (fast_clk
++0.104, sdram_core_clk +0.151); all 66 checks pass. Metastability: worst-case
+MTBF about 1,180 s.
+
+Tier 0 experiments on this RTL: physical-synthesis combinational logic OFF
+closed 5 of 20 seeds (best +0.095 ns) for about 45 LEs, so it stays ON.
+OPTIMIZATION_TECHNIQUE AREA instead of SPEED on Fast_Logic_Analyzer_SDRAM gave
+fits identical to SPEED on every seed (no effect).
+
+Board validation (D1-D2 jumper, MCP4725 on SDA D3 / SCL D4 / VOUT AIN4,
+HW_VALIDATION_JUMPER_PRESENT=1; flash_and_verify.ps1 -ExpectedChecksum
+0x01D61500): all steps passed, cut-short probe, codec 46/46 three times, full
+suite 449/449 with 0 skipped; new 126/126, analog 3/3, accel 6/6; soak mode
+15/16: the 60 s 3.34 MS/s live rle soak and every rollover 2**32 wrap check
+pass, the known 50 MS/s rle lapping CH0 check fails (2,289 bad of 1,042,965
+runs; also on seed 24 and seed 55). Backend live soak
+(scripts/backend_live_soak.py, 30 s per mode): all five Live modes streaming, no
+stall, no dropped samples. MCP4725 six-point tests all acknowledged within 3.6
+mV; 1 Hz sine at 1.0003 Hz, max error 8 mV. The soak tooling (6e896b2, 8f4b9c2)
+found the 50 MS/s rle lapping bug: the host reader reads windows 3.68-3.90 M
+samples behind the producer, the writer laps them during the roughly 7 ms read
+(about 0.1% of runs; raw transport clean). Not fixed yet. The seed-sweep results
+folder is now keyed on the compile.ps1 settings too (7748a85).

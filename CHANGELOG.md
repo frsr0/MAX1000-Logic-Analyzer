@@ -1,6 +1,60 @@
 # Changelog
 
-## 2026-11-26 - Seed 24 image: second area pass
+## 2026-11-26 - Seed 6 image: block-RAM pass
+
+- FPGA (d83086e, 7e9416c, 3389102): third area pass, moving small register
+  arrays into block RAM; no host-visible protocol change and no host or backend
+  code changed. `delta_calc` keeps `prev[]` in a 4 x 12 M9K (the write is delayed
+  one cycle and the same entry is never read and written together), and the
+  anchors are no longer registers in `delta_calc` plus a copy in `analog_packer`:
+  `delta_calc` writes each anchor into a two-bank 8 x 12 M9K in the packer, the
+  bank toggling per frame (d83086e). `capture_compressor` keeps its packed
+  deltas in a 5 x 15 M9K; two deltas wait in a 10-bit partial register and the
+  flush reads 2 cycles per word (7e9416c). One more register follows both 200 MHz
+  RAM outputs (`delta_calc` stage S1b, packer `anc_q2`) (3389102); without it a
+  30-seed sweep closed none (fast_clk -0.87 ns or worse at every seed).
+- Tried and reverted: "rsp_buf built at feed time" (a60838f, reverted by
+  2200df7). It passed GHDL 77/77, but synthesis showed -122 registers and +83
+  LUTs, a net +60 LEs, so the review's estimate did not hold.
+- Synthesis (quartus_map) estimate 9,168 -> 8,873 LEs (295 fewer) before the
+  timing fix. GHDL suite 77/77.
+- Long live-mode soaks (6e896b2, 8f4b9c2): `HW_VALIDATION_SOAK_S`, a rollover
+  soak (`HW_VALIDATION_ROLLOVER_RATE`) and `scripts/backend_live_soak.py`. They
+  found a 50 MS/s rle lapping bug: the host reader reads windows 3.68-3.90 M
+  samples behind the producer, the writer laps them during the roughly 7 ms
+  read, and about 0.1% of runs are affected (raw transport is clean). Not fixed
+  yet; it is a known failure in `docs/wiki/hardware-validation.md`.
+- Build: the seed sweep results folder is keyed on the `compile.ps1` settings
+  too (7748a85).
+- Seed sweep: seeds 1-40 on the new RTL. 21 of 40 close timing, 0 fail to fit.
+  Best is seed 6 at +0.395 ns worst setup, then seed 29 (+0.348) and seed 27
+  (+0.345). (Seed-24 RTL f09e67d: 19 of 55 closed, best +0.300 ns.)
+- Tier 0 experiments on this RTL: physical-synthesis combinational logic OFF
+  closed 5 of 20 seeds (best +0.095 ns) for about 45 LEs, so it stays ON;
+  `OPTIMIZATION_TECHNIQUE AREA` instead of `SPEED` on `Fast_Logic_Analyzer_SDRAM`
+  gave fits identical to SPEED on every seed (no effect).
+- The current image is seed 6, built 2026-11-26 with Quartus Prime Lite 25.1,
+  full mixed-signal profile, from RTL commit 3389102 (image commit 661df24). POF
+  SHA-256 `017AA139...884333`, programmer checksum `0x01D61500`, assembler
+  checksum `0x00508F67`. A clean local build reproduces the sweep POF byte for
+  byte; `compile.ps1` and the QSF now default to seed 6. 7,676/8,064 logic
+  elements (95%), 4,573 registers, 111,455/387,072 memory bits (29%).
+- Timing: slow 1200 mV 85 °C setup slack sys_clk +0.631 ns, fast_clk +0.395 ns,
+  sdram_core_clk +0.464 ns (worst +0.395 ns, fast_clk); fast 1200 mV 0 °C worst
+  hold sys_clk +0.091 ns (fast_clk +0.104 ns, sdram_core_clk +0.151 ns); all 66
+  checks pass. Design worst-case MTBF about 1,180 s (seed 24 was about 2,810 s).
+- Board (D1-D2 digital jumper and MCP4725 DAC on SDA D3 / SCL D4 / VOUT AIN4
+  fitted): `flash_and_verify.ps1 -ExpectedChecksum 0x01D61500` with
+  `HW_VALIDATION_JUMPER_PRESENT=1` passed every step: cut-short probe, codec
+  46/46 three times, full suite 449/449 with 0 skipped. New 126/126, analog 3/3,
+  accel 6/6, soak mode 15/16: the 60 s 3.34 MS/s live rle soak and every
+  rollover 2**32 wrap check pass; the known 50 MS/s rle lapping CH0 check fails
+  (2,289 bad of 1,042,965 runs; also present on seeds 24 and 55). Backend live
+  soak (`scripts/backend_live_soak.py`, 30 s per mode): all five Live modes
+  streaming, no stall, no dropped samples. MCP4725 six-point tests all
+  acknowledged within 3.6 mV; 1 Hz sine at 1.0003 Hz, max error 8 mV.
+
+## 2026-11-26 - Seed 24 image: second area pass (superseded 2026-11-26)
 
 - FPGA (2c7daa4, 96c2f30, f09e67d): second area recovery pass, no host-visible
   change and no host or backend code changed. `OLS_Interface` `block_buf` is now
@@ -25,7 +79,7 @@
 - Seed sweep: seeds 1-55 on the new RTL (f09e67d). 19 seeds close timing, 0 fail
   to fit. Best is seed 24 at +0.300 ns worst setup, then seed 3 (+0.278) and seed
   10 (+0.221). (Previous RTL 6eb736c: 21 of 55 closed, best seed 55 at +0.335.)
-- The current image is seed 24, built 2026-11-26 with Quartus Prime Lite 25.1,
+- The image (superseded by seed 6 on 2026-11-26) was seed 24, built 2026-11-26 with Quartus Prime Lite 25.1,
   full mixed-signal profile, from RTL commit f09e67d (image commit 3d0c75c). POF
   SHA-256 `86FD498A...A08E43`, programmer checksum `0x01D933E1`, assembler
   checksum `0x0052A087`. A clean local build (`compile.ps1 -Seed 24`) reproduces
@@ -74,7 +128,7 @@
 - Seed sweep: seeds 1-55 on the new RTL (6eb736c). 21 seeds close timing, 34 have
   negative slack, 0 fail to fit (the seed-7 RTL: 3 closed, 22 did not fit). Best
   is seed 55 at +0.335 ns worst setup, then seed 48 (+0.300) and seed 43 (+0.274).
-- The image (superseded by seed 24 on 2026-11-26) was seed 55, built 2026-11-26 with Quartus Prime Lite 25.1,
+- The image (superseded by seed 24, then seed 6 on 2026-11-26) was seed 55, built 2026-11-26 with Quartus Prime Lite 25.1,
   full mixed-signal profile. POF SHA-256 `AFF621F5...ECBAF2`, programmer
   checksum `0x01DC7F73`, assembler checksum `0x0053E503`. A clean local build
   (`compile.ps1 -Seed 55`) reproduces the sweep POF byte for byte; `compile.ps1`
@@ -116,7 +170,7 @@
   +0.089, +0.075 ns worst setup); 22 seeds need 505 of the 504 LABs (no fit); the
   rest have negative slack. The old RTL fitted on all 55 and closed on 2 (1 and
   52).
-- The image (superseded by seed 55, then seed 24 on 2026-11-26) was seed 7, built 2026-11-25 with Quartus Prime Lite 25.1,
+- The image (superseded by seed 55, seed 24, then seed 6 on 2026-11-26) was seed 7, built 2026-11-25 with Quartus Prime Lite 25.1,
   full mixed-signal profile. POF SHA-256 `8D8A23AD...89FF05`, programmer
   checksum `0x01DDE292`, assembler checksum `0x005888C6`. A clean local build
   (`compile.ps1 -Seed 7`) reproduces the sweep POF byte for byte; `compile.ps1`
@@ -153,7 +207,7 @@
 
 ## 2026-11-24 - Seed 52 image, faster raw readback
 
-- FPGA: the image (superseded by seed 7 on 2026-11-25, then seed 55 and seed 24 on 2026-11-26) was seed 52, same RTL as the 2026-11-23 seed-1 image
+- FPGA: the image (superseded by seed 7 on 2026-11-25, then seed 55, seed 24 and seed 6 on 2026-11-26) was seed 52, same RTL as the 2026-11-23 seed-1 image
   (e853e9d), built from a clean Quartus database. Slow 85 °C setup slack
   sys_clk +0.232 ns, fast_clk +0.094 ns, sdram_core_clk +0.098 ns (worst
   +0.094 ns, seed 1 was +0.047 ns); 8,003 of 8,064 logic elements. POF SHA-256
