@@ -322,8 +322,6 @@ ARCHITECTURE BEHAVIORAL OF OLS_Interface IS
   SIGNAL done_latched         : STD_LOGIC := '0';
   SIGNAL done_suppressed      : STD_LOGIC := '0';
   SIGNAL disp_ack_done        : STD_LOGIC := '0';
-  SIGNAL disp_ack_seq         : STD_LOGIC_VECTOR(31 downto 0) := (others => '0');
-  SIGNAL raw_blk_rd_base_cfg  : NATURAL range 0 to Max_Samples := 0;
   SIGNAL raw_blk_rd_count_cfg : NATURAL range 0 to 16384 := 0;
   SIGNAL raw_stream_req_active : STD_LOGIC := '0';
   SIGNAL raw_stream_comp_mode : STD_LOGIC := '0';
@@ -686,7 +684,15 @@ BEGIN
       done_latched <= '0';
       done_suppressed <= '1';
     ELSIF disp_ack_done = '1' THEN
-      IF disp_ack_seq = x"00000000" OR disp_ack_seq = capture_seq THEN
+      -- disp_ack_done pulses the cycle after EXEC; the ACK's sequence bytes
+      -- are still in rx_payload_header (it changes only when the next
+      -- packet's payload arrives), so compare them directly instead of
+      -- through a 32-bit copy. No sequence (len < 4) or sequence 0 matches.
+      IF rx_header_len < 4
+         OR (rx_payload_header(3) & rx_payload_header(2) &
+             rx_payload_header(1) & rx_payload_header(0)) = x"00000000"
+         OR (rx_payload_header(3) & rx_payload_header(2) &
+             rx_payload_header(1) & rx_payload_header(0)) = capture_seq THEN
         done_latched <= '0';
       END IF;
     ELSIF full_sync = '1' AND done_suppressed = '0' THEN
@@ -1343,7 +1349,12 @@ BEGIN
   Fast_Mode      <= fast_mode_i;
   Blk_Rd_Req_Tog <= blk_req_tog_i;
   Blk_Rd_Cancel_Tog <= blk_cancel_tog_i;
-  Blk_Rd_Base    <= raw_blk_rd_base_cfg when raw_stream_req_active = '1'
+  -- A raw stream's base is block_rd_issue_addr / 2: START_RAW_STREAM loads
+  -- it, and nothing else writes it while the stream holds CS (the FLA also
+  -- latches the base at its request toggle). Block reads keep their own
+  -- block_rd_addr copy, since a batch can stage the next address early.
+  Blk_Rd_Base    <= TO_INTEGER(UNSIGNED(block_rd_issue_addr(22 downto 1)))
+                    when raw_stream_req_active = '1'
                     else TO_INTEGER(UNSIGNED(block_rd_addr(22 downto 1)));
   Blk_Rd_Count   <= raw_blk_rd_count_cfg when raw_stream_req_active = '1'
                     else blk_rd_samples;
@@ -1874,7 +1885,6 @@ BEGIN
                 reg_val(15 downto 8)  := rx_payload_header(1);
                 reg_val(23 downto 16) := rx_payload_header(2);
                 block_rd_issue_addr   <= reg_val(22 downto 0);
-                raw_blk_rd_base_cfg   <= TO_INTEGER(UNSIGNED(reg_val(22 downto 1)));
                 reg_val(7 downto 0) := rx_payload_header(4);
                 reg_val(15 downto 8) := rx_payload_header(5);
                 reg_val(23 downto 16) := rx_payload_header(6);
@@ -2021,13 +2031,7 @@ BEGIN
               END IF;
 
             when CMD_ACK_CAPTURE_DONE =>
-              disp_ack_seq <= (others => '0');
-              if rx_header_len >= 4 then
-                disp_ack_seq(7 downto 0)   <= rx_payload_header(0);
-                disp_ack_seq(15 downto 8)  <= rx_payload_header(1);
-                disp_ack_seq(23 downto 16) <= rx_payload_header(2);
-                disp_ack_seq(31 downto 24) <= rx_payload_header(3);
-              end if;
+              -- The sequence compare reads rx_payload_header directly.
               disp_ack_done <= '1';
               st := BUILD_RSP;
 

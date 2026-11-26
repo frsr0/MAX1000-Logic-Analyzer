@@ -193,6 +193,8 @@ begin
   process
     variable empty : byte_array(0 to 0);
     variable ack_zero : byte_array(0 to 3);
+    variable ack_v    : byte_array(0 to 3);
+    variable ack_seq  : std_logic_vector(31 downto 0);
     variable seq0, seq_v : unsigned(31 downto 0);
     variable done_v : std_logic;
     variable state_v : std_logic_vector(7 downto 0);
@@ -223,7 +225,32 @@ begin
     get_status(spi_cs, spi_sck, spi_mosi, spi_miso, empty, state_v, seq_v, done_v);
     check(done_v = '1', "DONE remains latched across repeated status reads");
 
-    report "Test 3: ACK clears DONE";
+    report "Test 3a: ACK with a stale sequence leaves DONE set";
+    -- Not seq0 - 1: after the first arm that is 0, the wildcard.
+    ack_seq := std_logic_vector(seq0 + 1000);
+    ack_v := (ack_seq(7 downto 0), ack_seq(15 downto 8),
+              ack_seq(23 downto 16), ack_seq(31 downto 24));
+    pkt_send(spi_cs, spi_sck, spi_mosi, spi_miso, CMD_ACK_CAPTURE_DONE, ack_v, 4);
+    wait_cycles(clk, 40);
+    get_status(spi_cs, spi_sck, spi_mosi, spi_miso, empty, state_v, seq_v, done_v);
+    check(done_v = '1', "DONE must survive an ACK for an older capture_seq");
+
+    report "Test 3b: ACK with the current sequence clears DONE";
+    ack_seq := std_logic_vector(seq0);
+    ack_v := (ack_seq(7 downto 0), ack_seq(15 downto 8),
+              ack_seq(23 downto 16), ack_seq(31 downto 24));
+    pkt_send(spi_cs, spi_sck, spi_mosi, spi_miso, CMD_ACK_CAPTURE_DONE, ack_v, 4);
+    wait_cycles(clk, 40);
+    get_status(spi_cs, spi_sck, spi_mosi, spi_miso, empty, state_v, seq_v, done_v);
+    check(done_v = '0', "DONE clears on ACK of the current capture_seq");
+
+    report "Test 3: ACK wildcard clears DONE";
+    full <= '1';
+    wait_cycles(clk, 10);
+    full <= '0';
+    wait_cycles(clk, 40);
+    get_status(spi_cs, spi_sck, spi_mosi, spi_miso, empty, state_v, seq_v, done_v);
+    check(done_v = '1', "DONE re-latched before the wildcard ACK");
     pkt_send(spi_cs, spi_sck, spi_mosi, spi_miso, CMD_ACK_CAPTURE_DONE, ack_zero, 4);
     wait_cycles(clk, 40);
     get_status(spi_cs, spi_sck, spi_mosi, spi_miso, empty, state_v, seq_v, done_v);
