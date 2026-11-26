@@ -410,6 +410,17 @@ RING_SAMPLE_COUNT = 4_194_304
 RAW_STREAM_READBACK_MIN_SAMPLES = 2048
 RING_SAMPLE_MASK = RING_SAMPLE_COUNT - 1
 RING_SAMPLE_HALF = RING_SAMPLE_COUNT // 2
+# A held-CS RLE request is checked against Oldest only when it is acknowledged,
+# but the writer keeps overwriting the ring while the reply streams out. A
+# reader slower than the producer (live RLE at 50 MS/s) drifts back until a
+# request starts just ahead of Oldest, passes that check, and is overwritten
+# part-way through: seen on hardware as ~54 silently wrong samples in about 1
+# window in 40, at backlogs of 3.68-3.90 Mi samples. Skip ahead (flagged as a
+# gap) before the backlog leaves less than this headroom: an eighth of the
+# ring plus RLE_LAP_GUARD_S of writer progress, with the producer reading
+# aged by the time since it was taken.
+RLE_LAP_HEADROOM_SAMPLES = RING_SAMPLE_COUNT // 8
+RLE_LAP_GUARD_S = 0.010
 # Live RLE window for the accelerometer repeating I2C ring path. That trace was
 # tuned with 1023-sample RLE windows; larger windows add latency there, so this
 # caller keeps 1023 while other live RLE captures use the image's cap.
@@ -2933,6 +2944,9 @@ class OLSDeviceSPI:
         overrun_total = 0
         producer_hint = None
         oldest_hint = None
+        # When producer_hint was read from the device (time.time()); used to
+        # age it for the RLE lap guard.
+        hint_at = None
         write_overrun_hint = 0
         self._stream_gap = False
         resync_streak = 0
@@ -3171,6 +3185,7 @@ class OLSDeviceSPI:
                         > (RING_INDEX_HALF if use_raw_stream
                            else RING_SAMPLE_HALF)):
                     st = self._get_ring_status()
+                    hint_at = time.time()
                     producer_hint = st.get('producer_index')
                     oldest_hint = st.get('oldest_index')
                     if producer_hint is None or oldest_hint is None:
@@ -3313,6 +3328,27 @@ class OLSDeviceSPI:
                         self._stream_gap = (
                             previous_stream_end is not None
                             and int(next_sample) != int(previous_stream_end))
+                    if use_rle_stream:
+                        # Lap guard (see RLE_LAP_HEADROOM_SAMPLES): estimate
+                        # the backlog now, not when producer_hint was read.
+                        ring_rate = ring_rate_now(rate_hz)
+                        aged = (max(0.0, time.time() - hint_at)
+                                if hint_at is not None else 0.0)
+                        backlog_now = available + int(ring_rate * aged)
+                        backlog_max = (RING_SAMPLE_COUNT
+                                       - RLE_LAP_HEADROOM_SAMPLES
+                                       - int(ring_rate * RLE_LAP_GUARD_S))
+                        if backlog_now > backlog_max:
+                            # Restart a quarter ring behind the producer and
+                            # flag the skipped region. Refresh the hints first:
+                            # an old reading would keep failing this check.
+                            mark_gap()
+                            discard_pending()
+                            next_sample = cursor(
+                                int(producer_hint) - RING_SAMPLE_COUNT // 4)
+                            producer_hint = None
+                            oldest_hint = None
+                            continue
                     producer_at_read = producer_hint
                     oldest_at_read = oldest_hint
                     read_started_at = time.time()
@@ -3334,6 +3370,9 @@ class OLSDeviceSPI:
                                 self.pkt.start_rle_stream_read(
                                     next_sample, rle_windows * window_samples,
                                     stop_evt=stop_evt)
+                            # The ACK hints predate the reply; date them from
+                            # the request (the conservative end).
+                            hint_at = read_started_at
                             self._rle_stream_supported = True
                         except (RuntimeError, OSError):
                             # RLE uses its oldest-cursor policy, so it cannot
