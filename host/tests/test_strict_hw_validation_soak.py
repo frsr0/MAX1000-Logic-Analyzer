@@ -173,9 +173,11 @@ def test_main_soak_only_runs_soak_and_writes_run_summary():
     dev.sys_clk = SAMPLE_CLK
     with patch.object(hv, "OLSDeviceSPI", return_value=dev), \
          patch.object(hv, "soak_live_rle_sustained") as soak, \
+         patch.object(hv, "soak_live_rollover") as rollover, \
          patch.object(hv, "write_run_summary") as summary:
         assert hv.main_soak_only() == 0
     soak.assert_called_once_with(dev)
+    rollover.assert_called_once_with(dev)
     summary.assert_called_once_with("soak")
     dev.open.assert_called_once()
     dev.close.assert_called_once()
@@ -192,6 +194,7 @@ def test_main_soak_only_returns_one_when_the_soak_fails():
 
     with patch.object(hv, "OLSDeviceSPI", return_value=dev), \
          patch.object(hv, "soak_live_rle_sustained", side_effect=failing), \
+         patch.object(hv, "soak_live_rollover"), \
          patch.object(hv, "write_run_summary"):
         assert hv.main_soak_only() == 1
 
@@ -220,5 +223,7 @@ def test_soak_mode_is_recognised_and_has_a_watchdog_default():
     assert hv._suite_mode(["hw_validation.py", "soak"]) == "soak"
     assert hv.WATCHDOG_DEFAULTS["soak"] == 300
     with patch.dict(os.environ, {}, clear=False):
-        os.environ.pop(hv.WATCHDOG_TIMEOUT_ENV, None)
+        for name in (hv.WATCHDOG_TIMEOUT_ENV, hv.SOAK_DURATION_ENV,
+                     hv.ROLLOVER_DURATION_ENV, hv.ROLLOVER_RATE_ENV):
+            os.environ.pop(name, None)
         assert hv._watchdog_timeout("soak") == 300

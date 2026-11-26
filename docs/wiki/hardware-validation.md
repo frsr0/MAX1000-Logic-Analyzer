@@ -511,6 +511,49 @@ phase/alias-sensitive and is not a useful waveform-compression benchmark.
 The readback matrix covers raw, exact full-word `rle`, and packed-delta-plus-RLE
 `delta_rle`; the two compressed modes are distinct hardware selections.
 
+## Soak modes
+
+`python -m app.hw_validation soak` runs two timed live-mode soaks on the board.
+First the live `rle` soak holds 3.34 MS/s lossless for `HW_VALIDATION_SOAK_S`
+seconds (float, > 0, default 60). Then the rollover soak streams at the top
+digital live rate (50 MS/s requested, 50.1 MS/s realised) with the internal CH0
+square wave as the known pattern, long enough for the FPGA's 32-bit producer
+sample index to cross 2**32: the computed time is 2**32 / rate + 10 % + 10 s
+(about 104 s), overridable with `HW_VALIDATION_ROLLOVER_S`. It checks that
+windows keep arriving, that the producer index and logical cursor wrap and stay
+monotonic and continuous, that every CH0 run inside a contiguous span is valid
+on both sides of the wrap, and that there is no block-path fallback and no
+dropped sample. 50 MS/s is a windowed rate (the reader takes the newest windows
+and skips between them), so gaps, overruns and the steady rate are reported,
+not checked. `HW_VALIDATION_ROLLOVER_RATE` (Hz) changes the rate; at or below
+3.34 MS/s the run is lossless and also requires the full rate with no gap or
+overrun, but the wrap then takes about 21 minutes (24 minutes with the margin).
+
+Known failure (2026-11-26, both the seed-55 and seed-24 images): at 50 MS/s
+the `rle` live reader returns about one window in 40 with roughly 54 samples
+silently missing mid-window (no gap or overrun flag; about 0.1% of CH0 runs
+read wrong). Every bad window was read with the cursor 3.68-3.90 M samples
+behind the producer, so the writer laps the window during the ~7 ms rle read.
+The raw transport does not show it. The rollover soak's CH0 check fails until
+the host reader stops reading windows that close to the oldest edge.
+The `soak` watchdog grows to soak + rollover + 120 s when that exceeds 300 s;
+bad values for either variable are rejected with exit code 2.
+`scripts/backend_live_soak.py` soaks the web Live modes (rolling,
+digital_narrow, analog_continuous, analog_all_continuous, mixed_continuous) of
+an already-running backend over HTTP, polling the capture health fields and
+optionally the backend's RSS (`--pid`, needs `psutil`); it exits non-zero on any
+failure and always stops the capture and releases control.
+
+```
+set HW_VALIDATION_SOAK_S=600
+set HW_VALIDATION_ROLLOVER_S=120
+python -m app.hw_validation soak
+set HW_VALIDATION_ROLLOVER_RATE=3340000
+python -m app.hw_validation soak
+python scripts/backend_live_soak.py --duration 300 --base-url http://127.0.0.1:8002
+python scripts/backend_live_soak.py --modes rolling,mixed_continuous --pid 1234
+```
+
 ## Existing validation coverage
 
 `host/app/hw_validation.py` also contains a codec readback matrix that checks

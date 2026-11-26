@@ -17,6 +17,9 @@ Usage:
 
 Set HW_VALIDATION_TIMEOUT=<seconds> to override the outer watchdog. Set it to
 0 to disable the watchdog while debugging.
+Set HW_VALIDATION_SOAK_S=<seconds> to lengthen the 'soak' mode's live rle run
+(default 60) and HW_VALIDATION_ROLLOVER_S=<seconds> to override the length of
+its 2**32 producer-rollover run; the soak watchdog grows with both.
 Set HW_VALIDATION_JUMPER_PRESENT=1 or 0 to enable or skip digital jumper
 discovery in unattended runs. Interactive runs ask before probing pins.
 
@@ -32,7 +35,7 @@ Requires:
     - Python packages: ftd2xx, pyserial
 """
 
-import sys, time, os, json, threading, subprocess
+import sys, time, os, json, math, threading, subprocess
 from statistics import median
 from typing import Optional
 
@@ -55,7 +58,7 @@ try:
         analog_frame_stride, analog_wire_stride, decode_analog_frames,
         compress_mixed_stream, decompress_mixed_stream,
         narrow_digital_flags, unpack_narrow_digital_words,
-        MODE_PACKED_MSO,
+        MODE_PACKED_MSO, RING_INDEX_MASK, RING_INDEX_HALF,
     )
     from driver.mso_packed import decode_packed_stream
     from driver.spi_protocol import (
@@ -121,6 +124,15 @@ WATCHDOG_DEFAULTS = {
     "soak": 300,
 }
 
+# Soak-mode knobs. HW_VALIDATION_SOAK_S sets the live rle soak length;
+# HW_VALIDATION_ROLLOVER_S overrides the computed rollover-soak length. Both
+# are floats > 0. The 'soak' watchdog grows with them (see _mode_default_timeout).
+SOAK_DURATION_ENV = "HW_VALIDATION_SOAK_S"
+ROLLOVER_DURATION_ENV = "HW_VALIDATION_ROLLOVER_S"
+# The soak mode also needs time to open the device, arm, tear down and write
+# the summary; this is added on top of both soak durations for the watchdog.
+SOAK_WATCHDOG_SETUP_S = 120.0
+
 ALLOW_SKIPS_FLAG = "--allow-skips"
 ALLOW_SKIPS_ENV = "HW_VALIDATION_ALLOW_SKIPS"
 _ALLOW_SKIPS_ARGV = False
@@ -153,6 +165,44 @@ def _suite_mode(argv):
         return args[0]
     return "full"
 
+def _positive_seconds_env(name, default, unit="seconds"):
+    """Float from env var ``name`` (> 0, finite) or ``default``.
+
+    Raises ValueError with a clear message for anything else, so a typo cannot
+    silently turn a long soak into a short one.
+    """
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        value = float("nan")
+    if not (math.isfinite(value) and value > 0):
+        raise ValueError(
+            f"{name} must be a finite number of {unit} > 0, got {raw!r}")
+    return value
+
+
+def _soak_duration_s():
+    """Length of the live rle soak (HW_VALIDATION_SOAK_S, default 60 s)."""
+    return _positive_seconds_env(SOAK_DURATION_ENV, SOAK_DURATION_S)
+
+
+def _mode_default_timeout(mode):
+    """Watchdog seconds for ``mode`` when HW_VALIDATION_TIMEOUT is not usable.
+
+    The soak mode runs two timed soaks back to back, so its watchdog is the
+    larger of the fixed default and (soak + rollover + setup margin).
+    """
+    base = WATCHDOG_DEFAULTS[mode]
+    if mode != "soak":
+        return base
+    rollover_s = _rollover_duration_s(_rollover_rate_hz())
+    return max(base, math.ceil(
+        _soak_duration_s() + rollover_s + SOAK_WATCHDOG_SETUP_S))
+
+
 def _watchdog_timeout(mode):
     raw = os.environ.get(WATCHDOG_TIMEOUT_ENV)
     if raw is not None:
@@ -160,14 +210,18 @@ def _watchdog_timeout(mode):
             return max(0, int(float(raw)))
         except ValueError:
             print(f"ERROR: {WATCHDOG_TIMEOUT_ENV} must be seconds, got {raw!r}")
-            return WATCHDOG_DEFAULTS[mode]
-    return WATCHDOG_DEFAULTS[mode]
+            return _mode_default_timeout(mode)
+    return _mode_default_timeout(mode)
 
 def _run_under_watchdog():
     if os.environ.get(WATCHDOG_CHILD_ENV) == "1":
         return None
     mode = _suite_mode(sys.argv)
-    timeout_s = _watchdog_timeout(mode)
+    try:
+        timeout_s = _watchdog_timeout(mode)
+    except ValueError as e:
+        print(f"ERROR: {e}")
+        return 2
     if timeout_s <= 0:
         return None
     env = os.environ.copy()
@@ -4242,17 +4296,21 @@ def test_readback_codec_speed(dev):
 # ====================================================================
 SOAK_DURATION_S = 60.0
 
-def soak_live_rle_sustained(dev, duration_s=SOAK_DURATION_S):
+def soak_live_rle_sustained(dev, duration_s=None):
     """Hold live rle readback at 3.34 MS/s for ``duration_s`` seconds.
 
     Why a soak: the 4M-sample SDRAM ring hides a reader that is slightly
     slower than the source for about 40 s, so a short run (200 windows is
     about 1 s) cannot prove sustained lossless streaming. Running for 60 s
     exposes that reader lag as a steady rate below nominal, an overrun, or a
-    non-zero dropped-sample counter.
+    non-zero dropped-sample counter. ``duration_s`` defaults to
+    HW_VALIDATION_SOAK_S (60 s when unset).
     """
 
-    print_header(f"Soak: live rle sustained rate ({duration_s:.0f} s, lossless)")
+    if duration_s is None:
+        duration_s = _soak_duration_s()
+
+    print_header(f"Soak: live rle sustained rate ({duration_s:g} s, lossless)")
 
     rate = 3_340_000
 
@@ -4283,7 +4341,7 @@ def soak_live_rle_sustained(dev, duration_s=SOAK_DURATION_S):
 
     check(elapsed >= duration_s,
 
-          f"soak ran the full {duration_s:.0f} s (elapsed {elapsed:.1f} s)")
+          f"soak ran the full {duration_s:g} s (elapsed {elapsed:.1f} s)")
 
     check(steady >= 0.97 * actual,
 
@@ -4297,6 +4355,343 @@ def soak_live_rle_sustained(dev, duration_s=SOAK_DURATION_S):
         skip("soak: dropped-sample counter not present in this image or unreadable")
     else:
         check(dropped == 0, f"soak: dropped-sample counter is 0 at the end "
+              f"(counter={dropped})")
+
+
+# ====================================================================
+# Soak: live rle at the top digital live rate across the 2**32 producer wrap
+# ====================================================================
+# Backend DIGITAL_LIVE_SAMPLE_RATE_HZ. In non-narrow digital mode the FPGA
+# producer index counts 16-bit samples (one SDRAM word each); only the narrow
+# packed mode counts 16-sample words. The realised rate is sample_clk divided
+# by an integer, 50.1 MS/s on the 200.4 MHz clock.
+ROLLOVER_RATE_HZ = 50_000_000         # default; HW_VALIDATION_ROLLOVER_RATE
+ROLLOVER_RATE_ENV = "HW_VALIDATION_ROLLOVER_RATE"
+# Live rle readback is proven lossless up to the 3.34 MS/s soak rate. Above it
+# the reader takes the newest windows and skips between them, so gaps and a
+# steady rate below nominal are expected and only reported; the data inside
+# every contiguous span is still checked.
+ROLLOVER_LOSSLESS_MAX_HZ = 3_340_000
+ROLLOVER_WINDOW = 16384
+ROLLOVER_SOURCE_HZ = 100_000          # internal CH0 debug square wave
+ROLLOVER_RUN_TOLERANCE = 2.01         # samples; CDC jitter at 50 MS/s
+ROLLOVER_STALL_S = 3.0                # longest allowed gap between windows
+ROLLOVER_WRAP_SAMPLES = 1 << 32
+ROLLOVER_MARGIN_FRAC = 0.10
+ROLLOVER_MARGIN_S = 10.0
+ROLLOVER_LOG_EVERY_S = 10.0
+ROLLOVER_RATE_TOLERANCE = 0.03
+
+
+def _rollover_rate_hz():
+    """Rollover soak sample rate (HW_VALIDATION_ROLLOVER_RATE, default 50 MS/s)."""
+    return _positive_seconds_env(ROLLOVER_RATE_ENV, ROLLOVER_RATE_HZ, unit="Hz")
+
+
+def _rollover_needed_s(actual_rate_hz):
+    """Seconds for the producer to cross 2**32 samples, plus a margin."""
+    return (ROLLOVER_WRAP_SAMPLES / actual_rate_hz * (1 + ROLLOVER_MARGIN_FRAC)
+            + ROLLOVER_MARGIN_S)
+
+
+def _rollover_duration_s(actual_rate_hz):
+    """Rollover soak length: HW_VALIDATION_ROLLOVER_S or the computed time."""
+    return _positive_seconds_env(
+        ROLLOVER_DURATION_ENV, _rollover_needed_s(actual_rate_hz))
+
+
+class _SquareWaveChecker:
+    """Check the CH0 square wave and idle upper bits across stream windows.
+
+    Windows are joined for analysis (the last word of one window is carried
+    into the next) but never across a stream gap: call ``reset`` there. Runs
+    are the distances between consecutive CH0 edges, so only interior runs are
+    counted, as in Test 37.
+    """
+
+    def __init__(self, half, tolerance=ROLLOVER_RUN_TOLERANCE):
+        import numpy as np
+        self._np = np
+        self.half = half
+        self.tolerance = tolerance
+        self.samples = 0
+        self.runs = 0
+        self.bad = 0
+        self.other = 0
+        self.reset()
+
+    def reset(self):
+        self._last = None
+        self._last_edge = None
+
+    def feed(self, data):
+        np = self._np
+        words = np.frombuffer(bytes(data[:len(data) // 2 * 2]), dtype="<u2")
+        if words.size == 0:
+            return
+        if self._last is None:
+            seq, base = words, self.samples
+        else:
+            seq = np.concatenate((np.array([self._last], dtype=np.uint16), words))
+            base = self.samples - 1
+        self.samples += words.size
+        self._last = int(words[-1])
+        self.other += int(np.count_nonzero(np.diff(seq & 0xFFFE)))
+        edges = np.flatnonzero(np.diff(seq & 1)) + 1 + base
+        if edges.size == 0:
+            return
+        if self._last_edge is not None:
+            edges_all = np.concatenate((np.array([self._last_edge]), edges))
+        else:
+            edges_all = edges
+        lens = np.diff(edges_all)
+        self.runs += int(lens.size)
+        self.bad += int(np.count_nonzero(np.abs(lens - self.half) > self.tolerance))
+        self._last_edge = int(edges[-1])
+
+
+class _RolloverTrace:
+    """Per-window bookkeeping for the rollover soak (no device access)."""
+
+    def __init__(self, half):
+        self.checker = _SquareWaveChecker(half)
+        self.windows = 0
+        self.first_t = self.prev_t = None
+        self.max_stall = 0.0
+        self.first_total = self.last_total = None
+        self.total_backward = 0
+        self.overruns = 0
+        self.gaps = 0
+        self.producers_seen = 0
+        self.prev_producer = None
+        self.first_unwrapped = self.unwrapped = 0
+        self.first_prod_t = self.last_prod_t = None
+        self.producer_wraps = 0
+        self.producer_backward = 0
+        self.wrap_note = None       # (producer before, producer after, window)
+        self.prev_cursor = None
+        self.prev_samples = 0
+        self.cursor_wraps = 0
+        self.cursor_breaks = 0
+        self.cursor_wrap_note = None
+        self.runs_at_wrap = None
+
+    def _mark_wrap(self):
+        if self.runs_at_wrap is None:
+            self.runs_at_wrap = self.checker.runs
+
+    @property
+    def runs_after_wrap(self):
+        if self.runs_at_wrap is None:
+            return 0
+        return self.checker.runs - self.runs_at_wrap
+
+    def observe(self, item, now, gap):
+        data, total, _window, overrun, cursor, timing = item
+        if self.first_t is None:
+            self.first_t = now
+            self.first_total = total
+        else:
+            self.max_stall = max(self.max_stall, now - self.prev_t)
+        self.prev_t = now
+        self.windows += 1
+        broke = bool(gap) or overrun > self.overruns
+        self.gaps += 1 if gap else 0
+        self.overruns = max(self.overruns, overrun)
+        if self.last_total is not None and total <= self.last_total:
+            self.total_backward += 1
+        self.last_total = total
+
+        producer = (timing or {}).get("producer_index")
+        if producer is not None:
+            producer = int(producer) & RING_INDEX_MASK
+            self.producers_seen += 1
+            if self.prev_producer is None:
+                self.first_unwrapped = self.unwrapped = producer
+                self.first_prod_t = now
+                self.prev_producer = producer
+            else:
+                delta = (producer - self.prev_producer) & RING_INDEX_MASK
+                if delta >= RING_INDEX_HALF:
+                    self.producer_backward += 1
+                else:
+                    self.unwrapped += delta
+                    if producer < self.prev_producer:
+                        self.producer_wraps += 1
+                        self.wrap_note = (self.prev_producer, producer,
+                                          self.windows)
+                        self._mark_wrap()
+                    self.prev_producer = producer
+            self.last_prod_t = now
+
+        cursor = int(cursor) & RING_INDEX_MASK
+        if self.prev_cursor is not None:
+            step = (cursor - self.prev_cursor) & RING_INDEX_MASK
+            if cursor < self.prev_cursor and step < RING_INDEX_HALF:
+                self.cursor_wraps += 1
+                self.cursor_wrap_note = (self.prev_cursor, cursor, self.windows)
+                self._mark_wrap()
+            if not broke and step != self.prev_samples:
+                self.cursor_breaks += 1
+        self.prev_cursor = cursor
+        self.prev_samples = len(data) // 2
+
+        if broke:
+            self.checker.reset()
+        self.checker.feed(data)
+
+
+def soak_live_rollover(dev, duration_s=None):
+    """Hold live rle readback at 50 MS/s across the 2**32 producer wrap.
+
+    The FPGA producer index is a free-running 32-bit sample counter, and the
+    host keeps its stream cursor in the same modulo-2**32 domain. At 50.1 MS/s
+    the counter wraps after about 86 s, which no other test reaches, so this
+    run lasts the computed crossing time plus a margin (override with
+    HW_VALIDATION_ROLLOVER_S). The internal CH0 square wave is the known
+    pattern: every interior run is checked on both sides of the wrap. Windows,
+    producer readings and the logical cursor are tracked per window from
+    ``stream_ring_capture(..., include_cursor=True)``.
+    """
+    rate = _rollover_rate_hz()
+    window = ROLLOVER_WINDOW
+    actual = dev.sample_clk / round(dev.sample_clk / rate)
+    lossless = actual <= ROLLOVER_LOSSLESS_MAX_HZ * 1.001
+    wrap_s = ROLLOVER_WRAP_SAMPLES / actual
+    if duration_s is None:
+        duration_s = _rollover_duration_s(actual)
+    wrap_expected = duration_s >= wrap_s * 1.05
+    half = actual / ROLLOVER_SOURCE_HZ / 2
+
+    print_header(f"Soak: live rle rollover @{actual/1e6:.1f} MS/s "
+                 f"({duration_s:.0f} s, producer crosses 2**32, "
+                 f"{'lossless' if lossless else 'windowed'})")
+    log(f"  producer counts samples at {actual/1e6:.3f} MS/s (digital, "
+        f"non-narrow): 2**32 samples = {wrap_s:.1f} s; running {duration_s:.1f} s "
+        f"({'crossing expected' if wrap_expected else 'too short to cross'})")
+    log(f"  known pattern: internal CH0 debug square wave "
+        f"{ROLLOVER_SOURCE_HZ/1e3:.0f} kHz (half period {half:.1f} samples)")
+
+    dev.set_analog_config(MODE_DIGITAL)
+    dev.reset(); dev.spi.flush()
+    dev.pkt.transaction(CMD_ABORT_CAPTURE, timeout=0.5)
+    dev.set_debug_ch0(True, freq_hz=ROLLOVER_SOURCE_HZ)
+    dev.set_readback_compression('rle')
+    stop = threading.Event()
+    watchdog = threading.Timer(duration_s + 30.0, stop.set)
+    watchdog.start()
+    trace = _RolloverTrace(half)
+    error = None
+    dropped = None
+    next_log = ROLLOVER_LOG_EVERY_S
+    try:
+        for item in dev.stream_ring_capture(rate, window, stop,
+                                            include_cursor=True):
+            now = time.perf_counter()
+            trace.observe(item, now, dev.consume_stream_gap())
+            elapsed = now - trace.first_t
+            if elapsed >= next_log:
+                next_log += ROLLOVER_LOG_EVERY_S
+                log(f"  t={elapsed:.0f} s windows={trace.windows} "
+                    f"total={trace.last_total} producer={trace.prev_producer} "
+                    f"wraps={trace.producer_wraps}")
+            if elapsed >= duration_s:
+                stop.set()
+        dropped = dev.read_dropped_samples()
+    except Exception as exc:
+        error = exc
+    finally:
+        watchdog.cancel()
+        dev.set_debug_ch0(False)
+
+    if trace.windows < 2:
+        check(False, f"rollover: only {trace.windows} window(s) arrived"
+              + (f" ({error})" if error is not None else ""))
+        return
+
+    elapsed = trace.prev_t - trace.first_t
+    steady = (trace.last_total - trace.first_total) / elapsed
+    fell_back = getattr(dev, "_rle_stream_supported", None) is False
+    log(f"  {trace.windows} windows in {elapsed:.1f} s, steady "
+        f"{steady/1e6:.3f} MS/s (nominal {actual/1e6:.3f}); max stall "
+        f"{trace.max_stall:.2f} s; overruns={trace.overruns} gaps={trace.gaps}; "
+        f"CH0 runs={trace.checker.runs} bad={trace.checker.bad} "
+        f"other-bit changes={trace.checker.other}")
+
+    check(error is None, f"rollover: stream ran to the end without raising "
+          f"({error})")
+    check(elapsed >= duration_s,
+          f"rollover ran the full {duration_s:.0f} s (elapsed {elapsed:.1f} s)")
+    check(trace.max_stall <= ROLLOVER_STALL_S,
+          f"rollover: windows kept arriving, longest gap {trace.max_stall:.2f} s "
+          f"<= {ROLLOVER_STALL_S:.0f} s")
+    if lossless:
+        check(steady >= 0.97 * actual,
+              f"rollover: steady rate >= 97% of {actual/1e6:.3f} MS/s over the "
+              f"whole run (measured {steady/1e6:.3f} MS/s)")
+    else:
+        log(f"  [INFO] windowed rate (above "
+            f"{ROLLOVER_LOSSLESS_MAX_HZ/1e6:.2f} MS/s): steady "
+            f"{steady/1e6:.3f} MS/s is reported, not checked")
+
+    if trace.producers_seen == 0:
+        skip("rollover: ring timing carries no producer index; only the "
+             "logical cursor wrap is checked")
+    else:
+        span = trace.unwrapped - trace.first_unwrapped
+        prod_rate = span / max(trace.last_prod_t - trace.first_prod_t, 1e-9)
+        log(f"  producer wrap (before, after, window) = {trace.wrap_note}; "
+            f"last producer {trace.prev_producer}; unwrapped span {span} "
+            f"samples ({prod_rate/1e6:.3f} MS/s)")
+        check(trace.producer_backward == 0,
+              f"rollover: producer index never moved backward "
+              f"({trace.producer_backward} backward reading(s))")
+        check(abs(prod_rate / actual - 1.0) <= ROLLOVER_RATE_TOLERANCE,
+              f"rollover: producer advances at the sample rate "
+              f"({prod_rate/1e6:.3f} vs {actual/1e6:.3f} MS/s, i.e. it counts "
+              f"samples)")
+        if wrap_expected:
+            check(trace.producer_wraps >= 1,
+                  f"rollover: producer index crossed 2**32 "
+                  f"({trace.producer_wraps} wrap(s); before/after "
+                  f"{trace.wrap_note})")
+    if wrap_expected:
+        check(trace.cursor_wraps >= 1,
+              f"rollover: logical cursor crossed 2**32 "
+              f"({trace.cursor_wraps} wrap(s); before/after "
+              f"{trace.cursor_wrap_note})")
+        check(trace.runs_after_wrap > 0,
+              f"rollover: CH0 data validated after the wrap "
+              f"({trace.runs_after_wrap} runs)")
+    else:
+        log("  [INFO] run shorter than the wrap time: wrap checks not "
+            "applicable (unset HW_VALIDATION_ROLLOVER_S to cross 2**32)")
+
+    check(trace.total_backward == 0 and trace.cursor_breaks == 0,
+          f"rollover: sample totals monotonic and cursor continuous "
+          f"(total regressions={trace.total_backward}, "
+          f"cursor breaks={trace.cursor_breaks})")
+    check(not fell_back,
+          "rollover: reader stayed on the held-CS rle stream (no fallback to "
+          "the block path)")
+    if lossless:
+        check(trace.overruns == 0 and trace.gaps == 0,
+              f"rollover: no overruns or resyncs (overruns={trace.overruns}, "
+              f"gaps={trace.gaps})")
+    else:
+        log(f"  [INFO] windowed rate: {trace.overruns} overrun(s) and "
+            f"{trace.gaps} gap(s) flagged; the CH0 check restarts at each")
+    check(trace.checker.runs > 0 and trace.checker.bad == 0
+          and trace.checker.other == 0,
+          f"rollover: CH0 runs within {ROLLOVER_RUN_TOLERANCE:g} samples of "
+          f"{half:.1f} and no other bit changes ({trace.checker.bad} bad of "
+          f"{trace.checker.runs} runs, {trace.checker.other} other-bit "
+          f"changes)")
+    if dropped is None:
+        skip("rollover: dropped-sample counter not present in this image or "
+             "unreadable")
+    else:
+        check(dropped == 0, f"rollover: dropped-sample counter is 0 at the end "
               f"(counter={dropped})")
 
 
@@ -4807,12 +5202,21 @@ def main_analog_only():
 
 
 def main_soak_only():
-    """Run only the live rle soak (argv: 'soak').
+    """Run only the live soaks (argv: 'soak').
 
-    Holds 3.34 MS/s rle readback for 60 s and checks that the stream stays
-    lossless for the whole run, which a short sustained-rate run cannot show.
+    First holds 3.34 MS/s rle readback for HW_VALIDATION_SOAK_S (60 s default)
+    and checks that the stream stays lossless for the whole run. Then runs the
+    rollover soak (50 MS/s windowed by default; HW_VALIDATION_ROLLOVER_RATE
+    at or below 3.34 MS/s makes it lossless) long enough for the FPGA producer
+    index to cross 2**32 (HW_VALIDATION_ROLLOVER_S overrides its length).
     """
     global PASS, FAIL, TOTAL
+    try:
+        _soak_duration_s()
+        _rollover_duration_s(_rollover_rate_hz())
+    except ValueError as e:
+        print(f"ERROR: {e}")
+        return 2
     begin_run()
     dev = OLSDeviceSPI()
     try:
@@ -4821,6 +5225,7 @@ def main_soak_only():
         dev.reset()
         time.sleep(0.5)
         soak_live_rle_sustained(dev)
+        soak_live_rollover(dev)
     except Exception as e:
         log(f"\nERROR: {e}")
         import traceback
