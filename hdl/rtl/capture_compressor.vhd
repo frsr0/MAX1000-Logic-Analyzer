@@ -32,13 +32,22 @@ architecture rtl of capture_compressor is
   type state_t is (PASSTHROUGH, ANCHOR, ACCUM, FLUSH);
   signal state : state_t := PASSTHROUGH;
 
-  -- Accumulated deltas (up to 15 per block)
-  -- Store three 5-bit deltas per word.  The previous implementation kept 15
-  -- separate entries and performed three indexed array reads for every flush
-  -- word, creating three mux trees.  The packed form keeps the same 75 bits
-  -- but reduces flush to one indexed 15-bit read.
+  -- Accumulated deltas (15 per block), three 5-bit deltas per 15-bit word.
+  -- The first two deltas of a word wait in pk_partial; the third completes
+  -- the word, which is written to a five-entry block RAM (one write per
+  -- word, no partial-width writes). FLUSH reads the words back one at a
+  -- time. Writes happen only in ACCUM and reads only in FLUSH, so there is
+  -- no read-during-write case.
   type packed_delta_array is array(0 to 4) of std_logic_vector(14 downto 0);
   signal packed_deltas : packed_delta_array := (others => (others => '0'));
+  attribute ramstyle : string;
+  attribute ramstyle of packed_deltas : signal is "M9K, no_rw_check";
+  signal pk_partial : std_logic_vector(9 downto 0) := (others => '0');
+  signal pk_sub     : natural range 0 to 2 := 0;   -- delta position in word
+  signal pk_widx    : natural range 0 to 4 := 0;   -- word being filled
+  signal pk_q       : std_logic_vector(14 downto 0) := (others => '0');
+  -- FLUSH phase: '0' = read word out_idx, '1' = emit it.
+  signal flush_ph   : std_logic := '0';
   signal delta_cnt : natural range 0 to 15 := 0;
   signal sample_cnt : natural range 0 to 15 := 0;
   signal prev : signed(15 downto 0) := (others => '0');
@@ -59,7 +68,6 @@ begin
     variable delta_v : signed(16 downto 0);
     variable sat5   : std_logic_vector(4 downto 0);
     variable delta_overflow : boolean;
-    variable flush_word : std_logic_vector(14 downto 0);
   begin
     if rising_edge(clk) then
       if rst = '1' then
@@ -77,6 +85,8 @@ begin
               state <= ANCHOR;
               sample_cnt <= 0;
               delta_cnt <= 0;
+              pk_sub <= 0;
+              pk_widx <= 0;
               overflow_flag <= '0';
               -- Capture the first sample as the anchor. Passing it through
               -- here would prepend a raw word to the compressed stream.
@@ -100,6 +110,8 @@ begin
               prev <= signed(sample_in);
               sample_cnt <= 1;
               delta_cnt <= 0;
+              pk_sub <= 0;
+              pk_widx <= 0;
               overflow_flag <= '0';
               sample_pipe_valid <= '0';
               state <= ACCUM;
@@ -122,22 +134,20 @@ begin
               else sat5 := std_logic_vector(delta_v(4 downto 0));
               end if;
               delta_overflow := (delta_v < -15) or (delta_v > 15);
-              case delta_cnt is
-                when 0  => packed_deltas(0)(4 downto 0)   <= sat5;
-                when 1  => packed_deltas(0)(9 downto 5)   <= sat5;
-                when 2  => packed_deltas(0)(14 downto 10) <= sat5;
-                when 3  => packed_deltas(1)(4 downto 0)   <= sat5;
-                when 4  => packed_deltas(1)(9 downto 5)   <= sat5;
-                when 5  => packed_deltas(1)(14 downto 10) <= sat5;
-                when 6  => packed_deltas(2)(4 downto 0)   <= sat5;
-                when 7  => packed_deltas(2)(9 downto 5)   <= sat5;
-                when 8  => packed_deltas(2)(14 downto 10) <= sat5;
-                when 9  => packed_deltas(3)(4 downto 0)   <= sat5;
-                when 10 => packed_deltas(3)(9 downto 5)   <= sat5;
-                when 11 => packed_deltas(3)(14 downto 10) <= sat5;
-                when 12 => packed_deltas(4)(4 downto 0)   <= sat5;
-                when 13 => packed_deltas(4)(9 downto 5)   <= sat5;
-                when others => packed_deltas(4)(14 downto 10) <= sat5;
+              -- Word layout: bits 4:0 = d0, 9:5 = d1, 14:10 = d2.
+              case pk_sub is
+                when 0 =>
+                  pk_partial(4 downto 0) <= sat5;
+                  pk_sub <= 1;
+                when 1 =>
+                  pk_partial(9 downto 5) <= sat5;
+                  pk_sub <= 2;
+                when others =>
+                  packed_deltas(pk_widx) <= sat5 & pk_partial;
+                  pk_sub <= 0;
+                  if pk_widx /= 4 then
+                    pk_widx <= pk_widx + 1;
+                  end if;
               end case;
               prev <= signed(sample_pipe);
 
@@ -157,29 +167,29 @@ begin
                 end if;
                 state <= FLUSH;
                 out_idx <= 0;
+                flush_ph <= '0';
               else
                 delta_cnt <= delta_cnt + 1;
                 sample_cnt <= sample_cnt + 1;
               end if;
             end if;
 
-          -- FLUSH: emit packed delta words. Each word carries 3 deltas.
-          -- Words are independent; block completes after out_idx reaches
-          -- the number needed for delta_cnt deltas.
+          -- FLUSH: emit the five packed delta words (three deltas each), two
+          -- cycles per word: read the RAM, then emit the word. delta_cnt is
+          -- 15 for a valid block and 0 for an overflowed one, which emits
+          -- nothing (the host retries that block raw).
           when FLUSH =>
-            -- Read one pre-packed 15-bit delta word (if it exists).
             if out_idx * 3 < delta_cnt then
-              flush_word := packed_deltas(out_idx);
-              if out_idx * 3 + 1 >= delta_cnt then
-                flush_word(9 downto 5) := (others => '0');
+              if flush_ph = '0' then
+                pk_q <= packed_deltas(out_idx);
+                flush_ph <= '1';
+              else
+                comp_data(14 downto 0) <= pk_q;
+                comp_data(15) <= '0';
+                comp_valid <= '1';
+                out_idx <= out_idx + 1;
+                flush_ph <= '0';
               end if;
-              if out_idx * 3 + 2 >= delta_cnt then
-                flush_word(14 downto 10) := (others => '0');
-              end if;
-              comp_data(14 downto 0) <= flush_word;
-              comp_data(15) <= '0';
-              comp_valid <= '1';
-              out_idx <= out_idx + 1;
             else
               -- All deltas emitted; start next block
               state <= ANCHOR;
