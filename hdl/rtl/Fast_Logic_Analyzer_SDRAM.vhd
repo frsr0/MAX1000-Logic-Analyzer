@@ -2534,9 +2534,8 @@ begin
   Buffer_Full <= (others => '0');
   Producer_Index <= std_logic_vector(producer_snap_r);
   -- Derived from the held snapshot (see producer_index_u). The dispatcher
-  -- reads these only while Index_Hold freezes the snapshot (from the frame
-  -- start until a status or raw-stream response has been fed), so the
-  -- subtractors settle long before they are sampled.
+  -- reads these only in EXEC of a status packet, while Index_Hold freezes the
+  -- snapshot, so the subtractors settle long before they are sampled.
   oldest_from_snap <= producer_snap_r - to_unsigned(CONT_RING_WORDS, 32)
                       when filled_snap_r = '1' else (others => '0');
   newest_from_snap <= producer_snap_r - 1
