@@ -40,8 +40,11 @@ from .packed_decoder import decode as packed_decode
 from ..triggers.hardware_support import to_register_config
 from ..triggers.software_trigger import project_generic_pattern_for_hardware
 
-ADC_SCAN_FRAME_RATE_HZ = 125_000.0
-ADC_FAST_FRAME_RATE_HZ = 1_000_000.0
+# Measured from the ring producer: the FPGA writes one frame per ADC conversion
+# (11.93 MHz / 120 for one channel, half of that for the three-word mixed
+# frame). The rate is ADC-paced and independent of the requested capture rate.
+ADC_SCAN_FRAME_RATE_HZ = 49_700.0
+ADC_FAST_FRAME_RATE_HZ = 99_400.0
 # The live rolling UI is built on repeated finite captures, not the old
 # retention-ring path. 50 MHz is the tested ceiling for that user-facing live
 # mode on this board revision.

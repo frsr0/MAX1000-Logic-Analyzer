@@ -21,7 +21,10 @@ from driver.wire_format import (
     wire_to_payload,
 )
 
-ADC_SCAN_FRAME_RATE_HZ = 125_000.0
+# Measured from the ring producer: the FPGA writes one frame per ADC conversion
+# (11.93 MHz / 120 for one channel, half of that for the three-word mixed
+# frame). The rate is ADC-paced and independent of the requested capture rate.
+ADC_SCAN_FRAME_RATE_HZ = 49_700.0
 
 
 class MixedCaptureStrategy(CaptureStrategy):
@@ -52,7 +55,7 @@ class MixedCaptureStrategy(CaptureStrategy):
         # rotating mixed frames by one word.  The wire-format seam uses the
         # guaranteed zero high byte of each third word to recover alignment.
         sdram_words = nsamp * words_per_frame + 2
-        # The ADC scan rate is fixed (~125 kHz); words_per_frame scales it
+        # The ADC scan rate is fixed (49.7 kHz); words_per_frame scales it
         # up to the SDRAM word request rate the capture hardware expects.
         request_rate_hz = ADC_SCAN_FRAME_RATE_HZ * words_per_frame
 
@@ -83,14 +86,12 @@ class MixedCaptureStrategy(CaptureStrategy):
         for ch in range(adc.shape[1]):
             analog[f"a{ch + 1}"] = adc_to_volts(adc[:, ch])
 
-        actual_rate = float(dev.sample_clk) / float(
-            max(1, round(dev.sample_clk / request_rate_hz) - 1) + 1
-        )
-        rate = actual_rate / words_per_frame
+        # One frame per ADC scan: the time base is the measured frame rate,
+        # not the divider's word rate.
         return CaptureResult(
             digital=digital,
             analog=analog,
-            sample_rate=rate,
+            sample_rate=ADC_SCAN_FRAME_RATE_HZ,
         )
     def _recover(self, dev: CaptureDevice) -> None:
         super()._recover(dev)

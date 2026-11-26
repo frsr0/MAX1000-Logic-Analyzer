@@ -17,7 +17,10 @@ from driver.wire_format import (
     wire_to_payload,
 )
 
-ADC_FAST_FRAME_RATE_HZ = 1_000_000.0
+# Measured from the ring producer: the FPGA writes one frame per ADC conversion
+# (11.93 MHz / 120 for one channel, half of that for the three-word mixed
+# frame). The rate is ADC-paced and independent of the requested capture rate.
+ADC_FAST_FRAME_RATE_HZ = 99_400.0
 
 
 class AnalogCaptureStrategy(CaptureStrategy):
@@ -41,10 +44,8 @@ class AnalogCaptureStrategy(CaptureStrategy):
         stride = analog_frame_stride(MODE_ANALOG_FAST)
         words_per_frame = max(1, stride // 2)
         sdram_words = nsamp * words_per_frame
-        # The ADC profile supports a 1 MSPS ceiling, but the capture divider
-        # still allows the user-facing lower analog rates.  Preserve the
-        # requested rate instead of silently running every analog-fast capture
-        # at 1 MSPS.
+        # The capture divider is requested at no more than the ADC frame rate;
+        # the stored time base is the measured frame rate below.
         request_rate_hz = min(ADC_FAST_FRAME_RATE_HZ, max(1.0, float(settings.sample_rate)))
 
         wire = dev.capture(
@@ -67,13 +68,12 @@ class AnalogCaptureStrategy(CaptureStrategy):
         adc = np.array([fr["adc"] for fr in frames], dtype=np.uint16)
         analog["a1"] = adc_to_volts(adc[:, 0]) if adc.ndim > 1 and adc.shape[1] > 0 else adc_to_volts(adc)
 
-        actual_rate = float(dev.sample_clk) / float(
-            max(1, round(dev.sample_clk / request_rate_hz) - 1) + 1
-        )
         capture_divider = max(0, round(dev.sample_clk / request_rate_hz) - 1)
 
+        # Frames are written once per ADC conversion, so the time base is the
+        # measured ADC frame rate, not the capture divider's rate.
         return CaptureResult(
-            sample_rate=actual_rate,
+            sample_rate=ADC_FAST_FRAME_RATE_HZ,
             digital=None,
             analog=analog,
             divider=capture_divider,

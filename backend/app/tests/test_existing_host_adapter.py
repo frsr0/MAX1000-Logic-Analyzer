@@ -1351,8 +1351,20 @@ def test_analog_only_capture_uses_adc_only_hardware_stream():
     dev.set_analog_config.assert_any_call(0x18, adc_channel=1)
     assert result.digital is None
     assert list(result.analog) == ["a1"]
-    assert result.sample_rate == pytest.approx(100_000)
-    assert dev.capture.call_args.kwargs["rate_hz"] == pytest.approx(100_000)
+    # Frames are ADC-paced: the time base is the measured frame rate, not the
+    # requested 100 kHz.
+    assert result.sample_rate == 99_400.0
+    assert dev.capture.call_args.kwargs["rate_hz"] == pytest.approx(99_400)
+
+
+@pytest.mark.parametrize("requested", [10_000, 100_000, 1_000_000])
+def test_analog_fast_sample_rate_ignores_the_requested_rate(requested):
+    adapter = ExistingHostAdapter()
+    adapter._dev = FakeHostDevice()
+    result = adapter.capture(CaptureSettings(
+        sample_rate=requested, num_samples=128, analog_enabled=True,
+        mode="analog", enabled_digital=[]))
+    assert result.sample_rate == 99_400.0
 
 
 def test_maximum_analog_capture_uses_packed_four_lane_path():
@@ -1406,7 +1418,10 @@ def test_mixed_capture_uses_single_packed_pass():
     # ADC1 -> a1 (AIN3), ADC2 -> a2 (AIN1).  Generic synthetic fixtures may
     # still use a0, but a MAX1000 mixed capture must not shift physical lanes.
     assert sorted(result.analog) == ["a1", "a2"]
-    assert np.isclose(result.sample_rate, 200_000_000 / 533 / 3)
+    # ADC-paced frames: measured 49.7 kHz regardless of the requested rate,
+    # and the request word rate is the frame rate times three.
+    assert result.sample_rate == 49_700.0
+    assert dev.capture.call_args.kwargs["rate_hz"] == pytest.approx(49_700 * 3)
 
 
 def test_mixed_continuous_packs_and_skips_recovery_reset():
