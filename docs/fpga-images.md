@@ -227,14 +227,16 @@ MCP4725 DAC (SDA D3, SCL D4, VOUT AIN4) fitted and
 `HW_VALIDATION_JUMPER_PRESENT=1`, through hdl/proj/flash_and_verify.ps1
 `-ExpectedChecksum 0x01D61500`: all steps passed (cut-short probe, codec suite
 46/46 three times in a row, full suite 449/449 with 0 skipped). Other modes: new
-126/126, analog 3/3, accel 6/6, soak mode 15/16. The 60 s 3.34 MS/s live rle
-soak and every rollover 2**32 wrap check pass; the known 50 MS/s rle lapping CH0
-check fails (2,289 bad of 1,042,965 runs; also present on seed 24 and seed 55).
+126/126, analog 3/3, accel 6/6, soak mode 15/16 at first. The 60 s 3.34 MS/s
+live rle soak and every rollover 2**32 wrap check passed; the 50 MS/s rle CH0
+check failed (2,289 bad of 1,042,965 runs; also present on seed 24 and seed 55).
 That check comes from the long live-mode soaks (6e896b2, 8f4b9c2:
 `HW_VALIDATION_SOAK_S`, the rollover soak, `HW_VALIDATION_ROLLOVER_RATE`,
-`scripts/backend_live_soak.py`): the host reader reads windows 3.68-3.90 M
-samples behind the producer and the writer laps them during the roughly 7 ms
-read, in about 0.1% of runs (raw transport is clean); not fixed yet. The backend
+`scripts/backend_live_soak.py`): the host reader requested windows 3.68-3.90 M
+samples behind the producer and the writer lapped them while the reply streamed
+out (raw transport is clean). That was a host bug, fixed in 38e075c (the reader
+skips ahead before the writer can reach it); soak mode is now 16/16 on this
+image (0 bad of 1,112,004 runs). The backend
 live soak (30 s per mode) had all five Live modes streaming with no stall and no
 dropped samples. The MCP4725 six-point tests were all acknowledged within
 3.6 mV; the 1 Hz sine ran at 1.0003 Hz, max error 8 mV. The seed sweep results

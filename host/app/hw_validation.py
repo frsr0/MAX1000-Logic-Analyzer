@@ -4368,9 +4368,9 @@ def soak_live_rle_sustained(dev, duration_s=None):
 ROLLOVER_RATE_HZ = 50_000_000         # default; HW_VALIDATION_ROLLOVER_RATE
 ROLLOVER_RATE_ENV = "HW_VALIDATION_ROLLOVER_RATE"
 # Live rle readback is proven lossless up to the 3.34 MS/s soak rate. Above it
-# the reader takes the newest windows and skips between them, so gaps and a
-# steady rate below nominal are expected and only reported; the data inside
-# every contiguous span is still checked.
+# the reader falls behind and skips ahead (flagged) before the writer can reach
+# it, so gaps and a steady rate below nominal are expected and only reported;
+# the data inside every contiguous span is still checked.
 ROLLOVER_LOSSLESS_MAX_HZ = 3_340_000
 ROLLOVER_WINDOW = 16384
 ROLLOVER_SOURCE_HZ = 100_000          # internal CH0 debug square wave

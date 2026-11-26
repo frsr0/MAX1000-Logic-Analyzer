@@ -30,7 +30,7 @@ result below for what happens without it).
 | `python -m app.hw_validation` (run from `host/`) | **449/449 passed, 0 skipped** | Full connected-board suite with `HW_VALIDATION_JUMPER_PRESENT=1` |
 | `python -m app.hw_validation codec` | **46/46**, three consecutive runs | Codec suite |
 | `python -m app.hw_validation new` / `analog` / `accel` | **126/126** / **3/3** / **6/6** | |
-| `python -m app.hw_validation soak` | **15/16** | The 60 s 3.34 MS/s live rle soak and every rollover 2**32 wrap check pass; the known 50 MS/s rle lapping CH0 check fails (2,289 bad of 1,042,965 runs; see "Known failure" below) |
+| `python -m app.hw_validation soak` | **16/16** | The 60 s 3.34 MS/s live rle soak and every rollover 2**32 wrap check pass, including the 50 MS/s CH0 check (0 bad of 1,112,004 runs) since the rle lap fix (see "Soak modes" below) |
 | `scripts/backend_live_soak.py` (30 s per mode) | **passed** | All five Live modes streaming, no stall, no dropped samples |
 | MCP4725 via backend API | six-point tests all acknowledged | AIN4 within 3.6 mV of expected |
 | MCP4725 waveform | **passed** | 1 Hz sine: actual 1.0003 Hz, max error 8 mV |
@@ -544,19 +544,23 @@ sample index to cross 2**32: the computed time is 2**32 / rate + 10 % + 10 s
 windows keep arriving, that the producer index and logical cursor wrap and stay
 monotonic and continuous, that every CH0 run inside a contiguous span is valid
 on both sides of the wrap, and that there is no block-path fallback and no
-dropped sample. 50 MS/s is a windowed rate (the reader takes the newest windows
-and skips between them), so gaps, overruns and the steady rate are reported,
-not checked. `HW_VALIDATION_ROLLOVER_RATE` (Hz) changes the rate; at or below
+dropped sample. 50 MS/s is a windowed rate (the reader reads about 2.7 MS/s, so
+it falls behind and skips ahead, flagging a gap, before the writer can reach
+it), so gaps, overruns and the steady rate are reported, not checked. `HW_VALIDATION_ROLLOVER_RATE` (Hz) changes the rate; at or below
 3.34 MS/s the run is lossless and also requires the full rate with no gap or
 overrun, but the wrap then takes about 21 minutes (24 minutes with the margin).
 
-Known failure (2026-11-26, the seed-55, seed-24 and seed-6 images): at 50 MS/s
-the `rle` live reader returns about one window in 40 with roughly 54 samples
-silently missing mid-window (no gap or overrun flag; about 0.1% of CH0 runs
-read wrong). Every bad window was read with the cursor 3.68-3.90 M samples
-behind the producer, so the writer laps the window during the ~7 ms rle read.
-The raw transport does not show it. The rollover soak's CH0 check fails until
-the host reader stops reading windows that close to the oldest edge.
+Fixed host bug (found 2026-11-26 by this soak on the seed-55, seed-24 and seed-6
+images; fixed in 38e075c): at 50 MS/s the `rle` live reader returned about one
+window in 40 with roughly 54 samples silently wrong mid-window (no gap or
+overrun flag; about 0.2% of CH0 runs). Each bad window was requested with the
+cursor 3.68-3.90 M samples behind the producer: it passed the lap check at the
+request's ACK, then the writer overwrote it while the reply streamed out. The
+reader now skips ahead (flagged as a gap) once the backlog, judged on the
+producer reading aged by the time since it was taken, leaves less than an
+eighth of the ring plus 10 ms of writer progress (`RLE_LAP_HEADROOM_SAMPLES`,
+`RLE_LAP_GUARD_S` in `driver/ols_spi_device.py`). After the fix: 0 bad of
+1,112,004 runs across the wrap, 16/16.
 The `soak` watchdog grows to soak + rollover + 120 s when that exceeds 300 s;
 bad values for either variable are rejected with exit code 2.
 `scripts/backend_live_soak.py` soaks the web Live modes (rolling,

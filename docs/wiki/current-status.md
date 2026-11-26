@@ -32,8 +32,8 @@ variable an unattended run does not look for the jumper, and a fitted jumper
 makes Test 15b (crosstalk) report CH2->CH1 at 100% and fail. The codec suite
 (`python -m app.hw_validation codec`) passes **46/46** on three consecutive runs,
 and the GHDL gate passes **77/77** benches with zero exclusions or expected
-failures. Soak mode passes 15/16: the known 50 MS/s rle lapping CH0 check fails
-(about 0.1% of runs; see [hardware-validation](hardware-validation.md)); the
+failures. Soak mode passes 16/16, including the 50 MS/s rle CH0 check across the
+2**32 wrap since the host lap fix (see [hardware-validation](hardware-validation.md)); the
 backend live soak had all five Live modes streaming with no stall and no dropped
 samples. The MCP4725 six-point tests were all acknowledged within 3.6 mV, and a
 1 Hz sine ran at 1.0003 Hz (max error 8 mV).
