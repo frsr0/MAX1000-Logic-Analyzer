@@ -64,6 +64,7 @@ PORT (
       Continuous_Mode : OUT STD_LOGIC := '0';
       Narrow_Enable   : OUT STD_LOGIC := '0';
       Narrow_Channel  : OUT NATURAL range 0 to 15 := 0;
+      Narrow_Width    : OUT NATURAL range 0 to 3 := 0;
       Analog_Enable   : OUT STD_LOGIC := '0';
       Analog_Only     : OUT STD_LOGIC := '0';
       Analog_Profile  : OUT STD_LOGIC_VECTOR(1 downto 0) := (others => '0');
@@ -180,6 +181,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_Interface IS
   SIGNAL continuous_mode_i   : STD_LOGIC := '0';
   SIGNAL narrow_enable_i     : STD_LOGIC := '0';
   SIGNAL narrow_channel_i    : NATURAL range 0 to 15 := 0;
+  SIGNAL narrow_width_i      : NATURAL range 0 to 3 := 0;
   SIGNAL spi_preamble        : STD_LOGIC_VECTOR(7 downto 0) := (others => '0');
   SIGNAL spi_preamble_r      : STD_LOGIC_VECTOR(7 downto 0) := (others => '0');
   SIGNAL spi_tx_ready_i      : STD_LOGIC := '0';
@@ -385,8 +387,11 @@ ARCHITECTURE BEHAVIORAL OF OLS_Interface IS
   -- stream flush fix (bit2), continuous capture runs between host reads (bit3),
   -- narrow 200 MHz loses no samples (bit4), generator capture has no fixed
   -- 50 ms limit (bit5: a burst ends on Gen_Busy or Full, 2 s watchdog).
-  CONSTANT IMAGE_FEATURES2 : STD_LOGIC_VECTOR(7 downto 0) := x"3F";
-  CONSTANT IMAGE_GENERATION : STD_LOGIC_VECTOR(7 downto 0) := x"04";
+  -- Generation 5: narrow mode packs 1, 2, 4 or 8 channels per word
+  -- (bit7, REG_FLAGS bits 22:21). Bit6 is reserved for the host's
+  -- chained-delta readback flag and stays clear on this image.
+  CONSTANT IMAGE_FEATURES2 : STD_LOGIC_VECTOR(7 downto 0) := x"BF";
+  CONSTANT IMAGE_GENERATION : STD_LOGIC_VECTOR(7 downto 0) := x"05";
   -- Shared watchdog tick: one free-running prescaler in the CLK domain. The
   -- software timeouts that can tolerate a 16-cycle quantum count these ticks
   -- instead of CLK cycles, so they need no second (sub)counter and their
@@ -747,6 +752,8 @@ BEGIN
           narrow_channel_i <= TO_INTEGER(UNSIGNED(disp_reg_wdata(17 downto 14)));
           compress_mode_i <= disp_reg_wdata(19 downto 18);
           packed_mode_i <= disp_reg_wdata(20);
+          -- Narrow lane count (log2): 0 = 1, 1 = 2, 2 = 4, 3 = 8 channels.
+          narrow_width_i <= TO_INTEGER(UNSIGNED(disp_reg_wdata(22 downto 21)));
         WHEN REG_FAST_MODE =>
           fast_mode_i <= disp_reg_wdata(0);
         WHEN REG_CONT_MODE =>
@@ -1343,6 +1350,7 @@ BEGIN
   Continuous_Mode <= continuous_mode_i;
   Narrow_Enable <= narrow_enable_i;
   Narrow_Channel <= narrow_channel_i;
+  Narrow_Width <= narrow_width_i;
   Analog_Enable <= analog_enable_i;
   Analog_Only <= analog_only_i;
   Analog_Profile <= analog_profile_i;
@@ -1838,6 +1846,8 @@ BEGIN
               --   bit2 = RLE stream flush fixed (the final run is always sent)
               --   bit3 = continuous capture does not lose samples to host reads
               --   bit4 = narrow 200 MHz capture loses no samples
+              --   bit5 = generator capture has no fixed 50 ms limit
+              --   bit7 = narrow packs 1/2/4/8 channels (REG_FLAGS 22:21)
               rsp_buf(10) := IMAGE_FEATURES2;
               -- byte 11: image generation (increments with each image that
               -- changes host-visible behaviour).
@@ -2077,6 +2087,7 @@ BEGIN
                     reg_val(17 downto 14) := std_logic_vector(to_unsigned(narrow_channel_i, 4));
                     reg_val(19 downto 18) := compress_mode_i;
                     reg_val(20) := packed_mode_i;
+                    reg_val(22 downto 21) := std_logic_vector(to_unsigned(narrow_width_i, 2));
                   when REG_CONT_MODE =>
                     reg_val(0) := continuous_mode_i;
                   when REG_GEN_PROTO =>

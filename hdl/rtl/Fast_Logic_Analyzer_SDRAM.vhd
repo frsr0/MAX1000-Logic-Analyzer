@@ -61,6 +61,9 @@ port (
     FAST_CLK     : in  std_logic := '0';
     Narrow_Enable : in std_logic := '0';
     Narrow_Channel : in natural range 0 to 15 := 0;
+    -- log2 of the narrow lane count: 0 = 1 channel (16 samples per word),
+    -- 1 = 2 channels (8), 2 = 4 channels (4), 3 = 8 channels (2).
+    Narrow_Width   : in natural range 0 to 3 := 0;
     -- Double-buffer control
     Continuous_Mode : in std_logic := '0';
     -- CLK-domain level: freeze the Producer/Oldest/Newest/Overrun/Overflow output
@@ -1007,7 +1010,15 @@ begin
      signal narrow_bit_count_r : natural range 0 to 15 := 0;
      signal narrow_word_pending_r : std_logic := '0';
      signal narrow_word_data_r : std_logic_vector(15 downto 0) := (others => '0');
-     signal narrow_sample_bit_r : std_logic := '0';
+     -- Multi-channel narrow: up to 8 lanes (Narrow_Width 3) queued per tick.
+     -- The lane group is aligned to its width, so lane j only ever reads one
+     -- of 16 >> j input bits (lane 0: 16:1, lane 1: 8:1, lanes 2-3: 4:1,
+     -- lanes 4-7: 2:1) and the selector stays as shallow as the old 16:1.
+     signal narrow_width_s1 : natural range 0 to 3 := 0;
+     signal narrow_width_f  : natural range 0 to 3 := 0;
+     signal narrow_base_f   : unsigned(3 downto 0) := (others => '0');
+     signal narrow_last_idx_f : natural range 0 to 15 := 15;
+     signal narrow_sample_bit_r : std_logic_vector(7 downto 0) := (others => '0');
      signal narrow_sample_valid_r : std_logic := '0';
      signal narrow_sample_last_r : std_logic := '0';
   begin
@@ -1061,6 +1072,24 @@ begin
         narrow_enable_f <= narrow_enable_s1;
         narrow_channel_s1 <= Narrow_Channel;
         narrow_channel_f <= narrow_channel_s1;
+        narrow_width_s1 <= Narrow_Width;
+        narrow_width_f <= narrow_width_s1;
+        -- Quasi-static per run (written before arm): the aligned group base
+        -- and the index of the last sample in a word (16 / lanes - 1).
+        case narrow_width_f is
+          when 0 =>
+            narrow_base_f <= to_unsigned(narrow_channel_f, 4);
+            narrow_last_idx_f <= 15;
+          when 1 =>
+            narrow_base_f <= to_unsigned(narrow_channel_f, 4) and "1110";
+            narrow_last_idx_f <= 7;
+          when 2 =>
+            narrow_base_f <= to_unsigned(narrow_channel_f, 4) and "1100";
+            narrow_last_idx_f <= 3;
+          when others =>
+            narrow_base_f <= to_unsigned(narrow_channel_f, 4) and "1000";
+            narrow_last_idx_f <= 1;
+        end case;
       end if;
     end process;
 
@@ -1161,8 +1190,11 @@ begin
     process(FAST_CLK)
       variable narrow_count_v : natural range 0 to 15;
       variable narrow_valid_v : std_logic;
-      variable narrow_bit_v   : std_logic;
+      variable narrow_bit_v   : std_logic_vector(7 downto 0);
       variable narrow_last_v  : std_logic;
+      variable narrow_in_v    : std_logic_vector(15 downto 0);
+      variable narrow_next_v  : std_logic_vector(15 downto 0);
+      variable narrow_b_v     : natural range 0 to 15;
       variable budget_consume_v : boolean;
       variable budget_sum_v : unsigned(BUDGET_WIDTH downto 0);
     begin
@@ -1228,13 +1260,13 @@ begin
         narrow_shift_r <= (others => '0');
         narrow_bit_count_r <= 0;
           narrow_word_pending_r <= '0';
-        narrow_sample_bit_r <= '0';
+        narrow_sample_bit_r <= (others => '0');
         narrow_sample_valid_r <= '0';
         narrow_sample_last_r <= '0';
         aframe_load_pending_r <= '0';
         narrow_count_v := 0;
         narrow_valid_v := '0';
-        narrow_bit_v := '0';
+        narrow_bit_v := (others => '0');
         narrow_last_v := '0';
         end if;
 
@@ -1325,34 +1357,56 @@ begin
             end if;
 
           elsif capture_en_r = '1' and fast_sample_tick_r = '1' and narrow_enable_f = '1' then
-            -- Narrow high-speed rolling packs 16 consecutive samples of one
-            -- selected digital channel into one SDRAM word. Bit 0 is earliest.
-            -- Queue the selected bit first, then consume the previously queued
-            -- bit on this edge. That keeps the muxed input off the same cone as
-            -- the shift-register update.
+            -- Narrow high-speed rolling packs 16 / L consecutive samples of L
+            -- adjacent channels (L = 1, 2, 4 or 8, group aligned to L) into
+            -- one SDRAM word. Sample k occupies bits k*L+L-1 .. k*L, lane j
+            -- (channel base+j) at bit k*L+j, so bit 0 is the earliest sample
+            -- of the lowest channel. Samples enter at the top and shift down
+            -- by L; after 16 / L shifts the first sample sits at the bottom
+            -- and every bit has been overwritten, so the shifter needs no
+            -- clear. Queue the selected lanes first, then consume the lanes
+            -- queued on the previous tick. That keeps the muxed input off the
+            -- same cone as the shift-register update.
             if narrow_valid_v = '1' then
+              case narrow_width_f is
+                when 0 =>
+                  narrow_next_v := narrow_bit_v(0) & narrow_shift_r(15 downto 1);
+                when 1 =>
+                  narrow_next_v := narrow_bit_v(1 downto 0) & narrow_shift_r(15 downto 2);
+                when 2 =>
+                  narrow_next_v := narrow_bit_v(3 downto 0) & narrow_shift_r(15 downto 4);
+                when others =>
+                  narrow_next_v := narrow_bit_v(7 downto 0) & narrow_shift_r(15 downto 8);
+              end case;
+              narrow_shift_r <= narrow_next_v;
               if narrow_last_v = '1' then
                 -- A finished word still pending (FIFO not accepting) is lost.
                 if narrow_word_pending_r = '1' and afull_r = '1' and continuous_f = '1' then
                   drop_ev_r <= '1';
                 end if;
-                narrow_word_data_r(14 downto 0) <= narrow_shift_r(14 downto 0);
-                narrow_word_data_r(15) <= narrow_bit_v;
+                narrow_word_data_r <= narrow_next_v;
                 narrow_word_pending_r <= '1';
-                narrow_shift_r <= (others => '0');
                 narrow_count_v := 0;
               else
-                narrow_shift_r(narrow_count_v) <= narrow_bit_v;
                 narrow_count_v := narrow_count_v + 1;
               end if;
             end if;
 
-            if narrow_channel_f < Channels then
-              narrow_bit_v := sample_word_r(narrow_channel_f);
-            else
-              narrow_bit_v := '0';
-            end if;
-            if narrow_count_v = 15 then
+            -- Lane j reads input base+j; base is aligned to the lane count,
+            -- so only the base bits above log2(j+1) select (see the signal
+            -- declarations). Inputs beyond Channels read as 0.
+            narrow_in_v := (others => '0');
+            narrow_in_v(Channels-1 downto 0) := sample_word_r;
+            narrow_b_v := to_integer(narrow_base_f);
+            narrow_bit_v(0) := narrow_in_v(narrow_b_v);
+            narrow_bit_v(1) := narrow_in_v(to_integer(narrow_base_f(3 downto 1) & '1'));
+            narrow_bit_v(2) := narrow_in_v(to_integer(narrow_base_f(3 downto 2) & "10"));
+            narrow_bit_v(3) := narrow_in_v(to_integer(narrow_base_f(3 downto 2) & "11"));
+            narrow_bit_v(4) := narrow_in_v(to_integer(narrow_base_f(3 downto 3) & "100"));
+            narrow_bit_v(5) := narrow_in_v(to_integer(narrow_base_f(3 downto 3) & "101"));
+            narrow_bit_v(6) := narrow_in_v(to_integer(narrow_base_f(3 downto 3) & "110"));
+            narrow_bit_v(7) := narrow_in_v(to_integer(narrow_base_f(3 downto 3) & "111"));
+            if narrow_count_v = narrow_last_idx_f then
               narrow_last_v := '1';
             else
               narrow_last_v := '0';

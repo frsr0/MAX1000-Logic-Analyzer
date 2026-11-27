@@ -173,6 +173,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_Logic_Analyzer IS
   SIGNAL fast_mode_i         : STD_LOGIC := '0';
   SIGNAL narrow_enable_i     : STD_LOGIC := '0';
   SIGNAL narrow_channel_i    : NATURAL range 0 to 15 := 0;
+  SIGNAL narrow_width_i      : NATURAL range 0 to 3 := 0;
   SIGNAL continuous_mode_i   : STD_LOGIC := '0';
   SIGNAL buffer_full_i       : STD_LOGIC_VECTOR(2 downto 0) := (others => '0');
   SIGNAL buffer_ack_i        : STD_LOGIC_VECTOR(2 downto 0) := (others => '0');
@@ -247,6 +248,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_Logic_Analyzer IS
       Fast_Mode      : OUT STD_LOGIC := '0';
       Narrow_Enable   : OUT STD_LOGIC := '0';
       Narrow_Channel  : OUT NATURAL range 0 to 15 := 0;
+      Narrow_Width    : OUT NATURAL range 0 to 3 := 0;
       Continuous_Mode : OUT STD_LOGIC := '0';
       Index_Hold : OUT STD_LOGIC := '0';
       Analog_Enable   : OUT STD_LOGIC := '0';
@@ -335,6 +337,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_Logic_Analyzer IS
     Fast_Mode   : IN  std_logic := '0';
     Narrow_Enable : IN std_logic := '0';
     Narrow_Channel : IN natural range 0 to 15 := 0;
+    Narrow_Width   : IN natural range 0 to 3 := 0;
      FAST_CLK    : IN  std_logic := '0';
      Continuous_Mode : IN  std_logic := '0';
      Index_Hold : IN  std_logic := '0';
@@ -458,6 +461,7 @@ BEGIN
     Fast_Mode      => fast_mode_i,
     Narrow_Enable  => narrow_enable_i,
     Narrow_Channel => narrow_channel_i,
+    Narrow_Width   => narrow_width_i,
     Analog_Enable  => analog_enable_i,
     Analog_Only    => analog_only_i,
     Analog_Profile => analog_profile_i,
@@ -519,6 +523,7 @@ BEGIN
     Fast_Mode    => fast_mode_i,
     Narrow_Enable => narrow_enable_i,
     Narrow_Channel => narrow_channel_i,
+    Narrow_Width => narrow_width_i,
     FAST_CLK     => FAST_CLK,
     Continuous_Mode => continuous_mode_i,
     -- Freezes the pclk ring-index snapshot while a status packet is decoded.
