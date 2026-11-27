@@ -4,7 +4,7 @@ import { useApp } from '../state/appStore';
 
 const DIGITAL_FAST_DEPTH = 1024;
 const DIGITAL_SDRAM_DEPTH = 4_194_304;
-const DIGITAL_RATES = [10e3, 100e3, 500e3, 1e6, 1.25e6, 2e6, 2.5e6, 5e6, 10e6, 12.5e6, 14e6, 20e6, 50e6, 100e6, 200e6];
+const DIGITAL_RATES = [10e3, 100e3, 500e3, 1e6, 1.25e6, 2e6, 2.5e6, 5e6, 10e6, 12.5e6, 20e6, 50e6, 100e6, 200e6];
 // Live capture streams the SDRAM ring with uncompressed readback and keeps
 // every sample only while the host link keeps up: about 1.25 M words/s.
 // 16-channel words carry 1.25 MS/s; packed narrow words carry 16 / lanes

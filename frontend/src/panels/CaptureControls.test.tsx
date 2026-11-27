@@ -474,17 +474,17 @@ it('offers only lossless rates in live digital modes and every rate for one capt
   expect(rateLabels()).toEqual(['10 kHz', '100 kHz', '500 kHz', '1 MHz', '1.25 MHz']);
 
   useApp.setState({ captureSettings: settings({
-    mode: 'digital_narrow', auto_rearm: true, sample_rate: 14e6, enabled_digital: [0] }) });
+    mode: 'digital_narrow', auto_rearm: true, sample_rate: 10e6, enabled_digital: [0] }) });
   rerender(<CaptureControls />);
   expect(rateLabels()).toEqual([
     '10 kHz', '100 kHz', '500 kHz', '1 MHz', '1.25 MHz', '2 MHz', '2.5 MHz', '5 MHz', '10 MHz',
-    '12.5 MHz', '14 MHz', '20 MHz']);
+    '12.5 MHz', '20 MHz']);
 
   useApp.setState({ captureSettings: settings({ mode: 'single', sample_rate: 200e6 }) });
   rerender(<CaptureControls />);
   expect(rateLabels()).toEqual([
     '10 kHz', '100 kHz', '500 kHz', '1 MHz', '1.25 MHz', '2 MHz', '2.5 MHz', '5 MHz', '10 MHz',
-    '12.5 MHz', '14 MHz', '20 MHz', '50 MHz', '100 MHz', '200 MHz']);
+    '12.5 MHz', '20 MHz', '50 MHz', '100 MHz', '200 MHz']);
 });
 
 it('offers only the measured ADC frame rates for one-channel analog and mixed', () => {
@@ -528,7 +528,7 @@ it('hides the codec choice in live modes and sends uncompressed readback', async
 
   // already-raw live settings are sent as they are
   useApp.setState({ captureSettings: settings({
-    mode: 'digital_narrow', auto_rearm: true, sample_rate: 14e6, enabled_digital: [0],
+    mode: 'digital_narrow', auto_rearm: true, sample_rate: 10e6, enabled_digital: [0],
     readback_compression: 'raw' }) });
   rerender(<CaptureControls />);
   fireEvent.click(screen.getByRole('button', { name: 'Capture' }));
@@ -583,7 +583,7 @@ it('explains what Live keeps per source', () => {
 
 it('describes the narrow live ceiling in the mode summary', () => {
   useApp.setState({ captureSettings: settings({
-    mode: 'digital_narrow', auto_rearm: true, sample_rate: 14e6, enabled_digital: [0] }) });
+    mode: 'digital_narrow', auto_rearm: true, sample_rate: 10e6, enabled_digital: [0] }) });
   render(<CaptureControls />);
   expect(screen.getByText(/streams 1, 2, 4 or 8 adjacent lines live without gaps, up to 20, 10, 5 or 2.5 MHz/))
     .toBeTruthy();

@@ -84,7 +84,8 @@ class NarrowDigitalCaptureStrategy(CaptureStrategy):
         capture_divider = max(0, round(dev.sample_clk / float(settings.sample_rate)) - 1)
 
         return CaptureResult(
-            sample_rate=float(settings.sample_rate),
+            # The rate the hardware samples at, as in the digital strategy.
+            sample_rate=float(dev.sample_clk) / (capture_divider + 1),
             digital=digital,
             warnings=[narrow_mode_note(base, lanes)],
             divider=capture_divider,

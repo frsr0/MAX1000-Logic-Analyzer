@@ -140,3 +140,19 @@ def test_finite_capture_masks_partial_groups_and_rejects_bad_ones():
     dev.capture.return_value = b""
     with pytest.raises(HardwareError, match="returned 0 bytes"):
         adapter.capture(_narrow([1, 2], rate=10_000_000, num_samples=4))
+
+
+@pytest.mark.parametrize("settings", [
+    CaptureSettings(mode="single", sample_rate=14_000_000, num_samples=1024,
+                    enabled_digital=list(range(16))),
+    _narrow([0, 1], rate=14_000_000, num_samples=16),
+])
+def test_single_shot_digital_reports_the_rate_the_hardware_samples_at(settings):
+    adapter = ExistingHostAdapter()
+    dev = _lanes_device()
+    dev.sample_clk = 200_400_000
+    adapter._dev = dev
+    result = adapter.capture(settings)
+    # 200.4 MHz / 14: the divider rate, not the 14 MHz request
+    assert result.divider == 13
+    assert result.sample_rate == pytest.approx(200_400_000 / 14)
