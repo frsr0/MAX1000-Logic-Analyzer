@@ -1,5 +1,30 @@
 # Changelog
 
+## 2026-11-27 - Gap-free Live streaming (backend and front end)
+
+- Live (auto-rearm) capture streams the SDRAM ring through
+  `ExistingHostAdapter.stream_capture` (raw readback, numpy decode) for
+  16-channel digital, one-channel narrow, one-channel analog and mixed
+  (6085e36, c73b2ca, 21ddc5e, 6731941). Before, all but narrow were repeated
+  finite captures that missed the time spent reading each chunk back.
+  Four-channel analog Live still repeats finite captures and is labelled as
+  gapped.
+- Live ceilings: `LIVE_DIGITAL_MAX_RATE_HZ` 1.25 MHz and
+  `LIVE_NARROW_MAX_RATE_HZ` 20 MHz, from the measured USB readback limit
+  (about 1.41 M words/s raw). The UI offers only rates up to these and the
+  backend rejects a Live start above them. Live always reads back uncompressed.
+- Analog time base: frames are ADC-paced, so `ADC_FAST_FRAME_RATE_HZ` is 99,400
+  and `ADC_SCAN_FRAME_RATE_HZ` is 49,700 (were the requested rate and 125,000).
+  The UI offers only 99.4 kHz (one-channel analog) and 49.7 kHz (mixed).
+- Backend fixes found by the soak: the narrow unpack is vectorised (8ed161c,
+  about 5.5 MS/s before) and the narrow mode note is attached to the first chunk
+  only (4210d63); the Live window cap is 65,536 samples (7fab65c).
+- `scripts/backend_live_soak.py` checks gaps and observed_fraction >= 0.95 by
+  default for the four ring-streamed modes (c5fd17a). Seed-6 evidence: 600 s at
+  16-channel 1.25 MHz and narrow 20 MHz, 0 gaps and 0 dropped; 60 s of all five
+  modes gap-free except four-channel analog. See
+  `docs/wiki/hardware-validation.md`.
+
 ## 2026-11-26 - Seed 6 image: block-RAM pass
 
 - FPGA (d83086e, 7e9416c, 3389102): third area pass, moving small register

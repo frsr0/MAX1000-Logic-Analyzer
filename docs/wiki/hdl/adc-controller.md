@@ -28,8 +28,8 @@ next requested channel.
 
 | Product profile | ADC behavior | User-facing rate |
 |---|---|---:|
-| Analog fast | Request one selected mux channel | 100 kS/s-1 MS/s |
-| Mixed scan | Request two ADC results alongside 16 digital inputs | about 125 kframes/s |
+| Analog fast | Request one selected mux channel | 99.4 kS/s (one frame per conversion) |
+| Mixed scan | Request two ADC results alongside 16 digital inputs | 49.7 kframes/s |
 | Maximum analog | Packed MSO mode requests ADC1-ADC4 in round robin | about 24 kS/s per physical lane |
 
 The maximum-analog backend deliberately uses packed MSO output. The legacy

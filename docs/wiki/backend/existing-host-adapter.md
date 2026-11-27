@@ -14,9 +14,11 @@ feature additions must update the shared driver contract as well as the adapter.
 
 | Constant | Value | Description |
 |---|---|---|
-| `ADC_SCAN_FRAME_RATE_HZ` | 125,000.0 | Mixed-mode frame rate; maximum-analog mode uses packed samples at about 24 kS/s per lane |
-| `ADC_FAST_FRAME_RATE_HZ` | 1,000,000.0 | High-speed single-analog frame rate |
-| `DIGITAL_LIVE_SAMPLE_RATE_HZ` | 50,000,000.0 | Tested ceiling for live rolling UI |
+| `ADC_SCAN_FRAME_RATE_HZ` | 49,700.0 | Mixed-mode frame rate (ADC-paced, measured from the ring producer); maximum-analog mode uses packed samples at about 24 kS/s per lane |
+| `ADC_FAST_FRAME_RATE_HZ` | 99,400.0 | High-speed single-analog frame rate (ADC-paced, 11.93 MHz / 120), whatever capture rate is requested |
+| `LIVE_DIGITAL_MAX_RATE_HZ` | 1,250,000.0 | Gap-free Live ceiling for 16-channel digital; a Live start above it is rejected |
+| `LIVE_NARROW_MAX_RATE_HZ` | 20,000,000.0 | Gap-free Live ceiling for one-channel narrow digital |
+| `LIVE_WINDOW_MIN` / `LIVE_WINDOW_MAX` / `LIVE_WINDOW_SECONDS` | 1,024 / 65,536 / 0.05 | Live window size bounds in samples and target window length (about 50 ms) |
 | `DIGITAL_FAST_BRAM_SAMPLES` | 1,024 | BRAM fast capture depth |
 | `DIGITAL_SDRAM_WORDS` | 4,194,304 | Full SDRAM depth (hardware-validated) |
 | `DIGITAL_NARROW_LOGICAL_SAMPLES` | 67,108,864 | Narrow digital: words × 16 |
@@ -56,6 +58,19 @@ Strategy dispatch is a simple `if/elif` chain mapping mode strings to strategy i
 | `"analog_fast"` | `AnalogCaptureStrategy` | `strategies/analog.py` |
 | `"analog_all"` | `AnalogAllCaptureStrategy` | `strategies/analog_all.py` |
 | `"digital_narrow"` | `NarrowDigitalCaptureStrategy` | `strategies/narrow_digital.py` |
+
+### `stream_capture(settings, stop_evt)`
+
+Live (auto-rearm) path. Streams the SDRAM ring with raw readback and numpy
+decode instead of repeating finite captures, so no time is lost reading each
+chunk back. Modes: 16-channel digital (`rolling`/`continuous`), one-channel
+narrow (`digital_narrow`), one-channel analog (`analog_continuous`) and mixed
+(`mixed_continuous`). Rates above `LIVE_DIGITAL_MAX_RATE_HZ` or
+`LIVE_NARROW_MAX_RATE_HZ` are rejected; readback is always uncompressed (RLE
+throughput is data dependent). Four-channel analog (`analog_all_continuous`)
+still repeats finite captures, because its packed-stream Python decoder is
+about 20x too slow for Live, and is labelled as gapped in the UI. See "Live
+throughput limits" in `../hardware-validation.md`.
 
 ### `self_test()`
 

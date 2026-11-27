@@ -83,7 +83,9 @@ class CaptureStrategy(ABC):
 ### `DigitalCaptureStrategy` (digital.py)
 
 - Configures: `MODE_DIGITAL`, set divider, sample count, trigger
-- Handles: single-shot and rolling (repeated finite captures)
+- Handles: single-shot captures; Live (rolling/continuous with auto-rearm)
+  streams the SDRAM ring through `ExistingHostAdapter.stream_capture` (raw
+  readback, up to 1.25 MHz) rather than repeating finite captures
 - Readback: `raw`, direct `rle`, or packed-delta-plus-RLE `delta_rle`
 - BRAM fast path for ≤1024 samples
 
@@ -94,13 +96,18 @@ after RLE; `rle` expands full words directly. Mixed/analog readback remains raw.
 
 - Configures: `MODE_MIXED`, ADC scan profile
 - Captures: 16 digital channels + two physical ADC results (`a1` = ADC1/AIN3 and `a2` = ADC2/AIN1)
-- Frame rate: 125 kframes/s (ADC-limited)
+- Frame rate: 49.7 kframes/s (ADC-paced, measured from the ring producer;
+  `ADC_SCAN_FRAME_RATE_HZ`), whatever capture rate is requested
+- Live streams the ring through `stream_capture`
 - Readback: raw (no compression on analog frames)
 
 ### `AnalogCaptureStrategy` (analog.py)
 
 - Configures: `MODE_ANALOG_FAST`, one ADC lane
-- Captures: single analog channel at 1 MSPS
+- Captures: single analog channel at 99.4 kS/s (ADC-paced, one frame per
+  conversion, 11.93 MHz / 120; `ADC_FAST_FRAME_RATE_HZ`), whatever capture rate
+  is requested
+- Live streams the ring through `stream_capture`
 - Readback: raw
 
 ### `AnalogAllCaptureStrategy` (analog_all.py)
@@ -108,6 +115,8 @@ after RLE; `rle` expands full words directly. Mixed/analog readback remains raw.
 - Configures: packed MSO mode rather than the legacy raw `MODE_ANALOG_ALL` frame
 - Captures: four genuinely distinct physical ADC lanes (ADC1-ADC4) at about
   24 kS/s per lane
+- Live still repeats finite captures (its packed-stream Python decoder is about
+  20x too slow for streaming), so it is gapped by design
 - Derives a packed-word budget from the requested per-lane window, capped by
   4,194,304 SDRAM words
 - Readback: raw
@@ -117,6 +126,8 @@ after RLE; `rle` expands full words directly. Mixed/analog readback remains raw.
 - Configures: `MODE_NARROW_DIGITAL`, channel select
 - Captures: packed 1-channel high-speed at 200 MHz
 - Depth: 67 million logical samples
+- Live streams the ring through `stream_capture` (raw readback, numpy
+  `np.unpackbits` decode), lossless to 20 MS/s (`LIVE_NARROW_MAX_RATE_HZ`)
 - Readback: raw
 
 ## Retry / Recovery

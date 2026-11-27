@@ -326,10 +326,11 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
   pattern/bus_value — REG_TRIGGER_MASK level matcher), and the UART-byte
   protocol trigger. All other trigger types are clearly labelled
   *post-capture* and run as software searches.
-- No analogue front-end beyond the MAX10 ADC (about 1 MSPS single-channel,
-  about 24 kS/s per lane for the four-input physical scan, 3.3 V internal
-  reference). Mixed mode carries 16 digital bits plus the reduced two-result
-  ADC frame (`a0`/`a1`) at about 125 kframes/s. High-speed analog uses one
+- No analogue front-end beyond the MAX10 ADC (measured 99.4 kS/s
+  single-channel, ADC-paced whatever rate is requested; about 24 kS/s per lane
+  for the four-input physical scan, 3.3 V internal reference). Mixed mode
+  carries 16 digital bits plus the reduced two-result ADC frame (`a0`/`a1`) at
+  a measured 49.7 kframes/s. High-speed analog uses one
   selected ADC mux channel; maximum analog uses the validated packed physical
   profile ADC1,2,3,4 -> AIN3, AIN1, AIN4, AIN6. AC coupling,
   probe relays, per-channel gain

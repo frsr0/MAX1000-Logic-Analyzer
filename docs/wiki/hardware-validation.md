@@ -563,17 +563,71 @@ eighth of the ring plus 10 ms of writer progress (`RLE_LAP_HEADROOM_SAMPLES`,
 1,112,004 runs across the wrap, 16/16.
 The `soak` watchdog grows to soak + rollover + 120 s when that exceeds 300 s;
 bad values for either variable are rejected with exit code 2.
-`scripts/backend_live_soak.py` soaks the web Live modes (rolling,
-digital_narrow, analog_continuous, analog_all_continuous, mixed_continuous) of
-an already-running backend over HTTP (with `auto_rearm`, as the Live view
-does), polling the capture state, progress and health fields and optionally the
-backend's RSS (`--pid`, needs `psutil`). A mode fails if it leaves streaming,
-no new chunk arrives for `--stall` seconds (default 20), samples are dropped,
-or memory grows past the limit. Gaps and observed fraction are reported only,
-because Live views take the newest window (`--max-gap-growth` and
-`--min-observed` make them checks). It exits non-zero on any failure and always
-stops the capture and releases control. First run (2026-11-26, 30 s per mode):
-all five modes streamed with no stall or dropped sample.
+`scripts/backend_live_soak.py` soaks the web Live modes of an already-running
+backend over HTTP (with `auto_rearm` and uncompressed readback, as the Live
+view does), polling the capture state, progress and health fields and
+optionally the backend's RSS (`--pid`, needs `psutil`). It sends the current
+Live rates: rolling 1.25 MHz (16 channels), digital_narrow 20 MHz (one
+channel), analog_continuous 99.4 kHz, mixed_continuous 49.7 kHz, and
+analog_all_continuous 24 kHz. A mode fails if it leaves streaming, no new chunk
+arrives for `--stall` seconds (default 20), samples are dropped, or memory
+grows past the limit. The four ring-streamed modes (rolling, digital_narrow,
+analog_continuous, mixed_continuous) are also checked lossless by default: gaps
+may not grow and `observed_fraction` must be at least 0.95 after the warmup.
+analog_all_continuous still repeats finite captures, so its gaps and observed
+fraction are reported only (`--max-gap-growth` and `--min-observed` override
+the defaults for every selected mode). It exits non-zero on any failure and
+always stops the capture and releases control. First run (2026-11-26, 30 s per
+mode, before Live streamed the ring): all five modes streamed with no stall or
+dropped sample.
+
+Results through the backend on the seed-6 image (2026-11-26/27, after commits
+6085e36, c73b2ca, 21ddc5e, 6731941, 8ed161c, c5fd17a, 7fab65c, 4210d63):
+
+| Run | Result |
+| --- | --- |
+| 600 s, 16-channel rolling 1.25 MHz | 0 gaps, 0 dropped, observed at least 99.3% |
+| 600 s, narrow 20 MHz | 0 gaps, 0 dropped, observed at least 99.3% |
+| 60 s, rolling 1.25 MHz, narrow 20 MHz, analog 99.4 kHz, mixed 49.7 kHz | each 0 gaps, 0 dropped, 99.1-99.8% observed |
+| 60 s, four-channel analog | 1.3% observed (gapped by design) |
+
+The soak found two backend bugs, both fixed: the per-bit Python narrow unpack
+kept up with only about 5.5 MS/s (now `np.unpackbits`), and the narrow mode
+note was attached to every chunk, so the session diagnostics and the per-chunk
+session JSON rewrite grew without bound (now the first chunk only; the Live
+window cap is 65,536 samples, about 50 ms).
+
+### Live throughput limits
+
+Live (auto-rearm) capture streams the SDRAM ring through
+`ExistingHostAdapter.stream_capture` (raw readback, numpy decode) for 16-channel
+digital, one-channel narrow, one-channel analog and mixed. The backend rejects a
+Live start above `LIVE_DIGITAL_MAX_RATE_HZ` (1.25 MHz) or
+`LIVE_NARROW_MAX_RATE_HZ` (20 MHz), and the UI offers only rates up to these.
+Basis, measured 2026-11-26/27:
+
+- The FTDI MPSSE link at 30 MHz SCK delivers 3.32 MB/s, 1.66 M 16-bit words/s.
+- Raw block reads of large windows sustain about 1.41 M words/s. A 20 s
+  continuity run is clean at 1.10-1.40 MS/s; at 1.45 MS/s the reader delivered
+  1.415 MS/s and fell behind. The caps are about 12% below that.
+- Driver only (`stream_ring_capture`, 16,384-word windows): the raw block path
+  is lossless to 1.0 MS/s with 4,096-word windows (the Test 35 figure) and to
+  about 1.4 MS/s with large windows; narrow raw is lossless to 20 MS/s.
+- RLE readback is data dependent (5 MS/s lossless on a slow 100 kHz signal,
+  about 0.6 MS/s on a busy one), so Live always reads back uncompressed.
+- The held-CS raw stream path (1.44 M words/s) is not used. When its FIFO runs
+  dry the SPI shifter repeats the last byte (no idle framing, no flow control),
+  so samples shift silently; seen as 3-word shifts against a block re-read of
+  the same region. Fixing it needs FPGA framing work (length-prefixed blocks
+  with zero idle words).
+
+Analog Live is ADC-paced whatever rate is requested: the HDL writes one frame
+per conversion, measured from the ring producer at 99,400 frames/s for one
+channel (11.93 MHz / 120) and 49,700 frames/s for mixed. The backend stamps
+those rates (`ADC_FAST_FRAME_RATE_HZ`, `ADC_SCAN_FRAME_RATE_HZ`); before, the
+time axis was up to 10x wrong for one-channel analog. Four-channel analog stays
+about 24 kS/s per lane and still repeats finite captures, because its
+packed-stream Python decoder is about 20x too slow for Live.
 
 ```
 set HW_VALIDATION_SOAK_S=600

@@ -38,6 +38,18 @@ backend live soak had all five Live modes streaming with no stall and no dropped
 samples. The MCP4725 six-point tests were all acknowledged within 3.6 mV, and a
 1 Hz sine ran at 1.0003 Hz (max error 8 mV).
 
+Live capture (2026-11-26/27, same image, commits 6085e36 to 4210d63, backend and
+front end only): Live now streams the SDRAM ring through
+`ExistingHostAdapter.stream_capture` for 16-channel digital, one-channel narrow,
+one-channel analog and mixed, so it is gap-free up to the measured USB readback
+limit (16-channel 1.25 MHz, narrow 20 MHz; the UI offers nothing higher and the
+backend rejects it). Analog frames are ADC-paced, so the time base is now 99.4
+kS/s (one channel) and 49.7 kframes/s (mixed). The backend soak, 600 s each at
+16-channel 1.25 MHz and narrow 20 MHz, had 0 gaps, 0 dropped and at least 99.3%
+observed; a 60 s run of all five modes was gap-free except four-channel analog
+(1.3% observed, gapped by design). See "Live throughput limits" in
+[hardware-validation](hardware-validation.md).
+
 The seed-24 image (2026-11-26, RTL f09e67d; POF SHA-256 `86FD498A...A08E43`,
 Programmer checksum `0x01D933E1`, 7,772/8,064 LEs, `sys_clk` +0.300 ns,
 `fast_clk` +0.307 ns, `sdram_core_clk` +0.313 ns, MTBF about 2,810 s, 449/449
@@ -194,11 +206,12 @@ be rebuilt and re-swept before it inherits this timing claim.
 | UI source | Acquisition | Validated rate and scope |
 |---|---|---|
 | Digital deep | Single | 10 kHz-200 MHz, 16 channels, up to 4,194,304 samples |
-| Digital deep | Live | 10 kHz-50 MHz rolling window |
-| Packed narrow | Live | One selected channel at 200.4 MHz; up to 16x the SDRAM logical depth |
-| Analog fast | Single/live | One physical ADC lane, 100 kHz-1 MHz |
-| Maximum analog | Single/live | Four physical lanes (`AIN3`, `AIN1`, `AIN4`, `AIN6`) at about 24 kS/s per lane |
-| Mixed scan | Single/live | 16 digital plus physical ADC1/ADC2 results (`a1`/`a2`, AIN3/AIN1) at about 125 kframes/s |
+| Digital deep | Live | 10 kHz-1.25 MHz, gap-free ring stream, uncompressed readback |
+| Packed narrow | Capture | One selected channel at 200.4 MHz; up to 16x the SDRAM logical depth |
+| Packed narrow | Live | One selected channel up to 20 MHz, gap-free ring stream |
+| Analog fast | Single/live | One physical ADC lane, ADC-paced at 99.4 kS/s; Live is a gap-free ring stream |
+| Maximum analog | Single/live | Four physical lanes (`AIN3`, `AIN1`, `AIN4`, `AIN6`) at about 24 kS/s per lane; Live repeats finite captures (gapped) |
+| Mixed scan | Single/live | 16 digital plus physical ADC1/ADC2 results (`a1`/`a2`, AIN3/AIN1) at 49.7 kframes/s; Live is a gap-free ring stream |
 
 Digital readback supports `raw`, direct full-word `rle`, and packed
 `delta_rle` (`delta` remains a compatibility spelling). Analog and mixed
@@ -381,8 +394,11 @@ on-board FTDI JTAG interface. See [Build Flow](hdl/build-flow.md).
   `test_accelerometer_whoami` run from the armed `0x35=0x300000` state passes
   and disarms the register itself; a FIFO burst drain shows `…0x33` dialogue
   bytes instead of all-`0xFF`.
-- Live readback capacity depends on USB transport and signal compressibility;
-  the ring reports overwrite loss and retains the newest samples.
+- Live readback capacity depends on USB transport (about 1.41 M 16-bit words/s
+  for raw block reads); Live is capped at 1.25 MHz (16-channel) and 20 MHz
+  (narrow) and always reads back uncompressed, because RLE throughput depends
+  on the signal. The ring still reports overwrite loss if the reader falls
+  behind.
 - Packed-live and the on-board generator share the FPGA Bit Engine/capture-arm
   state, so a driven packed-live electrical test needs an independent external
   source; the current on-board proof covers the packed hardware path and data

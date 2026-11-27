@@ -48,6 +48,12 @@ packed-live electrical check requires an independent external source.
 
 ## Digital deep — live
 
+Historical (2026-09-16): since 2026-11-27 the UI offers Live digital only up to
+1.25 MHz (the backend rejects higher), so the rows above 1.25 MHz (2 MHz and up)
+can no longer be produced; the screenshots are kept as evidence of the earlier
+windowed Live view, which took the newest window and was not gap-free. See
+"Live throughput limits" in [Hardware Validation](hardware-validation.md).
+
 | Rate | Screenshot |
 |---:|---|
 | 10 kHz | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-live-10000.png) |
@@ -63,6 +69,13 @@ packed-live electrical check requires an independent external source.
 | 50 MHz | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-live-50000000.png) |
 
 ## Packed and analogue profiles
+
+Historical (2026-09-16): the one-channel analog rows at 100 kHz-1 MHz were
+stamped with the requested rate, but analog frames are ADC-paced (99.4 kS/s for
+one channel), so their time axis was up to 10x wrong; the UI now offers only
+99.4 kHz. The mixed rows labelled 125 kframes/s are likewise historical: mixed
+is ADC-paced at 49.7 kframes/s and the UI offers only 49.7 kHz. The packed
+narrow Live row is now limited to 20 MHz.
 
 | Mode | Acquisition | Rate | Screenshot |
 |---|---|---:|---|

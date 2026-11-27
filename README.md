@@ -31,8 +31,9 @@ This repository is currently verified for:
 - Continuous (live) capture that keeps storing every sample while the host
   reads, up to 100.2 MS/s on 16 channels and 200 MHz on one channel, with a
   dropped-sample counter the host can read. The USB link delivers about
-  1 MS/s to the host, so faster live streams are sampled, with the skipped
-  stretches flagged
+  1.4 M 16-bit words/s to the host, so faster live streams are sampled, with
+  the skipped stretches flagged. The web Live view is capped at 1.25 MHz
+  (16 channels) and 20 MHz (one channel) so it stays gap-free
 - Mixed capture with 16 digital bits plus the reduced two-result ADC frame
 - Analog-fast capture of 1 ADC lane
 - Maximum-analog capture of 4 physical analog inputs

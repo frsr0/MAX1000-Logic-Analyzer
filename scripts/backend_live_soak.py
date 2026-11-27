@@ -13,10 +13,13 @@ seconds, and fails the mode if
   (only measured with ``--pid`` and an installed ``psutil``; the backend
   exposes no memory endpoint, so otherwise memory is skipped).
 
-Live views take the newest window, so ``capture_health.gaps`` grows and
-``observed_fraction`` stays low by design at high rates; both are reported.
-``--max-gap-growth`` and ``--min-observed`` turn them into checks
-(observed_fraction only after ``--warmup`` seconds).
+The four modes the backend streams through the SDRAM ring (rolling,
+digital_narrow, analog_continuous, mixed_continuous) must be gap-free, so for
+them ``capture_health.gaps`` may not grow and ``observed_fraction`` must stay
+at or above 0.95 (only after ``--warmup`` seconds) by default.
+analog_all_continuous still repeats finite captures and is gapped by design, so
+its gaps and observed_fraction are only reported. ``--max-gap-growth`` and
+``--min-observed`` override the defaults and apply to every selected mode.
 
 The capture is always stopped, and control released (and the device
 disconnected, if this script connected it), on exit, including Ctrl-C.

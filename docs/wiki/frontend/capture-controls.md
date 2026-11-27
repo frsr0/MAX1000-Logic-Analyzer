@@ -17,20 +17,21 @@ type Acquisition = 'single' | 'live';
 
 | Source | Modes | Max Rate | Notes |
 |---|---|---|---|
-| Digital (16ch) | single, live | 200 MHz / 50 MHz live | Full 16-channel |
-| Mixed (16+analog) | single, live | 125 kframes/s | 16 digital + two physical ADC lanes (`a1`/`a2`: AIN3/AIN1) |
-| Digital Narrow | live only | 200.4 MHz | One line, up to 16× SDRAM logical depth |
-| Analog Fast | single, live | 1 MHz | `AIN3`, one ADC lane |
-| Maximum Analog | single, live | 24 kS/s/lane | Four physical lanes: `AIN3`, `AIN1`, `AIN4`, `AIN6` |
+| Digital (16ch) | single, live | 200 MHz / 1.25 MHz live | Full 16-channel; Live is a gap-free ring stream |
+| Mixed (16+analog) | single, live | 49.7 kframes/s | 16 digital + two physical ADC lanes (`a1`/`a2`: AIN3/AIN1); ADC-paced; Live is a gap-free ring stream |
+| Digital Narrow | live only | 200.4 MHz / 20 MHz live | One line, up to 16× SDRAM logical depth; Live is a gap-free ring stream |
+| Analog Fast | single, live | 99.4 kS/s | `AIN3`, one ADC lane; ADC-paced; Live is a gap-free ring stream |
+| Maximum Analog | single, live | 24 kS/s/lane | Four physical lanes: `AIN3`, `AIN1`, `AIN4`, `AIN6`; Live repeats finite captures and is labelled as gapped |
 
 ## Rate Options
 
 | Mode | Available Rates |
 |---|---|
 | Digital | 10k–200 MHz (14 steps) |
-| Live Rolling | 10k–50 MHz (filtered) |
-| Mixed | 125 kHz only |
-| Analog Fast | 100k–1 MHz (4 steps) |
+| Live Rolling | 10k–1.25 MHz (filtered; the backend rejects a Live start above it) |
+| Live Narrow | up to 20 MHz (the backend rejects a Live start above it) |
+| Mixed | 49.7 kHz only |
+| Analog Fast | 99.4 kHz only |
 | Maximum Analog | 24 kHz only |
 
 ## Depth Options
@@ -50,7 +51,9 @@ logical depth.
 ## Compression
 
 Digital modes: raw, direct `rle`, or packed-delta-plus-RLE `delta_rle`.
-`delta` remains a spelling for `delta_rle`. Mixed/analog: raw only.
+`delta` remains a spelling for `delta_rle`. Mixed/analog: raw only. Live
+readback is always uncompressed, whatever is selected, because RLE throughput
+depends on the signal.
 
 ## State
 
