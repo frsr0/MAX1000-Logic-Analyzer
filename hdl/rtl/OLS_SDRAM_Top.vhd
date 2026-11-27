@@ -191,6 +191,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_SDRAM_Top IS
   signal adc_ready : std_logic := '0';
   -- Parallel bit-packing capture (mso_capture) interconnect
   signal packed_mode  : std_logic := '0';
+  signal packed_analog_only : std_logic := '0';
   signal packed_data  : std_logic_vector(15 downto 0) := (others => '0');
   signal packed_valid : std_logic := '0';
   signal packed_ready : std_logic := '0';
@@ -342,6 +343,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_SDRAM_Top IS
     Analog_Stream_Mode : IN STD_LOGIC := '0';
     Analog_Frame_Toggle : IN STD_LOGIC := '0';
     Packed_Mode   : OUT STD_LOGIC := '0';
+    Packed_Analog_Only : OUT STD_LOGIC := '0';
     Packed_Data   : IN  STD_LOGIC_VECTOR(15 downto 0) := (others => '0');
     Packed_Valid  : IN  STD_LOGIC := '0';
     Packed_Ready  : OUT STD_LOGIC := '0';
@@ -1043,6 +1045,7 @@ BEGIN
         out_data      => packed_data,
         out_valid     => packed_valid,
         out_ready     => packed_ready,
+        digital_enable => not packed_analog_only,
         dig_overflow  => open
       );
   end generate;
@@ -1117,6 +1120,7 @@ BEGIN
     Analog_Stream_Mode => analog_stream_mode,
     Analog_Frame_Toggle => adc_frame_toggle,
     Packed_Mode   => packed_mode,
+    Packed_Analog_Only => packed_analog_only,
     Packed_Data   => packed_data,
     Packed_Valid  => packed_valid,
     Packed_Ready  => packed_ready,

@@ -6,7 +6,12 @@ param(
     [switch]$RawOnly,
     # Keep the old direct PLL c4 forward instead of the DDIO clock forward.
     [switch]$LegacyClkForward,
-    # Verified full mixed-signal seed under Quartus 25.1: 8 (image generation
+    # Verified full mixed-signal seed under Quartus 25.1: 4 (image generation
+    # 6, 2026-11-27: REG_FLAGS bit 23 drops the packed digital packets so
+    # four-channel analog Live streams). 2 of 4 seeds swept closed (4, 9);
+    # seed 4 slow-85C setup slack sys_clk +0.159, fast_clk +0.098,
+    # sdram_core_clk +0.307; seed 9 +0.031. Seeds 8 and 2 missed.
+    # Before that, generation 5 used seed 8 (image generation
     # 5, 2026-11-27: narrow mode packs 1/2/4/8 channels). Best of 14 seeds
     # swept with seed_sweep_parallel.ps1 (stopped at target); 3 closed (8, 9,
     # 4) and every seed fit at 95% LEs. Slow-85C setup slack sys_clk +0.152,
@@ -25,7 +30,7 @@ param(
     # This is a dense, fitter-seed-sensitive build: at 99% occupancy every seed
     # gives a different slack mix, and some RTL changes need 505 of the 504
     # LABs, so re-sweep (seed_sweep_parallel.ps1) after any RTL or pin change.
-    [int]$Seed = 8
+    [int]$Seed = 4
 )
 
 # Every path below is relative to this script's folder (the wrapper and QSF are
