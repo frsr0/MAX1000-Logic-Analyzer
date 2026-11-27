@@ -84,20 +84,23 @@ MODES = {
         "enabled_digital": list(range(8)), "auto_rearm": True,
         "readback_compression": "raw",
     },
+    # Analog rates are the generation 7 maxima (992.08 kS/s one channel, the
+    # 248.02 kHz Live maximum for three-word mixed frames, 248.02 kHz per
+    # packed lane); an older image runs at its own ADC rate instead.
     "analog_continuous": {
-        "sample_rate": 99_400, "num_samples": 1024,
+        "sample_rate": 992_080, "num_samples": 1024,
         "mode": "analog_continuous", "analog_enabled": True,
         "enabled_digital": [], "auto_rearm": True,
         "readback_compression": "raw",
     },
     "analog_all_continuous": {
-        "sample_rate": 24_850, "num_samples": 1024,
+        "sample_rate": 248_020, "num_samples": 1024,
         "mode": "analog_all_continuous", "analog_enabled": True,
         "enabled_digital": [], "auto_rearm": True,
         "readback_compression": "raw",
     },
     "mixed_continuous": {
-        "sample_rate": 49_700, "num_samples": 1024,
+        "sample_rate": 248_020, "num_samples": 1024,
         "mode": "mixed_continuous", "analog_enabled": True,
         "enabled_digital": list(range(16)), "auto_rearm": True,
         "readback_compression": "raw",

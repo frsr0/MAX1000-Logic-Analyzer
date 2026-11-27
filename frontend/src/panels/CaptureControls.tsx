@@ -41,14 +41,22 @@ function narrowGroupLabel(base: number, lanes: number) {
 }
 const DIGITAL_DEPTHS = [1024, 10_000, 50_000, 100_000, 250_000, 500_000, 1_048_576, 2_097_152, DIGITAL_SDRAM_DEPTH];
 // The ADC writes one frame per conversion whatever rate is requested, so the
-// analog time base is the measured frame rate: 11.93 MHz / 120 for one
-// channel, and half of that for the three-word mixed frame.
+// analog time base is the ADC's own rate. Before image generation 7 it was
+// 99.4 kS/s for one channel, half of that for the three-word mixed frame and a
+// quarter per lane for packed four-channel. Generation 7 (image feature
+// fast_adc) converts at 9.92 MHz / 10 = 992.08 kS/s and keeps one frame in N,
+// so the one-channel and mixed rates are exact divisions of that.
 const MIXED_RATES = [49.7e3];
 const ANALOG_FAST_RATES = [99.4e3];
-// Maximum analog uses the packed 4-lane MSO path: the 4 ADC channels share
-// the one-channel conversion rate, so each lane gets a quarter (24.85 kS/s,
-// measured 24,852 on the board).
 const ANALOG_ALL_RATES = [24.85e3];
+const FAST_ADC_RATE = 992_080;
+// Ascending, like every rate list here: the last entry is the default.
+const FAST_ANALOG_FAST_RATES = [10, 4, 2, 1].map((n) => FAST_ADC_RATE / n);
+const FAST_MIXED_RATES = [20, 8, 4, 2].map((n) => FAST_ADC_RATE / n);
+// Live mixed carries three words per frame, so the full scan rate (1.49 M
+// words/s) is past the ~1.25 M words/s gap-free link budget.
+const FAST_MIXED_LIVE_RATES = FAST_MIXED_RATES.filter((rate) => rate * 3 <= 1.25e6);
+const FAST_ANALOG_ALL_RATES = [FAST_ADC_RATE / 4];
 const ANALOG_DEPTHS = [1024, 10_000, 50_000, 100_000, 250_000];
 const ROLLING_WINDOW_SECONDS = [
   100e-6, 500e-6, 1e-3, 5e-3, 10e-3, 50e-3,
@@ -196,10 +204,16 @@ function nearestWindowSecondsForDuration(durationSeconds: number, sampleRate: nu
   ), options[0]);
 }
 
-function rateOptionsForMode(mode: CaptureMode, lanes = 1) {
-  if (mode === 'analog_fast' || mode === 'analog' || mode === 'analog_continuous') return ANALOG_FAST_RATES;
-  if (mode === 'analog_all' || mode === 'analog_all_continuous') return ANALOG_ALL_RATES;
-  if (mode === 'mixed' || mode === 'mixed_continuous') return MIXED_RATES;
+// `fastAdc`: the image converts at 992 kS/s and decimates (generation 7).
+function rateOptionsForMode(mode: CaptureMode, lanes = 1, fastAdc = false) {
+  if (mode === 'analog_fast' || mode === 'analog' || mode === 'analog_continuous') {
+    return fastAdc ? FAST_ANALOG_FAST_RATES : ANALOG_FAST_RATES;
+  }
+  if (mode === 'analog_all' || mode === 'analog_all_continuous') {
+    return fastAdc ? FAST_ANALOG_ALL_RATES : ANALOG_ALL_RATES;
+  }
+  if (mode === 'mixed') return fastAdc ? FAST_MIXED_RATES : MIXED_RATES;
+  if (mode === 'mixed_continuous') return fastAdc ? FAST_MIXED_LIVE_RATES : MIXED_RATES;
   if (mode === 'digital_narrow') return DIGITAL_RATES.filter((rate) => rate <= NARROW_LIVE_MAX_RATE / lanes);
   if (ROLLING_MODES.includes(mode)) return DIGITAL_LIVE_RATES;
   return DIGITAL_RATES;
@@ -256,6 +270,7 @@ function hardwareSummary(mode: CaptureMode, packedStream = false) {
 export function CaptureControls() {
   const { status, captureSettings, setCaptureSettings, toast, controlMode, capabilities } = useApp();
   const packedStream = Boolean(capabilities?.image_features?.packed_analog_stream);
+  const fastAdc = Boolean(capabilities?.image_features?.fast_adc);
   const [scenarios, setScenarios] = useState<{ id: string; name: string }[]>([]);
   const [findings, setFindings] = useState<{ level: string; message: string }[]>([]);
   const [milRunning, setMilRunning] = useState(false);
@@ -284,8 +299,8 @@ export function CaptureControls() {
   const narrowSelection = narrowMode ? narrowGroup(captureSettings.enabled_digital) : null;
   const lanes = narrowMode ? narrowLanes(captureSettings.enabled_digital) : 1;
   const rateOptions = useMemo(
-    () => rateOptionsForMode(captureSettings.mode as CaptureMode, lanes),
-    [captureSettings.mode, lanes],
+    () => rateOptionsForMode(captureSettings.mode as CaptureMode, lanes, fastAdc),
+    [captureSettings.mode, lanes, fastAdc],
   );
   const depthOptions = depthOptionsForMode(captureSettings.mode as CaptureMode);
   const windowOptions = useMemo(
@@ -435,7 +450,7 @@ export function CaptureControls() {
     const isAnalogOnly = ANALOG_ONLY_MODES.includes(mode);
     const isRolling = ROLLING_MODES.includes(mode);
     const isNarrow = mode === 'digital_narrow';
-    const nextRates = rateOptionsForMode(mode);
+    const nextRates = rateOptionsForMode(mode, 1, fastAdc);
     const maxRate = nextRates[nextRates.length - 1];
     const nextDepths = depthOptionsForMode(mode);
     const nearestWindow = nearestWindowSecondsForDuration(activeWindowSeconds, maxRate, mode);

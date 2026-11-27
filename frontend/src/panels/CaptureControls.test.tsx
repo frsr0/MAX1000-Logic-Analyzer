@@ -668,3 +668,44 @@ it('shows four-channel analog Live as gap-free on an image that streams it', () 
     .toContain('24.85 kHz per lane');
   expect(rateLabels()).toEqual(['24.85 kHz']);
 });
+
+
+it('offers decimated analog rates on an image with the 992 kS/s ADC', () => {
+  const fast = { image_features: { fast_adc: true, packed_analog_stream: true } } as never;
+  useApp.setState({
+    captureSettings: settings({ mode: 'analog_fast', analog_enabled: true, enabled_digital: [],
+      sample_rate: 992_080 }),
+    capabilities: fast,
+  });
+  const { rerender } = render(<CaptureControls />);
+  expect(rateLabels()).toEqual(['99.208 kHz', '248.02 kHz', '496.04 kHz', '992.08 kHz']);
+
+  useApp.setState({ captureSettings: settings({ mode: 'mixed', analog_enabled: true,
+    sample_rate: 496_040 }) });
+  rerender(<CaptureControls />);
+  expect(rateLabels()).toEqual(['49.604 kHz', '124.01 kHz', '248.02 kHz', '496.04 kHz']);
+
+  // Live mixed: three words per frame, so the full scan rate is not offered
+  useApp.setState({ captureSettings: settings({ mode: 'mixed_continuous', analog_enabled: true,
+    auto_rearm: true, sample_rate: 496_040 }) });
+  rerender(<CaptureControls />);
+  expect(rateLabels()).toEqual(['49.604 kHz', '124.01 kHz', '248.02 kHz']);
+  // the fastest rate Live can stream becomes the setting
+  expect(useApp.getState().captureSettings.sample_rate).toBe(992_080 / 4);
+
+  useApp.setState({ captureSettings: settings({ mode: 'analog_all_continuous', analog_enabled: true,
+    enabled_digital: [], auto_rearm: true, sample_rate: 248_020 }) });
+  rerender(<CaptureControls />);
+  expect(rateLabels()).toEqual(['248.02 kHz']);
+});
+
+
+it('defaults analog sources to their fastest rate on a fast-ADC image', () => {
+  useApp.setState({ capabilities: { image_features: { fast_adc: true } } as never });
+  render(<CaptureControls />);
+  fireEvent.click(screen.getByRole('button', { name: /Analog — one channel/ }));
+  expect(useApp.getState().captureSettings.sample_rate).toBe(992_080);
+  fireEvent.click(screen.getByRole('button', { name: /Digital \+ analog/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'One capture' }));
+  expect(useApp.getState().captureSettings).toMatchObject({ mode: 'mixed', sample_rate: 496_040 });
+});
