@@ -17,7 +17,9 @@ The modes the backend streams through the SDRAM ring (rolling,
 digital_narrow and its packed 2/4/8-channel variants narrow_2, narrow_4 and
 narrow_8, analog_continuous, mixed_continuous) must be gap-free, so for
 them ``capture_health.gaps`` may not grow and ``observed_fraction`` must stay
-at or above 0.95 (only after ``--warmup`` seconds) by default.
+at or above 0.999 (only after ``--warmup`` seconds) by default. The backend
+measures streamed coverage from the ring cursor (samples kept / samples the
+stream spanned), so a gap-free stream reads 1.000.
 analog_all_continuous still repeats finite captures and is gapped by design, so
 its gaps and observed_fraction are only reported. ``--max-gap-growth`` and
 ``--min-observed`` override the defaults and apply to every selected mode.
@@ -105,7 +107,7 @@ MODES = {
 # Four-channel analog still repeats finite captures (gaps by design).
 LOSSLESS_MODES = ("rolling", "digital_narrow", "narrow_2", "narrow_4",
                   "narrow_8", "analog_continuous", "mixed_continuous")
-LOSSLESS_MIN_OBSERVED = 0.95
+LOSSLESS_MIN_OBSERVED = 0.999
 
 
 class HttpError(Exception):

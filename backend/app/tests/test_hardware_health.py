@@ -251,3 +251,23 @@ def test_reconnecting_keeps_the_callers_control_but_disconnect_releases_it(
     assert manager.device_kind == "mock"
     manager.disconnect()
     assert manager.control.holder is None
+
+
+def test_ring_span_replaces_the_clock_when_chunks_report_it(
+        monkeypatch, tmp_path):
+    import app.capture.capture_manager as manager_module
+    manager = CaptureManager(SessionStore(tmp_path / "health-span"))
+    live = {"first_sample_at": None, "mode": "rolling", "observed_seconds": 0.0,
+            "dropped_samples": None, "gaps": 0}
+    monkeypatch.setattr(manager_module.time, "monotonic", lambda: 500.0)
+    # arrival times say nothing: 2 kept of 2 covered, then 1 kept of 3
+    manager._record_live_result(live, CaptureResult(
+        sample_rate=1000, digital=np.zeros(2000, dtype=np.uint16),
+        span_seconds=2.0))
+    assert manager.capture_health["observed_fraction"] == 1.0
+    assert manager.capture_health["elapsed_seconds"] == 2.0
+    manager._record_live_result(live, CaptureResult(
+        sample_rate=1000, digital=np.zeros(1000, dtype=np.uint16),
+        span_seconds=3.0, gaps=1))
+    assert manager.capture_health["observed_fraction"] == pytest.approx(3 / 5)
+    assert manager.capture_health["elapsed_seconds"] == 5.0

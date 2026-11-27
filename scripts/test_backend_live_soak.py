@@ -279,9 +279,9 @@ def test_low_observed_fraction_fails_only_after_the_warmup():
     # ... while a ring-streamed mode must observe nearly all of real time.
     t4 = Time()
     api = FakeApi(t4, status_fn=lambda t, n: healthy_status(
-        t, observed_fraction=0.9))
+        t, observed_fraction=0.998))
     result = bls.soak_mode(api, "rolling", args_for(), t4.clock, t4.sleep)
-    assert result.failures == ["observed_fraction 0.900 below 0.95"]
+    assert result.failures == ["observed_fraction 0.998 below 0.999"]
 
 
 def test_a_stalled_live_stream_fails_and_chunks_are_counted():

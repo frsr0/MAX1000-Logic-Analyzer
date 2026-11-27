@@ -31,6 +31,9 @@ class CaptureResult:
     dropped_samples: Optional[int] = None  # lost during this chunk; None = unknown
     gaps: int = 0                          # flagged discontinuities in this chunk
     truncated: bool = False                # input outran the SDRAM write pump
+    # Real time this chunk covers, kept or not (ring streams only; None =
+    # unknown, so live health falls back to wall-clock time).
+    span_seconds: Optional[float] = None
 
 
 class HardwareError(Exception):

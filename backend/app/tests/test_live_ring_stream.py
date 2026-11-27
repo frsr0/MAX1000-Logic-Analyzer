@@ -444,3 +444,42 @@ def test_worker_streams_analog_live_chunks_into_one_retained_session(tmp_path):
     assert wf.sample_rate == 99_400.0
     # the retention window (8 samples) keeps the newest chunks
     assert wf.analog["a1"].tolist() == [2, 2, 2, 2, 3, 3, 3, 3]
+
+def test_stream_chunks_report_the_real_time_their_ring_span_covers():
+    words = np.arange(1000, dtype="<u2").tobytes()
+    # 1000 words at cursor 0, then 1000 at 1000 (contiguous), then a lap skip
+    # to 5000 (3000 skipped words), then a chunk that decodes to nothing and
+    # one more contiguous chunk: its span carries the empty chunk's too.
+    adapter, dev = _adapter([
+        (words, 1000, 1000, 0, 0, {}),
+        (words, 2000, 1000, 0, 1000, {}),
+        (words, 3000, 1000, 1, 5000, {}),
+        (b"", 3000, 1000, 1, 6000, {}),
+        (words, 4000, 1000, 1, 6000, {}),
+    ])
+    results = list(adapter.stream_capture(CaptureSettings(
+        mode="rolling", auto_rearm=True, sample_rate=1_000_000,
+        num_samples=10)))
+    rate = 200_000_000 / 200
+    assert [r.span_seconds * rate for r in results] == pytest.approx(
+        [1000, 1000, 4000, 1000])
+    assert [r.gaps for r in results] == [0, 0, 1, 0]
+
+
+def test_narrow_stream_span_counts_packed_words():
+    adapter, _ = _adapter([(bytes(8), 4, 4, 0, 0xFFFFFFFE, {}),
+                           (bytes(8), 8, 4, 0, 2, {})])
+    results = list(adapter.stream_capture(CaptureSettings(
+        mode="digital_narrow", sample_rate=5_000_000, num_samples=1,
+        enabled_digital=[0, 1, 2, 3])))
+    # four words of four 4-lane samples each, across the 32-bit index wrap
+    assert [len(r.digital) for r in results] == [16, 16]
+    assert [r.span_seconds for r in results] == pytest.approx(
+        [16 / 5_000_000, 16 / 5_000_000])
+
+
+def test_stream_without_a_cursor_reports_no_span():
+    adapter, _ = _adapter([(np.arange(4, dtype="<u2").tobytes(), 4, 4, 0)])
+    (result,) = adapter.stream_capture(CaptureSettings(
+        mode="rolling", auto_rearm=True, sample_rate=1_000_000, num_samples=4))
+    assert result.span_seconds is None

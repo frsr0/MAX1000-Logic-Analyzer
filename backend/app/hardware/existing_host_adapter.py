@@ -74,6 +74,8 @@ LIVE_NARROW_MAX_RATE_HZ = 20_000_000.0
 LIVE_WINDOW_MIN = 1024
 LIVE_WINDOW_MAX = 65536
 LIVE_WINDOW_SECONDS = 0.05
+# Ring indices are 32-bit counters (the driver's RING_INDEX_MASK).
+RING_INDEX_MASK = 0xFFFFFFFF
 DIGITAL_FAST_BRAM_SAMPLES = 1024
 # Full 64 Mbit x16 SDRAM = 4,194,304 words. Raised from 1M after the deep-capture
 # write-path fix: hardware-validated end-to-end (1M/2M/4M captures all return 100%
@@ -714,6 +716,7 @@ class ExistingHostAdapter(HardwareDevice):
                     dev, float(settings.sample_rate))
                 rate_hz = float(settings.sample_rate)
                 window_samples = self._stream_window(rate_hz / per_word)
+                words_per_s = result_rate / per_word
                 warnings = [_narrow_digital_strategy.narrow_mode_note(base, lanes)]
                 dev._raw_flags = (
                     (old_flags & ~NARROW_FLAGS_MASK)
@@ -734,13 +737,14 @@ class ExistingHostAdapter(HardwareDevice):
                     dev, float(settings.sample_rate))
                 rate_hz = float(settings.sample_rate)
                 window_samples = self._stream_window(rate_hz)
+                words_per_s = result_rate
                 dev._raw_flags = digital_flags
                 dev.set_analog_config(0)
 
                 def decode(data, window_samp, gap):
                     return decode_digital_words(data), {}
             elif mode == "analog_continuous":
-                result_rate = rate_hz = ADC_FAST_FRAME_RATE_HZ
+                result_rate = rate_hz = words_per_s = ADC_FAST_FRAME_RATE_HZ
                 window_samples = self._stream_window(rate_hz)
                 dev._raw_flags = digital_flags
                 dev.set_analog_config(MODE_ANALOG_FAST, adc_channel=1)
@@ -751,7 +755,7 @@ class ExistingHostAdapter(HardwareDevice):
                 mixed = MixedStreamDecoder()
                 result_rate = ADC_SCAN_FRAME_RATE_HZ
                 # The ring gains three words per mixed frame.
-                rate_hz = ADC_SCAN_FRAME_RATE_HZ * 3
+                rate_hz = words_per_s = ADC_SCAN_FRAME_RATE_HZ * 3
                 window_samples = self._stream_window(
                     ADC_SCAN_FRAME_RATE_HZ, multiple=3)
                 dev._raw_flags = digital_flags
@@ -766,21 +770,36 @@ class ExistingHostAdapter(HardwareDevice):
                 rate_hz=rate_hz,
                 window_samples=window_samples,
                 stop_evt=stop_evt or threading.Event(),
-                progress_cb=driver_progress)
+                progress_cb=driver_progress,
+                include_cursor=True)
         previous_dropped: Optional[int] = None
         previous_overrun = 0
+        # Real time each chunk covers, from the ring cursor: the previous
+        # chunk's end to this chunk's end, so samples skipped in a lap (a
+        # gap) count as covered but not kept. Kept / covered is then exactly
+        # 1.0 for a gap-free stream, independent of read latency.
+        previous_end: Optional[int] = None
+        pending_span = 0.0
         try:
             while True:
                 with self._lock:
                     try:
-                        data, total, window_samp, overrun = next(stream)
+                        item = next(stream)
                     except StopIteration:
                         break
+                    data, total, window_samp, overrun = item[:4]
                     # A NEW discontinuity: the driver flags it, and its
                     # cumulative overrun count rises. ``overrun`` alone stays
                     # non-zero for the rest of the stream.
                     new_gap = bool(dev.consume_stream_gap()) or overrun > previous_overrun
                     previous_overrun = overrun
+                words = len(data) // 2
+                if len(item) > 4 and item[4] is not None:
+                    end = (int(item[4]) + words) & RING_INDEX_MASK
+                    covered = (words if previous_end is None
+                               else (end - previous_end) & RING_INDEX_MASK)
+                    previous_end = end
+                    pending_span += covered / words_per_s
                 digital, analog = decode(data, window_samp, new_gap)
                 length = (len(digital) if digital is not None
                           else len(analog["a1"]))
@@ -810,7 +829,10 @@ class ExistingHostAdapter(HardwareDevice):
                     divider=divider,
                     warnings=chunk_warnings,
                     dropped_samples=chunk_dropped,
-                    gaps=1 if new_gap else 0)
+                    gaps=1 if new_gap else 0,
+                    span_seconds=(pending_span if previous_end is not None
+                                  else None))
+                pending_span = 0.0
         finally:
             with self._lock:
                 try:

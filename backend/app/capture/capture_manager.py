@@ -364,8 +364,18 @@ class CaptureManager:
         if result.truncated:
             live["truncated_captures"] = int(
                 live.get("truncated_captures") or 0) + 1
-        elapsed = max(0.0, now - live["first_sample_at"])
-        # Read-latency jitter can put a chunk a few ms ahead of the clock.
+        if result.span_seconds is not None:
+            # Ring streams report the real time each chunk covered (from the
+            # ring cursor, skipped samples included), which needs no clock:
+            # kept / covered is exactly 1.0 until a sample is lost.
+            live["span_seconds"] = (float(live.get("span_seconds") or 0.0)
+                                    + float(result.span_seconds))
+        if live.get("span_seconds") is not None:
+            elapsed = float(live["span_seconds"])
+        else:
+            elapsed = max(0.0, now - live["first_sample_at"])
+        # Read-latency jitter can put a chunk a few ms ahead of the clock,
+        # and a stream decoder may still hold part of a frame.
         fraction = (min(1.0, live["observed_seconds"] / elapsed)
                     if elapsed > 0 else None)
         self.capture_health = {
