@@ -228,7 +228,8 @@ intact and in order across every window join). Backend soak over HTTP (the real
 backend): `narrow_2`, `narrow_4` and `narrow_8` for 300 s each passed with 0
 dropped and 0 gaps (observed 0.993, 0.993, 0.992). Board gate:
 `live_rle_cut_short_probe` 12 iterations with 0 differing, `hw_validation
-codec` 46/46 three times. `flash_and_verify.ps1` now judges steps by exit code:
+codec` 46/46 three times, full suite 449/449 with 0 skipped (D1-D2 jumper,
+`HW_VALIDATION_JUMPER_PRESENT=1`). `flash_and_verify.ps1` now judges steps by exit code:
 with output redirected, PowerShell 5.1 turned the cut-short probe's deliberate
 overflow stderr line into an error that failed a passing step.
 

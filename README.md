@@ -52,7 +52,7 @@ Latest full-device validation baseline (fitter seed 6 image, built 2026-11-26, u
 - `backend/app/tests`: `944` passed at 100% statement/branch coverage
 - Host unit tests: `1,615` passed with the 100% branch-coverage gate
 - `frontend`: `536` unit tests passed at 100% statement/branch/function/line coverage; production build passed
-- Connected-fixture hardware regression (`python -m app.hw_validation`, run from `host/`): **449/449 passed, 0 failed, 0 skipped** (2026-11-26, D1-D2 jumper fitted, run with `HW_VALIDATION_JUMPER_PRESENT=1`; without the variable a fitted jumper makes Test 15b fail, and on a bench without the jumper the jumper-dependent checks skip, where `--allow-skips` makes the run exit 0)
+- Connected-fixture hardware regression (`python -m app.hw_validation`, run from `host/`): **449/449 passed, 0 failed, 0 skipped** (2026-11-27 on the seed-8 generation-5 image, D1-D2 jumper fitted, run with `HW_VALIDATION_JUMPER_PRESENT=1`; without the variable a fitted jumper makes Test 15b fail, and on a bench without the jumper the jumper-dependent checks skip, where `--allow-skips` makes the run exit 0)
 - Codec suite (`python -m app.hw_validation codec`): **46/46**, three consecutive runs
 - Release gate: `hdl\proj\flash_and_verify.ps1` flashes the POF, checks the programmer checksum, then runs the cut-short probe, the codec suite three times and the full suite
 - Native GHDL regression: **78/78 passed**, with zero XFAIL/XPASS/exclusions

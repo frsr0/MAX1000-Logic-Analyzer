@@ -63,7 +63,8 @@
   narrow_8 0.996, analog_continuous 0.998, mixed_continuous 0.998 (all 0 gaps, 0
   dropped); analog_all_continuous 0.013 (gapped by design).
   `live_rle_cut_short_probe` 12 iterations, 0 differ; `hw_validation codec`
-  46/46 three times.
+  46/46 three times, full suite 449/449 with 0 skipped (D1-D2 jumper,
+  `HW_VALIDATION_JUMPER_PRESENT=1`).
 - Software gates: backend 944 passed (100% coverage), host 1,615 passed (100%),
   frontend 536 unit tests (100%), typecheck and build clean, scripts 48, source
   hygiene 0 problems. Mock e2e `hardware.spec.ts`: 33 of 35; the two failures

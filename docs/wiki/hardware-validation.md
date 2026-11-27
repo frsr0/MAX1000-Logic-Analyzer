@@ -25,8 +25,8 @@ narrow).
 | GHDL regression | 78 passed |
 
 The CH0 half-period check shows the CH0 lane is intact and in order across every
-window join. The 449-check connected-board suite was not re-run on this image;
-its last full result is the seed-6 section below.
+window join. The full connected-board suite (`HW_VALIDATION_JUMPER_PRESENT=1`,
+D1-D2 jumper fitted) passed 449/449 with 0 skipped on this image.
 
 ## Exact-image result — 2026-11-26 (fitter seed 6, superseded 2026-11-27)
 
