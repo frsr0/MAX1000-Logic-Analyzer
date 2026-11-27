@@ -228,15 +228,22 @@ def test_growing_gaps_fail_but_a_steady_nonzero_count_does_not():
                          t.sleep).passed
     growing = FakeApi(t, status_fn=lambda t, n: healthy_status(
         t, gaps=4 if n < 3 else 6))
-    # Windowed Live views gap by design: growth is reported by default ...
-    result = bls.soak_mode(growing, "rolling", args_for(), t.clock, t.sleep)
+    # Four-channel analog repeats finite captures and gaps by design: growth
+    # is reported by default ...
+    result = bls.soak_mode(growing, "analog_all_continuous", args_for(),
+                           t.clock, t.sleep)
     assert result.passed and result.gaps == 6
     # ... and is a failure only beyond --max-gap-growth.
     growing = FakeApi(t, status_fn=lambda t, n: healthy_status(
         t, gaps=4 if n < 3 else 6))
-    result = bls.soak_mode(growing, "rolling", args_for("--max-gap-growth", "1"),
-                           t.clock, t.sleep)
+    result = bls.soak_mode(growing, "analog_all_continuous",
+                           args_for("--max-gap-growth", "1"), t.clock, t.sleep)
     assert result.failures == ["gaps grew from 4 to 6"]
+    # A ring-streamed mode keeps every sample: any growth fails, once.
+    growing = FakeApi(t, status_fn=lambda t, n: healthy_status(
+        t, gaps=4 if n < 3 else 6 + n))
+    result = bls.soak_mode(growing, "rolling", args_for(), t.clock, t.sleep)
+    assert result.failures == ["gaps grew from 4 to 9"]
 
 
 def test_low_observed_fraction_fails_only_after_the_warmup():
@@ -252,12 +259,20 @@ def test_low_observed_fraction_fails_only_after_the_warmup():
                            t2.clock, t2.sleep)
     assert result.min_fraction == 0.5
     assert result.failures == ["observed_fraction 0.500 below 0.9"]
-    # Without --min-observed a low fraction is only reported.
+    # Without --min-observed a low fraction is only reported for four-channel
+    # analog (repeated captures) ...
     t3 = Time()
     api = FakeApi(t3, status_fn=lambda t, n: healthy_status(
         t, observed_fraction=0.001))
-    result = bls.soak_mode(api, "rolling", args_for(), t3.clock, t3.sleep)
+    result = bls.soak_mode(api, "analog_all_continuous", args_for(),
+                           t3.clock, t3.sleep)
     assert result.passed and result.min_fraction == 0.001
+    # ... while a ring-streamed mode must observe nearly all of real time.
+    t4 = Time()
+    api = FakeApi(t4, status_fn=lambda t, n: healthy_status(
+        t, observed_fraction=0.9))
+    result = bls.soak_mode(api, "rolling", args_for(), t4.clock, t4.sleep)
+    assert result.failures == ["observed_fraction 0.900 below 0.95"]
 
 
 def test_a_stalled_live_stream_fails_and_chunks_are_counted():

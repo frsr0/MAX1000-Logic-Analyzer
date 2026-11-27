@@ -50,29 +50,39 @@ MODES = {
     "rolling": {
         "sample_rate": 1_000_000, "num_samples": 4096, "mode": "rolling",
         "analog_enabled": False, "enabled_digital": list(range(16)),
-        "auto_rearm": True,
+        "auto_rearm": True, "readback_compression": "raw",
     },
     "digital_narrow": {
-        "sample_rate": 200_000_000, "num_samples": 4096,
+        "sample_rate": 14_000_000, "num_samples": 4096,
         "mode": "digital_narrow", "analog_enabled": False,
         "enabled_digital": [0], "auto_rearm": True,
+        "readback_compression": "raw",
     },
     "analog_continuous": {
-        "sample_rate": 500_000, "num_samples": 1024,
+        "sample_rate": 99_400, "num_samples": 1024,
         "mode": "analog_continuous", "analog_enabled": True,
         "enabled_digital": [], "auto_rearm": True,
+        "readback_compression": "raw",
     },
     "analog_all_continuous": {
         "sample_rate": 24_000, "num_samples": 1024,
         "mode": "analog_all_continuous", "analog_enabled": True,
         "enabled_digital": [], "auto_rearm": True,
+        "readback_compression": "raw",
     },
     "mixed_continuous": {
-        "sample_rate": 125_000, "num_samples": 1024,
+        "sample_rate": 49_700, "num_samples": 1024,
         "mode": "mixed_continuous", "analog_enabled": True,
         "enabled_digital": list(range(16)), "auto_rearm": True,
+        "readback_compression": "raw",
     },
 }
+# Modes the backend streams through the SDRAM ring: they must keep every
+# sample, so gaps may not grow and observed_fraction is checked by default.
+# Four-channel analog still repeats finite captures (gaps by design).
+LOSSLESS_MODES = ("rolling", "digital_narrow", "analog_continuous",
+                  "mixed_continuous")
+LOSSLESS_MIN_OBSERVED = 0.95
 
 
 class HttpError(Exception):
@@ -236,10 +246,15 @@ def _watch(api, result, args, clock, sleep, rss_reader):
                         f.startswith("no new chunk") for f in result.failures):
                     result.fail(f"no new chunk for {now - progress_at:.0f} s "
                                 f"(limit {args.stall:g} s)")
+            max_growth = args.max_gap_growth
+            if max_growth is None and result.mode in LOSSLESS_MODES:
+                max_growth = 0
             if gaps_base is None:
                 gaps_base = result.gaps
-            elif (args.max_gap_growth is not None
-                  and result.gaps - gaps_base > args.max_gap_growth):
+            elif (max_growth is not None
+                  and result.gaps - gaps_base > max_growth
+                  and not any(f.startswith("gaps grew")
+                              for f in result.failures)):
                 result.fail(f"gaps grew from {gaps_base} to {result.gaps}")
             if rss_reader is not None:
                 try:
@@ -273,9 +288,14 @@ def _judge_health(result, args, health):
         fraction = float(fraction)
         if result.min_fraction is None or fraction < result.min_fraction:
             result.min_fraction = fraction
-        if args.min_observed is not None and fraction < args.min_observed:
+        min_observed = args.min_observed
+        if min_observed is None and result.mode in LOSSLESS_MODES:
+            min_observed = LOSSLESS_MIN_OBSERVED
+        if (min_observed is not None and fraction < min_observed
+                and not any(f.startswith("observed_fraction")
+                            for f in result.failures)):
             result.fail(f"observed_fraction {fraction:.3f} below "
-                        f"{args.min_observed:g}")
+                        f"{min_observed:g}")
 
 
 def _read_session(api, result):
