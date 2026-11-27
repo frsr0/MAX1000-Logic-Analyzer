@@ -4,7 +4,36 @@ Hardware validation runs against the FPGA image flashed on the MAX1000. These
 tests exercise register writes, capture timing, SDRAM readback, SPI transport,
 and lossless decompression on the real board.
 
-## Current exact-image result — 2026-11-27 (fitter seed 4, generation 6)
+## Current exact-image result — 2026-11-27 (fitter seed 8, generation 7)
+
+The board runs the 992 kS/s analog image (1713559), built and flashed
+2026-11-27 with Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed
+`8`. POF SHA-256
+`DF798F3B98BD0E5CDC96111042C97D4EDF982F5CB21C1B515484E1C4CCBAB1F1`;
+Programmer checksum `0x01D7AB13`. Utilisation is 7,699/8,064 logic elements
+(95%). Slow 85 C setup slack is `sys_clk` +0.418 ns, `fast_clk` +0.350 ns and
+`sdram_core_clk` +0.148 ns. `CMD_GET_METADATA` ends `BF 07` (generation 7: ADC
+at 992,080 conversions/s, `REG_FLAGS` bits 31:24 analog frame decimation).
+D1-D2 jumper bench.
+
+| Check | Result |
+|---|---|
+| Ring-producer rate probe, one channel, 5 s | 992,183 frames/s (the 5 s status-read timing has about +-200 ppm jitter; the clock-derived 992,080 is used); keep 1/2 496,038; keep 1/10 99,207 |
+| Ring-producer rate probe, mixed, 5 s | 496,030 frames/s (1,488,090 words/s); keep 1/2 248,015 |
+| Ring-producer rate probe, packed four-channel | 631 k words/s, four lanes balanced |
+| ADC codes on a still input | steady, about 1 LSB standard deviation |
+| Backend soak over HTTP, `analog_continuous` 992,080 Hz, `mixed_continuous` 248,020 Hz, `analog_all_continuous` 248,020 Hz per lane, 300 s each | PASS, 0 gaps, 0 dropped, observed 1.000 |
+| Backend soak over HTTP, all eight Live modes, 60 s | all PASS, observed 1.000, 0 gaps, 0 dropped; a soak session was recorded at sample_rate 992080 |
+| `HW_VALIDATION_JUMPER_PRESENT=1 python -m app.hw_validation --allow-skips` | 449/449, 0 skipped |
+| `python -m app.hw_validation codec` | 46/46, three times |
+| Browser `hardware-features.spec.ts` (`PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2`, `PLAYWRIGHT_JUMPER_RX_CHANNEL=1`) | 5/5 |
+| Browser `hardware.spec.ts` | 35/35 |
+
+Software gates: backend 964 passed (100% coverage), host 1,630 passed (100%,
+unchanged), frontend 539 unit tests (100%), soak script tests 49, source hygiene
+0 problems, GHDL 78 passed.
+
+## Previous exact-image result — 2026-11-27 (fitter seed 4, generation 6, superseded)
 
 The board runs the packed-analog-only image (12bcf89), built and flashed
 2026-11-27 with Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed
@@ -622,8 +651,8 @@ view does), polling the capture state, progress and health fields and
 optionally the backend's RSS (`--pid`, needs `psutil`). It sends the current
 Live rates: rolling 1.25 MHz (16 channels), digital_narrow 20 MHz (one
 channel), narrow_2, narrow_4 and narrow_8 at 10, 5 and 2.5 MHz (D0 upwards),
-analog_continuous 99.4 kHz, mixed_continuous 49.7 kHz, and
-analog_all_continuous 24.85 kHz (24 kHz before 2026-11-27). A mode fails if it leaves streaming, no new chunk
+analog_continuous 992.08 kHz, mixed_continuous 248.02 kHz, and
+analog_all_continuous 248.02 kHz (99.4, 49.7 and 24.85 kHz on a generation-6 or older image; 24 kHz for four-channel before 2026-11-27). A mode fails if it leaves streaming, no new chunk
 arrives for `--stall` seconds (default 20), samples are dropped, or memory
 grows past the limit. The ring-streamed modes (rolling, digital_narrow,
 narrow_2, narrow_4, narrow_8, analog_continuous, mixed_continuous) are also checked lossless by default: gaps
@@ -645,6 +674,8 @@ selected mode). It exits non-zero on any failure and
 always stops the capture and releases control. First run (2026-11-26, 30 s per
 mode, before Live streamed the ring): all five modes streamed with no stall or
 dropped sample.
+
+Results through the backend on the seed-8 generation-7 image (2026-11-27): `analog_continuous` at 992,080 Hz, `mixed_continuous` at 248,020 Hz and `analog_all_continuous` at 248,020 Hz per lane, 300 s each, passed with 0 gaps, 0 dropped and observed 1.000. A 60 s run of all eight modes passed with observed 1.000, 0 gaps and 0 dropped in each.
 
 Results through the backend on the seed-4 generation-6 image (2026-11-27):
 analog_all_continuous for 300 s passed with 0 dropped, 0 gaps and observed
@@ -706,13 +737,23 @@ Basis, measured 2026-11-26/27:
   the same region. Fixing it needs FPGA framing work (length-prefixed blocks
   with zero idle words).
 
-Analog Live is ADC-paced whatever rate is requested: the HDL writes one frame
-per conversion, measured from the ring producer at 99,400 frames/s for one
-channel (11.93 MHz / 120) and 49,700 frames/s for mixed. The backend stamps
-those rates (`ADC_FAST_FRAME_RATE_HZ`, `ADC_SCAN_FRAME_RATE_HZ`); before, the
-time axis was up to 10x wrong for one-channel analog. Four-channel analog runs
-at 24,850 samples/s per lane (the one-channel ADC rate / 4; 24,852 measured). On
-a generation-6 image Live streams it without gaps: `REG_FLAGS` bit 23 drops the
+Analog frames are ADC-paced: the HDL writes one frame per conversion. On a
+generation-7 image the ADC rate is 992,080 conversions/s (measured from the ring
+producer at 992,183 frames/s one channel and 496,030 frames/s mixed); mixed is
+half that and packed four-channel a quarter per lane (248,020 samples/s; 631 k
+words/s measured). `REG_FLAGS` bits 31:24 keep one ADC frame in every K, so a
+requested rate becomes exactly the full rate / K, and the backend stamps full /
+K (`backend/app/hardware/adc_rates.py` holds the connected image's rate). Live
+limits: one-channel analog fits the link at the full rate (992 k words/s, below
+the 1.25 M words/s ceiling); mixed is three words per frame, so 1.25 M / 3 =
+416.7 kHz would be the limit, and since the mixed rates are 496.04 kHz / K the
+full scan does not fit and Live mixed tops out at 248.02 kHz (K = 2).
+
+Before generation 7 the ADC ran at 99,400 conversions/s (11.93 MHz / 120):
+99,400 frames/s one channel and 49,700 frames/s mixed (stamped as
+`ADC_FAST_FRAME_RATE_HZ` and `ADC_SCAN_FRAME_RATE_HZ`; before that the time axis
+was up to 10x wrong), and four-channel analog ran at 24,850 samples/s per lane
+(24,852 measured). On a generation-6 image Live streams it without gaps: `REG_FLAGS` bit 23 drops the
 digital RLE packets, which on idle pins were about 1.6 M words/s (1,626,627
 measured, 96% of the packed ring) and more than the link carries; the analog
 blocks alone are about 61 k words/s (60,925 measured), and the incremental

@@ -14,8 +14,8 @@ feature additions must update the shared driver contract as well as the adapter.
 
 | Constant | Value | Description |
 |---|---|---|
-| `ADC_SCAN_FRAME_RATE_HZ` | 49,700.0 | Mixed-mode frame rate (ADC-paced, measured from the ring producer); maximum-analog mode uses packed samples at 24,850 Hz per lane (the one-channel ADC rate / 4; it was 24,000) |
-| `ADC_FAST_FRAME_RATE_HZ` | 99,400.0 | High-speed single-analog frame rate (ADC-paced, 11.93 MHz / 120), whatever capture rate is requested |
+| `ADC_SCAN_FRAME_RATE_HZ` | 49,700.0 | Mixed-mode frame rate on images before generation 7 (ADC-paced, half the ADC rate); maximum-analog mode uses packed samples at 24,850 Hz per lane there (a quarter of the ADC rate). `adc_rates.py` returns 496,040 and 248,020 on generation 7 |
+| `ADC_FAST_FRAME_RATE_HZ` | 99,400.0 | High-speed single-analog frame rate on images before generation 7 (ADC-paced, 11.93 MHz / 120). `adc_rates.py` returns 992,080 on generation 7 (clock 9.92 MHz, ADC IP divide-by-10) |
 | `LIVE_DIGITAL_MAX_RATE_HZ` | 1,250,000.0 | Gap-free Live ceiling for 16-channel digital; a Live start above it is rejected |
 | `LIVE_NARROW_MAX_RATE_HZ` | 20,000,000.0 | Gap-free Live ceiling for one-channel narrow digital; with L packed channels the ceiling is this value / L (20, 10, 5, 2.5 MHz for 1, 2, 4, 8) |
 | `LIVE_WINDOW_MIN` / `LIVE_WINDOW_MAX` / `LIVE_WINDOW_SECONDS` | 1,024 / 65,536 / 0.05 | Live window size bounds in samples and target window length (about 50 ms) |
@@ -84,7 +84,9 @@ halves (D0-D7 and D8-D15) or exceed 8 channels, and more than one lane on an
 image without `narrow_lanes` ("needs FPGA image generation 5"; capabilities
 `image_features` lists `narrow_lanes` when feature bit 7 is set). The mode note
 reads e.g. "Packed 4-channel narrow digital mode on d8-d11". The mixed-mode
-capabilities note now says about 49.7 kframes/s (it said about 125).
+capabilities note says about 49.7 kframes/s on older images (it said about 125); on a generation-7 image capabilities report `image_features.fast_adc` and an `analog_rate_note` with that image's rates.
+
+`backend/app/hardware/adc_rates.py` holds the connected image's ADC rate: 992,080 Hz on generation 7 (99,400 before), mixed half of it (496,040 frames/s) and packed four-channel a quarter per lane (248,020). One-channel and mixed captures map the requested rate to a frame decimation K (written to `REG_FLAGS` bits 31:24: keep one ADC frame in K) and stamp the full rate / K. Single-shot analog and mixed use the vectorised decoders.
 
 ### `self_test()`
 

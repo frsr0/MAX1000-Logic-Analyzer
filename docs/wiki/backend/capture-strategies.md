@@ -96,26 +96,34 @@ after RLE; `rle` expands full words directly. Mixed/analog readback remains raw.
 
 - Configures: `MODE_MIXED`, ADC scan profile
 - Captures: 16 digital channels + two physical ADC results (`a1` = ADC1/AIN3 and `a2` = ADC2/AIN1)
-- Frame rate: 49.7 kframes/s (ADC-paced, measured from the ring producer;
-  `ADC_SCAN_FRAME_RATE_HZ`), whatever capture rate is requested
-- Live streams the ring through `stream_capture`
+- Frame rate: half the ADC rate from `adc_rates.py`: 496,040 frames/s on a
+  generation-7 image (49,700 before; `ADC_SCAN_FRAME_RATE_HZ`). The requested rate
+  is mapped to a decimation K (`REG_FLAGS` bits 31:24) and the capture is stamped
+  full / K
+- Live streams the ring through `stream_capture`. A mixed frame is three words, so
+  the link (1.25 M words/s) limits Live to 416.7 kHz; the full 496 kHz scan needs
+  K >= 2, and the Live mixed maximum is 248.02 kHz
 - Readback: raw (no compression on analog frames)
 
 ### `AnalogCaptureStrategy` (analog.py)
 
 - Configures: `MODE_ANALOG_FAST`, one ADC lane
-- Captures: single analog channel at 99.4 kS/s (ADC-paced, one frame per
-  conversion, 11.93 MHz / 120; `ADC_FAST_FRAME_RATE_HZ`), whatever capture rate
-  is requested
-- Live streams the ring through `stream_capture`
+- Captures: single analog channel, one frame per conversion at the image's ADC
+  rate from `adc_rates.py`: 992,080 Hz on generation 7, 99,400 Hz before
+  (`ADC_FAST_FRAME_RATE_HZ`). The requested rate is mapped to a decimation K and
+  the capture is stamped full / K (so 99,208 Hz is K = 10)
+- Single-shot analog and mixed use the vectorised decoders
+- Live streams the ring through `stream_capture`; one-channel analog fits the
+  link at the full rate (992 k words/s)
 - Readback: raw
 
 ### `AnalogAllCaptureStrategy` (analog_all.py)
 
 - Configures: packed MSO mode rather than the legacy raw `MODE_ANALOG_ALL` frame
-- Captures: four genuinely distinct physical ADC lanes (ADC1-ADC4) at 24,850 Hz
-  per lane (the one-channel ADC rate 99,400 / 4; it was 24,000, which put the
-  time axis 3.5% off)
+- Captures: four genuinely distinct physical ADC lanes (ADC1-ADC4) at a quarter of
+  the ADC rate per lane: 248,020 Hz on generation 7 (24,850 Hz on generation 6;
+  24,000 before that, which put the time axis 3.5% off). The decimation does not
+  apply to the packed path
 - Live streams the ring gap-free on a generation-6 image (capabilities
   `image_features` has `packed_analog_stream`): the packed-analog-only flag
   (`REG_FLAGS` bit 23) drops the digital RLE packets, leaving about 61 k

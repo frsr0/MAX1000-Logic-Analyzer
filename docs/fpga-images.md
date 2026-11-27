@@ -182,7 +182,86 @@ times in a row (rle readback 5.06-5.33 MS/s against raw 1.18 MS/s; no live case
 stalled in 396), the hardware validation suite 431/431 (8 jumper checks
 skipped), and the 75-testbench GHDL regression.
 
-## 2026-11-27 build (seed 4, generation 6)
+## 2026-11-27 build (seed 8, generation 7)
+
+Analog sampling at 992 kS/s (image commit 1713559). The ADC now converts at
+992,080 conversions/s; it was 99,400. Two causes held it back.
+
+- Clock: the ADC was clocked at 11.93 MHz with the modular ADC IP's divide-by-40
+  setting (clkdiv 4, meant for a 40 MHz input), a 298 kHz ADC core clock. PLL c3
+  is now 9.92 MHz (12 MHz x 167 / 202; counter 101 of the 1002 MHz VCO) with the
+  divide-by-10 setting (clkdiv 2): a 992.08 kHz core clock, just under the
+  1 MS/s rating. The SDC `adc_clk` is updated.
+- Command issue: `ADC_Controller` issued one command and waited for its result
+  before the next. The IP takes the next command while a conversion runs and
+  acknowledges it (`cmd_ready`) as the conversion ends, returning each result one
+  conversion late. With no command waiting it flushes the result and waits two
+  more conversion periods (WAIT_PEND, then PRE_CONV), so only one period in three
+  converted. The controller now keeps `cmd_valid` high, puts the next channel on
+  the bus the cycle after each acceptance, and matches results to channels
+  through an in-order queue.
+
+New: `REG_FLAGS` bits 31:24 are the analog frame decimation: keep one ADC frame
+in every (value + 1), counted in real ADC frames, so a lower rate is exactly the
+full rate / K. It applies to the frame path (one-channel and mixed), not to
+packed four-channel. `CMD_GET_METADATA` bytes 10 and 11 are now `BF 07`.
+
+Simulation: the modular-ADC model (`altera_modular_adc_control_model.vhd`) now
+follows the IP handshake (acknowledge at conversion end, results one conversion
+late, slow path when no command waits), and `sim_pkg` has `adc_model_tagged` for
+channel-tagged data. `tb_adc_controller` Test 4 checks 400 conversions in 400
+slots with every result on its channel and none lost (the old controller lost one
+against this model). Full GHDL suite 78 passed.
+
+Rates: one channel 992.08 kS/s, mixed 496.04 kframes/s (half), packed
+four-channel 248.02 kS/s per lane (a quarter). Backend (15e8e29): new
+`backend/app/hardware/adc_rates.py` holds the connected image's ADC rate
+(992,080 Hz on generation 7, 99,400 before); one-channel and mixed captures map
+the requested rate to a decimation K and stamp full / K. Live one-channel analog
+fits the link at the full rate (992 k words/s); Live mixed is three words per
+frame, limited to 1.25 M words/s / 3 = 416.7 kHz, so the full 496 kHz scan needs
+K >= 2 (Live mixed maximum 248.02 kHz). Frontend (a350345): one-channel analog
+offers 99.208, 248.02, 496.04 and 992.08 kHz; mixed 49.604, 124.01, 248.02 and
+496.04 kHz; four-channel analog 248.02 kHz per lane; older images keep 99.4 /
+49.7 / 24.85 kHz.
+
+A sweep of 3 seeds on this RTL closed timing at 2 (seeds 8 and 9; seed 4 missed
+at -0.185 ns). Seed 8 was shipped; `compile.ps1` now defaults to seed 8 (it was
+4).
+
+Built and flashed 2026-11-27 with Quartus Prime Lite 25.1, full mixed-signal
+profile (`FAST_SPEED=true`, `FAST_RAW_BUILD=false`). Slow 1200 mV 85 °C setup
+slack `sys_clk` +0.418 ns, `fast_clk` +0.350 ns, `sdram_core_clk` +0.148 ns.
+7,699 of 8,064 logic elements (95%). POF SHA-256
+`DF798F3B98BD0E5CDC96111042C97D4EDF982F5CB21C1B515484E1C4CCBAB1F1`
+(Programmer checksum `0x01D7AB13`).
+
+```powershell
+cd hdl\proj
+.\compile.ps1          # default seed 8
+.\flash_and_verify.ps1 -ExpectedChecksum 0x01D7AB13
+```
+
+On the attached board (2026-11-27, D1-D2 jumper bench), ring-producer rate probe,
+5 s each: one channel 992,183 frames/s (the 5 s status-read timing has about
++-200 ppm jitter, so the clock-derived 992,080 is used), keep 1/2 496,038, keep
+1/10 99,207; mixed 496,030 frames/s (1,488,090 words/s), keep 1/2 248,015;
+packed four-channel 631 k words/s with the four lanes balanced. ADC codes were
+steady, about 1 LSB standard deviation on a still input. Backend soak over HTTP,
+300 s each: `analog_continuous` at 992,080 Hz, `mixed_continuous` at 248,020 Hz
+and `analog_all_continuous` at 248,020 Hz per lane all passed with 0 gaps, 0
+dropped and observed 1.000. A 60 s soak of all eight Live modes passed with
+observed 1.000, 0 gaps and 0 dropped in each, and a soak session was recorded at
+sample_rate 992080. Full board suite
+(`HW_VALIDATION_JUMPER_PRESENT=1 python -m app.hw_validation --allow-skips`)
+449/449 with 0 skipped; codec suite 46/46 three times. Browser:
+`hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`,
+`PLAYWRIGHT_JUMPER_TX_PIN=2` and `PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5;
+`hardware.spec.ts` 35/35. Software gates: backend 964 passed (100% coverage),
+host 1,630 passed (100%, unchanged), frontend 539 unit tests (100%), soak script
+tests 49, source hygiene 0 problems, GHDL 78 passed.
+
+## 2026-11-27 build (seed 4, generation 6, superseded)
 
 Packed analog only (image commits 12bcf89, 5537528, afe4342, 2460413). The
 packed MSO capture (`REG_FLAGS` bit 20) interleaves analog blocks with digital

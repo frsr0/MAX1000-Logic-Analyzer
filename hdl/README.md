@@ -13,7 +13,7 @@ The current clock plan is:
 | `c1` -> `fast_clk` | 200.4 MHz | Sample capture and input packing |
 | `c2` -> `sdram_core_clk` | 167 MHz | SDRAM controller, write pump, readout |
 | `c4` -> `sdram_chip_clk` | 167 MHz, -1.5 ns | Forwarded SDRAM device clock |
-| `c3` -> `adc_conv_clk` | 12 MHz | MAX10 ADC hard IP input |
+| `c3` -> `adc_conv_clk` | 9.92 MHz | MAX10 ADC hard IP input (divide-by-10: 992.08 kHz core clock) |
 
 The core design split is:
 
@@ -115,11 +115,15 @@ bench must terminate explicitly rather than timing out at `--stop-time`.
 ## Notes
 
 - The generated wrapper in `proj/` is overwritten by `compile.ps1`.
-- The current image (2026-11-27, generation 6) uses Quartus fitter seed 4,
-  7,629/8,064 logic elements (95%), slow 85 C setup slack `sys_clk` +0.159 ns,
-  `fast_clk` +0.098 ns and `sdram_core_clk` +0.307 ns, POF checksum `0x01D469FE`
-  and SHA-256 `9386EEC263A706EEF538A6619067898452781B3456409D52A81C1F2770267111`.
-  `compile.ps1` defaults to seed 4. `REG_FLAGS` bit 23 ("packed analog only")
+- The current image (2026-11-27, generation 7) uses Quartus fitter seed 8,
+  7,699/8,064 logic elements (95%), slow 85 C setup slack `sys_clk` +0.418 ns,
+  `fast_clk` +0.350 ns and `sdram_core_clk` +0.148 ns, POF checksum `0x01D7AB13`
+  and SHA-256 `DF798F3B98BD0E5CDC96111042C97D4EDF982F5CB21C1B515484E1C4CCBAB1F1`.
+  `compile.ps1` defaults to seed 8. It runs the ADC at 992,080 conversions/s
+  (PLL c3 9.92 MHz, ADC IP divide-by-10, pipelined command issue in
+  `ADC_Controller`), adds the analog frame decimation in `REG_FLAGS` bits 31:24
+  and reports metadata `BF 07`. The seed-4 generation-6 image is superseded: its
+  `REG_FLAGS` bit 23 ("packed analog only")
   makes the packed MSO stream carry analog blocks only (metadata `BF 06`), so
   four-channel analog Live can stream without gaps. The seed-8 generation-5
   image (narrow mode packs 1, 2, 4 or 8 channels: `REG_FLAGS` bits 22:21,

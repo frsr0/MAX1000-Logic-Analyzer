@@ -1,18 +1,26 @@
-# Current Implementation Status
-
-The board now runs the 2026-11-27 generation-6 image (fitter seed **4**; POF
-SHA-256 `9386EEC263A706EEF538A6619067898452781B3456409D52A81C1F2770267111`,
-Programmer checksum `0x01D469FE`). It adds `REG_FLAGS` bit 23, "packed analog
-only", which drops the digital RLE packets from the packed MSO stream (metadata
-`BF 06`), so four-channel analog Live streams the ring without gaps at 24.85 kHz
-per lane. It uses 7,629/8,064 logic elements (95%); slow 85 C setup slack is
-`sys_clk` +0.159 ns, `fast_clk` +0.098 ns, `sdram_core_clk` +0.307 ns. Board
-evidence (2026-11-27): packed stream 60,925 words/s with 0 gaps and 0 overruns,
-each lane 24,852 samples/s; backend soak `analog_all_continuous` 300 s with 0
-dropped, 0 gaps and observed 1.000; a 60 s soak of all eight modes at observed
-1.000; full suite 449/449 with 0 skipped; browser 5/5 (42 captures) and 35/35.
-Software gates: backend 956 passed, host 1,630, frontend 537 unit tests, GHDL
+The board now runs the 2026-11-27 generation-7 image (fitter seed **8**; POF
+SHA-256 `DF798F3B98BD0E5CDC96111042C97D4EDF982F5CB21C1B515484E1C4CCBAB1F1`,
+Programmer checksum `0x01D7AB13`). The ADC converts at 992,080 conversions/s
+(it was 99,400): PLL c3 is 9.92 MHz with the ADC IP's divide-by-10 setting, and
+`ADC_Controller` keeps the next command waiting while a conversion runs. One-channel
+analog runs at 992.08 kS/s, mixed at 496.04 kframes/s and four-channel analog at
+248.02 kS/s per lane; `REG_FLAGS` bits 31:24 add an analog frame decimation for
+lower rates (metadata `BF 07`). It uses 7,699/8,064 logic elements (95%); slow 85 C
+setup slack is `sys_clk` +0.418 ns, `fast_clk` +0.350 ns, `sdram_core_clk`
++0.148 ns. Board evidence (2026-11-27): ring-producer probe 992,183 frames/s one
+channel, 496,030 mixed; backend soak 300 s each at `analog_continuous` 992,080 Hz,
+`mixed_continuous` 248,020 Hz and `analog_all_continuous` 248,020 Hz per lane, all
+with 0 gaps, 0 dropped and observed 1.000; a 60 s soak of all eight Live modes at
+observed 1.000; full suite 449/449 with 0 skipped; browser 5/5 and 35/35.
+Software gates: backend 964 passed, host 1,630, frontend 539 unit tests, GHDL
 78. See [hardware-validation](hardware-validation.md).
+
+The previous 2026-11-27 generation-6 image (fitter seed **4**; POF SHA-256
+`9386EEC263A706EEF538A6619067898452781B3456409D52A81C1F2770267111`, Programmer
+checksum `0x01D469FE`) added `REG_FLAGS` bit 23, "packed analog only" (metadata
+`BF 06`), so four-channel analog Live streams the ring without gaps; it ran the
+ADC at 99,400 conversions/s. Its board evidence (2026-11-27): packed stream
+60,925 words/s with 0 gaps, each lane 24,852 samples/s; 449/449 full suite.
 
 The previous 2026-11-27 generation-5 image (fitter seed **8**, from a
 clean database; POF SHA-256
@@ -74,8 +82,8 @@ front end only): Live now streams the SDRAM ring through
 `ExistingHostAdapter.stream_capture` for 16-channel digital, one-channel narrow,
 one-channel analog and mixed, so it is gap-free up to the measured USB readback
 limit (16-channel 1.25 MHz, narrow 20 MHz; the UI offers nothing higher and the
-backend rejects it). Analog frames are ADC-paced, so the time base is now 99.4
-kS/s (one channel) and 49.7 kframes/s (mixed). The backend soak, 600 s each at
+backend rejects it). Analog frames are ADC-paced, so the time base was then 99.4
+kS/s (one channel) and 49.7 kframes/s (mixed); the generation-7 image runs 992.08 kS/s and 496.04 kframes/s. The backend soak, 600 s each at
 16-channel 1.25 MHz and narrow 20 MHz, had 0 gaps, 0 dropped and at least 99.3%
 observed; a 60 s run of all five modes was gap-free except four-channel analog
 (1.3% observed, gapped by design on that image; gap-free since the generation-6
@@ -241,9 +249,9 @@ be rebuilt and re-swept before it inherits this timing claim.
 | Digital deep | Live | 10 kHz-1.25 MHz, gap-free ring stream, uncompressed readback |
 | Packed narrow | Capture | 1, 2, 4 or 8 adjacent channels at 200.4 MHz; 16 / L x the SDRAM logical depth |
 | Packed narrow | Live | 1, 2, 4 or 8 channels up to 20, 10, 5 or 2.5 MHz, gap-free ring stream |
-| Analog fast | Single/live | One physical ADC lane, ADC-paced at 99.4 kS/s; Live is a gap-free ring stream |
-| Maximum analog | Single/live | Four physical lanes (`AIN3`, `AIN1`, `AIN4`, `AIN6`) at 24.85 kS/s per lane; Live is a gap-free ring stream on a generation-6 image (older images repeat finite captures) |
-| Mixed scan | Single/live | 16 digital plus physical ADC1/ADC2 results (`a1`/`a2`, AIN3/AIN1) at 49.7 kframes/s; Live is a gap-free ring stream |
+| Analog fast | Single/live | One physical ADC lane, ADC-paced at 992.08 kS/s (generation 7; 99.4 kS/s before), lower rates by decimation; Live is a gap-free ring stream at the full rate |
+| Maximum analog | Single/live | Four physical lanes (`AIN3`, `AIN1`, `AIN4`, `AIN6`) at 248.02 kS/s per lane (24.85 before generation 7); Live is a gap-free ring stream on a generation-6 image (older images repeat finite captures) |
+| Mixed scan | Single/live | 16 digital plus physical ADC1/ADC2 results (`a1`/`a2`, AIN3/AIN1) at 496.04 kframes/s (49.7 before generation 7); Live is a gap-free ring stream up to 248.02 kHz |
 
 Digital readback supports `raw`, direct full-word `rle`, and packed
 `delta_rle` (`delta` remains a compatibility spelling). Analog and mixed

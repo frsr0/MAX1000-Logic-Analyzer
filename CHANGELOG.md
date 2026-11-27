@@ -1,5 +1,74 @@
 # Changelog
 
+## 2026-11-27 - Analog sampling at 992 kS/s (generation 7)
+
+- Why it was slow (1713559): the ADC was clocked at 11.93 MHz with the modular
+  ADC IP's divide-by-40 setting (clkdiv 4, meant for a 40 MHz input), a 298 kHz
+  core clock; and `ADC_Controller` issued one command and waited for its result
+  before the next. The IP takes the next command while a conversion runs and
+  acknowledges it (`cmd_ready`) as the conversion ends, returning each result one
+  conversion late; with no command waiting it flushes the result and waits two
+  more conversion periods (WAIT_PEND, then PRE_CONV), so only one period in three
+  converted (99,400 conversions/s).
+- FPGA (1713559): PLL c3 is 9.92 MHz (12 MHz x 167 / 202; counter 101 of the
+  1002 MHz VCO) with the IP's divide-by-10 (clkdiv 2): a 992.08 kHz core clock,
+  just under the 1 MS/s rating (992,080 conversions/s). The controller keeps
+  `cmd_valid` high, puts the next channel on the bus the cycle after each
+  acceptance and matches results to channels through an in-order queue. SDC
+  `adc_clk` updated. New `REG_FLAGS` bits 31:24: analog frame decimation, keep
+  one ADC frame in every (value + 1), counted in real ADC frames, so a lower rate
+  is exactly the full rate / K; it applies to the frame path (one-channel and
+  mixed), not packed four-channel. Image generation 7 (`CMD_GET_METADATA` bytes
+  10/11 `BF 07`).
+- Simulation: the modular-ADC model (`altera_modular_adc_control_model.vhd`) now
+  follows the IP handshake; `sim_pkg` has `adc_model_tagged` for channel-tagged
+  data. `tb_adc_controller` Test 4 checks 400 conversions in 400 slots with every
+  result on its channel and none lost (the old controller lost one against this
+  model). GHDL suite 78 passed.
+- Bitstream: Quartus seed 8 (`compile.ps1` default, was 4): 3 seeds tried, 2
+  closed (8 and 9; seed 4 missed at -0.185 ns). Slow 85 C setup slack `sys_clk`
+  +0.418 ns, `fast_clk` +0.350 ns, `sdram_core_clk` +0.148 ns; 7,699 of 8,064
+  logic elements (95%). POF SHA-256
+  `DF798F3B98BD0E5CDC96111042C97D4EDF982F5CB21C1B515484E1C4CCBAB1F1`,
+  Programmer checksum `0x01D7AB13`. Built and flashed 2026-11-27.
+- Backend (15e8e29): new `backend/app/hardware/adc_rates.py` holds the connected
+  image's ADC rate (992,080 Hz on generation 7, 99,400 before); mixed is half
+  (496,040 frames/s), packed four-channel a quarter per lane (248,020).
+  One-channel and mixed captures map the requested rate to a decimation K and
+  stamp full / K. Live one-channel analog fits the link at the full rate (992 k
+  words/s); Live mixed is three words per frame, limited to 1.25 M words/s / 3 =
+  416.7 kHz, so the full 496 kHz scan needs K >= 2 (Live mixed maximum 248.02
+  kHz). Live ceilings compare the rate a request actually runs at. Single-shot
+  analog and mixed use the vectorised decoders. Capabilities report
+  `image_features.fast_adc` and an `analog_rate_note` with the image's rates.
+- Frontend, soak, e2e (a350345, f24d615): with `fast_adc`, one-channel analog
+  offers 99.208, 248.02, 496.04 and 992.08 kHz; mixed 49.604, 124.01, 248.02 and
+  496.04 kHz (Live up to 248.02 kHz); four-channel analog 248.02 kHz per lane; the
+  fastest is the default. Older images keep 99.4 / 49.7 / 24.85 kHz.
+  `scripts/backend_live_soak.py` runs `analog_continuous` at 992,080,
+  `mixed_continuous` at 248,020 and `analog_all_continuous` at 248,020. The
+  e2e matrix and capture-controls specs use these rates; the screenshot matrix
+  now clicks One capture for single-shot cases (a source tile keeps the previous
+  acquisition).
+- Board evidence (D1-D2 jumper bench): ring-producer probe, 5 s each, one channel
+  992,183 frames/s (the 5 s status-read timing has about +-200 ppm jitter, so the
+  clock-derived 992,080 is used), keep 1/2 496,038, keep 1/10 99,207; mixed
+  496,030 frames/s (1,488,090 words/s), keep 1/2 248,015; packed four-channel
+  631 k words/s, lanes balanced; ADC codes steady, about 1 LSB standard deviation
+  on a still input. Backend soak over HTTP, 300 s each: `analog_continuous` at
+  992,080 Hz, `mixed_continuous` at 248,020 Hz, `analog_all_continuous` at
+  248,020 Hz per lane, PASS, 0 gaps, 0 dropped, observed 1.000; 60 s of all
+  eight Live modes PASS, observed 1.000; a soak session was recorded at
+  sample_rate 992080. Full board suite
+  (`HW_VALIDATION_JUMPER_PRESENT=1 python -m app.hw_validation --allow-skips`)
+  449/449, 0 skipped; codec 46/46 three times. Browser
+  `hardware-features.spec.ts` (`PLAYWRIGHT_HARDWARE_MATRIX=1`,
+  `PLAYWRIGHT_JUMPER_TX_PIN=2`, `PLAYWRIGHT_JUMPER_RX_CHANNEL=1`) 5/5;
+  `hardware.spec.ts` 35/35.
+- Software gates: backend 964 passed (100% coverage), host 1,630 passed (100%,
+  unchanged), frontend 539 unit tests (100%), soak script tests 49, source
+  hygiene 0 problems, GHDL 78 passed.
+
 ## 2026-11-27 - Four-channel analog Live is gap-free (generation 6)
 
 - Why it could not stream (12bcf89): the packed MSO capture interleaves analog

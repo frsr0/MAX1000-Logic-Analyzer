@@ -3,7 +3,11 @@
 This note separates the capture modes and the MAX1000 ADC mux mapping. The RTL
 now has explicit profiles for mixed, high-speed analog, and maximum analog;
 Quartus fitting and on-hardware timing have been run on the current bitstream.
-The ADC hard-IP path uses a 12 MHz conversion clock with `clkdiv=1`.
+The figures below are the 2026-11-26 measurements on the generation-5/6
+images (99.4 kS/s, 49.7 kframes/s, 24.85 kS/s per lane). Since 2026-11-27 the
+generation-7 image converts at 992,080 conversions/s (PLL c3 9.92 MHz, ADC IP
+divide-by-10, pipelined commands): 992.08 kS/s one channel, 496.04 kframes/s
+mixed and 248.02 kS/s per lane; see [fpga-images.md](fpga-images.md).
 
 ## Current Implementation
 

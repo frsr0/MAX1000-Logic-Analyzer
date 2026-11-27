@@ -8,7 +8,7 @@
 | c1 → fast_clk | 200.4 MHz | Fast sample | Digital capture, input packing, MSO pipeline |
 | c2 → sdram_core_clk | 167 MHz | SDRAM core | SDRAM controller, write pump, readout |
 | c4 → sdram_chip_clk | 167 MHz (-1.5 ns) | SDRAM chip | Forwarded SDRAM device clock |
-| c3 → adc_conv_clk | 12 MHz | ADC | MAX10 ADC hard IP |
+| c3 → adc_conv_clk | 9.92 MHz | ADC | MAX10 ADC hard IP (divide-by-10: 992.08 kHz core clock) |
 
 ## Architecture Overview
 
@@ -89,9 +89,9 @@ matrix and measured ratios.
 
 ## Current timing note
 
-The current Quartus 25.1 seed-4 build (2026-11-27, image generation 6) closes
-slow-85C setup with `fast_clk` **+0.098 ns**, `sdram_core_clk` **+0.307 ns**, and
-`sys_clk` **+0.159 ns**. It includes the
+The current Quartus 25.1 seed-8 build (2026-11-27, image generation 7) closes
+slow-85C setup with `fast_clk` **+0.350 ns**, `sdram_core_clk` **+0.148 ns**, and
+`sys_clk` **+0.418 ns**. It includes the
 24-bit generator divider and carry-chain fast capture budget. See
 [Build Flow](build-flow.md).
 
@@ -100,7 +100,7 @@ slow-85C setup with `fast_clk` **+0.098 ns**, `sdram_core_clk` **+0.307 ns**, an
 | FPGA | Intel MAX 10 10M08SAU169C8G |
 | Speed grade | C8 |
 | Build profile | FAST_SPEED (200 MHz sample clock) |
-| Toolchain / seed | Quartus Prime Lite 25.1 / seed 4 |
-| Current board validation | 2026-11-27; POF SHA-256 `9386EEC2…267111`, checksum `0x01D469FE`; packed analog stream 60,925 words/s with 0 gaps, `analog_all_continuous` soak 300 s observed 1.000, full suite 449/449 with 0 skipped, codec 46/46 three times, GHDL 78 |
-| Utilisation | 7,629/8,064 LEs (95%) |
+| Toolchain / seed | Quartus Prime Lite 25.1 / seed 8 |
+| Current board validation | 2026-11-27; POF SHA-256 `DF798F3B…CCBAB1F1`, checksum `0x01D7AB13`; one-channel analog 992,080 frames/s, 300 s soaks of `analog_continuous` (992,080 Hz), `mixed_continuous` and `analog_all_continuous` (248,020 Hz) observed 1.000 with 0 gaps, full suite 449/449 with 0 skipped, codec 46/46 three times, GHDL 78 |
+| Utilisation | 7,699/8,064 LEs (95%) |
 | Historical reference | 2026-09-09, seed 10, SOF `0x0050492F`: 7,713 LEs (96%), 4,802 registers; unplug/replug full suite 436/436, browser hardware 5/5 and 34/34 |

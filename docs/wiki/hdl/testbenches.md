@@ -77,6 +77,8 @@ The previous eight XFAILs are now ordinary required tests:
 | Peripheral/control | `tb_adc_controller`, `tb_uart_interface`, `tb_sdram_controller`, `tb_sdram_interface`, `tb_led_controller` |
 | Diagnostic/seams | `tb_probe_core`, `tb_probe_run`, `tb_tiny` |
 
+`tb_adc_controller` Test 4 runs against a modular-ADC model that follows the IP handshake (acknowledge at conversion end, results one conversion late, slow path when no command waits; channel-tagged data through `adc_model_tagged` in `sim_pkg`). It checks 400 conversions in 400 slots with every result on its channel and none lost.
+
 `tb_bit_engine_div24` uses divider values 1,000, 83,499, and 65,536 and
 checks exact output periods; the latter two prove the value is not truncated
 to 16 bits.

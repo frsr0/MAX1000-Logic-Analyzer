@@ -13,7 +13,7 @@ Phase-Locked Loop configuration for the Intel MAX 10 device. Generates all clock
 | c0 → `sys_clk` | 100.2 MHz | 0° | System clock: SPI, control logic, generator |
 | c1 → `fast_clk` | 200.4 MHz | 0° | Fast sample clock: digital capture, packing |
 | c2 → `sdram_core_clk` | 167 MHz | 0° | SDRAM controller core: write pump, readout |
-| c3 → `adc_conv_clk` | 12 MHz | 0° | MAX10 ADC conversion clock |
+| c3 → `adc_conv_clk` | 9.92 MHz | 0° | MAX10 ADC clock (divide-by-10 in the ADC IP: 992.08 kHz core clock; was 12 MHz before generation 7) |
 | c4 → `sdram_chip_clk_out` | 167 MHz | -1.5 ns | Forwarded SDRAM device clock, **legacy path only** (see below) |
 
 ## SDRAM Chip Clock Forward
@@ -41,7 +41,7 @@ When `FAST_SPEED = true`:
 - PLL c0 → 100.2 MHz (×8.35 from 12 MHz)
 - PLL c1 → 200.4 MHz (×16.7)
 - PLL c2/c4 → 167 MHz (×13.9)
-- PLL c3 → 12 MHz (×1.0, passthrough)
+- PLL c3 → 9.92 MHz (12 MHz × 167 / 202; counter 101 of the 1002 MHz VCO)
 
 ## PLL Lock
 

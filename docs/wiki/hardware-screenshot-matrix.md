@@ -72,9 +72,9 @@ windowed Live view, which took the newest window and was not gap-free. See
 
 Historical (2026-09-16): the one-channel analog rows at 100 kHz-1 MHz were
 stamped with the requested rate, but analog frames are ADC-paced (99.4 kS/s for
-one channel), so their time axis was up to 10x wrong; the UI now offers only
-99.4 kHz. The mixed rows labelled 125 kframes/s are likewise historical: mixed
-is ADC-paced at 49.7 kframes/s and the UI offers only 49.7 kHz. The packed
+one channel), so their time axis was up to 10x wrong; the UI offered only
+99.4 kHz until the generation-7 image (992.08 kS/s; the UI now offers 99.208 to 992.08 kHz there). The mixed rows labelled 125 kframes/s are likewise historical: mixed
+was ADC-paced at 49.7 kframes/s and the UI offered only 49.7 kHz (496.04 kframes/s on generation 7). The packed
 narrow Live row is now limited to 20 MHz.
 
 | Mode | Acquisition | Rate | Screenshot |

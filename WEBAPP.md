@@ -326,12 +326,14 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
   pattern/bus_value — REG_TRIGGER_MASK level matcher), and the UART-byte
   protocol trigger. All other trigger types are clearly labelled
   *post-capture* and run as software searches.
-- No analogue front-end beyond the MAX10 ADC (measured 99.4 kS/s
-  single-channel, ADC-paced whatever rate is requested; 24.85 kS/s per lane
-  for the four-input physical scan, whose Live view streams without gaps on FPGA
-  image generation 6, 3.3 V internal reference). Mixed mode
+- No analogue front-end beyond the MAX10 ADC (992.08 kS/s
+  single-channel on FPGA image generation 7, 99.4 kS/s on older images; lower
+  rates are the full rate / K by frame decimation; 248.02 kS/s per lane
+  for the four-input physical scan, whose Live view streams without gaps on image
+  generation 6 and later; 3.3 V internal reference). Mixed mode
   carries 16 digital bits plus the reduced two-result ADC frame (`a0`/`a1`) at
-  a measured 49.7 kframes/s. High-speed analog uses one
+  496.04 kframes/s on generation 7 (49.7 kframes/s before), with Live up to
+  248.02 kHz. High-speed analog uses one
   selected ADC mux channel; maximum analog uses the validated packed physical
   profile ADC1,2,3,4 -> AIN3, AIN1, AIN4, AIN6. AC coupling,
   probe relays, per-channel gain
@@ -372,9 +374,9 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
 - Mixed/analog/digital recovery is validated by back-to-back hardware tests;
   each capture setup writes the complete mode state.
 - Continuous `Rate_Div=1` startup is covered by HDL and hardware validation.
-- FPGA utilization on the current image (fitter seed 4, 2026-11-27) is
-  7,629/8,064 LEs (95%). Worst slow 1200 mV 85 C setup slack
-  is +0.098 ns on fast_clk (sys_clk +0.159 ns, sdram_core_clk +0.307 ns). Planned: trim duplicate
+- FPGA utilization on the current image (fitter seed 8, 2026-11-27) is
+  7,699/8,064 LEs (95%). Worst slow 1200 mV 85 C setup slack
+  is +0.148 ns on sdram_core_clk (sys_clk +0.418 ns, fast_clk +0.350 ns). Planned: trim duplicate
   debug/test mux logic guided by synthesis reports; do not block feature fixes
   on logic cleanup unless compile fails.
 
