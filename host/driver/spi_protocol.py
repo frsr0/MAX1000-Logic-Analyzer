@@ -194,6 +194,7 @@ IMAGE_FEATURE_CONTINUOUS_NO_HOST_LOSS = 0x08   # host reads do not drop samples
 IMAGE_FEATURE_NARROW_NO_LOSS = 0x10      # narrow 200 MHz loses no samples
 IMAGE_FEATURE_GEN_CAPTURE_UNLIMITED = 0x20   # generator capture has no 50 ms cap
 IMAGE_FEATURE_DELTA_CHAINED = 0x40   # delta readback anchors are chained
+IMAGE_FEATURE_NARROW_LANES = 0x80    # narrow packs 1/2/4/8 channels (gen 5)
 REG_DROPPED_SAMPLES = 0x60               # REG_PUMP_VALID_CYCLES on this image
 
 

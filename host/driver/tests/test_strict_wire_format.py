@@ -4,6 +4,7 @@ from __future__ import annotations
 import struct
 
 import numpy as np
+import pytest
 
 from driver import wire_format as wire
 
@@ -46,6 +47,75 @@ def test_narrow_unpack_matches_the_per_bit_reference():
                                                sample_count=count)
         assert got.dtype == np.uint16
         assert np.array_equal(got, _narrow_reference(data, channel, count))
+
+
+def _lanes_reference(data, channel, sample_count, lanes):
+    """Per-bit reference for the multi-lane narrow layout.
+
+    Sample k, lane j (channel base+j) is bit k*lanes+j of the little-endian
+    word stream.
+    """
+    words = np.frombuffer(data[:len(data) - (len(data) % 2)], dtype="<u2")
+    bits = [(int(w) >> b) & 1 for w in words for b in range(16)]
+    available = len(bits) // lanes
+    total = available if sample_count is None else int(sample_count)
+    base = channel - channel % lanes
+    out = np.zeros(total, dtype=np.uint16)
+    for k in range(min(total, available)):
+        for j in range(lanes):
+            if bits[k * lanes + j]:
+                out[k] |= 1 << (base + j)
+    return out
+
+
+def test_multi_lane_unpack_matches_the_per_bit_reference():
+    rng = np.random.default_rng(11)
+    data = rng.integers(0, 256, size=2 * 129, dtype=np.uint8).tobytes()
+    for lanes, channel, count in ((2, 15, None), (2, 3, 1000), (4, 5, 129 * 4),
+                                  (4, 12, 129 * 4 + 7), (8, 9, 3), (8, 0, None)):
+        got = wire.unpack_narrow_digital_words(
+            data + b"\x01", channel=channel, sample_count=count, lanes=lanes)
+        assert got.dtype == np.uint16
+        assert np.array_equal(got, _lanes_reference(data, channel, count, lanes))
+
+
+def test_multi_lane_unpack_layout_is_sample_major():
+    # two lanes on D6-D7: samples 0..7 of word 0x1B27 are 3, 1, 2, 0, 3, 2, 1, 0
+    got = wire.unpack_narrow_digital_words(
+        struct.pack("<H", 0x1B27), channel=6, lanes=2)
+    assert (got >> 6).tolist() == [3, 1, 2, 0, 3, 2, 1, 0]
+    # eight lanes: each byte is one sample
+    got = wire.unpack_narrow_digital_words(bytes([0x5A, 0xC3]), channel=8, lanes=8)
+    assert got.tolist() == [0x5A00, 0xC300]
+
+
+def test_narrow_flags_and_lane_helpers():
+    assert wire.narrow_digital_flags(3) == wire.MODE_NARROW_DIGITAL | (3 << 14)
+    flags = wire.narrow_digital_flags(9, lanes=8)
+    assert flags == wire.MODE_NARROW_DIGITAL | (9 << 14) | (3 << 21)
+    assert flags & ~wire.NARROW_FLAGS_MASK == 0
+    for lanes in wire.NARROW_LANE_COUNTS:
+        f = wire.narrow_digital_flags(0, lanes=lanes)
+        assert wire.narrow_lanes_from_flags(f) == lanes
+        assert wire.narrow_samples_per_word(f) == 16 // lanes
+    with pytest.raises(ValueError):
+        wire.narrow_digital_flags(0, lanes=3)
+    with pytest.raises(ValueError):
+        wire.unpack_narrow_digital_words(b"\x00\x00", lanes=16)
+
+
+def test_narrow_group_picks_the_smallest_aligned_group():
+    assert wire.narrow_group([]) == (0, 1)
+    assert wire.narrow_group([5]) == (5, 1)
+    assert wire.narrow_group([4, 5]) == (4, 2)
+    assert wire.narrow_group([5, 6]) == (4, 4)
+    assert wire.narrow_group([1, 2]) == (0, 4)
+    assert wire.narrow_group([3, 4]) == (0, 8)
+    assert wire.narrow_group([15, 8, 8]) == (8, 8)
+    with pytest.raises(ValueError, match="at most 8 channels"):
+        wire.narrow_group([7, 8])
+    with pytest.raises(ValueError, match="D0-D15"):
+        wire.narrow_group([16])
 
 
 def test_glitch_filter_passthroughs_empty_partial_and_disabled_inputs():

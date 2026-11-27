@@ -23,6 +23,7 @@ from .wire_format import (
     align_mixed_wire,
     payload_to_wire, wire_to_payload,
     narrow_digital_flags, unpack_narrow_digital_words,
+    narrow_samples_per_word,
     apply_glitch_filter,
     _decode_adc, _pack_adc_pair, _pack_adc_lane_raw12, _unpack_adc_lane_raw12,
     decode_analog_frames,
@@ -1119,6 +1120,21 @@ class OLSDeviceSPI:
     @property
     def narrow_no_loss(self):
         return bool(self.image_features & _proto.IMAGE_FEATURE_NARROW_NO_LOSS)
+
+    @property
+    def narrow_lanes(self):
+        """True when narrow mode can pack 2, 4 or 8 channels per word."""
+        return bool(self.image_features & _proto.IMAGE_FEATURE_NARROW_LANES)
+
+    def ring_words_per_second(self, rate):
+        """Words the SDRAM ring gains per second at sample *rate*.
+
+        One word per sample, except in narrow mode, where each word packs
+        16 / lanes samples.
+        """
+        if self._raw_flags & MODE_NARROW_DIGITAL:
+            return rate / float(narrow_samples_per_word(self._raw_flags))
+        return float(rate)
 
     @property
     def gen_capture_unlimited(self):
@@ -3018,10 +3034,7 @@ class OLSDeviceSPI:
         previous_stream_end = None
         stream_retry_count = 0
 
-        def ring_rate_now(rate):
-            """Samples (words in narrow mode) the ring gains per second."""
-            return (rate / 16.0 if (self._raw_flags & MODE_NARROW_DIGITAL)
-                    else float(rate))
+        ring_rate_now = self.ring_words_per_second
 
         def mark_gap():
             """Count and flag a discontinuity for the consumer."""
@@ -3531,9 +3544,7 @@ class OLSDeviceSPI:
                     # backlog + i * (ring_rate / read_rate - 1) >= ring size.
                     # Cap the read so that cannot happen (a 131 k-sample read
                     # at 100 MS/s takes ~120 ms, three ring laps).
-                    ring_rate = (rate_hz / 16.0
-                                 if (self._raw_flags & MODE_NARROW_DIGITAL)
-                                 else float(rate_hz))
+                    ring_rate = ring_rate_now(rate_hz)
                     if read_rate_est and ring_rate / read_rate_est > 1.5:
                         ratio = ring_rate / read_rate_est
                         backlog_est = min(int(available), RING_SAMPLE_COUNT)

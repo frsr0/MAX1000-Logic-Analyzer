@@ -79,7 +79,26 @@ def test_new_image_metadata_sets_zero_compensations_and_flags(
     assert dev.has_true_read_data and dev.has_drop_counter
     assert dev.rle_flush_fixed and dev.continuous_no_host_loss
     assert dev.narrow_no_loss and dev.gen_capture_unlimited
+    assert not dev.narrow_lanes                   # generation 4 packs one channel
     assert not caplog.records                     # no warning on a current image
+
+
+def test_generation_5_metadata_reports_multi_channel_narrow(restore_compensations):
+    dev = _device()
+    assert dev.apply_image_metadata(_with_features(0xBF, generation=5)) == (0, 0)
+    assert dev.image_generation == 5 and dev.narrow_lanes
+    # bit 6 stays the host's chained-delta flag, independent of bit 7
+    assert not (dev.image_features & proto.IMAGE_FEATURE_DELTA_CHAINED)
+
+
+@pytest.mark.parametrize("lanes, words", [(1, 1.25e6), (2, 2.5e6), (4, 5e6), (8, 10e6)])
+def test_ring_word_rate_counts_packed_narrow_words(lanes, words):
+    from driver.wire_format import narrow_digital_flags
+    dev = _device()
+    dev._raw_flags = 0
+    assert dev.ring_words_per_second(20e6) == 20e6
+    dev._raw_flags = narrow_digital_flags(0, lanes=lanes)
+    assert dev.ring_words_per_second(20e6) == words
 
 
 def test_old_image_metadata_sets_lead_and_guard_and_warns_once(

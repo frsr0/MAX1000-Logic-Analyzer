@@ -134,30 +134,95 @@ def wire_to_payload(data: bytes, mode: int = MODE_DIGITAL) -> bytes:
 # ── narrow (packed) digital ──────────────────────────────────────────
 
 
-def narrow_digital_flags(channel: int) -> int:
-    """REG_FLAGS bit pattern to enable narrow packed mode on *channel*."""
+# REG_FLAGS bits 22:21: log2 of the narrow lane count (image generation 5,
+# IMAGE_FEATURE_NARROW_LANES). 0 = 1 channel, 1 = 2, 2 = 4, 3 = 8 channels.
+NARROW_WIDTH_SHIFT = 21
+NARROW_WIDTH_MASK = 0x3 << NARROW_WIDTH_SHIFT
+# Every REG_FLAGS bit that belongs to narrow mode: enable (13), channel
+# (17:14) and lane width (22:21).
+NARROW_FLAGS_MASK = 0x3E000 | NARROW_WIDTH_MASK
+NARROW_LANE_COUNTS = (1, 2, 4, 8)
+
+
+def narrow_digital_flags(channel: int, lanes: int = 1) -> int:
+    """REG_FLAGS bit pattern to enable narrow packed mode.
+
+    *lanes* adjacent channels (1, 2, 4 or 8) are packed into each word; the
+    FPGA aligns the group to *lanes*, so *channel* selects the group that
+    contains it (channel 5 with 4 lanes captures D4-D7).
+    """
+    if lanes not in NARROW_LANE_COUNTS:
+        raise ValueError(f"narrow lanes must be one of {NARROW_LANE_COUNTS}")
     ch = max(0, min(15, int(channel)))
-    return MODE_NARROW_DIGITAL | (ch << 14)
+    width = NARROW_LANE_COUNTS.index(lanes)
+    return MODE_NARROW_DIGITAL | (ch << 14) | (width << NARROW_WIDTH_SHIFT)
+
+
+def narrow_lanes_from_flags(flags: int) -> int:
+    """Lane count (1, 2, 4 or 8) encoded in a narrow REG_FLAGS value."""
+    return 1 << ((int(flags) & NARROW_WIDTH_MASK) >> NARROW_WIDTH_SHIFT)
+
+
+def narrow_samples_per_word(flags: int) -> int:
+    """Samples per SDRAM word in narrow mode (16 / lanes)."""
+    return 16 // narrow_lanes_from_flags(flags)
+
+
+def narrow_group(channels) -> tuple[int, int]:
+    """(base, lanes) of the smallest aligned narrow group holding *channels*.
+
+    Raises ValueError when the channels do not fit one aligned group of at
+    most 8 lanes (D0-D7 or D8-D15).
+    """
+    chans = sorted({int(c) for c in channels})
+    if not chans:
+        return 0, 1
+    if chans[0] < 0 or chans[-1] > 15:
+        raise ValueError("narrow channels must be within D0-D15")
+    for lanes in NARROW_LANE_COUNTS:
+        base = chans[0] - chans[0] % lanes
+        if chans[-1] < base + lanes:
+            return base, lanes
+    raise ValueError("narrow mode packs at most 8 channels from one half "
+                     "(D0-D7 or D8-D15)")
 
 
 def unpack_narrow_digital_words(data: bytes, channel: int = 0,
-                                sample_count: Optional[int] = None) -> np.ndarray:
-    """Expand packed 1-bit high-speed digital words to normal 16-bit samples.
+                                sample_count: Optional[int] = None,
+                                lanes: int = 1) -> np.ndarray:
+    """Expand packed high-speed digital words to normal 16-bit samples.
 
-    Each FPGA word contains 16 consecutive samples for one selected channel;
-    bit 0 is earliest. Returns uint16 array with only *channel* populated.
+    Each FPGA word holds 16 / *lanes* consecutive samples of *lanes* adjacent
+    channels starting at the aligned group base that contains *channel*.
+    Sample k occupies bits k*lanes .. k*lanes+lanes-1, lane j (channel
+    base+j) at bit k*lanes+j, so bit 0 is the earliest sample of the lowest
+    channel. Returns a uint16 array with only the group's channels populated.
     """
-    # Vectorised: the live narrow stream delivers up to ~14 M samples/s, far
+    if lanes not in NARROW_LANE_COUNTS:
+        raise ValueError(f"narrow lanes must be one of {NARROW_LANE_COUNTS}")
+    # Vectorised: the live narrow stream delivers up to 20 M samples/s, far
     # beyond a per-bit Python loop. Little-endian words with bit 0 earliest
-    # are exactly the little-endian bit order of their bytes.
+    # are exactly the little-endian bit order of their bytes, so the packed
+    # stream is one little-endian bit string of (sample, lane) pairs.
     raw = np.frombuffer(data[:len(data) - (len(data) % 2)], dtype=np.uint8)
-    available = len(raw) * 8
+    available = (len(raw) * 8) // lanes
     total = available if sample_count is None else int(sample_count)
     out = np.zeros(total, dtype=np.uint16)
     used = min(total, available)
-    bits = np.unpackbits(raw, bitorder="little")[:used]
-    mask = np.uint16(1 << max(0, min(15, int(channel))))
-    out[:used] = bits.astype(np.uint16) * mask
+    ch = max(0, min(15, int(channel)))
+    base = ch - ch % lanes
+    if lanes == 1:
+        bits = np.unpackbits(raw, bitorder="little")[:used]
+        out[:used] = bits.astype(np.uint16) << np.uint16(base)
+        return out
+    # A byte holds 8 / lanes whole samples, earliest in its low bits.
+    per_byte = 8 // lanes
+    nbytes = -(-used // per_byte)
+    src = raw[:nbytes]
+    fields = np.empty((nbytes, per_byte), dtype=np.uint8)
+    for k in range(per_byte):
+        fields[:, k] = (src >> (k * lanes)) & ((1 << lanes) - 1)
+    out[:used] = fields.reshape(-1)[:used].astype(np.uint16) << np.uint16(base)
     return out
 
 
