@@ -21,6 +21,33 @@ def test_narrow_unpack_honours_partial_sample_count_and_channel_clamp():
     assert unpacked.tolist() == [0x8000, 0x8000, 0x8000]
 
 
+def _narrow_reference(data, channel, sample_count):
+    """The original per-bit loop the vectorised unpacker must match."""
+    words = np.frombuffer(data[:len(data) - (len(data) % 2)], dtype="<u2")
+    total = len(words) * 16 if sample_count is None else int(sample_count)
+    out = np.zeros(total, dtype=np.uint16)
+    mask = 1 << max(0, min(15, int(channel)))
+    idx = 0
+    for word in words:
+        for bit in range(16):
+            if idx >= total:
+                return out
+            if int(word) & (1 << bit):
+                out[idx] = mask
+            idx += 1
+    return out
+
+
+def test_narrow_unpack_matches_the_per_bit_reference():
+    rng = np.random.default_rng(7)
+    data = rng.integers(0, 256, size=2 * 257, dtype=np.uint8).tobytes()
+    for channel, count in ((0, None), (5, 1000), (15, 257 * 16), (3, 257 * 16 + 9)):
+        got = wire.unpack_narrow_digital_words(data + b"\x01", channel=channel,
+                                               sample_count=count)
+        assert got.dtype == np.uint16
+        assert np.array_equal(got, _narrow_reference(data, channel, count))
+
+
 def test_glitch_filter_passthroughs_empty_partial_and_disabled_inputs():
     assert wire.payload_to_wire(b"\x01\x02", wire.MODE_DIGITAL) == b"\x01\x02"
     assert wire.payload_to_wire(b"", wire.MODE_MIXED) == b""

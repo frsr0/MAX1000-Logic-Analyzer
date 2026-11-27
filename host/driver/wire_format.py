@@ -147,18 +147,17 @@ def unpack_narrow_digital_words(data: bytes, channel: int = 0,
     Each FPGA word contains 16 consecutive samples for one selected channel;
     bit 0 is earliest. Returns uint16 array with only *channel* populated.
     """
-    words = np.frombuffer(data[:len(data) - (len(data) % 2)], dtype="<u2")
-    total = len(words) * 16 if sample_count is None else int(sample_count)
+    # Vectorised: the live narrow stream delivers up to ~14 M samples/s, far
+    # beyond a per-bit Python loop. Little-endian words with bit 0 earliest
+    # are exactly the little-endian bit order of their bytes.
+    raw = np.frombuffer(data[:len(data) - (len(data) % 2)], dtype=np.uint8)
+    available = len(raw) * 8
+    total = available if sample_count is None else int(sample_count)
     out = np.zeros(total, dtype=np.uint16)
+    used = min(total, available)
+    bits = np.unpackbits(raw, bitorder="little")[:used]
     mask = np.uint16(1 << max(0, min(15, int(channel))))
-    idx = 0
-    for word in words:
-        for bit in range(16):
-            if idx >= total:
-                return out
-            if int(word) & (1 << bit):
-                out[idx] = mask
-            idx += 1
+    out[:used] = bits.astype(np.uint16) * mask
     return out
 
 
