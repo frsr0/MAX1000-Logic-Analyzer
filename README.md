@@ -56,7 +56,7 @@ Latest full-device validation baseline (fitter seed 6 image, built 2026-11-26, u
 - Codec suite (`python -m app.hw_validation codec`): **46/46**, three consecutive runs
 - Release gate: `hdl\proj\flash_and_verify.ps1` flashes the POF, checks the programmer checksum, then runs the cut-short probe, the codec suite three times and the full suite
 - Native GHDL regression: **78/78 passed**, with zero XFAIL/XPASS/exclusions
-- Real-browser hardware validation (last run on the seed-10 image, 2026-09-09): **5/5 feature tests** (including all 37 advertised mode/rate combinations) and **34/34 hardware-aligned UI tests**
+- Real-browser hardware validation (2026-11-27, seed-8 generation-5 image, D1-D2 jumper): **5/5 feature tests** (all 42 advertised mode/rate combinations, including packed 2, 4 and 8 channel groups) and **35/35 hardware-aligned UI tests**
 
 ## What The Current Bitstream Actually Does
 

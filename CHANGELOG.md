@@ -14,9 +14,19 @@
 - Control lock (defb1d5): `connect()` replacing an already connected device
   no longer releases the control lock (an explicit disconnect still does).
   A second connect racing the web app's startup auto-connect dropped the
-  caller's control, which failed the hardware e2e "device page" test and,
-  through a refused capture, the compression sweep. `hardware.spec.ts` now
-  passes 35/35 on the board.
+  caller's control, which failed the hardware e2e "device page" test.
+- Single-shot rate (ea09476): single-shot digital and narrow captures stamped
+  the requested rate although the FPGA samples at 200.4 MHz / (divider + 1),
+  so their time axis was about 0.2% off at most rates and 2.2% at 14 MHz.
+  They now report the divider rate, as Live already did. The 14 MHz option is
+  removed (no divider reaches it within 2%).
+- Hardware e2e (7553dc4): the compression sweep waits for the new capture's
+  own session instead of a `done` state left by the previous capture; the
+  live-session screenshots find the hardware-matrix sessions by name under the
+  measured analog rates; the matrix adds packed 2, 4 and 8 channel cases (42
+  captures). On the board with the D1-D2 jumper: `hardware.spec.ts` 35/35 and
+  `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1
+  PLAYWRIGHT_JUMPER_TX_PIN=2 PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5.
 
 ## 2026-11-27 - Multi-channel narrow mode, seed 8 image (generation 5)
 
