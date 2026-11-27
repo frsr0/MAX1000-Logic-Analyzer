@@ -15,13 +15,14 @@ seconds, and fails the mode if
 
 The modes the backend streams through the SDRAM ring (rolling,
 digital_narrow and its packed 2/4/8-channel variants narrow_2, narrow_4 and
-narrow_8, analog_continuous, mixed_continuous) must be gap-free, so for
+narrow_8, analog_continuous, mixed_continuous, and analog_all_continuous on
+an image that reports ``packed_analog_stream``) must be gap-free, so for
 them ``capture_health.gaps`` may not grow and ``observed_fraction`` must stay
 at or above 0.999 (only after ``--warmup`` seconds) by default. The backend
 measures streamed coverage from the ring cursor (samples kept / samples the
 stream spanned), so a gap-free stream reads 1.000.
-analog_all_continuous still repeats finite captures and is gapped by design, so
-its gaps and observed_fraction are only reported. ``--max-gap-growth`` and
+On an older image analog_all_continuous repeats finite captures and is gapped
+by design, so its gaps and observed_fraction are only reported. ``--max-gap-growth`` and
 ``--min-observed`` override the defaults and apply to every selected mode.
 
 The capture is always stopped, and control released (and the device
@@ -90,7 +91,7 @@ MODES = {
         "readback_compression": "raw",
     },
     "analog_all_continuous": {
-        "sample_rate": 24_000, "num_samples": 1024,
+        "sample_rate": 24_850, "num_samples": 1024,
         "mode": "analog_all_continuous", "analog_enabled": True,
         "enabled_digital": [], "auto_rearm": True,
         "readback_compression": "raw",
@@ -104,9 +105,11 @@ MODES = {
 }
 # Modes the backend streams through the SDRAM ring: they must keep every
 # sample, so gaps may not grow and observed_fraction is checked by default.
-# Four-channel analog still repeats finite captures (gaps by design).
+# Four-channel analog streams only on an image that reports
+# packed_analog_stream (generation 6); main() drops it otherwise.
 LOSSLESS_MODES = ("rolling", "digital_narrow", "narrow_2", "narrow_4",
-                  "narrow_8", "analog_continuous", "mixed_continuous")
+                  "narrow_8", "analog_continuous", "mixed_continuous",
+                  "analog_all_continuous")
 LOSSLESS_MIN_OBSERVED = 0.999
 
 
@@ -212,6 +215,19 @@ def stop_capture(api, clock, sleep, timeout=30.0):
         sleep(0.5)
 
 
+def _lossless(args):
+    """Modes checked gap-free for this run (main() narrows it per image)."""
+    return getattr(args, "lossless_modes", LOSSLESS_MODES)
+
+
+def lossless_modes_for(capabilities):
+    """LOSSLESS_MODES for a device: four-channel analog only when it streams."""
+    features = (capabilities or {}).get("image_features") or {}
+    if features.get("packed_analog_stream"):
+        return LOSSLESS_MODES
+    return tuple(m for m in LOSSLESS_MODES if m != "analog_all_continuous")
+
+
 def soak_mode(api, name, args, clock=time.monotonic, sleep=time.sleep,
               rss_reader=None):
     """Run one Live mode for ``args.duration`` seconds and judge its health."""
@@ -272,7 +288,7 @@ def _watch(api, result, args, clock, sleep, rss_reader):
                     result.fail(f"no new chunk for {now - progress_at:.0f} s "
                                 f"(limit {args.stall:g} s)")
             max_growth = args.max_gap_growth
-            if max_growth is None and result.mode in LOSSLESS_MODES:
+            if max_growth is None and result.mode in _lossless(args):
                 max_growth = 0
             if gaps_base is None:
                 gaps_base = result.gaps
@@ -314,7 +330,7 @@ def _judge_health(result, args, health):
         if result.min_fraction is None or fraction < result.min_fraction:
             result.min_fraction = fraction
         min_observed = args.min_observed
-        if min_observed is None and result.mode in LOSSLESS_MODES:
+        if min_observed is None and result.mode in _lossless(args):
             min_observed = LOSSLESS_MIN_OBSERVED
         if (min_observed is not None and fraction < min_observed
                 and not any(f.startswith("observed_fraction")
@@ -459,6 +475,8 @@ def main(argv=None, api=None, clock=time.monotonic, sleep=time.sleep,
         if not status.get("device_connected"):
             api.call("POST", "/api/connect", {"device_id": "hardware"})
             connected = True
+        args.lossless_modes = lossless_modes_for(
+            api.call("GET", "/api/device/capabilities"))
         for index, name in enumerate(args.modes):
             if index:
                 sleep(args.pause)

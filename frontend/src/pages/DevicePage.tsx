@@ -21,6 +21,7 @@ const IMAGE_FEATURE_LABELS = [
   ['continuous_no_host_loss', 'Continuous no host loss'],
   ['narrow_no_loss', 'Narrow no loss'],
   ['narrow_lanes', 'Narrow 2/4/8 channels'],
+  ['packed_analog_stream', 'Four-channel analog Live'],
   ['gen_capture_unlimited', 'Unlimited gen capture'],
 ] as const;
 

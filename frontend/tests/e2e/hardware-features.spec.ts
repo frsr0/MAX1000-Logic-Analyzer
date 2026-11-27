@@ -304,7 +304,7 @@ test('hardware capture controls screenshot matrix covers every advertised rate',
   expect(coverage['High-speed few channels / live']).toContain('20 MHz');
   expect(coverage['High-speed few channels / live']).not.toContain('50 MHz');
   expect(coverage['Analog — one channel / single']).toEqual(['99.4 kHz']);
-  expect(coverage['Analog — four channels / single']).toEqual(['24 kHz']);
+  expect(coverage['Analog — four channels / single']).toEqual(['24.85 kHz']);
   expect(coverage['Digital + analog / single']).toEqual(['49.7 kHz']);
 });
 
@@ -363,11 +363,11 @@ test('hardware capture matrix validates every advertised mode and rate before ev
     },
     {
       mode: 'Analog — four channels', acquisition: 'single', apiMode: 'analog_all',
-      rates: [24e3], analog: true, digital: false,
+      rates: [24.85e3], analog: true, digital: false,
     },
     {
       mode: 'Analog — four channels', acquisition: 'live', apiMode: 'analog_all_continuous',
-      rates: [24e3], analog: true, digital: false,
+      rates: [24.85e3], analog: true, digital: false,
     },
     {
       mode: 'Digital + analog', acquisition: 'single', apiMode: 'mixed',

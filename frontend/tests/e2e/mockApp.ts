@@ -72,6 +72,7 @@ function makeCap(): Json {
       continuous_no_host_loss: true,
       narrow_no_loss: true,
       narrow_lanes: true,
+      packed_analog_stream: true,
       gen_capture_unlimited: true,
     },
     supports_pre_trigger: true,

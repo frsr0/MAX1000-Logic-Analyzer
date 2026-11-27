@@ -92,6 +92,27 @@ def args_for(*extra, modes="rolling", duration="20"):
                            "--modes", modes, *extra])
 
 
+def old_image_args(*extra):
+    """Args as main() sets them for an image without packed_analog_stream."""
+    args = args_for(*extra)
+    args.lossless_modes = bls.lossless_modes_for({})
+    return args
+
+
+def test_four_channel_analog_is_lossless_only_on_an_image_that_streams_it():
+    streams = {"image_features": {"packed_analog_stream": True}}
+    assert "analog_all_continuous" in bls.lossless_modes_for(streams)
+    assert "analog_all_continuous" not in bls.lossless_modes_for({})
+    assert "analog_all_continuous" not in bls.lossless_modes_for(None)
+    assert bls.lossless_modes_for({}) == tuple(
+        m for m in bls.LOSSLESS_MODES if m != "analog_all_continuous")
+    # with no main() narrowing, every ring mode is checked
+    t = Time()
+    api = FakeApi(t, status_fn=lambda t, n: healthy_status(t, observed_fraction=0.5))
+    result = bls.soak_mode(api, "analog_all_continuous", args_for(), t.clock, t.sleep)
+    assert result.failures == ["observed_fraction 0.500 below 0.999"]
+
+
 def run_main(api, t, *argv, **kwargs):
     return bls.main(list(argv), api=api, clock=t.clock, sleep=t.sleep, **kwargs)
 
@@ -159,8 +180,9 @@ def test_a_healthy_run_passes_and_cleans_up(capsys):
     api = FakeApi(t)
     assert run_main(api, t, "--duration", "20", "--modes", "rolling") == 0
     paths = api.paths()
-    assert paths[:3] == [("GET", "/api/status"),
+    assert paths[:4] == [("GET", "/api/status"),
                          ("POST", "/api/control/acquire"),
+                         ("GET", "/api/device/capabilities"),
                          ("POST", "/api/capture/start")]
     start = next(b for m, p, b in api.calls if p == "/api/capture/start")
     assert start["settings"] == bls.MODES["rolling"]
@@ -237,16 +259,16 @@ def test_growing_gaps_fail_but_a_steady_nonzero_count_does_not():
                          t.sleep).passed
     growing = FakeApi(t, status_fn=lambda t, n: healthy_status(
         t, gaps=4 if n < 3 else 6))
-    # Four-channel analog repeats finite captures and gaps by design: growth
-    # is reported by default ...
-    result = bls.soak_mode(growing, "analog_all_continuous", args_for(),
+    # Four-channel analog on an older image repeats finite captures and gaps
+    # by design: growth is reported by default ...
+    result = bls.soak_mode(growing, "analog_all_continuous", old_image_args(),
                            t.clock, t.sleep)
     assert result.passed and result.gaps == 6
     # ... and is a failure only beyond --max-gap-growth.
     growing = FakeApi(t, status_fn=lambda t, n: healthy_status(
         t, gaps=4 if n < 3 else 6))
     result = bls.soak_mode(growing, "analog_all_continuous",
-                           args_for("--max-gap-growth", "1"), t.clock, t.sleep)
+                           old_image_args("--max-gap-growth", "1"), t.clock, t.sleep)
     assert result.failures == ["gaps grew from 4 to 6"]
     # A ring-streamed mode keeps every sample: any growth fails, once.
     growing = FakeApi(t, status_fn=lambda t, n: healthy_status(
@@ -269,11 +291,11 @@ def test_low_observed_fraction_fails_only_after_the_warmup():
     assert result.min_fraction == 0.5
     assert result.failures == ["observed_fraction 0.500 below 0.9"]
     # Without --min-observed a low fraction is only reported for four-channel
-    # analog (repeated captures) ...
+    # analog on an older image (repeated captures) ...
     t3 = Time()
     api = FakeApi(t3, status_fn=lambda t, n: healthy_status(
         t, observed_fraction=0.001))
-    result = bls.soak_mode(api, "analog_all_continuous", args_for(),
+    result = bls.soak_mode(api, "analog_all_continuous", old_image_args(),
                            t3.clock, t3.sleep)
     assert result.passed and result.min_fraction == 0.001
     # ... while a ring-streamed mode must observe nearly all of real time.

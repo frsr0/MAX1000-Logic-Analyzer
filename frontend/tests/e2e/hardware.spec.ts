@@ -382,7 +382,7 @@ test('capture controls reflect MAX1000 modes', async ({ page }) => {
 
   await page.locator('.mode-tile', { hasText: 'Analog — four channels' }).click();
   await expect(page.getByText('Maximum analog captures the physical MAX1000 analog profile: AIN3, AIN1, AIN4, and AIN6.')).toBeVisible();
-  await expect(page.getByRole('option', { name: '24 kHz' })).toBeAttached();
+  await expect(page.getByRole('option', { name: '24.85 kHz' })).toBeAttached();
 
   await page.locator('.mode-tile', { hasText: 'Digital + analog' }).click();
   await expect(page.getByText('Mixed mode captures 16 digital bits plus ADC1/AIN3 and ADC2/AIN1, sampled together at a shared scan frame rate.')).toBeVisible();
@@ -922,7 +922,7 @@ test('live hardware sessions show waveform screenshots across digital and analog
     // The analog rates are the measured ADC frame rates (99.4 kHz one
     // channel, 49.7 kHz mixed), so the matrix names its sessions after them.
     { query: matrixSession, shot: 'live-analog-fast-waveform.png', decoder: false },
-    { query: 'HW validated Analog — four channels single 24000', shot: 'live-maximum-analog-waveform.png', decoder: false },
+    { query: 'HW validated Analog — four channels single 24850', shot: 'live-maximum-analog-waveform.png', decoder: false },
     { query: 'HW validated Digital + analog single 49700', shot: 'live-mixed-analog-waveform.png', decoder: false },
   ];
   expect((await listLiveSessions(page, matrixSession)).length > 0,

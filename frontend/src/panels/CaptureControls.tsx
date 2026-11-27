@@ -45,9 +45,10 @@ const DIGITAL_DEPTHS = [1024, 10_000, 50_000, 100_000, 250_000, 500_000, 1_048_5
 // channel, and half of that for the three-word mixed frame.
 const MIXED_RATES = [49.7e3];
 const ANALOG_FAST_RATES = [99.4e3];
-// Maximum analog uses the packed 4-lane MSO path: measured ~24 kS/s per lane
-// (4 ADC channels round-robin a ~96-100 kS/s aggregate conversion rate).
-const ANALOG_ALL_RATES = [24e3];
+// Maximum analog uses the packed 4-lane MSO path: the 4 ADC channels share
+// the one-channel conversion rate, so each lane gets a quarter (24.85 kS/s,
+// measured 24,852 on the board).
+const ANALOG_ALL_RATES = [24.85e3];
 const ANALOG_DEPTHS = [1024, 10_000, 50_000, 100_000, 250_000];
 const ROLLING_WINDOW_SECONDS = [
   100e-6, 500e-6, 1e-3, 5e-3, 10e-3, 50e-3,
@@ -222,7 +223,9 @@ function labelForMode(mode: CaptureMode) {
   return acquisitionForMode(mode) === 'live' ? `${src.label} (live)` : src.label;
 }
 
-function hardwareSummary(mode: CaptureMode) {
+// `packedStream`: the image can stream four-channel analog Live gap-free
+// (generation 6); older images repeat short captures.
+function hardwareSummary(mode: CaptureMode, packedStream = false) {
   switch (mode) {
     case 'single':
       return 'Deep digital capture uses the full 16-channel probe pool and SDRAM readback.';
@@ -242,14 +245,17 @@ function hardwareSummary(mode: CaptureMode) {
       return 'Maximum analog captures the physical MAX1000 analog profile: AIN3, AIN1, AIN4, and AIN6.';
     case 'analog_all_continuous':
       return 'Maximum analog captures the physical MAX1000 analog profile: AIN3, AIN1, AIN4, and AIN6. '
-        + 'Live view repeats short captures and misses the time between them.';
+        + (packedStream
+          ? 'Live view streams all four lanes without gaps.'
+          : 'Live view repeats short captures and misses the time between them.');
     default:
       return 'This mode is selected by the MAX1000 hardware profile.';
   }
 }
 
 export function CaptureControls() {
-  const { status, captureSettings, setCaptureSettings, toast, controlMode } = useApp();
+  const { status, captureSettings, setCaptureSettings, toast, controlMode, capabilities } = useApp();
+  const packedStream = Boolean(capabilities?.image_features?.packed_analog_stream);
   const [scenarios, setScenarios] = useState<{ id: string; name: string }[]>([]);
   const [findings, setFindings] = useState<{ level: string; message: string }[]>([]);
   const [milRunning, setMilRunning] = useState(false);
@@ -522,7 +528,7 @@ export function CaptureControls() {
       </div>
       <div className="hardware-note">
         <strong>{activeModeLabel}</strong>
-        <span>{hardwareSummary(captureSettings.mode as CaptureMode)}</span>
+        <span>{hardwareSummary(captureSettings.mode as CaptureMode, packedStream)}</span>
       </div>
       {capturing && rollingMode && captureHealth && (
         <div className={`finding ${healthAlert ? 'warning' : 'info'}`} role="status">
@@ -547,18 +553,20 @@ export function CaptureControls() {
           Use One capture for faster rates.
         </div>
       )}
-      {captureSettings.mode === 'analog_all_continuous' && (
+      {captureSettings.mode === 'analog_all_continuous' && !packedStream && (
         <div className="finding warning">
           <strong>Live view has gaps</strong><br />
           Four-channel analog live repeats short captures and misses the time
           between them. Use One capture for an uninterrupted record.
         </div>
       )}
-      {(captureSettings.mode === 'analog_continuous' || captureSettings.mode === 'mixed_continuous') && (
+      {(captureSettings.mode === 'analog_continuous' || captureSettings.mode === 'mixed_continuous'
+        || (captureSettings.mode === 'analog_all_continuous' && packedStream)) && (
         <div className="finding info">
           <strong>Live sample coverage</strong><br />
           Live keeps every ADC frame at the measured frame rate
-          ({formatRate(captureSettings.sample_rate)}).
+          ({formatRate(captureSettings.sample_rate)}
+          {captureSettings.mode === 'analog_all_continuous' ? ' per lane' : ''}).
         </div>
       )}
       {accelerometerRunning && rollingMode && !analogMode ? (

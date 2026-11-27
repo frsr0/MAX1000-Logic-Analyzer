@@ -652,3 +652,19 @@ it('defaults missing status to disconnected and ignores a stale validation rejec
   expect(screen.queryByText('obsolete validator failure')).toBeNull();
   expect(screen.getByRole('button', { name: 'Capture' }).hasAttribute('disabled')).toBe(false);
 });
+
+
+it('shows four-channel analog Live as gap-free on an image that streams it', () => {
+  useApp.setState({
+    captureSettings: settings({
+      mode: 'analog_all_continuous', analog_enabled: true, enabled_digital: [], auto_rearm: true,
+      sample_rate: 24.85e3 }),
+    capabilities: { image_features: { packed_analog_stream: true } } as never,
+  });
+  render(<CaptureControls />);
+  expect(screen.queryByText('Live view has gaps')).toBeNull();
+  expect(screen.getByText(/streams all four lanes without gaps/)).toBeTruthy();
+  expect(screen.getByText(/Live keeps every ADC frame at the measured frame rate/).textContent)
+    .toContain('24.85 kHz per lane');
+  expect(rateLabels()).toEqual(['24.85 kHz']);
+});
