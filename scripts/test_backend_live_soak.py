@@ -104,7 +104,8 @@ def test_defaults_match_the_documented_values():
     assert args.duration == 60.0 and args.interval == 5.0
     assert args.min_observed is None and args.max_mem_growth_mb == 200.0
     assert args.max_gap_growth is None and args.stall == 20.0
-    assert args.modes == ["rolling", "digital_narrow", "analog_continuous",
+    assert args.modes == ["rolling", "digital_narrow", "narrow_2", "narrow_4",
+                          "narrow_8", "analog_continuous",
                           "analog_all_continuous", "mixed_continuous"]
     assert args.pid is None and args.force is False
 
@@ -134,10 +135,18 @@ def test_bad_arguments_are_rejected(argv, capsys):
 
 
 def test_mode_settings_match_the_web_live_modes():
-    assert set(bls.MODES) == {"rolling", "digital_narrow", "analog_continuous",
+    assert set(bls.MODES) == {"rolling", "digital_narrow", "narrow_2",
+                              "narrow_4", "narrow_8", "analog_continuous",
                               "analog_all_continuous", "mixed_continuous"}
     for name, settings in bls.MODES.items():
-        assert settings["mode"] == name
+        packed = name.startswith("narrow_")
+        assert settings["mode"] == ("digital_narrow" if packed else name)
+    # packed groups run at 20 MHz / lanes on D0 upwards
+    for lanes in (2, 4, 8):
+        settings = bls.MODES[f"narrow_{lanes}"]
+        assert settings["enabled_digital"] == list(range(lanes))
+        assert settings["sample_rate"] == 20_000_000 // lanes
+        assert f"narrow_{lanes}" in bls.LOSSLESS_MODES
     assert bls.MODES["digital_narrow"]["enabled_digital"] == [0]
     assert bls.MODES["analog_continuous"]["enabled_digital"] == []
     assert bls.MODES["mixed_continuous"]["analog_enabled"] is True
@@ -170,8 +179,8 @@ def test_every_mode_runs_in_turn_with_a_pause_between():
     assert run_main(api, t, "--duration", "5", "--interval", "5") == 0
     started = [b["settings"]["mode"] for m, p, b in api.calls
                if p == "/api/capture/start"]
-    assert started == list(bls.MODES)
-    assert t.sleeps.count(2.0) == 4
+    assert started == [s["mode"] for s in bls.MODES.values()]
+    assert t.sleeps.count(2.0) == len(bls.MODES) - 1
 
 
 def test_a_status_report_that_never_streams_fails_after_the_settle_time():

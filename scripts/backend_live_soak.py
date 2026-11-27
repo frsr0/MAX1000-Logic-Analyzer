@@ -13,8 +13,9 @@ seconds, and fails the mode if
   (only measured with ``--pid`` and an installed ``psutil``; the backend
   exposes no memory endpoint, so otherwise memory is skipped).
 
-The four modes the backend streams through the SDRAM ring (rolling,
-digital_narrow, analog_continuous, mixed_continuous) must be gap-free, so for
+The modes the backend streams through the SDRAM ring (rolling,
+digital_narrow and its packed 2/4/8-channel variants narrow_2, narrow_4 and
+narrow_8, analog_continuous, mixed_continuous) must be gap-free, so for
 them ``capture_health.gaps`` may not grow and ``observed_fraction`` must stay
 at or above 0.95 (only after ``--warmup`` seconds) by default.
 analog_all_continuous still repeats finite captures and is gapped by design, so
@@ -61,6 +62,25 @@ MODES = {
         "enabled_digital": [0], "auto_rearm": True,
         "readback_compression": "raw",
     },
+    # Packed narrow groups at their gap-free ceilings (image generation 5).
+    "narrow_2": {
+        "sample_rate": 10_000_000, "num_samples": 4096,
+        "mode": "digital_narrow", "analog_enabled": False,
+        "enabled_digital": [0, 1], "auto_rearm": True,
+        "readback_compression": "raw",
+    },
+    "narrow_4": {
+        "sample_rate": 5_000_000, "num_samples": 4096,
+        "mode": "digital_narrow", "analog_enabled": False,
+        "enabled_digital": [0, 1, 2, 3], "auto_rearm": True,
+        "readback_compression": "raw",
+    },
+    "narrow_8": {
+        "sample_rate": 2_500_000, "num_samples": 4096,
+        "mode": "digital_narrow", "analog_enabled": False,
+        "enabled_digital": list(range(8)), "auto_rearm": True,
+        "readback_compression": "raw",
+    },
     "analog_continuous": {
         "sample_rate": 99_400, "num_samples": 1024,
         "mode": "analog_continuous", "analog_enabled": True,
@@ -83,8 +103,8 @@ MODES = {
 # Modes the backend streams through the SDRAM ring: they must keep every
 # sample, so gaps may not grow and observed_fraction is checked by default.
 # Four-channel analog still repeats finite captures (gaps by design).
-LOSSLESS_MODES = ("rolling", "digital_narrow", "analog_continuous",
-                  "mixed_continuous")
+LOSSLESS_MODES = ("rolling", "digital_narrow", "narrow_2", "narrow_4",
+                  "narrow_8", "analog_continuous", "mixed_continuous")
 LOSSLESS_MIN_OBSERVED = 0.95
 
 
