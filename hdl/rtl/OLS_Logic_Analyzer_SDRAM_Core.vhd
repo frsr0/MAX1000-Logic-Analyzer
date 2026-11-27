@@ -82,6 +82,7 @@ PORT (
     -- top's mso_capture, and Packed_Ready backpressure out.
     Packed_Mode   : OUT STD_LOGIC := '0';
     Packed_Analog_Only : OUT STD_LOGIC := '0';
+    Analog_Decimation : OUT NATURAL range 0 to 255 := 0;
     Packed_Data   : IN  STD_LOGIC_VECTOR(15 downto 0) := (others => '0');
     Packed_Valid  : IN  STD_LOGIC := '0';
     Packed_Ready  : OUT STD_LOGIC := '0';
@@ -183,6 +184,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_Logic_Analyzer IS
   SIGNAL analog_only_i       : STD_LOGIC := '0';
   SIGNAL packed_mode_i       : STD_LOGIC := '0';
   SIGNAL packed_analog_only_i : STD_LOGIC := '0';
+  SIGNAL analog_decimation_i : NATURAL range 0 to 255 := 0;
   SIGNAL analog_profile_i    : STD_LOGIC_VECTOR(1 downto 0) := (others => '0');
   SIGNAL analog_channel_i    : NATURAL range 0 to 31 := 1;
   SIGNAL gen_clear_i         : STD_LOGIC := '0';
@@ -259,6 +261,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_Logic_Analyzer IS
       Analog_Channel  : OUT NATURAL range 0 to 31 := 1;
       Packed_Mode     : OUT STD_LOGIC := '0';
       Packed_Analog_Only : OUT STD_LOGIC := '0';
+      Analog_Decimation : OUT NATURAL range 0 to 255 := 0;
       Buffer_Full     : IN  STD_LOGIC_VECTOR(2 downto 0) := (others => '0');
       Buffer_Ack      : OUT STD_LOGIC_VECTOR(2 downto 0) := (others => '0');
       Pin_Map_Write   : OUT STD_LOGIC := '0';
@@ -420,6 +423,7 @@ BEGIN
   Analog_Enable <= analog_enable_i;
   Packed_Mode <= packed_mode_i;
   Packed_Analog_Only <= packed_analog_only_i;
+  Analog_Decimation <= analog_decimation_i;
   Analog_Only <= analog_only_i;
   Analog_Profile <= analog_profile_i;
   Analog_Channel <= analog_channel_i;
@@ -472,6 +476,7 @@ BEGIN
     Analog_Channel => analog_channel_i,
     Packed_Mode    => packed_mode_i,
     Packed_Analog_Only => packed_analog_only_i,
+    Analog_Decimation => analog_decimation_i,
     Continuous_Mode => continuous_mode_i,
     Index_Hold => index_hold_i,
     Buffer_Full     => buffer_full_i,

@@ -27,7 +27,7 @@
  # when the PLL instance name changes.
  # FAST_SPEED: c0~100.2MHz sys, c1~200.4MHz fast, c2~167.0MHz sdram core
  # Normal:     c0~96MHz   sys, c1~120MHz   fast, c2~167.0MHz sdram core
- # c3 = 12 MHz ADC conversion clock (present in mixed/analog builds).
+ # c3 = 9.92 MHz ADC clock (12 MHz * 167 / 202; present in mixed/analog builds).
  # The actual synthesized pin path is
  # core|\gen_use_pll_fast:pll_inst|\gen_fast_speed:altpll_component|auto_generated|pll1|clk[N]
  # -- "pll_inst" (the VHDL instantiation label) is NOT immediately followed by
@@ -55,7 +55,7 @@ create_generated_clock -name sdram_core_clk \
   [get_pins -compatibility_mode {*pll1|clk[2]}]
 create_generated_clock -name adc_clk \
   -source [get_pins -compatibility_mode {*pll1|inclk[0]}] \
-  -multiply_by 167 -divide_by 168 \
+  -multiply_by 167 -divide_by 202 \
   [get_pins -compatibility_mode {*pll1|clk[3]}]
  
  # Derive remaining PLL output clocks and PLL-internal dividers

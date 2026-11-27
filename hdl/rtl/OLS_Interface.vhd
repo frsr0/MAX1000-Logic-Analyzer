@@ -76,6 +76,8 @@ PORT (
       -- REG_FLAGS bit 23: packed capture carries analog blocks only (no
       -- digital RLE packets), for four-channel analog streaming.
       Packed_Analog_Only : OUT STD_LOGIC := '0';
+      -- REG_FLAGS bits 31:24: keep one ADC frame in every (value + 1).
+      Analog_Decimation : OUT NATURAL range 0 to 255 := 0;
        Buffer_Full     : IN  STD_LOGIC_VECTOR(2 downto 0) := (others => '0');
        Buffer_Ack      : OUT STD_LOGIC_VECTOR(2 downto 0) := (others => '0');
         Pin_Map_Write   : OUT STD_LOGIC := '0';
@@ -147,6 +149,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_Interface IS
   SIGNAL analog_channel_i : NATURAL range 0 to 31 := 1;
   SIGNAL packed_mode_i    : STD_LOGIC := '0';
   SIGNAL packed_analog_only_i : STD_LOGIC := '0';
+  SIGNAL analog_decimation_i : NATURAL range 0 to 255 := 0;
   SIGNAL SPI_RX_Valid     : STD_LOGIC := '0';
   SIGNAL SPI_RX_Data      : STD_LOGIC_VECTOR (8-1 DOWNTO 0) := (others => '0');
   -- SPI mode only: directly use SPI signals (no UART muxing)
@@ -391,6 +394,9 @@ ARCHITECTURE BEHAVIORAL OF OLS_Interface IS
   -- stream flush fix (bit2), continuous capture runs between host reads (bit3),
   -- narrow 200 MHz loses no samples (bit4), generator capture has no fixed
   -- 50 ms limit (bit5: a burst ends on Gen_Busy or Full, 2 s watchdog).
+  -- Generation 7: the ADC converts back to back at 992 kS/s (pipelined
+  -- commands, 9.92 MHz clock, divide by 10; was 99.4 kS/s), and REG_FLAGS
+  -- bits 31:24 keep one ADC frame in every (value + 1).
   -- Generation 6: REG_FLAGS bit 23 drops the digital RLE packets from a
   -- packed capture (four-channel analog streams at ~61 k words/s instead
   -- of ~1.6 M); the host checks the generation, the flag byte is full.
@@ -398,7 +404,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_Interface IS
   -- (bit7, REG_FLAGS bits 22:21). Bit6 is reserved for the host's
   -- chained-delta readback flag and stays clear on this image.
   CONSTANT IMAGE_FEATURES2 : STD_LOGIC_VECTOR(7 downto 0) := x"BF";
-  CONSTANT IMAGE_GENERATION : STD_LOGIC_VECTOR(7 downto 0) := x"06";
+  CONSTANT IMAGE_GENERATION : STD_LOGIC_VECTOR(7 downto 0) := x"07";
   -- Shared watchdog tick: one free-running prescaler in the CLK domain. The
   -- software timeouts that can tolerate a 16-cycle quantum count these ticks
   -- instead of CLK cycles, so they need no second (sub)counter and their
@@ -762,6 +768,7 @@ BEGIN
           -- Narrow lane count (log2): 0 = 1, 1 = 2, 2 = 4, 3 = 8 channels.
           narrow_width_i <= TO_INTEGER(UNSIGNED(disp_reg_wdata(22 downto 21)));
           packed_analog_only_i <= disp_reg_wdata(23);
+          analog_decimation_i <= TO_INTEGER(UNSIGNED(disp_reg_wdata(31 downto 24)));
         WHEN REG_FAST_MODE =>
           fast_mode_i <= disp_reg_wdata(0);
         WHEN REG_CONT_MODE =>
@@ -1365,6 +1372,7 @@ BEGIN
   Analog_Channel <= analog_channel_i;
   Packed_Mode <= packed_mode_i;
   Packed_Analog_Only <= packed_analog_only_i;
+  Analog_Decimation <= analog_decimation_i;
   Buffer_Ack      <= (others => '0');  -- FLA frees its own continuous buffers
   Armed          <= Run_OLS;
   Gen_Capture_Tx_Channel <= gen_capture_tx_channel_i;
@@ -2098,6 +2106,7 @@ BEGIN
                     reg_val(20) := packed_mode_i;
                     reg_val(22 downto 21) := std_logic_vector(to_unsigned(narrow_width_i, 2));
                     reg_val(23) := packed_analog_only_i;
+                    reg_val(31 downto 24) := std_logic_vector(to_unsigned(analog_decimation_i, 8));
                   when REG_CONT_MODE =>
                     reg_val(0) := continuous_mode_i;
                   when REG_GEN_PROTO =>

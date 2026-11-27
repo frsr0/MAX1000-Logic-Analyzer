@@ -55,6 +55,8 @@ begin
 
   process
     variable seen : std_logic_vector(3 downto 0) := (others => '0');
+    variable n, tag, s, last_seq : natural := 0;
+    variable have_seq : boolean := false;
   begin
     wait_cycles(clk, 5000);  -- wait out the ADC IP init window
     report "=== ADC Controller tests ===";
@@ -113,6 +115,42 @@ begin
     seen(0) := '1';
     check(seen(0) = '1', "CH0 converted after reset");
     report "Test 3: PASS";
+
+    -- Test 4: sustained requests convert back to back. The model takes
+    -- one slot (20 cycles) per conversion when the next command is queued
+    -- before the previous one ends, about three when it is not. Every result
+    -- must belong to its channel, in order, with none lost.
+    report "Test 4: Pipelined throughput";
+    adc_model_tagged <= true;
+    wait_cycles(clk, 200);
+    start <= '1';
+    wait_cycles(clk, 400);               -- reach steady state
+    n := 0;
+    have_seq := false;
+    for cycle in 1 to 20 * 400 loop
+      wait until rising_edge(clk);
+      for ch in 0 to 3 loop
+        if valid(ch) = '1' then
+          tag := to_integer(unsigned(results(ch * 12 + 11 downto ch * 12 + 8)));
+          check(tag = ch, "result on CH" & integer'image(ch) & " came from channel "
+                          & integer'image(tag));
+          s := to_integer(unsigned(results(ch * 12 + 7 downto ch * 12)));
+          if have_seq then
+            check(s = (last_seq + 1) mod 256, "result sequence skipped: "
+                  & integer'image(last_seq) & " -> " & integer'image(s));
+          end if;
+          last_seq := s;
+          have_seq := true;
+          n := n + 1;
+        end if;
+      end loop;
+    end loop;
+    start <= '0';
+    report "Test 4: " & integer'image(n) & " conversions in 400 slots";
+    check(n >= 360, "conversions must run back to back (>= 0.9 per slot), got "
+                    & integer'image(n) & " in 400 slots");
+    adc_model_tagged <= false;
+    report "Test 4: PASS";
 
     report "=== ALL ADC CONTROLLER TESTS PASSED ===";
     std.env.finish;

@@ -192,6 +192,9 @@ ARCHITECTURE BEHAVIORAL OF OLS_SDRAM_Top IS
   -- Parallel bit-packing capture (mso_capture) interconnect
   signal packed_mode  : std_logic := '0';
   signal packed_analog_only : std_logic := '0';
+  -- Keep one ADC frame in every (analog_decimation + 1) (REG_FLAGS 31:24).
+  signal analog_decimation : natural range 0 to 255 := 0;
+  signal adc_dec_cnt : natural range 0 to 255 := 0;
   signal packed_data  : std_logic_vector(15 downto 0) := (others => '0');
   signal packed_valid : std_logic := '0';
   signal packed_ready : std_logic := '0';
@@ -344,6 +347,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_SDRAM_Top IS
     Analog_Frame_Toggle : IN STD_LOGIC := '0';
     Packed_Mode   : OUT STD_LOGIC := '0';
     Packed_Analog_Only : OUT STD_LOGIC := '0';
+    Analog_Decimation : OUT NATURAL range 0 to 255 := 0;
     Packed_Data   : IN  STD_LOGIC_VECTOR(15 downto 0) := (others => '0');
     Packed_Valid  : IN  STD_LOGIC := '0';
     Packed_Ready  : OUT STD_LOGIC := '0';
@@ -920,6 +924,7 @@ BEGIN
         adc_div <= 0;
         adc_start <= '0';
         adc_frame_toggle <= '0';
+        adc_dec_cnt <= 0;
       elsif adc_armed_seen = '0' then
         adc_armed_seen <= '1';
         adc_reset_hold <= 8;
@@ -956,8 +961,18 @@ BEGIN
           adc_div <= adc_div + 1;
           adc_start <= '0';
         end if;
+        -- Frame decimation counts real ADC frames, so a kept frame is still
+        -- on the ADC's own conversion grid: the frame rate is exactly the
+        -- ADC frame rate / (analog_decimation + 1). It applies to the frame
+        -- path (one-channel and mixed); packed four-channel capture takes
+        -- the per-channel strobes directly.
         if adc_frame_valid = '1' then
-          adc_frame_toggle <= not adc_frame_toggle;
+          if adc_dec_cnt = 0 then
+            adc_frame_toggle <= not adc_frame_toggle;
+            adc_dec_cnt <= analog_decimation;
+          else
+            adc_dec_cnt <= adc_dec_cnt - 1;
+          end if;
         end if;
       end if;
 
@@ -1121,6 +1136,7 @@ BEGIN
     Analog_Frame_Toggle => adc_frame_toggle,
     Packed_Mode   => packed_mode,
     Packed_Analog_Only => packed_analog_only,
+    Analog_Decimation => analog_decimation,
     Packed_Data   => packed_data,
     Packed_Valid  => packed_valid,
     Packed_Ready  => packed_ready,

@@ -47,11 +47,20 @@ architecture rtl of ADC_Controller is
   signal rsp_valid     : std_logic := '0';
   signal rsp_data      : std_logic_vector(11 downto 0) := (others => '0');
 
-  type state_t is (INIT, IDLE, SEND_CMD, WAIT_RSP);
+  type state_t is (INIT, IDLE, ISSUE);
   signal state : state_t := INIT;
   signal init_cnt : natural range 0 to 4095 := 0;
+  -- Channels still to issue in the current sweep, and start requests that
+  -- arrived since it began (served by the next sweep, back to back).
   signal ch_req    : std_logic_vector(3 downto 0) := "0000";
+  signal start_pend : std_logic_vector(3 downto 0) := "0000";
   signal ch_index  : natural range 0 to 3 := 0;
+  -- Channel indices of accepted commands whose results are still to come,
+  -- oldest first. The control core returns results in command order, one
+  -- conversion late, so at most two are outstanding; four entries is slack.
+  type idx_arr is array(0 to 3) of natural range 0 to 3;
+  signal q_idx : idx_arr := (others => 0);
+  signal q_cnt : natural range 0 to 4 := 0;
 
   -- Per-channel state as 4-wide arrays so the round-robin is index-driven.
   type   result_arr is array(0 to 3) of std_logic_vector(11 downto 0);
@@ -60,6 +69,17 @@ architecture rtl of ADC_Controller is
   signal ch_valid_i : std_logic_vector(3 downto 0) := (others => '0');
   signal sel_arr   : sel_arr_t;
   signal start_v   : std_logic_vector(3 downto 0);
+
+  -- Lowest requested channel index in mask (0 when none is requested).
+  function first_ch(mask : std_logic_vector(3 downto 0)) return natural is
+  begin
+    for i in 0 to 3 loop
+      if mask(i) = '1' then
+        return i;
+      end if;
+    end loop;
+    return 0;
+  end function;
 
   component altera_modular_adc_control is
     generic (
@@ -100,7 +120,11 @@ begin
 
   adc_control : altera_modular_adc_control
     generic map (
-      clkdiv                          => 4,
+      -- 2 = divide by 10: the 9.92 MHz PLL c3 clock gives a 992 kHz ADC core
+      -- clock, one conversion per period (the IP's 1 MS/s setting with a
+      -- 10 MHz input). It was 4 (divide by 40) with an 11.93 MHz clock:
+      -- 298 kHz, and a third of that through the old unpipelined issue.
+      clkdiv                          => 2,
       tsclkdiv                        => 1,
       tsclksel                        => 1,
       hard_pwd                        => 0,
@@ -136,7 +160,21 @@ begin
   sel_arr <= (0 => ch0_sel, 1 => ch1_sel, 2 => ch2_sel, 3 => ch3_sel);
   start_v <= ch3_start & ch2_start & ch1_start & ch0_start;
 
+  -- Pipelined command issue. The modular ADC control core converts the
+  -- command on the bus and pulses cmd_ready as that conversion ends; it
+  -- returns each result one conversion late. When the next command is
+  -- already on the bus at that pulse the core converts it in the next ADC
+  -- clock period; when it is not, the core flushes the pending result and
+  -- waits two more periods for a new command (WAIT_PEND, then PRE_CONV), so
+  -- issuing one command and waiting for its result before the next ran at a
+  -- third of the ADC's rate. cmd_valid therefore stays high, and the next
+  -- channel is placed on the bus the cycle after each acceptance, while a
+  -- sweep is in progress or another start request is waiting; results are
+  -- matched to channels through the in-order queue q_idx.
   process(sys_clk)
+    variable remaining : std_logic_vector(3 downto 0);
+    variable cnt       : natural range 0 to 4;
+    variable idx       : natural range 0 to 3;
   begin
     if rising_edge(sys_clk) then
       if reset = '1' then
@@ -146,16 +184,28 @@ begin
         cmd_sop <= '0';
         cmd_eop <= '0';
         ch_req <= (others => '0');
+        start_pend <= (others => '0');
+        q_cnt <= 0;
         ch_r <= (others => (others => '0'));
-      else
-        cmd_valid <= '0';
-        cmd_sop <= '0';
-        cmd_eop <= '0';
         ch_valid_i <= (others => '0');
+      else
+        ch_valid_i <= (others => '0');
+        cnt := q_cnt;
+
+        -- Result for the oldest accepted command.
+        if rsp_valid = '1' and cnt > 0 then
+          ch_r(q_idx(0))       <= rsp_data;
+          ch_valid_i(q_idx(0)) <= '1';
+          q_idx(0 to 2) <= q_idx(1 to 3);
+          cnt := cnt - 1;
+        end if;
+
+        start_pend <= start_pend or start_v;
 
         case state is
 
           when INIT =>
+            start_pend <= (others => '0');
             if init_cnt < 4095 then
               init_cnt <= init_cnt + 1;
             else
@@ -163,49 +213,56 @@ begin
             end if;
 
           when IDLE =>
-            -- Latch which channels were requested; sweep them low index first.
-            if start_v /= "0000" then
-              ch_req   <= start_v;
-              ch_index <= 0;
-              state <= SEND_CMD;
-            end if;
-
-          when SEND_CMD =>
-            -- Issue a single-sample command for the current channel if it was
-            -- requested; otherwise skip to the next, ending the sweep after 3.
-            if ch_req(ch_index) = '1' then
+            if (start_pend or start_v) /= "0000" then
+              -- Begin a sweep: put its first requested channel on the bus.
+              idx := first_ch(start_pend or start_v);
+              ch_req <= (start_pend or start_v);
+              ch_req(idx) <= '0';
+              start_pend <= (others => '0');
+              ch_index <= idx;
               -- Bit 4 is held at 0: the board's inputs are channels 0-8, and
               -- channels 17 (temperature sensor) and 31 (recalibrate) are
               -- never requested. A constant bit 4 lets synthesis remove the
               -- Altera FSM's temperature-averaging and recalibration logic.
-              cmd_channel <= '0' & std_logic_vector(to_unsigned(sel_arr(ch_index) mod 16, 4));
+              cmd_channel <= '0' & std_logic_vector(to_unsigned(sel_arr(idx) mod 16, 4));
               cmd_valid <= '1';
               cmd_sop <= '1';
               cmd_eop <= '1';
-              if cmd_ready = '1' then
-                state <= WAIT_RSP;
-              end if;
-            else
-              if ch_index < 3 then
-                ch_index <= ch_index + 1;
-              else
-                state <= IDLE;
-              end if;
+              state <= ISSUE;
             end if;
 
-          when WAIT_RSP =>
-            if rsp_valid = '1' then
-              ch_r(ch_index)      <= rsp_data;
-              ch_valid_i(ch_index) <= '1';
-              if ch_index < 3 then
-                ch_index <= ch_index + 1;
-                state <= SEND_CMD;
+          when ISSUE =>
+            if cmd_ready = '1' then
+              -- The command on the bus was accepted: queue its channel and
+              -- put the next one up at once.
+              -- (cnt already counts this cycle's pop, and this assignment
+              -- follows the shift, so it lands on the new tail.)
+              if cnt < 4 then
+                q_idx(cnt) <= ch_index;
+                cnt := cnt + 1;
+              end if;
+              remaining := ch_req;
+              if remaining = "0000" then
+                -- Sweep done: start the next one now if requested.
+                remaining := start_pend or start_v;
+                start_pend <= (others => '0');
+              end if;
+              if remaining /= "0000" then
+                idx := first_ch(remaining);
+                ch_req <= remaining;
+                ch_req(idx) <= '0';
+                ch_index <= idx;
+                cmd_channel <= '0' & std_logic_vector(to_unsigned(sel_arr(idx) mod 16, 4));
               else
+                cmd_valid <= '0';
+                cmd_sop <= '0';
+                cmd_eop <= '0';
                 state <= IDLE;
               end if;
             end if;
 
         end case;
+        q_cnt <= cnt;
       end if;
     end if;
   end process;
