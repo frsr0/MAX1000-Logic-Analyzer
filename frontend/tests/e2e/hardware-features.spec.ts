@@ -100,7 +100,7 @@ test.beforeEach(async ({ page }) => {
     return;
   }
   if (test.info().title.includes('validates every advertised mode and rate') && !runHardwareMatrix) {
-    test.skip(true, 'set PLAYWRIGHT_HARDWARE_MATRIX=1 to run the 42-capture physical hardware matrix');
+    test.skip(true, 'set PLAYWRIGHT_HARDWARE_MATRIX=1 to run the 45-capture physical hardware matrix');
   }
   // Hardware-presence guard: poll /api/status before force-acquiring the
   // control lock.  Without a MAX1000 attached the suite skips cleanly
@@ -271,7 +271,13 @@ test('hardware capture controls screenshot matrix covers every advertised rate',
   const slug = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const screenshotRates = async (mode: string, acquisition: 'single' | 'live' = 'single') => {
     await page.locator('.mode-tile', { hasText: mode }).click();
-    if (acquisition === 'live') await page.getByRole('button', { name: 'Continuous view' }).click();
+    // Set the acquisition every time: a source tile keeps the previous one,
+    // and Live and One capture offer different rates for some sources.
+    if (acquisition === 'live') {
+      await page.getByRole('button', { name: 'Continuous view' }).click();
+    } else if (await page.getByRole('button', { name: 'One capture' }).isEnabled()) {
+      await page.getByRole('button', { name: 'One capture' }).click();
+    }
     await expect(page.locator('.side-panel')).toContainText('Capture source');
     const options = await rateSelect.locator('option').evaluateAll((items) => items.map((item) => ({
       value: (item as HTMLOptionElement).value,
@@ -303,9 +309,12 @@ test('hardware capture controls screenshot matrix covers every advertised rate',
   expect(coverage['Digital capture / live']).toEqual(['10 kHz', '100 kHz', '500 kHz', '1 MHz', '1.25 MHz']);
   expect(coverage['High-speed few channels / live']).toContain('20 MHz');
   expect(coverage['High-speed few channels / live']).not.toContain('50 MHz');
-  expect(coverage['Analog — one channel / single']).toEqual(['99.4 kHz']);
-  expect(coverage['Analog — four channels / single']).toEqual(['24.85 kHz']);
-  expect(coverage['Digital + analog / single']).toEqual(['49.7 kHz']);
+  // generation 7: one frame in N of the 992.08 kS/s ADC
+  expect(coverage['Analog — one channel / single']).toEqual(
+    ['99.208 kHz', '248.02 kHz', '496.04 kHz', '992.08 kHz']);
+  expect(coverage['Analog — four channels / single']).toEqual(['248.02 kHz']);
+  expect(coverage['Digital + analog / single']).toEqual(
+    ['49.604 kHz', '124.01 kHz', '248.02 kHz', '496.04 kHz']);
 });
 
 test('hardware capture matrix validates every advertised mode and rate before evidence screenshots', async ({ page }) => {
@@ -355,27 +364,27 @@ test('hardware capture matrix validates every advertised mode and rate before ev
     },
     {
       mode: 'Analog — one channel', acquisition: 'single', apiMode: 'analog_fast',
-      rates: [99.4e3], analog: true, digital: false,
+      rates: [99_208, 992_080], analog: true, digital: false,
     },
     {
       mode: 'Analog — one channel', acquisition: 'live', apiMode: 'analog_continuous',
-      rates: [99.4e3], analog: true, digital: false,
+      rates: [99_208, 992_080], analog: true, digital: false,
     },
     {
       mode: 'Analog — four channels', acquisition: 'single', apiMode: 'analog_all',
-      rates: [24.85e3], analog: true, digital: false,
+      rates: [248_020], analog: true, digital: false,
     },
     {
       mode: 'Analog — four channels', acquisition: 'live', apiMode: 'analog_all_continuous',
-      rates: [24.85e3], analog: true, digital: false,
+      rates: [248_020], analog: true, digital: false,
     },
     {
       mode: 'Digital + analog', acquisition: 'single', apiMode: 'mixed',
-      rates: [49.7e3], analog: true, digital: true,
+      rates: [49_604, 496_040], analog: true, digital: true,
     },
     {
       mode: 'Digital + analog', acquisition: 'live', apiMode: 'mixed_continuous',
-      rates: [49.7e3], analog: true, digital: true,
+      rates: [49_604, 248_020], analog: true, digital: true,
     },
   ];
 

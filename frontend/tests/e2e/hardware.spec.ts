@@ -376,18 +376,21 @@ test('capture controls reflect MAX1000 modes', async ({ page }) => {
 
   await page.locator('.mode-tile', { hasText: 'Analog — one channel' }).click();
   await expect(page.getByText('High-speed analog captures one analog input (AIN3) at the best ADC rate.')).toBeVisible();
-  await expect(page.getByRole('option', { name: '99.4 kHz' })).toBeAttached();
+  await expect(page.getByRole('option', { name: '992.08 kHz' })).toBeAttached();
   await expect(page.getByText('Analog and mixed captures transfer without compression.')).toBeVisible();
   await takeScreenshot(page, 'capture-analog-fast.png', { fullPage: true });
 
   await page.locator('.mode-tile', { hasText: 'Analog — four channels' }).click();
   await expect(page.getByText('Maximum analog captures the physical MAX1000 analog profile: AIN3, AIN1, AIN4, and AIN6.')).toBeVisible();
-  await expect(page.getByRole('option', { name: '24.85 kHz' })).toBeAttached();
+  await expect(page.getByRole('option', { name: '248.02 kHz' })).toBeAttached();
 
   await page.locator('.mode-tile', { hasText: 'Digital + analog' }).click();
   await expect(page.getByText('Mixed mode captures 16 digital bits plus ADC1/AIN3 and ADC2/AIN1, sampled together at a shared scan frame rate.')).toBeVisible();
   await expect(page.getByText('Analog and mixed captures transfer without compression.')).toBeVisible();
-  await expect(page.getByRole('option', { name: '49.7 kHz' })).toBeAttached();
+  // Still in Continuous view: a mixed frame is three words, so Live stops at
+  // 248.02 kHz and the full 496.04 kHz scan is single-shot only.
+  await expect(page.getByRole('option', { name: '248.02 kHz', exact: true })).toBeAttached();
+  await expect(page.getByRole('option', { name: '496.04 kHz', exact: true })).toHaveCount(0);
 
   await page.locator('.mode-tile', { hasText: 'High-speed few channels' }).click();
   await expect(page.getByText('High-speed packed capture runs continuously (packed narrow hardware path).')).toBeVisible();
@@ -914,16 +917,17 @@ test('live hardware sessions show waveform screenshots across digital and analog
   await openLiveSession(page, 'LIS3DH WHO_AM_I live');
   await takeScreenshot(page, 'live-accelerometer-session-waveform.png', { fullPage: true });
 
-  const matrixSession = 'HW validated Analog — one channel single 99400';
+  const matrixSession = 'HW validated Analog — one channel single 992080';
   const picks = [
     { query: 'Generator self-test (uart)', shot: 'live-generator-session-waveform.png', decoder: true },
     { query: 'MIL transaction - Modbus RTU demo', shot: 'live-mil-session-waveform.png', decoder: true },
     { query: 'LIS3DH WHO_AM_I live', shot: 'live-accelerometer-session-waveform.png', decoder: true },
-    // The analog rates are the measured ADC frame rates (99.4 kHz one
-    // channel, 49.7 kHz mixed), so the matrix names its sessions after them.
+    // The analog rates are the ADC frame rates of the generation 7 image
+    // (992.08 kHz one channel, 496.04 kHz mixed, 248.02 kHz per packed
+    // lane), so the matrix names its sessions after them.
     { query: matrixSession, shot: 'live-analog-fast-waveform.png', decoder: false },
-    { query: 'HW validated Analog — four channels single 24850', shot: 'live-maximum-analog-waveform.png', decoder: false },
-    { query: 'HW validated Digital + analog single 49700', shot: 'live-mixed-analog-waveform.png', decoder: false },
+    { query: 'HW validated Analog — four channels single 248020', shot: 'live-maximum-analog-waveform.png', decoder: false },
+    { query: 'HW validated Digital + analog single 496040', shot: 'live-mixed-analog-waveform.png', decoder: false },
   ];
   expect((await listLiveSessions(page, matrixSession)).length > 0,
     'run hardware-features.spec.ts with PLAYWRIGHT_HARDWARE_MATRIX=1 before refreshing live screenshots').toBeTruthy();
