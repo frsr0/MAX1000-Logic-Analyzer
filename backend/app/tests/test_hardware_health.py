@@ -191,9 +191,9 @@ def test_start_capture_rejects_live_rates_above_the_ceiling(tmp_path):
     manager.device_kind = "hardware"
     for settings, limit in [
             (CaptureSettings(mode="rolling", auto_rearm=True,
-                             sample_rate=2_000_000), "1 MHz"),
+                             sample_rate=2_000_000), "1.25 MHz"),
             (CaptureSettings(mode="digital_narrow", enabled_digital=[0],
-                             sample_rate=20_000_000), "14 MHz")]:
+                             sample_rate=25_000_000), "20 MHz")]:
         with pytest.raises(HardwareError, match=f"exceeds the {limit} limit"):
             manager.start_capture(settings)
         assert manager.capture_state not in ("armed", "capturing")

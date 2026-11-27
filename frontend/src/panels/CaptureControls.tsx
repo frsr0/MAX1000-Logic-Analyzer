@@ -5,13 +5,13 @@ import { useApp } from '../state/appStore';
 const DIGITAL_FAST_DEPTH = 1024;
 const DIGITAL_SDRAM_DEPTH = 4_194_304;
 const DIGITAL_NARROW_MAX_SAMPLES = DIGITAL_SDRAM_DEPTH * 16;
-const DIGITAL_RATES = [10e3, 100e3, 500e3, 1e6, 2e6, 5e6, 10e6, 12.5e6, 14e6, 20e6, 50e6, 100e6, 200e6];
+const DIGITAL_RATES = [10e3, 100e3, 500e3, 1e6, 1.25e6, 2e6, 5e6, 10e6, 12.5e6, 14e6, 20e6, 50e6, 100e6, 200e6];
 // Live capture streams the SDRAM ring with uncompressed readback and keeps
 // every sample only while the host link keeps up: 16-channel words up to
-// 1 MS/s, the one-channel narrow ring (16 samples per word) up to 14 MS/s.
-const DIGITAL_LIVE_MAX_RATE = 1e6;
+// 1.25 MS/s, the one-channel narrow ring (16 samples per word) up to 20 MS/s.
+const DIGITAL_LIVE_MAX_RATE = 1.25e6;
 const DIGITAL_LIVE_RATES = DIGITAL_RATES.filter((rate) => rate <= DIGITAL_LIVE_MAX_RATE);
-const NARROW_LIVE_MAX_RATE = 14e6;
+const NARROW_LIVE_MAX_RATE = 20e6;
 const NARROW_LIVE_RATES = DIGITAL_RATES.filter((rate) => rate <= NARROW_LIVE_MAX_RATE);
 const DIGITAL_DEPTHS = [1024, 10_000, 50_000, 100_000, 250_000, 500_000, 1_048_576, 2_097_152, DIGITAL_SDRAM_DEPTH];
 // The ADC writes one frame per conversion whatever rate is requested, so the
@@ -200,9 +200,9 @@ function hardwareSummary(mode: CaptureMode) {
       return 'Deep digital capture uses the full 16-channel probe pool and SDRAM readback.';
     case 'rolling':
     case 'continuous':
-      return 'Live digital capture streams the SDRAM ring uncompressed and keeps every sample, up to 1 MHz on 16 channels.';
+      return 'Live digital capture streams the SDRAM ring uncompressed and keeps every sample, up to 1.25 MHz on 16 channels.';
     case 'digital_narrow':
-      return 'Packed narrow mode streams one line live without gaps, up to 14 MHz, as a much longer logical stream.';
+      return 'Packed narrow mode streams one line live without gaps, up to 20 MHz, as a much longer logical stream.';
     case 'mixed':
     case 'mixed_continuous':
       return 'Mixed mode captures 16 digital bits plus ADC1/AIN3 and ADC2/AIN1, sampled together at a shared scan frame rate.';
@@ -483,7 +483,7 @@ export function CaptureControls() {
       {rollingMode && !analogMode && (
         <div className="finding info">
           <strong>Live sample coverage</strong><br />
-          Live keeps every sample: 16 channels up to 1 MHz, one channel up to 14 MHz.
+          Live keeps every sample: 16 channels up to 1.25 MHz, one channel up to 20 MHz.
           Use One capture for faster rates.
         </div>
       )}

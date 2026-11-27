@@ -60,7 +60,7 @@ Connected to `useApp().captureSettings` with `setCaptureSettings()` partial upda
 
 ![Capture modes and compression](../../../frontend/test-results/screenshots/capture-controls.png)
 
-![Live ring capture](../../../frontend/test-results/screenshots/capture-live-50mhz-latest.png)
+![Live ring capture](../../../frontend/test-results/screenshots/capture-live-1-25mhz-lossless.png)
 
 ![Analog-fast mode](../../../frontend/test-results/screenshots/capture-analog-fast.png)
 

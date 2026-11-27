@@ -181,12 +181,12 @@ def test_live_digital_rejects_rates_above_the_one_megahertz_ceiling(mode):
     errors = [f for f in adapter.validate_settings(settings)
               if f["level"] == "error"]
     assert len(errors) == 1
-    assert "exceeds the 1 MHz limit" in errors[0]["message"]
+    assert "exceeds the 1.25 MHz limit" in errors[0]["message"]
     assert "16-channel digital" in errors[0]["message"]
     assert "single-shot" in errors[0]["message"]
 
 
-@pytest.mark.parametrize("rate", [10_000, 500_000, 1_000_000])
+@pytest.mark.parametrize("rate", [10_000, 500_000, 1_000_000, 1_250_000])
 def test_live_digital_accepts_rates_up_to_the_ceiling(rate):
     adapter = ExistingHostAdapter()
     adapter._dev = FakeHostDevice()
@@ -196,18 +196,18 @@ def test_live_digital_accepts_rates_up_to_the_ceiling(rate):
                 if f["level"] == "error"]
 
 
-def test_live_narrow_ceiling_is_fourteen_megahertz():
+def test_live_narrow_ceiling_is_twenty_megahertz():
     adapter = ExistingHostAdapter()
     adapter._dev = FakeHostDevice()
-    ok = CaptureSettings(mode="digital_narrow", sample_rate=14_000_000,
+    ok = CaptureSettings(mode="digital_narrow", sample_rate=20_000_000,
                          num_samples=1024, enabled_digital=[0])
     assert not [f for f in adapter.validate_settings(ok)
                 if f["level"] == "error"]
-    bad = ok.model_copy(update={"sample_rate": 20_000_000})
+    bad = ok.model_copy(update={"sample_rate": 25_000_000})
     errors = [f for f in adapter.validate_settings(bad)
               if f["level"] == "error"]
     assert len(errors) == 1
-    assert "exceeds the 14 MHz limit" in errors[0]["message"]
+    assert "exceeds the 20 MHz limit" in errors[0]["message"]
     assert "one-channel narrow digital" in errors[0]["message"]
 
 

@@ -363,12 +363,12 @@ test('capture controls reflect MAX1000 modes', async ({ page }) => {
   await takeScreenshot(page, 'capture-compression-delta-rle.png', { fullPage: true });
 
   await page.getByRole('button', { name: 'Continuous view' }).click();
-  await expect(page.getByRole('option', { name: '1 MHz' })).toBeAttached();
+  await expect(page.getByRole('option', { name: '1.25 MHz' })).toBeAttached();
   await expect(page.getByRole('option', { name: '2 MHz' })).toHaveCount(0);
   await expect(page.getByText('Live view always reads back uncompressed')).toBeVisible();
   await expect(page.getByRole('group', { name: 'Digital readback compression' })).toHaveCount(0);
-  await expect(page.getByText('Live keeps every sample: 16 channels up to 1 MHz, one channel up to 14 MHz.')).toBeVisible();
-  await takeScreenshot(page, 'capture-live-1mhz-lossless.png', { fullPage: true });
+  await expect(page.getByText('Live keeps every sample: 16 channels up to 1.25 MHz, one channel up to 20 MHz.')).toBeVisible();
+  await takeScreenshot(page, 'capture-live-1-25mhz-lossless.png', { fullPage: true });
 
   await page.locator('.mode-tile', { hasText: 'Analog — one channel' }).click();
   await expect(page.getByText('High-speed analog captures one analog input (AIN3) at the best ADC rate.')).toBeVisible();

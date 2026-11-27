@@ -327,10 +327,10 @@ def test_chunk_dropped_deltas_are_reported_for_every_stream_mode():
 # ── rejection, unsupported modes, teardown on failure ────────────────
 
 @pytest.mark.parametrize("settings,limit", [
-    (dict(mode="rolling", sample_rate=2_000_000), "1 MHz"),
-    (dict(mode="continuous", sample_rate=50_000_000), "1 MHz"),
-    (dict(mode="digital_narrow", sample_rate=20_000_000, enabled_digital=[0]),
-     "14 MHz"),
+    (dict(mode="rolling", sample_rate=2_000_000), "1.25 MHz"),
+    (dict(mode="continuous", sample_rate=50_000_000), "1.25 MHz"),
+    (dict(mode="digital_narrow", sample_rate=25_000_000, enabled_digital=[0]),
+     "20 MHz"),
 ])
 def test_stream_capture_rejects_rates_above_the_ceiling(settings, limit):
     adapter, dev = _adapter([])

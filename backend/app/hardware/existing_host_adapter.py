@@ -52,12 +52,13 @@ from ..triggers.software_trigger import project_generic_pattern_for_hardware
 ADC_SCAN_FRAME_RATE_HZ = 49_700.0
 ADC_FAST_FRAME_RATE_HZ = 99_400.0
 # Live (auto-rearm) capture streams the SDRAM ring with raw readback and keeps
-# every sample only while the host link keeps up: 16-channel words are lossless
-# to 1 MS/s (the link tops out near 1.3 MS/s); the one-channel narrow ring
-# carries 16 samples per word and is lossless to 20 MS/s, capped at 14 MS/s for
-# margin. Faster rates must use single-shot capture.
-LIVE_DIGITAL_MAX_RATE_HZ = 1_000_000.0
-LIVE_NARROW_MAX_RATE_HZ = 14_000_000.0
+# every sample only while the host link keeps up. Raw block reads of 16384-word
+# windows sustain about 1.41 M words/s on the board (FTDI link ceiling 1.66 M),
+# so 16-channel Live is capped at 1.25 MS/s and the one-channel narrow ring
+# (16 samples per word) at 20 MS/s, both about 12% below that. Faster rates
+# must use single-shot capture.
+LIVE_DIGITAL_MAX_RATE_HZ = 1_250_000.0
+LIVE_NARROW_MAX_RATE_HZ = 20_000_000.0
 # Live ring-stream window in samples (words; frames for analog): about 50 ms of
 # data, never below 1024 (per-chunk overhead would make small windows lossy)
 # and never above 16384, independent of the retention window.
