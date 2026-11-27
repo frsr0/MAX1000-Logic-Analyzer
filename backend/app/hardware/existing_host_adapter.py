@@ -42,9 +42,19 @@ from .stream_decode import (
     decode_analog_fast_words,
     decode_digital_words,
 )
+from .strategies.analog_all import (
+    PACKED_ADC_CHANNELS,
+    PACKED_ANALOG_WORDS_HZ,
+    PACKED_LANE_RATE_HZ,
+)
+from driver.mso_packed import (
+    REG_FLAGS_PACKED_ANALOG_ONLY_MASK,
+    PackedAnalogStream,
+)
 from driver.wire_format import (
     MODE_ANALOG_FAST,
     MODE_MIXED,
+    MODE_PACKED_MSO,
     NARROW_FLAGS_MASK,
     narrow_digital_flags,
     narrow_group,
@@ -393,6 +403,8 @@ class ExistingHostAdapter(HardwareDevice):
                     self._dev, "continuous_no_host_loss", False)),
                 "narrow_no_loss": bool(getattr(self._dev, "narrow_no_loss", False)),
                 "narrow_lanes": bool(getattr(self._dev, "narrow_lanes", False)),
+                "packed_analog_stream": bool(getattr(
+                    self._dev, "packed_analog_only", False)),
                 "gen_capture_unlimited": bool(getattr(
                     self._dev, "gen_capture_unlimited", False)),
             },
@@ -650,11 +662,17 @@ class ExistingHostAdapter(HardwareDevice):
                                  for c, codes in ana.items()}
             return result
 
-    # Modes the SDRAM ring can stream (Live). analog_all_continuous is packed
-    # MSO data whose Python decoder is too slow for live use: it stays on
-    # repeated finite captures.
+    # Modes the SDRAM ring can stream (Live). analog_all_continuous streams
+    # only on images that can drop the packed digital packets (generation 6,
+    # see supports_packed_analog_stream); older images repeat captures.
     STREAM_MODES = ("digital_narrow", "rolling", "continuous",
-                    "analog_continuous", "mixed_continuous")
+                    "analog_continuous", "mixed_continuous",
+                    "analog_all_continuous")
+
+    @property
+    def supports_packed_analog_stream(self) -> bool:
+        """True when four-channel analog Live can stream the ring."""
+        return bool(getattr(self._dev, "packed_analog_only", False))
 
     @staticmethod
     def _stream_window(rate_per_second: float, multiple: int = 1) -> int:
@@ -680,7 +698,8 @@ class ExistingHostAdapter(HardwareDevice):
         if mode not in self.STREAM_MODES:
             raise HardwareError(
                 "stream_capture is only implemented for digital_narrow, "
-                "rolling, continuous, analog_continuous and mixed_continuous")
+                "rolling, continuous, analog_continuous, mixed_continuous "
+                "and analog_all_continuous")
         # The adapter lock is held only while the driver advances the stream
         # (and for setup/teardown), never while a chunk is handed to the
         # consumer: holding it for the whole stream blocked every other
@@ -702,7 +721,11 @@ class ExistingHostAdapter(HardwareDevice):
             # Live readback is always raw: RLE throughput is data dependent
             # (as low as 0.6 MS/s on busy signals) and would drop samples.
             dev.set_readback_compression("raw")
-            digital_flags = old_flags & ~NARROW_FLAGS_MASK & ~0x100000
+            digital_flags = (old_flags & ~NARROW_FLAGS_MASK & ~MODE_PACKED_MSO
+                             & ~REG_FLAGS_PACKED_ANALOG_ONLY_MASK)
+            # Words per second of covered real time for a ring whose words
+            # map linearly to time; None for the compressed packed stream.
+            words_per_s: Optional[float] = None
             divider: Optional[int] = None
             warnings: List[str] = []
             if mode == "digital_narrow":
@@ -743,6 +766,27 @@ class ExistingHostAdapter(HardwareDevice):
 
                 def decode(data, window_samp, gap):
                     return decode_digital_words(data), {}
+            elif mode == "analog_all_continuous":
+                if not self.supports_packed_analog_stream:
+                    raise HardwareError(
+                        "Four-channel analog Live streaming needs FPGA image "
+                        "generation 6 or later")
+                packed = PackedAnalogStream()
+                result_rate = PACKED_LANE_RATE_HZ
+                # The packed ring is compressed: about 61 k words/s for the
+                # four lanes on the board. This paces the window and the
+                # reader's lap guard only.
+                rate_hz = PACKED_ANALOG_WORDS_HZ
+                window_samples = self._stream_window(rate_hz)
+                dev._raw_flags = (digital_flags | MODE_PACKED_MSO
+                                  | REG_FLAGS_PACKED_ANALOG_ONLY_MASK)
+                dev.set_analog_config(0)
+
+                def decode(data, window_samp, gap):
+                    lanes = packed.feed(data, gap)
+                    return None, {
+                        f"a{adc}": adc_to_volts(np.asarray(lanes[i], dtype=np.uint16))
+                        for i, adc in enumerate(PACKED_ADC_CHANNELS)}
             elif mode == "analog_continuous":
                 result_rate = rate_hz = words_per_s = ADC_FAST_FRAME_RATE_HZ
                 window_samples = self._stream_window(rate_hz)
@@ -780,6 +824,11 @@ class ExistingHostAdapter(HardwareDevice):
         # 1.0 for a gap-free stream, independent of read latency.
         previous_end: Optional[int] = None
         pending_span = 0.0
+        # The packed stream is compressed, so its words do not map linearly
+        # to time: covered time is the decoded time plus skipped words at the
+        # stream's observed seconds per word.
+        kept_words = 0
+        kept_seconds = 0.0
         try:
             while True:
                 with self._lock:
@@ -794,15 +843,24 @@ class ExistingHostAdapter(HardwareDevice):
                     new_gap = bool(dev.consume_stream_gap()) or overrun > previous_overrun
                     previous_overrun = overrun
                 words = len(data) // 2
+                covered: Optional[int] = None
                 if len(item) > 4 and item[4] is not None:
                     end = (int(item[4]) + words) & RING_INDEX_MASK
                     covered = (words if previous_end is None
                                else (end - previous_end) & RING_INDEX_MASK)
                     previous_end = end
-                    pending_span += covered / words_per_s
                 digital, analog = decode(data, window_samp, new_gap)
                 length = (len(digital) if digital is not None
                           else len(analog["a1"]))
+                if covered is not None:
+                    if words_per_s is not None:
+                        pending_span += covered / words_per_s
+                    else:
+                        decoded = length / result_rate
+                        kept_words += words
+                        kept_seconds += decoded
+                        per_word = kept_seconds / kept_words if kept_words else 0.0
+                        pending_span += decoded + (covered - words) * per_word
                 if length == 0:
                     continue
                 # The mode note goes on the first chunk only: every warning is

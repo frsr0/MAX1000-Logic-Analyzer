@@ -283,6 +283,7 @@ def test_real_hardware_capabilities_advertise_200mhz_digital_sampling():
     dev.continuous_no_host_loss = True
     dev.narrow_no_loss = True
     dev.narrow_lanes = True
+    dev.packed_analog_only = True
     dev.gen_capture_unlimited = True
     dev.read_compensation_active = True
     adapter._dev = dev
@@ -301,6 +302,7 @@ def test_real_hardware_capabilities_advertise_200mhz_digital_sampling():
         "continuous_no_host_loss": True,
         "narrow_no_loss": True,
         "narrow_lanes": True,
+        "packed_analog_stream": True,
         "gen_capture_unlimited": True,
     }
     assert any("64 Mbit SDRAM" in note for note in caps.notes)
@@ -318,6 +320,7 @@ def test_adapter_capabilities_report_unknown_image_without_a_device():
         "continuous_no_host_loss": False,
         "narrow_no_loss": False,
         "narrow_lanes": False,
+        "packed_analog_stream": False,
         "gen_capture_unlimited": False,
     }
 
@@ -1421,7 +1424,7 @@ def test_maximum_analog_capture_uses_packed_four_lane_path():
     assert result.digital is None
     assert len(result.analog) == 4
     assert list(result.analog) == ["a1", "a2", "a3", "a4"]
-    assert result.sample_rate == pytest.approx(24_000)
+    assert result.sample_rate == pytest.approx(99_400 / 4)
 
 
 def test_mixed_capture_uses_single_packed_pass():

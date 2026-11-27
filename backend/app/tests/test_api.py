@@ -101,6 +101,7 @@ def test_connect_mock(client):
         "continuous_no_host_loss": True,
         "narrow_no_loss": True,
         "narrow_lanes": True,
+        "packed_analog_stream": True,
         "gen_capture_unlimited": True,
     }
     assert any(t["execution"] == "post_capture" for t in caps["trigger_matrix"])

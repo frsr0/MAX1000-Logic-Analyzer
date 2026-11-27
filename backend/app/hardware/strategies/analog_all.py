@@ -26,10 +26,17 @@ from ..base import CaptureResult, HardwareError, ProgressCb
 from .base import CaptureDevice, CaptureStrategy
 from driver.mso_packed import decode_packed_stream
 
-# Measured per-lane rate in packed 4-channel mode (hw validation Test 5e:
-# 120 samples/lane in a 5 ms window). The 4 ADC controller channels round-robin
-# the ~96-100 kS/s aggregate conversion rate.
-PACKED_LANE_RATE_HZ = 24_000.0
+# Per-lane rate in packed 4-channel mode: the 4 ADC controller channels
+# round-robin the one-channel conversion rate (99.4 kS/s, measured from the
+# ring producer), so each lane gets a quarter. Streamed on the board
+# (2026-11-27, 20 s against host time) every lane gave 24,852 samples/s; the
+# 24 kS/s used before (from a 5 ms window) put the time axis 3.5% off.
+PACKED_LANE_RATE_HZ = 99_400.0 / 4
+# Packed word rate with the digital packets dropped (REG_FLAGS bit 23):
+# 60,925 words/s measured streaming the four lanes. It only paces the Live
+# window and the ring reader; the stream is compressed, so time comes from
+# the decoded samples.
+PACKED_ANALOG_WORDS_HZ = 61_000.0
 # Word-clock used for the packed capture request (same as Test 5e).
 PACKED_WORD_RATE_HZ = 100_000_000.0
 # SDRAM word budget ceiling for a single packed capture.

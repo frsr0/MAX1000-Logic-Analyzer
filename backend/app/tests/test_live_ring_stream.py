@@ -363,11 +363,20 @@ def test_stream_capture_does_not_apply_a_rate_ceiling_to_analog_modes():
         mode="analog_continuous", auto_rearm=True, sample_rate=1_000_000))) == []
 
 
-@pytest.mark.parametrize("mode", ["analog_all_continuous", "single", "mixed"])
+@pytest.mark.parametrize("mode", ["single", "mixed"])
 def test_stream_capture_rejects_modes_without_a_ring_stream(mode):
     adapter, _ = _adapter([])
     with pytest.raises(HardwareError, match="only implemented"):
         list(adapter.stream_capture(CaptureSettings(mode=mode)))
+
+
+def test_four_channel_analog_streaming_needs_a_generation_6_image():
+    adapter, dev = _adapter([])
+    assert adapter.supports_packed_analog_stream is False
+    with pytest.raises(HardwareError, match="generation 6"):
+        list(adapter.stream_capture(CaptureSettings(
+            mode="analog_all_continuous", auto_rearm=True)))
+    dev.stream_ring_capture.assert_not_called()
 
 
 def test_stream_capture_needs_a_connected_device():
@@ -412,6 +421,14 @@ class _Streamer:
 def test_ring_stream_routing(settings, expected):
     assert CaptureManager._use_ring_stream(
         _Streamer(), CaptureSettings(**settings)) is expected
+
+
+def test_four_channel_analog_streams_only_on_a_capable_image():
+    class Capable(_Streamer):
+        supports_packed_analog_stream = True
+    settings = CaptureSettings(mode="analog_all_continuous", auto_rearm=True)
+    assert CaptureManager._use_ring_stream(Capable(), settings) is True
+    assert CaptureManager._use_ring_stream(_Streamer(), settings) is False
 
 
 def test_devices_without_a_ring_stream_keep_the_repeated_capture_path():
@@ -483,3 +500,46 @@ def test_stream_without_a_cursor_reports_no_span():
     (result,) = adapter.stream_capture(CaptureSettings(
         mode="rolling", auto_rearm=True, sample_rate=1_000_000, num_samples=4))
     assert result.span_seconds is None
+
+
+def _packed_words(blocks, start=100):
+    """v2 packed blocks with flat (width 0) payloads: lane i holds start+i+b."""
+    words = []
+    for b in range(blocks):
+        words += [0x0400] + [start + i + b for i in range(4)]
+    return np.array(words, dtype="<u2").tobytes()
+
+
+def test_four_channel_analog_streams_the_packed_ring_without_digital():
+    from driver.mso_packed import REG_FLAGS_PACKED_ANALOG_ONLY_MASK
+    seen = {}
+    chunk = _packed_words(3)
+    words = len(chunk) // 2
+    adapter, dev = _adapter([
+        (chunk, words, words, 0, 0, {}),
+        (chunk, 2 * words, words, 0, words, {}),
+        # a lap skip of 2 chunks' worth of words, flagged as a gap
+        (chunk, 3 * words, words, 1, 4 * words, {}),
+    ], seen=seen)
+    dev.packed_analog_only = True
+    dev._raw_flags = 0x1
+    assert adapter.supports_packed_analog_stream is True
+    results = list(adapter.stream_capture(CaptureSettings(
+        mode="analog_all_continuous", auto_rearm=True, num_samples=16)))
+    assert seen["flags"] == 0x1 | 0x100000 | REG_FLAGS_PACKED_ANALOG_ONLY_MASK
+    dev.set_analog_config.assert_any_call(0)
+    assert seen["window_samples"] == 3050          # 50 ms of 61 k words/s
+    first = results[0]
+    assert sorted(first.analog) == ["a1", "a2", "a3", "a4"]
+    assert first.digital is None
+    lane_rate = 99_400 / 4
+    assert first.sample_rate == pytest.approx(lane_rate)
+    # each flat block gives every lane 4 samples of its anchor
+    assert len(first.analog["a1"]) == 12
+    assert first.analog["a2"][0] == pytest.approx(adc_to_volts(np.array([101]))[0])
+    # coverage: decoded time, plus skipped words at seconds per kept word
+    assert first.span_seconds == pytest.approx(12 / lane_rate)
+    assert results[1].span_seconds == pytest.approx(12 / lane_rate)
+    assert results[2].gaps == 1
+    assert results[2].span_seconds == pytest.approx(3 * 12 / lane_rate)
+    assert dev._raw_flags == 0x1

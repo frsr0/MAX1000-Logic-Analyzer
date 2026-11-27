@@ -734,9 +734,11 @@ class CaptureManager:
         """Live captures that stream the SDRAM ring without gaps.
 
         Narrow digital always streams; the other Live modes stream when they
-        auto-rearm. Four-channel analog (packed MSO), packed digital, bounded
-        (non-auto-rearm) captures and devices without a ring stream (the mock)
-        keep the repeated finite-capture loop.
+        auto-rearm. Four-channel analog (packed MSO) streams on images that
+        can drop the packed digital packets (generation 6). Packed digital,
+        bounded (non-auto-rearm) captures, four-channel analog on older images
+        and devices without a ring stream (the mock) keep the repeated
+        finite-capture loop.
         """
         if not hasattr(dev, "stream_capture"):
             return False
@@ -746,6 +748,8 @@ class CaptureManager:
             return False
         if settings.mode in ("analog_continuous", "mixed_continuous"):
             return True
+        if settings.mode == "analog_all_continuous":
+            return bool(getattr(dev, "supports_packed_analog_stream", False))
         return settings.mode in ("rolling", "continuous") and not settings.packed_mode
 
     def _rolling_chunk_samples(self, settings: CaptureSettings, *, streaming=False) -> int:
