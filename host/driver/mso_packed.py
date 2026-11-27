@@ -192,3 +192,117 @@ def decode_packed_stream(data, channels=4, block_samples=16):
         'digital': digital,
         'digital_runs': digital_runs,
     }
+
+
+# REG_FLAGS bit 23 (image generation 6): a packed capture carries analog blocks
+# only. Without it every digital slice emits a packet at least every 512 fast
+# clocks, about 1.6 M words/s, which no host link can stream; analog alone is
+# about 61 k words/s for four lanes.
+REG_FLAGS_PACKED_ANALOG_ONLY_BIT = 23
+REG_FLAGS_PACKED_ANALOG_ONLY_MASK = 1 << REG_FLAGS_PACKED_ANALOG_ONLY_BIT
+PACKED_ANALOG_ONLY_MIN_GENERATION = 6
+
+
+def _is_v2_header(word):
+    """A v2 analog block header: bit15 0, anchor flag set, reserved bits 0
+    and a width the packer can emit (0..11)."""
+    return ((word & 0x87FF) == ANALOG_HEADER_ANCHOR_MASK
+            and ((word >> 11) & 0xF) <= 11)
+
+
+class PackedAnalogStream:
+    """Incremental decoder for a streamed packed analog capture.
+
+    ``feed(data, gap)`` takes the next chunk of the packed word stream and
+    returns ``channels`` lists of the 12-bit codes completed so far. A block
+    split across chunks is carried to the next call. The decoder starts, and
+    restarts after a gap (``gap=True``: samples were skipped), unsynchronised:
+    it drops words until a v2 block header followed by ``channels`` valid
+    anchor words, so every lane restarts from a verbatim anchor and the lanes
+    stay in step. Digital packets (bit15=1) are ignored.
+    """
+
+    def __init__(self, channels=4, block_samples=16, code_mask=0xFFF):
+        self.channels = channels
+        self.block_samples = block_samples
+        self.code_mask = code_mask
+        self._pending = []
+        self._prev = [0] * channels
+        self._synced = False
+        self.skipped_words = 0
+
+    def _sync(self, words, i):
+        n = len(words)
+        ch = self.channels
+        while i < n:
+            if _is_v2_header(words[i]):
+                if i + ch >= n:
+                    return i, False          # need more words to confirm
+                if all(not (w & 0xF000) for w in words[i + 1:i + 1 + ch]):
+                    return i, True
+            i += 1
+            self.skipped_words += 1
+        return i, False
+
+    def feed(self, data, gap=False):
+        if gap:
+            self._pending = []
+            self._synced = False
+        words = self._pending + [w for w in _words(data)
+                                 if not (w & WORD_ROUTE_MASK)]
+        ch = self.channels
+        out = [[] for _ in range(ch)]
+        prev = self._prev
+        code_mask = self.code_mask
+        n = len(words)
+        i = 0
+        while i < n:
+            if not self._synced:
+                i, self._synced = self._sync(words, i)
+                if not self._synced:
+                    break
+            hdr = words[i]
+            w = (hdr >> 11) & 0xF
+            anchored = bool(hdr & ANALOG_HEADER_ANCHOR_MASK)
+            delta_samples = self.block_samples - (ch if anchored else 0)
+            n_payload = -(-(delta_samples * w) // 15) if w else 0
+            size = 1 + (ch if anchored else 0) + n_payload
+            if i + size > n:
+                break                        # block continues in the next chunk
+            j = i + 1
+            sample_idx = 0
+            if anchored:
+                for c in range(ch):
+                    prev[c] = words[j + c] & code_mask
+                    out[c].append(prev[c])
+                j += ch
+                sample_idx = ch
+            if w == 0:
+                for _ in range(delta_samples):
+                    c = sample_idx % ch
+                    out[c].append(prev[c])
+                    sample_idx += 1
+            else:
+                acc = 0
+                nbits = 0
+                mask = (1 << w) - 1
+                sign = 1 << (w - 1)
+                got = 0
+                for pw in words[j:j + n_payload]:
+                    acc |= (pw & 0x7FFF) << nbits
+                    nbits += 15
+                    while nbits >= w and got < delta_samples:
+                        dv = acc & mask
+                        if dv & sign:
+                            dv -= 1 << w
+                        acc >>= w
+                        nbits -= w
+                        c = sample_idx % ch
+                        prev[c] = (prev[c] + dv) & code_mask
+                        out[c].append(prev[c])
+                        sample_idx += 1
+                        got += 1
+            i += size
+        self._pending = words[i:]
+        return out
+

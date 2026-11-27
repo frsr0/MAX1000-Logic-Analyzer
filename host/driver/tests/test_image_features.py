@@ -266,3 +266,10 @@ def test_read_compensation_active_follows_the_effective_lead(
     assert dev.apply_image_metadata(OLD_10_BYTE) == (0, 1)
     assert dev.read_compensation_active is False
     assert dev.image_generation == 0                    # identity unchanged
+
+
+@pytest.mark.parametrize("generation, streams", [(0, False), (5, False), (6, True), (7, True)])
+def test_packed_analog_only_needs_generation_6(generation, streams):
+    dev = _device()
+    dev.image_generation = generation
+    assert dev.packed_analog_only is streams

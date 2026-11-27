@@ -14,6 +14,7 @@ import numpy as np
 
 LOG = logging.getLogger("ols_spi_device")
 
+from . import mso_packed as _mso_packed
 from .wire_format import (
     MODE_DIGITAL, MODE_MIXED, MODE_ANALOG_ONLY,
     MODE_ANALOG_FAST, MODE_ANALOG_ALL, MODE_ANALOG,
@@ -1125,6 +1126,13 @@ class OLSDeviceSPI:
     def narrow_lanes(self):
         """True when narrow mode can pack 2, 4 or 8 channels per word."""
         return bool(self.image_features & _proto.IMAGE_FEATURE_NARROW_LANES)
+
+    @property
+    def packed_analog_only(self):
+        """True when a packed capture can drop its digital packets (REG_FLAGS
+        bit 23, image generation 6), so four-channel analog can stream."""
+        return (int(self.image_generation)
+                >= _mso_packed.PACKED_ANALOG_ONLY_MIN_GENERATION)
 
     def ring_words_per_second(self, rate):
         """Words the SDRAM ring gains per second at sample *rate*.
