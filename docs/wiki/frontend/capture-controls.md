@@ -19,7 +19,7 @@ type Acquisition = 'single' | 'live';
 |---|---|---|---|
 | Digital (16ch) | single, live | 200 MHz / 1.25 MHz live | Full 16-channel; Live is a gap-free ring stream |
 | Mixed (16+analog) | single, live | 49.7 kframes/s | 16 digital + two physical ADC lanes (`a1`/`a2`: AIN3/AIN1); ADC-paced; Live is a gap-free ring stream |
-| Digital Narrow | live only | 200.4 MHz / 20 MHz live | One line, up to 16× SDRAM logical depth; Live is a gap-free ring stream |
+| Digital Narrow (tile "High-speed few channels", detail "1, 2, 4 or 8 adjacent lines packed for faster gap-free live capture") | live only | 200.4 MHz / 20, 10, 5, 2.5 MHz live for 1, 2, 4, 8 channels | 1, 2, 4 or 8 adjacent channels, up to 16× / lanes the SDRAM logical depth; Live is a gap-free ring stream |
 | Analog Fast | single, live | 99.4 kS/s | `AIN3`, one ADC lane; ADC-paced; Live is a gap-free ring stream |
 | Maximum Analog | single, live | 24 kS/s/lane | Four physical lanes: `AIN3`, `AIN1`, `AIN4`, `AIN6`; Live repeats finite captures and is labelled as gapped |
 
@@ -29,10 +29,22 @@ type Acquisition = 'single' | 'live';
 |---|---|
 | Digital | 10k–200 MHz (14 steps) |
 | Live Rolling | 10k–1.25 MHz (filtered; the backend rejects a Live start above it) |
-| Live Narrow | up to 20 MHz (the backend rejects a Live start above it) |
+| Live Narrow | only the gap-free rates for the chosen group: up to 20 MHz (1 channel), 10 MHz (2), 5 MHz (4) or 2.5 MHz (8); the backend rejects a Live start above it |
 | Mixed | 49.7 kHz only |
 | Analog Fast | 99.4 kHz only |
 | Maximum Analog | 24 kHz only |
+
+## Packed channels
+
+For the narrow source, a "Packed channels" select lists every aligned group:
+16 single channels, 8 pairs, 4 quads and 2 octets, with optgroup labels such as
+"4 channels, live up to 5 MHz". The rate options are only the gap-free ones for
+the chosen group. Switching groups keeps the rate when it still fits, else takes
+the group maximum. A selection that fits no group falls back to D0. 2.5 MHz is in
+the digital rate list for the octets. The Live notice reads "Live keeps every
+sample: 16 channels up to 1.25 MHz; 8, 4, 2 or 1 packed channels up to 2.5, 5, 10
+or 20 MHz." The device page shows the "Narrow 2/4/8 channels" image feature when
+the image reports it.
 
 ## Depth Options
 

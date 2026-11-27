@@ -91,9 +91,20 @@ The core capture engine: registered input sampling, sample rate division, BRAM p
 
 ### 6. Narrow Digital Mode
 
-- `Narrow_Enable` + `Narrow_Channel` select one digital channel
-- Packs 16 time-samples per 16-bit word (1-bit per sample)
-- Effective 200 MHz capture depth = SDRAM_WORDS × 16 = 67,108,864 logical samples
+- `Narrow_Enable` + `Narrow_Channel` select the digital channel group; image
+  generation 5 adds a lane count, `REG_FLAGS` bits 22:21 = log2 of the lane count
+  L (0 = 1, 1 = 2, 2 = 4, 3 = 8 channels)
+- The group is aligned to L and taken from the narrow channel field (bits
+  17:14); an unaligned channel selects the group that contains it (channel 5
+  with 4 lanes = D4-D7)
+- Packs 16 / L samples of L channels per 16-bit word: sample `k` occupies bits
+  `k*L` to `k*L+L-1`, lane `j` (channel base + j) at bit `k*L+j`, so bit 0 is the
+  earliest sample of the lowest channel (the same as before for one lane)
+- The lane selector is shallow: lane `j` reads one of `16>>j` inputs
+- Effective 200 MHz capture depth = SDRAM_WORDS × 16 / L (67,108,864 logical
+  samples for one lane, 8,388,608 for 8)
+- `hdl/tb/tb_narrow_width.vhd` checks 1, 2, 4 and 8 lanes, aligned and unaligned
+  groups, at rates up to 200 MS/s: every tick packed once, in order, no drops
 
 ### 7. Block Readout (Response FIFO)
 

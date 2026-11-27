@@ -27,13 +27,14 @@ This repository is currently verified for:
   prefix of about `15,000` samples and reports the overflow (the SDRAM write
   pump runs at 167 MHz and cannot sustain 200.4 M words/s)
 - Deep SDRAM single-shot capture up to `4,194,304` 16-bit words
-- Packed narrow digital capture at 200 MHz for one selected channel
+- Packed narrow digital capture at 200 MHz for 1, 2, 4 or 8 adjacent channels
 - Continuous (live) capture that keeps storing every sample while the host
-  reads, up to 100.2 MS/s on 16 channels and 200 MHz on one channel, with a
+  reads, up to 100.2 MS/s on 16 channels and 200 MHz on 1, 2, 4 or 8 packed channels, with a
   dropped-sample counter the host can read. The USB link delivers about
   1.4 M 16-bit words/s to the host, so faster live streams are sampled, with
   the skipped stretches flagged. The web Live view is capped at 1.25 MHz
-  (16 channels) and 20 MHz (one channel) so it stays gap-free
+  (16 channels) and, for 1, 2, 4 or 8 packed channels, 20, 10, 5 or 2.5 MHz so
+  it stays gap-free
 - Mixed capture with 16 digital bits plus the reduced two-result ADC frame
 - Analog-fast capture of 1 ADC lane
 - Maximum-analog capture of 4 physical analog inputs
@@ -46,15 +47,15 @@ MCP4725 work has separate, focused physical evidence from 2026-09-28; the
 earlier full-device counts do not establish a full regression on that later
 pin-map change.
 
-Latest full-device validation baseline (fitter seed 6 image, built 2026-11-26, unless marked):
+Latest full-device validation baseline (fitter seed 6 image, built 2026-11-26, unless marked; the software counts and the GHDL count are from 2026-11-27, and the seed-8 generation-5 board checks are in [docs/fpga-images.md](docs/fpga-images.md)):
 
-- `backend/app/tests`: `542/542` passed at 100% statement/branch coverage
-- Host unit tests: `1,551` passed with the 100% branch-coverage gate
-- `frontend`: `292/292` passed at 100% statement/branch/function/line coverage; production build passed
+- `backend/app/tests`: `944` passed at 100% statement/branch coverage
+- Host unit tests: `1,615` passed with the 100% branch-coverage gate
+- `frontend`: `536` unit tests passed at 100% statement/branch/function/line coverage; production build passed
 - Connected-fixture hardware regression (`python -m app.hw_validation`, run from `host/`): **449/449 passed, 0 failed, 0 skipped** (2026-11-26, D1-D2 jumper fitted, run with `HW_VALIDATION_JUMPER_PRESENT=1`; without the variable a fitted jumper makes Test 15b fail, and on a bench without the jumper the jumper-dependent checks skip, where `--allow-skips` makes the run exit 0)
 - Codec suite (`python -m app.hw_validation codec`): **46/46**, three consecutive runs
 - Release gate: `hdl\proj\flash_and_verify.ps1` flashes the POF, checks the programmer checksum, then runs the cut-short probe, the codec suite three times and the full suite
-- Native GHDL regression: **77/77 passed**, with zero XFAIL/XPASS/exclusions
+- Native GHDL regression: **78/78 passed**, with zero XFAIL/XPASS/exclusions
 - Real-browser hardware validation (last run on the seed-10 image, 2026-09-09): **5/5 feature tests** (including all 37 advertised mode/rate combinations) and **34/34 hardware-aligned UI tests**
 
 ## What The Current Bitstream Actually Does
@@ -65,7 +66,7 @@ Latest full-device validation baseline (fitter seed 6 image, built 2026-11-26, u
 - 200.4 MHz sample clock in the validated FAST build
 - 1024-word BRAM fast path for small captures
 - 64 Mbit SDRAM deep capture path for large single-shot and bounded live workflows
-- Narrow packed mode stores 16 time samples for one selected channel in each 16-bit word
+- Narrow packed mode stores 16/L samples of L = 1, 2, 4 or 8 adjacent channels (an aligned group) in each 16-bit word; packed depth is 4,194,304 words x 16 / L samples
 
 ### Analog and Mixed
 
@@ -313,12 +314,12 @@ python -m app.hw_validation
 
 ## Rebuilding The FPGA Image
 
-The current image is seed `6`, built on 2026-11-26 from a clean Quartus database. Its RTL is the block-RAM pass over the second area pass (d83086e, 7e9416c, 3389102; no host-visible change): `delta_calc` `prev[]` and the analog anchors and `capture_compressor`'s packed deltas moved into M9K block RAM, with one extra register after both 200 MHz RAM outputs; synthesis estimate 9,168 -> 8,873 LEs. Slow 85 °C post-fit setup slack is `sys_clk` +0.631 ns, `fast_clk` +0.395 ns and `sdram_core_clk` +0.464 ns, with all 66 timing checks passing. It uses 7,676 of 8,064 logic elements (95%). Its POF SHA-256 is `017AA139D79569A69A5800B17EC636241A8C9DB380168973648BC732F1884333` (Programmer checksum `0x01D61500`). On this RTL a sweep of seeds 1-40 closed timing at 21 seeds (best seed 6, then 29 and 27) and no seed fails to fit. The seed-24 image (2026-11-26, RTL f09e67d) is superseded: 7,772 of 8,064 logic elements, setup slack `sys_clk` +0.300 ns, `fast_clk` +0.307 ns and `sdram_core_clk` +0.313 ns, POF SHA-256 `86FD498AD5901AA8D7E99CA169BDFD0C3849ADA95695139376E2B8F54AA08E43` (Programmer checksum `0x01D933E1`); on its RTL 19 of 55 seeds closed timing. The seed-55 image (2026-11-26, RTL 6eb736c) is superseded: 7,933 of 8,064 logic elements, 504 of 504 LABs, setup slack `sys_clk` +0.549 ns, `fast_clk` +0.335 ns and `sdram_core_clk` +0.428 ns, POF SHA-256 `AFF621F5EECEE5CC13583BDD57D15EEB460A7B5A1EEC07211211F3A4307ECBAF2` (Programmer checksum `0x01DC7F73`); on its RTL 21 of 55 seeds closed timing. The seed-7 image (2026-11-25) is superseded; its RTL added four bug fixes (ee664b8) to the 2026-11-23/24 design: the FLA's `Index_Hold` is now wired (status reads no longer tear the ring indices across clock domains), `live_fifo_overflow` is read through its synchroniser, the `mso_capture` reset follows the FLA's fast_clk Run (a hardware trigger no longer stalls the analog packer or leaves stale first frames), and `REG_FLAGS` reads back bit 20 (packed mode). It keeps the earlier changes: the accelerometer bus is driven only for accelerometer bursts, a raw or rle stream that the host cuts short leaves nothing behind for the next read, SPI MOSI is sampled one `fast_clk` stage earlier, and the live FIFO's write-side pointer synchroniser has a third register. Seed 7 had setup slack `sys_clk` +0.526 ns, `fast_clk` +0.204 ns and `sdram_core_clk` +0.114 ns, 8,013 of 8,064 logic elements, POF SHA-256 `8D8A23ADD2A373A87FCBAAEC93479EB34B331C089C59985E3E4C69D21E89FF05` (Programmer checksum `0x01DDE292`); on its RTL a sweep of seeds 1-55 closed timing only at seeds 7, 11 and 1 and 22 seeds did not fit. The seed-52 image (2026-11-24, old RTL) is also superseded.
+The current image is seed `8`, generation 5, built on 2026-11-27 from a clean Quartus database. Its RTL adds multi-channel narrow mode: `REG_FLAGS` bits 22:21 select 1, 2, 4 or 8 lanes, `CMD_GET_METADATA` bytes 10/11 are `BF 05` (feature bit 7), and a new testbench `hdl/tb/tb_narrow_width.vhd` brings the GHDL suite to 78 passed. Slow 85 °C post-fit setup slack is `sys_clk` +0.152 ns, `fast_clk` +0.189 ns and `sdram_core_clk` +0.312 ns. It uses 7,640 of 8,064 logic elements (95%), 4,593 registers and 111,455 of 387,072 memory bits. Its POF SHA-256 is `0EF63792F7CA75B3DB178830F0E0955726ABC6F87573502E4264C9F81119168D` (Programmer checksum `0x01D3A01A`). Of 14 seeds swept, 3 closed timing (8, 9, 4) and every seed fit. The seed-6 image (2026-11-26) is superseded: its RTL was the block-RAM pass over the second area pass (d83086e, 7e9416c, 3389102; no host-visible change): `delta_calc` `prev[]` and the analog anchors and `capture_compressor`'s packed deltas moved into M9K block RAM, with one extra register after both 200 MHz RAM outputs; synthesis estimate 9,168 -> 8,873 LEs. Slow 85 °C post-fit setup slack is `sys_clk` +0.631 ns, `fast_clk` +0.395 ns and `sdram_core_clk` +0.464 ns, with all 66 timing checks passing. It uses 7,676 of 8,064 logic elements (95%). Its POF SHA-256 is `017AA139D79569A69A5800B17EC636241A8C9DB380168973648BC732F1884333` (Programmer checksum `0x01D61500`). On this RTL a sweep of seeds 1-40 closed timing at 21 seeds (best seed 6, then 29 and 27) and no seed fails to fit. The seed-24 image (2026-11-26, RTL f09e67d) is superseded: 7,772 of 8,064 logic elements, setup slack `sys_clk` +0.300 ns, `fast_clk` +0.307 ns and `sdram_core_clk` +0.313 ns, POF SHA-256 `86FD498AD5901AA8D7E99CA169BDFD0C3849ADA95695139376E2B8F54AA08E43` (Programmer checksum `0x01D933E1`); on its RTL 19 of 55 seeds closed timing. The seed-55 image (2026-11-26, RTL 6eb736c) is superseded: 7,933 of 8,064 logic elements, 504 of 504 LABs, setup slack `sys_clk` +0.549 ns, `fast_clk` +0.335 ns and `sdram_core_clk` +0.428 ns, POF SHA-256 `AFF621F5EECEE5CC13583BDD57D15EEB460A7B5A1EEC07211211F3A4307ECBAF2` (Programmer checksum `0x01DC7F73`); on its RTL 21 of 55 seeds closed timing. The seed-7 image (2026-11-25) is superseded; its RTL added four bug fixes (ee664b8) to the 2026-11-23/24 design: the FLA's `Index_Hold` is now wired (status reads no longer tear the ring indices across clock domains), `live_fifo_overflow` is read through its synchroniser, the `mso_capture` reset follows the FLA's fast_clk Run (a hardware trigger no longer stalls the analog packer or leaves stale first frames), and `REG_FLAGS` reads back bit 20 (packed mode). It keeps the earlier changes: the accelerometer bus is driven only for accelerometer bursts, a raw or rle stream that the host cuts short leaves nothing behind for the next read, SPI MOSI is sampled one `fast_clk` stage earlier, and the live FIFO's write-side pointer synchroniser has a third register. Seed 7 had setup slack `sys_clk` +0.526 ns, `fast_clk` +0.204 ns and `sdram_core_clk` +0.114 ns, 8,013 of 8,064 logic elements, POF SHA-256 `8D8A23ADD2A373A87FCBAAEC93479EB34B331C089C59985E3E4C69D21E89FF05` (Programmer checksum `0x01DDE292`); on its RTL a sweep of seeds 1-55 closed timing only at seeds 7, 11 and 1 and 22 seeds did not fit. The seed-52 image (2026-11-24, old RTL) is also superseded.
 
 ```powershell
 cd hdl\proj
-.\compile.ps1          # default seed 6
-.\flash_and_verify.ps1 -ExpectedChecksum 0x01D61500
+.\compile.ps1          # default seed 8
+.\flash_and_verify.ps1 -ExpectedChecksum 0x01D3A01A
 ```
 
 With the digital D1-D2 jumper fitted, set `HW_VALIDATION_JUMPER_PRESENT=1` before an unattended run; otherwise the suite does not look for the jumper and Test 15b (crosstalk) fails.

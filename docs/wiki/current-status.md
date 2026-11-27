@@ -1,5 +1,22 @@
 # Current Implementation Status
 
+The board now runs the 2026-11-27 generation-5 image (fitter seed **8**, from a
+clean database; POF SHA-256
+`0EF63792F7CA75B3DB178830F0E0955726ABC6F87573502E4264C9F81119168D`, Programmer
+checksum `0x01D3A01A`). It adds multi-channel narrow mode: narrow packs 16 / L
+samples of L = 1, 2, 4 or 8 adjacent channels per word (`REG_FLAGS` bits 22:21,
+metadata `BF 05`, feature bit 7). It uses 7,640/8,064 logic elements (95%) and
+4,593 registers; slow 85 C setup slack is `sys_clk` +0.152 ns, `fast_clk`
++0.189 ns, `sdram_core_clk` +0.312 ns. Gap-free Live ceilings are now 20 MHz /
+lanes for narrow (20, 10, 5, 2.5 MHz for 1, 2, 4, 8 channels) and 1.25 MHz for
+16 channels. Board evidence (2026-11-27): the packed lane probe ran 20.04,
+10.02, 5.01 and 2.505 MS/s at 1.25 M words/s with 0 gaps and 0 overruns, and the
+backend soak (`narrow_2`, `narrow_4`, `narrow_8`, 300 s each) had 0 dropped and 0
+gaps. Software gates: backend 944 passed, host 1,615, frontend 536 unit tests,
+GHDL 78. See [hardware-validation](hardware-validation.md) and
+[docs/fpga-images.md](../fpga-images.md). The sections below that quote seed 6
+(2026-11-26) describe the previous image.
+
 The full-device reference signoff below describes the 2026-09-09 seed-10 image
 (kept as a historical benchmark). The board runs the current checked-in RTL,
 built 2026-11-26 with Quartus fitter seed **6** from a clean database. The POF
@@ -177,7 +194,7 @@ record remains [historical](../evidence/max10-flash-verify-2026-09-28.md).
 | Digital channels | 16 |
 | FAST sample clock | 200.4 MHz nominal |
 | Deep capture | 4,194,304 16-bit SDRAM words |
-| Narrow capture | One selected digital input, 16 samples packed per SDRAM word |
+| Narrow capture | 1, 2, 4 or 8 adjacent digital inputs (aligned group), 16 / L samples per channel packed per SDRAM word |
 | Generator pin pool | 26 entries: MKR D0-D14, PMOD PIO1-PIO8, `SEN_SDO`, `SEN_SDI`, `SEN_SPC` |
 | Generator FIFO | 256 bytes = 1,024 two-bit symbols |
 | Generator divider | 24 bits when metadata feature bit 0 is set; legacy 16-bit images remain supported |
@@ -207,8 +224,8 @@ be rebuilt and re-swept before it inherits this timing claim.
 |---|---|---|
 | Digital deep | Single | 10 kHz-200 MHz, 16 channels, up to 4,194,304 samples |
 | Digital deep | Live | 10 kHz-1.25 MHz, gap-free ring stream, uncompressed readback |
-| Packed narrow | Capture | One selected channel at 200.4 MHz; up to 16x the SDRAM logical depth |
-| Packed narrow | Live | One selected channel up to 20 MHz, gap-free ring stream |
+| Packed narrow | Capture | 1, 2, 4 or 8 adjacent channels at 200.4 MHz; 16 / L x the SDRAM logical depth |
+| Packed narrow | Live | 1, 2, 4 or 8 channels up to 20, 10, 5 or 2.5 MHz, gap-free ring stream |
 | Analog fast | Single/live | One physical ADC lane, ADC-paced at 99.4 kS/s; Live is a gap-free ring stream |
 | Maximum analog | Single/live | Four physical lanes (`AIN3`, `AIN1`, `AIN4`, `AIN6`) at about 24 kS/s per lane; Live repeats finite captures (gapped) |
 | Mixed scan | Single/live | 16 digital plus physical ADC1/ADC2 results (`a1`/`a2`, AIN3/AIN1) at 49.7 kframes/s; Live is a gap-free ring stream |

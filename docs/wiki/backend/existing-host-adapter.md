@@ -17,11 +17,11 @@ feature additions must update the shared driver contract as well as the adapter.
 | `ADC_SCAN_FRAME_RATE_HZ` | 49,700.0 | Mixed-mode frame rate (ADC-paced, measured from the ring producer); maximum-analog mode uses packed samples at about 24 kS/s per lane |
 | `ADC_FAST_FRAME_RATE_HZ` | 99,400.0 | High-speed single-analog frame rate (ADC-paced, 11.93 MHz / 120), whatever capture rate is requested |
 | `LIVE_DIGITAL_MAX_RATE_HZ` | 1,250,000.0 | Gap-free Live ceiling for 16-channel digital; a Live start above it is rejected |
-| `LIVE_NARROW_MAX_RATE_HZ` | 20,000,000.0 | Gap-free Live ceiling for one-channel narrow digital |
+| `LIVE_NARROW_MAX_RATE_HZ` | 20,000,000.0 | Gap-free Live ceiling for one-channel narrow digital; with L packed channels the ceiling is this value / L (20, 10, 5, 2.5 MHz for 1, 2, 4, 8) |
 | `LIVE_WINDOW_MIN` / `LIVE_WINDOW_MAX` / `LIVE_WINDOW_SECONDS` | 1,024 / 65,536 / 0.05 | Live window size bounds in samples and target window length (about 50 ms) |
 | `DIGITAL_FAST_BRAM_SAMPLES` | 1,024 | BRAM fast capture depth |
 | `DIGITAL_SDRAM_WORDS` | 4,194,304 | Full SDRAM depth (hardware-validated) |
-| `DIGITAL_NARROW_LOGICAL_SAMPLES` | 67,108,864 | Narrow digital: words × 16 |
+| `DIGITAL_NARROW_LOGICAL_SAMPLES` | 67,108,864 | Narrow digital with one lane: words × 16 (packed depth is 4,194,304 words × 16 / lanes) |
 
 ## Architecture
 
@@ -63,14 +63,23 @@ Strategy dispatch is a simple `if/elif` chain mapping mode strings to strategy i
 
 Live (auto-rearm) path. Streams the SDRAM ring with raw readback and numpy
 decode instead of repeating finite captures, so no time is lost reading each
-chunk back. Modes: 16-channel digital (`rolling`/`continuous`), one-channel
-narrow (`digital_narrow`), one-channel analog (`analog_continuous`) and mixed
+chunk back. Modes: 16-channel digital (`rolling`/`continuous`), packed narrow
+digital for 1, 2, 4 or 8 channels (`digital_narrow`), one-channel analog (`analog_continuous`) and mixed
 (`mixed_continuous`). Rates above `LIVE_DIGITAL_MAX_RATE_HZ` or
-`LIVE_NARROW_MAX_RATE_HZ` are rejected; readback is always uncompressed (RLE
+`LIVE_NARROW_MAX_RATE_HZ` / lanes are rejected; readback is always uncompressed (RLE
 throughput is data dependent). Four-channel analog (`analog_all_continuous`)
 still repeats finite captures, because its packed-stream Python decoder is
 about 20x too slow for Live, and is labelled as gapped in the UI. See "Live
 throughput limits" in `../hardware-validation.md`.
+
+`digital_narrow` captures the smallest aligned group that holds
+`settings.enabled_digital` (an aligned group of 1, 2, 4 or 8 channels) and masks
+channels that are not enabled. Validation errors: enabled channels that span both
+halves (D0-D7 and D8-D15) or exceed 8 channels, and more than one lane on an
+image without `narrow_lanes` ("needs FPGA image generation 5"; capabilities
+`image_features` lists `narrow_lanes` when feature bit 7 is set). The mode note
+reads e.g. "Packed 4-channel narrow digital mode on d8-d11". The mixed-mode
+capabilities note now says about 49.7 kframes/s (it said about 125).
 
 ### `self_test()`
 

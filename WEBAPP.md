@@ -338,10 +338,13 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
 - The four capture modes are full digital, mixed, high-speed single-analog,
   and maximum physical-analog; see `docs/ANALOG_MODE_PLAN.md` for the RTL
   profile bits and validation status.
-- The extra 200 MHz narrow rolling option is digital-only: it packs one
-  selected digital channel into 16-sample words so the FPGA can produce a
-  200 MHz rolling stream with much lower memory/readback pressure than
-  16-channel full-width digital.
+- The extra 200 MHz narrow rolling option ("High-speed few channels") is
+  digital-only: it packs 1, 2, 4 or 8 adjacent channels (an aligned group chosen
+  with the "Packed channels" select) into 16-bit words, 16 / L samples per word,
+  so the FPGA can produce a 200 MHz rolling stream with much lower
+  memory/readback pressure than 16-channel full-width digital. Live is gap-free
+  up to 20, 10, 5 or 2.5 MHz for 1, 2, 4 or 8 channels (16 channels: 1.25 MHz).
+  More than one channel needs FPGA image generation 5.
 - Generator protocols on hardware: UART, RS-485, I2C, SPI (send + capture
   only — loops MOSI/SCLK into the capture stream with optional GPIO CS/MISO), SWD transaction
   capture (send + capture through the existing SWCLK/SWDIO Bit Banger route),
@@ -368,10 +371,9 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
 - Mixed/analog/digital recovery is validated by back-to-back hardware tests;
   each capture setup writes the complete mode state.
 - Continuous `Rate_Div=1` startup is covered by HDL and hardware validation.
-- FPGA utilization on the current image (fitter seed 6, 2026-11-26) is
-  7,676/8,064 LEs (95%) and 4,573 registers. Timing
-  closes on all 66 setup/hold/recovery/removal/pulse checks (worst setup slack
-  +0.395 ns on fast_clk, slow 1200 mV 85 C). Planned: trim duplicate
+- FPGA utilization on the current image (fitter seed 8, 2026-11-27) is
+  7,640/8,064 LEs (95%) and 4,593 registers. Worst slow 1200 mV 85 C setup slack
+  is +0.152 ns on sys_clk (fast_clk +0.189 ns, sdram_core_clk +0.312 ns). Planned: trim duplicate
   debug/test mux logic guided by synthesis reports; do not block feature fixes
   on logic cleanup unless compile fails.
 

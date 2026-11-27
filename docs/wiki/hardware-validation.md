@@ -4,7 +4,31 @@ Hardware validation runs against the FPGA image flashed on the MAX1000. These
 tests exercise register writes, capture timing, SDRAM readback, SPI transport,
 and lossless decompression on the real board.
 
-## Current exact-image result — 2026-11-26 (fitter seed 6)
+## Current exact-image result — 2026-11-27 (fitter seed 8, generation 5)
+
+The board runs the multi-channel narrow image (32ddf7f), built 2026-11-27 with
+Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed `8`. POF
+SHA-256 `0EF63792F7CA75B3DB178830F0E0955726ABC6F87573502E4264C9F81119168D`;
+Programmer checksum `0x01D3A01A`. Utilisation is 7,640/8,064 logic elements
+(95%), 4,593 registers. Slow 85 C setup slack is `sys_clk` +0.152 ns, `fast_clk`
++0.189 ns and `sdram_core_clk` +0.312 ns. Flashed 2026-11-27; the verify-only
+pass matched. `CMD_GET_METADATA` ends `BF 05` (feature bit 7: multi-channel
+narrow).
+
+| Check | Result |
+|---|---|
+| Packed lane probe, host driver direct, raw block reads, 20 s each, CH0 100 kHz square wave | 1 lane 20.04 MS/s, 2 lanes 10.02, 4 lanes 5.01, 8 lanes 2.505 MS/s; each 1.25 M words/s steady, 0 gaps, 0 overruns, dropped counter 0, about 4.0 million CH0 half-periods each with 0 outside tolerance |
+| Backend soak, `narrow_2`, `narrow_4`, `narrow_8`, 300 s each | PASS, 0 dropped, 0 gaps, observed 0.993 / 0.993 / 0.992 |
+| Backend soak, all modes, 60 s | rolling 0.992, digital_narrow 0.995, narrow_2 0.993, narrow_4 0.995, narrow_8 0.996, analog_continuous 0.998, mixed_continuous 0.998 (all 0 gaps, 0 dropped); analog_all_continuous 0.013 (gapped by design) |
+| `live_rle_cut_short_probe` | 12 iterations, 0 differ |
+| `python -m app.hw_validation codec` | 46/46, three times |
+| GHDL regression | 78 passed |
+
+The CH0 half-period check shows the CH0 lane is intact and in order across every
+window join. The 449-check connected-board suite was not re-run on this image;
+its last full result is the seed-6 section below.
+
+## Exact-image result — 2026-11-26 (fitter seed 6, superseded 2026-11-27)
 
 The board runs the current checked-in RTL (the block-RAM pass commits d83086e,
 7e9416c and 3389102; no host-visible protocol change) built on 2026-11-26 with
@@ -568,11 +592,12 @@ backend over HTTP (with `auto_rearm` and uncompressed readback, as the Live
 view does), polling the capture state, progress and health fields and
 optionally the backend's RSS (`--pid`, needs `psutil`). It sends the current
 Live rates: rolling 1.25 MHz (16 channels), digital_narrow 20 MHz (one
-channel), analog_continuous 99.4 kHz, mixed_continuous 49.7 kHz, and
+channel), narrow_2, narrow_4 and narrow_8 at 10, 5 and 2.5 MHz (D0 upwards),
+analog_continuous 99.4 kHz, mixed_continuous 49.7 kHz, and
 analog_all_continuous 24 kHz. A mode fails if it leaves streaming, no new chunk
 arrives for `--stall` seconds (default 20), samples are dropped, or memory
-grows past the limit. The four ring-streamed modes (rolling, digital_narrow,
-analog_continuous, mixed_continuous) are also checked lossless by default: gaps
+grows past the limit. The ring-streamed modes (rolling, digital_narrow,
+narrow_2, narrow_4, narrow_8, analog_continuous, mixed_continuous) are also checked lossless by default: gaps
 may not grow and `observed_fraction` must be at least 0.95 after the warmup.
 analog_all_continuous still repeats finite captures, so its gaps and observed
 fraction are reported only (`--max-gap-growth` and `--min-observed` override
@@ -580,6 +605,13 @@ the defaults for every selected mode). It exits non-zero on any failure and
 always stops the capture and releases control. First run (2026-11-26, 30 s per
 mode, before Live streamed the ring): all five modes streamed with no stall or
 dropped sample.
+
+Results through the backend on the seed-8 image (2026-11-27): `narrow_2`,
+`narrow_4` and `narrow_8` for 300 s each passed with 0 dropped and 0 gaps
+(observed 0.993, 0.993, 0.992). A 60 s run of all modes had rolling 0.992,
+digital_narrow 0.995, narrow_2 0.993, narrow_4 0.995, narrow_8 0.996,
+analog_continuous 0.998 and mixed_continuous 0.998, each with 0 gaps and 0
+dropped; analog_all_continuous was 0.013 (gapped by design).
 
 Results through the backend on the seed-6 image (2026-11-26/27, after commits
 6085e36, c73b2ca, 21ddc5e, 6731941, 8ed161c, c5fd17a, 7fab65c, 4210d63):
@@ -601,9 +633,13 @@ window cap is 65,536 samples, about 50 ms).
 
 Live (auto-rearm) capture streams the SDRAM ring through
 `ExistingHostAdapter.stream_capture` (raw readback, numpy decode) for 16-channel
-digital, one-channel narrow, one-channel analog and mixed. The backend rejects a
-Live start above `LIVE_DIGITAL_MAX_RATE_HZ` (1.25 MHz) or
-`LIVE_NARROW_MAX_RATE_HZ` (20 MHz), and the UI offers only rates up to these.
+digital, narrow digital (1, 2, 4 or 8 packed channels), one-channel analog and
+mixed. The backend rejects a Live start above `LIVE_DIGITAL_MAX_RATE_HZ`
+(1.25 MHz) or, in narrow mode, `LIVE_NARROW_MAX_RATE_HZ` / lanes (20, 10, 5 and
+2.5 MHz for 1, 2, 4 and 8 channels), and the UI offers only rates up to these.
+The narrow ceiling is a word-rate limit: rate x lanes / 16 words/s stays at or
+below 1.25 M, the same as the 1-lane 20 MHz case (measured 1.25 M words/s at
+every lane count).
 Basis, measured 2026-11-26/27:
 
 - The FTDI MPSSE link at 30 MHz SCK delivers 3.32 MB/s, 1.66 M 16-bit words/s.

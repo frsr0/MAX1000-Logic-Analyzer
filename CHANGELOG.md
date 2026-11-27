@@ -1,5 +1,76 @@
 # Changelog
 
+## 2026-11-27 - Multi-channel narrow mode, seed 8 image (generation 5)
+
+- FPGA (32ddf7f, tests in hdl/tb/tb_narrow_width.vhd): narrow mode packs
+  16 / L samples of L = 1, 2, 4 or 8 adjacent channels per 16-bit word.
+  `REG_FLAGS` bits 22:21 are log2 of the lane count. The group is aligned to L
+  and taken from the narrow channel field (bits 17:14), so an unaligned channel
+  selects the group that contains it (channel 5 with 4 lanes is D4-D7). Sample
+  `k` occupies bits `k*L` to `k*L+L-1`, lane `j` at bit `k*L+j`; one lane is
+  unchanged. `CMD_GET_METADATA` bytes 10/11 are now `BF 05`: feature bit 7
+  (0x80) is multi-channel narrow, image generation 5. Bit 6 (0x40) stays
+  reserved for the host's chained-delta readback flag and is clear. The lane
+  selector is shallow (lane `j` reads one of `16>>j` inputs). New testbench
+  covers 1/2/4/8 lanes, aligned and unaligned groups, up to 200 MS/s with every
+  tick packed once, in order, no drops. GHDL suite: 78 passed.
+- Bitstream: Quartus seed 8 (`compile.ps1` default was 6). 14 seeds swept, 3
+  closed (8, 9, 4), all fit. Seed 8 slow-85C setup slack: `sys_clk` +0.152 ns,
+  `fast_clk` +0.189 ns, `sdram_core_clk` +0.312 ns; 7,640 of 8,064 logic
+  elements (95%), 4,593 registers, 111,455 of 387,072 memory bits. POF SHA-256
+  `0EF63792...19168D`, Programmer checksum `0x01D3A01A`. Flashed; verify-only
+  matched. Details in `docs/fpga-images.md`.
+- Host driver (8b4968a, `host/driver/wire_format.py`):
+  `narrow_digital_flags(channel, lanes=1)`, `narrow_group(channels)` (smallest
+  aligned group; `ValueError` beyond 8 channels or across D0-D7 and D8-D15),
+  `unpack_narrow_digital_words(..., lanes=1)`, `narrow_lanes_from_flags`,
+  `narrow_samples_per_word`, `NARROW_FLAGS_MASK`. `OLSDeviceSPI.narrow_lanes`
+  (feature bit 7) and `ring_words_per_second(rate)` (rate x lanes / 16 in
+  narrow mode).
+- Backend (2210372): `digital_narrow` captures the smallest aligned group that
+  holds `settings.enabled_digital` and masks channels that are not enabled.
+  Gap-free Live ceiling is 20 MHz / lanes: 20, 10, 5 and 2.5 MHz for 1, 2, 4 and
+  8 channels (16-channel Live stays 1.25 MHz). Packed depth is 4,194,304 words
+  x 16 / lanes samples. Validation errors: channels spanning both halves, and
+  more than one lane on an image without `narrow_lanes` ("needs FPGA image
+  generation 5"). Capabilities `image_features` gains `narrow_lanes`; the mode
+  note reads e.g. "Packed 4-channel narrow digital mode on d8-d11". Fixed a
+  stale capabilities note: mixed mode is about 49.7 kframes/s (it said about
+  125).
+- Front end (ea13e7e): the source tile "High-speed single channel" is now
+  "High-speed few channels". A "Packed channels" select lists every aligned
+  group (16 single channels, 8 pairs, 4 quads, 2 octets) with labels such as
+  "4 channels, live up to 5 MHz". Rate options are only the gap-free ones for
+  the chosen group; switching groups keeps the rate when it still fits, else
+  takes the group maximum; a selection that fits no group falls back to D0.
+  2.5 MHz added to the digital rate list. The Live notice now reads "Live keeps
+  every sample: 16 channels up to 1.25 MHz; 8, 4, 2 or 1 packed channels up to
+  2.5, 5, 10 or 20 MHz." The device page shows the "Narrow 2/4/8 channels" image
+  feature. New screenshot `capture-packed-4-channels.png`.
+- `scripts/backend_live_soak.py` (973324e): new modes `narrow_2`, `narrow_4`
+  and `narrow_8` (D0 upwards at 10, 5 and 2.5 MHz), checked gap-free like the
+  other ring modes.
+- `hdl/proj/flash_and_verify.ps1` (159568d) judges steps by exit code. With
+  output redirected, PowerShell 5.1 turned the cut-short probe's deliberate
+  overflow stderr line into an error that failed a passing step.
+- Board evidence (this image): packed lane probe through the host driver (raw
+  block reads, 20 s each, CH0 100 kHz square wave) ran 1 lane at 20.04 MS/s, 2
+  at 10.02, 4 at 5.01 and 8 at 2.505 MS/s, each 1.25 M words/s with 0 gaps, 0
+  overruns, dropped counter 0 and about 4.0 million CH0 half-periods with 0
+  outside tolerance. Backend soak: `narrow_2`, `narrow_4` and `narrow_8` 300 s
+  each PASS, 0 dropped, 0 gaps, observed 0.993, 0.993, 0.992. 60 s of all
+  modes: rolling 0.992, digital_narrow 0.995, narrow_2 0.993, narrow_4 0.995,
+  narrow_8 0.996, analog_continuous 0.998, mixed_continuous 0.998 (all 0 gaps, 0
+  dropped); analog_all_continuous 0.013 (gapped by design).
+  `live_rle_cut_short_probe` 12 iterations, 0 differ; `hw_validation codec`
+  46/46 three times.
+- Software gates: backend 944 passed (100% coverage), host 1,615 passed (100%),
+  frontend 536 unit tests (100%), typecheck and build clean, scripts 48, source
+  hygiene 0 problems. Mock e2e `hardware.spec.ts`: 33 of 35; the two failures
+  ("hardware-aligned device page" and "compression sweep shows raw and
+  delta_rle throughput differences", live hardware only) also fail on the commit
+  before this work.
+
 ## 2026-11-27 - Gap-free Live streaming (backend and front end)
 
 - Live (auto-rearm) capture streams the SDRAM ring through
@@ -9,7 +80,9 @@
   finite captures that missed the time spent reading each chunk back.
   Four-channel analog Live still repeats finite captures and is labelled as
   gapped.
-- Live ceilings: `LIVE_DIGITAL_MAX_RATE_HZ` 1.25 MHz and
+- (Superseded the same day for narrow mode by the multi-channel entry above:
+  the narrow ceiling is now 20 MHz / lanes.) Live ceilings:
+  `LIVE_DIGITAL_MAX_RATE_HZ` 1.25 MHz and
   `LIVE_NARROW_MAX_RATE_HZ` 20 MHz, from the measured USB readback limit
   (about 1.41 M words/s raw). The UI offers only rates up to these and the
   backend rejects a Live start above them. Live always reads back uncompressed.

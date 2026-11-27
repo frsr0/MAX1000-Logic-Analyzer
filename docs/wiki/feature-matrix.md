@@ -15,7 +15,7 @@ has an explicit scope boundary.
 | BRAM fast capture | Fast/narrow strategy | 1,024-word BRAM path | **HW** |
 | Continuous/ring capture | Live capture and session streaming | Triple-buffer ring path | **HW**; lifecycle and recovery checks |
 | Accelerometer direct live waveform | Live accelerometer card and worker | Ordered binary FPGA FIFO tap with legacy text fallback | **SW + HW**; per-client lossless transport, sequence-gap reset, and separate queue/timing metrics |
-| Narrow packed capture | Narrow live mode control and decoder | 16 time samples from one selected channel per word | **HW** at 200.4 MHz; maintained simulation coverage |
+| Narrow packed capture | Narrow live mode control, "Packed channels" picker and decoder | 16 / L samples of 1, 2, 4 or 8 adjacent channels per word (feature bit 7 for more than one) | **HW**: 1 lane at 200.4 MHz, 1/2/4/8 lanes gap-free Live at 20/10/5/2.5 MHz (2026-11-27); maintained simulation coverage |
 | Analog-fast | Analog-fast mode and analog waveform | One MAX10 ADC lane | **HW**; ADC1/AIN3 profile and physical analog checks |
 | Maximum analog | Maximum-analog single/live modes | Packed MSO path, ADC1-ADC4 (`AIN3`, `AIN1`, `AIN4`, `AIN6`) | **HW**; four distinct lanes at about 24 kS/s each |
 | Mixed-signal capture | Mixed mode and analog/digital panels | Raw five-byte frames: 16 digital bits plus two ADC results | **HW**; 500,000 packed words |
@@ -88,12 +88,12 @@ has an explicit scope boundary.
 | Item | Current validated value |
 |---|---|
 | FPGA | Intel MAX 10 `10M08SAU169C8G` |
-| Full build | `FAST_SPEED=true`, `FAST_RAW_BUILD=false`, Quartus 25.1, seed 6 (2026-11-26) |
-| Timing | Slow-85C setup: `fast_clk` **+0.395 ns**, `sdram_core_clk` **+0.464 ns**, `sys_clk` **+0.631 ns**; all timing checks clean (66/66) |
-| Logic use | 7,676/8,064 LEs (95%) |
+| Full build | `FAST_SPEED=true`, `FAST_RAW_BUILD=false`, Quartus 25.1, seed 8 (2026-11-27) |
+| Timing | Slow-85C setup: `fast_clk` **+0.189 ns**, `sdram_core_clk` **+0.312 ns**, `sys_clk` **+0.152 ns** |
+| Logic use | 7,640/8,064 LEs (95%) |
 | Generator divider | 24-bit `REG_GEN_BAUD`; feature-advertised through metadata |
-| Current POF | SHA-256 `017AA139D79569A69A5800B17EC636241A8C9DB380168973648BC732F1884333`, checksum `0x01D61500` |
-| Current regression | 449/449 connected-board suite (0 skipped, jumper fitted, `HW_VALIDATION_JUMPER_PRESENT=1`); codec 46/46; 77/77 GHDL |
+| Current POF | SHA-256 `0EF63792F7CA75B3DB178830F0E0955726ABC6F87573502E4264C9F81119168D`, checksum `0x01D3A01A` |
+| Current regression | Seed 8 (2026-11-27): cut-short probe 12 iterations 0 differ; codec 46/46 three times; packed lane probe and `narrow_2/4/8` soaks clean; 78 GHDL. The 449/449 connected-board suite was last run on the seed-6 image |
 | Historical full-device reference SOF | `0x0050492F` (seed 10), programmed into configuration flash 2026-09-09 |
 | Historical full-device reference regression | 436/436 cold-power-cycle full suite; 57/57 GHDL (2026-09-09); browser hardware suites 5/5 and 34/34. Later MCP4725 pin-map work has [focused evidence](../evidence/mcp4725-fast-2026-09-28/README.md), not this full-suite signoff. |
 

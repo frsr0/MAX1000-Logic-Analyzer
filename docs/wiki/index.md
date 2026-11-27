@@ -91,7 +91,7 @@ graph TB
 - 4,194,304-word SDRAM single-shot depth
 - Analog-fast (1 ADC lane), maximum-analog (4 physical lanes), and mixed
   (16 digital + 2 analog) modes, all with single/live variants
-- Narrow packed digital (200 MHz, 1 channel)
+- Narrow packed digital (200 MHz, 1, 2, 4 or 8 adjacent channels)
 - UART, I²C, SPI, RS-485, SWD, raw Bit Banger, and PWM generation
 - 24-bit generator divider, exact on-wire rate reporting, and repeating
   UART/RS-485/Bit Banger output during live capture
@@ -107,7 +107,12 @@ graph TB
   3,359 branches, 1,110 functions, and 3,780 lines with 391 passing tests plus
   one opt-in hardware skip. The frontend production build also passes.
 - Built with Quartus, targeting Intel MAX 10 `10M08SAU169C8G`, FAST_SPEED build
-- The current 2026-11-26 image was built with Quartus 25.1 and fitter **seed 6**
+- The current 2026-11-27 image (generation 5, multi-channel narrow mode) was
+  built with Quartus 25.1 and fitter **seed 8** (POF SHA-256 `0EF63792…19168D`,
+  checksum `0x01D3A01A`). Slow-85C setup slack is `sys_clk +0.152 ns`,
+  `fast_clk +0.189 ns` and `sdram_core_clk +0.312 ns`. It supersedes the
+  2026-11-26 seed-6 image below.
+- The 2026-11-26 image was built with Quartus 25.1 and fitter **seed 6**
   (POF SHA-256 `017AA139…884333`, checksum `0x01D61500`). Slow-85C setup slack is
   `fast_clk +0.395 ns`, `sdram_core_clk +0.464 ns`, and `sys_clk +0.631 ns`; all
   66 timing checks are clean. The connected-board suite passes 449/449 (0

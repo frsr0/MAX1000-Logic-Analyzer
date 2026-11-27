@@ -123,11 +123,16 @@ after RLE; `rle` expands full words directly. Mixed/analog readback remains raw.
 
 ### `NarrowDigitalCaptureStrategy` (narrow_digital.py)
 
-- Configures: `MODE_NARROW_DIGITAL`, channel select
-- Captures: packed 1-channel high-speed at 200 MHz
-- Depth: 67 million logical samples
-- Live streams the ring through `stream_capture` (raw readback, numpy
-  `np.unpackbits` decode), lossless to 20 MS/s (`LIVE_NARROW_MAX_RATE_HZ`)
+- Configures: `MODE_NARROW_DIGITAL`, channel select and lane count
+  (`narrow_group`: the smallest aligned group of 1, 2, 4 or 8 channels that
+  holds `settings.enabled_digital`; channels that are not enabled are masked)
+- Captures: packed high-speed digital at 200 MHz
+- Depth: 4,194,304 words × 16 / lanes logical samples (67 million for one lane)
+- Validation: channels spanning both halves are rejected, and so is more than
+  one lane on an image without `narrow_lanes` ("needs FPGA image generation 5")
+- Live streams the ring through `stream_capture` (raw readback, numpy decode),
+  gap-free up to `LIVE_NARROW_MAX_RATE_HZ` / lanes: 20, 10, 5 and 2.5 MHz for 1,
+  2, 4 and 8 channels
 - Readback: raw
 
 ## Retry / Recovery

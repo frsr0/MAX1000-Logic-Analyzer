@@ -38,7 +38,7 @@ Capture engine and SDRAM write path.
 - Registered input sampling in `FAST_CLK`
 - Sample divider and trigger gating
 - Circular BRAM pre-trigger capture
-- Narrow packed digital capture for one selected channel
+- Narrow packed digital capture for 1, 2, 4 or 8 adjacent channels
 - Async FIFO push into the SDRAM domain
 - Continuous ring metadata and producer-done handling
 
@@ -115,7 +115,14 @@ bench must terminate explicitly rather than timing out at `--stop-time`.
 ## Notes
 
 - The generated wrapper in `proj/` is overwritten by `compile.ps1`.
-- The current image (2026-11-26) uses Quartus fitter seed 6 and the three-times
+- The current image (2026-11-27, generation 5) uses Quartus fitter seed 8,
+  7,640/8,064 logic elements (95%), slow 85 C setup slack `sys_clk` +0.152 ns,
+  `fast_clk` +0.189 ns and `sdram_core_clk` +0.312 ns, POF checksum `0x01D3A01A`
+  and SHA-256 `0EF63792F7CA75B3DB178830F0E0955726ABC6F87573502E4264C9F81119168D`.
+  `compile.ps1` defaults to seed 8. Narrow mode packs 1, 2, 4 or 8 channels
+  (`REG_FLAGS` bits 22:21; metadata `BF 05`, feature bit 7). The seed-6 image
+  (2026-11-26) described next is superseded; its notes follow.
+- The 2026-11-26 image used Quartus fitter seed 6 and the three-times
   area-reduced RTL (first pass c85153a, e60b1de, ea5eb4d, 6eb736c: synthesis
   estimate 9,836 -> 9,371 LEs; second pass 2c7daa4, 96c2f30, f09e67d: 9,371 ->
   9,168; block-RAM pass d83086e, 7e9416c, 3389102: 9,168 -> 8,873; no

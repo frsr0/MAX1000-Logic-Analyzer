@@ -182,7 +182,57 @@ times in a row (rle readback 5.06-5.33 MS/s against raw 1.18 MS/s; no live case
 stalled in 396), the hardware validation suite 431/431 (8 jumper checks
 skipped), and the 75-testbench GHDL regression.
 
-## 2026-11-26 build (seed 6, current)
+## 2026-11-27 build (seed 8, generation 5)
+
+Multi-channel narrow mode (image commit 32ddf7f). Narrow mode used to pack 16 samples of one channel into
+each 16-bit SDRAM word. This image packs 16 / L samples of L = 1, 2, 4 or 8
+adjacent channels per word. `REG_FLAGS` bits 22:21 hold log2 of the lane count
+(0 = 1, 1 = 2, 2 = 4, 3 = 8 channels). The group is aligned to L and taken
+from the narrow channel field (bits 17:14); an unaligned channel selects the
+group that contains it (channel 5 with 4 lanes is D4-D7). Word layout: sample
+`k` occupies bits `k*L` to `k*L+L-1`, lane `j` (channel base + j) is at bit
+`k*L+j`, so bit 0 is the earliest sample of the lowest channel (unchanged for
+one lane). The lane selector is shallow: lane `j` reads one of `16>>j` inputs.
+`CMD_GET_METADATA` bytes 10 and 11 are now `BF 05`: feature bit 7 (0x80) is
+multi-channel narrow and the image generation is 5. Bit 6 (0x40) stays
+reserved for the host's chained-delta readback flag and is clear on this image.
+The new testbench `hdl/tb/tb_narrow_width.vhd` covers 1, 2, 4 and 8 lanes,
+aligned and unaligned groups, at rates up to 200 MS/s (every tick packed once,
+in order, no drops); the full GHDL suite is 78 passed.
+
+A sweep of 14 seeds on this RTL closed timing at 3 (seeds 8, 9 and 4) and every
+seed fit. Seed 8 was shipped. The failing seeds missed on the analog packer and
+the live FIFO, not on the new lane selector.
+
+Built 2026-11-27 with Quartus Prime Lite 25.1, full mixed-signal profile
+(`FAST_SPEED=true`, `FAST_RAW_BUILD=false`). Slow 1200 mV 85 °C setup slack
+`sys_clk` +0.152 ns, `fast_clk` +0.189 ns, `sdram_core_clk` +0.312 ns. 7,640 of
+8,064 logic elements (95%), 4,593 registers, 111,455 of 387,072 memory bits.
+POF SHA-256
+`0EF63792F7CA75B3DB178830F0E0955726ABC6F87573502E4264C9F81119168D`
+(Programmer checksum `0x01D3A01A`). `compile.ps1` now defaults to seed 8.
+Flashed 2026-11-27; the verify-only pass matched.
+
+```powershell
+cd hdl\proj
+.\compile.ps1          # default seed 8
+.\flash_and_verify.ps1 -ExpectedChecksum 0x01D3A01A
+```
+
+On the attached board (2026-11-27), packed lane probe through the host driver
+(raw block reads, 20 s each, CH0 100 kHz debug square wave): 1 lane at
+20.04 MS/s, 2 at 10.02, 4 at 5.01 and 8 at 2.505 MS/s. Each ran at 1.25 M
+words/s steady with 0 gaps, 0 overruns and the dropped counter at 0, and about
+4.0 million CH0 half-periods each with 0 outside tolerance (the CH0 lane is
+intact and in order across every window join). Backend soak over HTTP (the real
+backend): `narrow_2`, `narrow_4` and `narrow_8` for 300 s each passed with 0
+dropped and 0 gaps (observed 0.993, 0.993, 0.992). Board gate:
+`live_rle_cut_short_probe` 12 iterations with 0 differing, `hw_validation
+codec` 46/46 three times. `flash_and_verify.ps1` now judges steps by exit code:
+with output redirected, PowerShell 5.1 turned the cut-short probe's deliberate
+overflow stderr line into an error that failed a passing step.
+
+## 2026-11-26 build (seed 6, superseded 2026-11-27)
 
 Block-RAM pass (d83086e, 7e9416c, 3389102) with no host-visible protocol change;
 no host or backend code changed. `delta_calc` keeps `prev[]` in a 4 x 12 M9K
