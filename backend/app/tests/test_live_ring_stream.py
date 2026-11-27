@@ -167,7 +167,7 @@ def test_rolling_stream_is_raw_16_channel_and_restores_flags_and_analog():
     dev.set_readback_compression.assert_called_once_with("raw")
     assert seen["flags"] == 0x1                  # packed + narrow bits cleared
     assert seen["rate_hz"] == 1_000_000
-    assert seen["window_samples"] == 16384
+    assert seen["window_samples"] == 50_000
     assert dev.set_analog_config.call_args_list[0] == call(0)
     assert len(results) == 1
     result = results[0]
@@ -183,8 +183,9 @@ def test_rolling_stream_is_raw_16_channel_and_restores_flags_and_analog():
 @pytest.mark.parametrize("rate,mode,window", [
     (10_000, "rolling", 1024),
     (100_000, "continuous", 5000),
-    (500_000, "rolling", 16384),
-    (1_000_000, "continuous", 16384),
+    (500_000, "rolling", 25_000),
+    (1_000_000, "continuous", 50_000),
+    (1_250_000, "rolling", 62_500),
 ])
 def test_live_digital_window_is_fifty_milliseconds_clamped(rate, mode, window):
     seen = {}
@@ -209,13 +210,29 @@ def test_narrow_stream_counts_words_and_keeps_every_unpacked_sample():
     assert dev._raw_flags == 0
 
 
-def test_narrow_stream_window_is_clamped_at_the_14_mhz_cap():
+def test_narrow_stream_window_at_the_20_mhz_cap_is_fifty_milliseconds():
     seen = {}
     adapter, _ = _adapter([], seen=seen)
     list(adapter.stream_capture(CaptureSettings(
-        mode="digital_narrow", sample_rate=14_000_000, num_samples=1,
+        mode="digital_narrow", sample_rate=20_000_000, num_samples=1,
         enabled_digital=[0])))
-    assert seen["window_samples"] == 16384
+    # 1.25 M words/s: 62,500 words, under the 65,536-word cap
+    assert seen["window_samples"] == 62_500
+
+
+def test_stream_window_is_clamped_to_the_cap():
+    assert ExistingHostAdapter._stream_window(10e6) == 65_536
+    assert ExistingHostAdapter._stream_window(10e6, multiple=3) == 3 * 65_536
+
+
+def test_narrow_mode_note_is_sent_on_the_first_chunk_only():
+    chunk = (bytes([1, 0]) * 4, 4, 4, 0)
+    adapter, _ = _adapter([chunk, chunk, chunk])
+    results = list(adapter.stream_capture(CaptureSettings(
+        mode="digital_narrow", sample_rate=1_000_000, num_samples=1,
+        enabled_digital=[0])))
+    assert [r.warnings for r in results] == [
+        ["Packed 1-channel narrow digital mode on d0"], [], []]
 
 
 def test_analog_stream_decodes_the_low_twelve_bits_as_channel_a1():

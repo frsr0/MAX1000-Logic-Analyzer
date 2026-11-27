@@ -48,12 +48,12 @@ MIB = 1024 * 1024
 # is one bounded capture that ends as 'done'.
 MODES = {
     "rolling": {
-        "sample_rate": 1_000_000, "num_samples": 4096, "mode": "rolling",
+        "sample_rate": 1_250_000, "num_samples": 4096, "mode": "rolling",
         "analog_enabled": False, "enabled_digital": list(range(16)),
         "auto_rearm": True, "readback_compression": "raw",
     },
     "digital_narrow": {
-        "sample_rate": 14_000_000, "num_samples": 4096,
+        "sample_rate": 20_000_000, "num_samples": 4096,
         "mode": "digital_narrow", "analog_enabled": False,
         "enabled_digital": [0], "auto_rearm": True,
         "readback_compression": "raw",

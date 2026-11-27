@@ -60,10 +60,11 @@ ADC_FAST_FRAME_RATE_HZ = 99_400.0
 LIVE_DIGITAL_MAX_RATE_HZ = 1_250_000.0
 LIVE_NARROW_MAX_RATE_HZ = 20_000_000.0
 # Live ring-stream window in samples (words; frames for analog): about 50 ms of
-# data, never below 1024 (per-chunk overhead would make small windows lossy)
-# and never above 16384, independent of the retention window.
+# data, never below 1024 and never above 65536 (each chunk carries a fixed
+# session save and event cost, so small windows make the stream lossy),
+# independent of the retention window.
 LIVE_WINDOW_MIN = 1024
-LIVE_WINDOW_MAX = 16384
+LIVE_WINDOW_MAX = 65536
 LIVE_WINDOW_SECONDS = 0.05
 DIGITAL_FAST_BRAM_SAMPLES = 1024
 # Full 64 Mbit x16 SDRAM = 4,194,304 words. Raised from 1M after the deep-capture
@@ -730,7 +731,12 @@ class ExistingHostAdapter(HardwareDevice):
                           else len(analog["a1"]))
                 if length == 0:
                     continue
+                # The mode note goes on the first chunk only: every warning is
+                # appended to the session's diagnostics and the session JSON is
+                # rewritten per chunk, so a per-chunk note grew that list (and
+                # each rewrite) without bound and starved a long narrow stream.
                 chunk_warnings = list(warnings)
+                warnings = []
                 if new_gap:
                     chunk_warnings.append(
                         f"Streaming ring overrun count is {overrun}")
