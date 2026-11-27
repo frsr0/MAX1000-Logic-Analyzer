@@ -48,8 +48,13 @@ function Stop-Gate($step, $why) {
 function Invoke-Step($step, $exe, $argList) {
     Write-Host ""
     Write-Host ">>> $step"
+    # The exit code decides the step. When this script's output is redirected
+    # (e.g. run with *>&1), PS 5.1 turns a step's stderr warnings into error
+    # records that "Stop" would throw on, failing a passing step.
+    $ErrorActionPreference = "Continue"
     & $exe @argList
     $code = $LASTEXITCODE
+    $ErrorActionPreference = "Stop"
     if ($code -ne 0) {
         Stop-Gate $step "FAIL (exit $code)"
     }
