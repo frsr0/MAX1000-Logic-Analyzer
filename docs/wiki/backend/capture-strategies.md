@@ -97,7 +97,7 @@ after RLE; `rle` expands full words directly. Mixed/analog readback remains raw.
 - Configures: `MODE_MIXED`, ADC scan profile
 - Captures: 16 digital channels + two physical ADC results (`a1` = ADC1/AIN3 and `a2` = ADC2/AIN1)
 - Frame rate: half the ADC rate from `adc_rates.py`: 496,040 frames/s on a
-  generation-7 image (49,700 before; `ADC_SCAN_FRAME_RATE_HZ`). The requested rate
+  generation-7 image (49,700 before; `scan_frame_rate_hz`). The requested rate
   is mapped to a decimation K (`REG_FLAGS` bits 31:24) and the capture is stamped
   full / K
 - Live streams the ring through `stream_capture`. A mixed frame is three words, so
@@ -110,7 +110,8 @@ after RLE; `rle` expands full words directly. Mixed/analog readback remains raw.
 - Configures: `MODE_ANALOG_FAST`, one ADC lane
 - Captures: single analog channel, one frame per conversion at the image's ADC
   rate from `adc_rates.py`: 992,080 Hz on generation 7, 99,400 Hz before
-  (`ADC_FAST_FRAME_RATE_HZ`). The requested rate is mapped to a decimation K and
+  (`adc_frame_rate_hz`; the generation-7 constant is `ADC_FAST_FRAME_RATE_HZ` in
+  `adc_rates.py`). The requested rate is mapped to a decimation K and
   the capture is stamped full / K (so 99,208 Hz is K = 10)
 - Single-shot analog and mixed use the vectorised decoders
 - Live streams the ring through `stream_capture`; one-channel analog fits the

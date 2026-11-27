@@ -14,8 +14,8 @@ feature additions must update the shared driver contract as well as the adapter.
 
 | Constant | Value | Description |
 |---|---|---|
-| `ADC_SCAN_FRAME_RATE_HZ` | 49,700.0 | Mixed-mode frame rate on images before generation 7 (ADC-paced, half the ADC rate); maximum-analog mode uses packed samples at 24,850 Hz per lane there (a quarter of the ADC rate). `adc_rates.py` returns 496,040 and 248,020 on generation 7 |
-| `ADC_FAST_FRAME_RATE_HZ` | 99,400.0 | High-speed single-analog frame rate on images before generation 7 (ADC-paced, 11.93 MHz / 120). `adc_rates.py` returns 992,080 on generation 7 (clock 9.92 MHz, ADC IP divide-by-10) |
+| `adc_rates.ADC_LEGACY_FRAME_RATE_HZ` | 99,400.0 | One-channel ADC frame rate before generation 7 (11.93 MHz / 120); mixed is half (49,700) and packed four-channel a quarter per lane (24,850) |
+| `adc_rates.ADC_FAST_FRAME_RATE_HZ` | 992,080.0 | One-channel ADC frame rate on generation 7 (9.92 MHz clock, ADC IP divide-by-10); `adc_frame_rate_hz`, `scan_frame_rate_hz` and `packed_lane_rate_hz` pick the connected image's rates (mixed 496,040, four-channel 248,020 per lane) |
 | `LIVE_DIGITAL_MAX_RATE_HZ` | 1,250,000.0 | Gap-free Live ceiling for 16-channel digital; a Live start above it is rejected |
 | `LIVE_NARROW_MAX_RATE_HZ` | 20,000,000.0 | Gap-free Live ceiling for one-channel narrow digital; with L packed channels the ceiling is this value / L (20, 10, 5, 2.5 MHz for 1, 2, 4, 8) |
 | `LIVE_WINDOW_MIN` / `LIVE_WINDOW_MAX` / `LIVE_WINDOW_SECONDS` | 1,024 / 65,536 / 0.05 | Live window size bounds in samples and target window length (about 50 ms) |

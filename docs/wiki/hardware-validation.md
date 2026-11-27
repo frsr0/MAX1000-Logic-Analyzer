@@ -751,7 +751,7 @@ full scan does not fit and Live mixed tops out at 248.02 kHz (K = 2).
 
 Before generation 7 the ADC ran at 99,400 conversions/s (11.93 MHz / 120):
 99,400 frames/s one channel and 49,700 frames/s mixed (stamped as
-`ADC_FAST_FRAME_RATE_HZ` and `ADC_SCAN_FRAME_RATE_HZ`; before that the time axis
+the measured ADC rates; before that the time axis
 was up to 10x wrong), and four-channel analog ran at 24,850 samples/s per lane
 (24,852 measured). On a generation-6 image Live streams it without gaps: `REG_FLAGS` bit 23 drops the
 digital RLE packets, which on idle pins were about 1.6 M words/s (1,626,627
