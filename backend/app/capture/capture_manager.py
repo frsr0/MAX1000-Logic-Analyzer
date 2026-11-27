@@ -136,7 +136,11 @@ class CaptureManager:
     def connect(self, device_id: str) -> dict:
         with self._device_lock:
             if self.device is not None:
-                self.disconnect()
+                # Replacing the device is not losing it: whoever holds control
+                # asked for this connect (the API requires control), so keep
+                # the lock. Releasing it here let a second connect racing the
+                # app's startup auto-connect drop the caller's control.
+                self.disconnect(release_control=False)
             if device_id == "mock":
                 self.device = MockDevice()
             elif device_id == "hardware":
@@ -163,7 +167,8 @@ class CaptureManager:
                                        meta.model_dump())
             return meta.model_dump()
 
-    def disconnect(self, wait_timeout: float = 0.5) -> None:
+    def disconnect(self, wait_timeout: float = 0.5,
+                   release_control: bool = True) -> None:
         # The LIS3DH worker shares the same FTDI/Bit_Engine device.  Signal it
         # before closing the driver so a background poll cannot use a stale
         # handle during device teardown.  Keep this import local to avoid a
@@ -188,7 +193,7 @@ class CaptureManager:
             # A disconnected device cannot remain exclusively controlled by a
             # stale client; the next connection must be able to acquire
             # control.
-            if self.control.holder is not None:
+            if release_control and self.control.holder is not None:
                 self.control.release(self.control.holder)
 
     def reconnect_hardware(self, client_id: str, device_id: str = "hardware",
@@ -336,8 +341,19 @@ class CaptureManager:
     def _record_live_result(self, live: dict, result: CaptureResult) -> None:
         """Accumulate one live chunk into ``live`` and publish capture health."""
         sample_rate = float(result.sample_rate or 0.0)
-        if sample_rate > 0:
-            live["observed_seconds"] += self._result_num_samples(result) / sample_rate
+        duration = (self._result_num_samples(result) / sample_rate
+                    if sample_rate > 0 else 0.0)
+        live["observed_seconds"] += duration
+        now = time.monotonic()
+        if live.get("first_sample_at") is None:
+            # Real time starts at the first captured sample, not when the
+            # worker started: device setup and the first window's fill are
+            # not missing time. The first chunk arrives one chunk duration
+            # (plus a read latency that every later chunk also carries)
+            # after its first sample, so counting from here makes a gap-free
+            # stream read 100%, while a reader that falls behind, or repeated
+            # captures with dead time between them, still read below 100%.
+            live["first_sample_at"] = now - duration
         if result.dropped_samples is not None:
             if live["dropped_samples"] is None:
                 live["dropped_samples"] = int(result.dropped_samples)
@@ -348,7 +364,10 @@ class CaptureManager:
         if result.truncated:
             live["truncated_captures"] = int(
                 live.get("truncated_captures") or 0) + 1
-        elapsed = max(0.0, time.monotonic() - live["started_at"])
+        elapsed = max(0.0, now - live["first_sample_at"])
+        # Read-latency jitter can put a chunk a few ms ahead of the clock.
+        fraction = (min(1.0, live["observed_seconds"] / elapsed)
+                    if elapsed > 0 else None)
         self.capture_health = {
             "mode": live["mode"],
             "dropped_samples": live["dropped_samples"],
@@ -356,8 +375,7 @@ class CaptureManager:
             "truncated_captures": int(live.get("truncated_captures") or 0),
             "observed_seconds": live["observed_seconds"],
             "elapsed_seconds": elapsed,
-            "observed_fraction": (live["observed_seconds"] / elapsed
-                                  if elapsed > 0 else None),
+            "observed_fraction": fraction,
         }
 
     def start_capture(self, settings: CaptureSettings,
@@ -545,7 +563,7 @@ class CaptureManager:
             (10**9 if settings.mode in continuous_modes else 1)
         run = 0
         self._reset_capture_health(settings.mode)
-        live = {"started_at": time.monotonic(), "mode": settings.mode,
+        live = {"first_sample_at": None, "mode": settings.mode,
                 "observed_seconds": 0.0, "dropped_samples": None, "gaps": 0,
                 "truncated_captures": 0}
         try:

@@ -2,6 +2,7 @@
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 from app.capture.capture_manager import CaptureManager
 from app.capture.session import CaptureSettings
@@ -27,7 +28,7 @@ def test_record_live_result_accumulates_dropped_samples_gaps_and_time(
         monkeypatch, tmp_path):
     import app.capture.capture_manager as manager_module
     manager = CaptureManager(SessionStore(tmp_path / "health-record"))
-    live = {"started_at": 100.0, "mode": "rolling", "observed_seconds": 0.0,
+    live = {"first_sample_at": None, "mode": "rolling", "observed_seconds": 0.0,
             "dropped_samples": None, "gaps": 0}
 
     monkeypatch.setattr(manager_module.time, "monotonic",
@@ -137,7 +138,7 @@ def test_truncated_captures_are_counted_separately_from_dropped_samples(
     (the counter is continuous-only), so truncation needs its own counter."""
     import app.capture.capture_manager as manager_module
     manager = CaptureManager(SessionStore(tmp_path / "health-truncated"))
-    live = {"started_at": 100.0, "mode": "rolling", "observed_seconds": 0.0,
+    live = {"first_sample_at": None, "mode": "rolling", "observed_seconds": 0.0,
             "dropped_samples": None, "gaps": 0, "truncated_captures": 0}
     monkeypatch.setattr(manager_module.time, "monotonic", lambda: 102.0)
 
@@ -197,3 +198,56 @@ def test_start_capture_rejects_live_rates_above_the_ceiling(tmp_path):
         with pytest.raises(HardwareError, match=f"exceeds the {limit} limit"):
             manager.start_capture(settings)
         assert manager.capture_state not in ("armed", "capturing")
+
+def _health_after(monkeypatch, tmp_path, chunks):
+    """capture_health after (arrival time, samples, rate) chunks."""
+    import app.capture.capture_manager as manager_module
+    manager = CaptureManager(SessionStore(tmp_path / "health-clock"))
+    live = {"first_sample_at": None, "mode": "rolling", "observed_seconds": 0.0,
+            "dropped_samples": None, "gaps": 0}
+    for at, samples, rate in chunks:
+        monkeypatch.setattr(manager_module.time, "monotonic", lambda at=at: at)
+        manager._record_live_result(live, CaptureResult(
+            sample_rate=rate, digital=np.zeros(samples, dtype=np.uint16)))
+    return manager.capture_health
+
+
+def test_gap_free_stream_reads_all_real_time_from_its_first_sample(
+        monkeypatch, tmp_path):
+    # Setup took 3 s before the first sample; then 50 ms windows arrive every
+    # 50 ms, each a constant read latency after its last sample.
+    chunks = [(103.0 + 0.05 * i, 50, 1000) for i in range(1, 41)]
+    health = _health_after(monkeypatch, tmp_path, chunks)
+    assert health["observed_seconds"] == pytest.approx(2.0)
+    assert health["elapsed_seconds"] == pytest.approx(2.0)
+    assert health["observed_fraction"] == pytest.approx(1.0)
+
+
+def test_repeated_captures_with_dead_time_read_below_full_real_time(
+        monkeypatch, tmp_path):
+    # 10 ms captures one second apart: about 1% of real time is recorded.
+    chunks = [(100.0 + i, 10, 1000) for i in range(11)]
+    health = _health_after(monkeypatch, tmp_path, chunks)
+    assert health["observed_fraction"] == pytest.approx(0.11 / 10.01)
+
+
+def test_read_latency_jitter_never_reports_more_than_all_real_time(
+        monkeypatch, tmp_path):
+    # The second window arrives 10 ms early.
+    health = _health_after(monkeypatch, tmp_path,
+                           [(100.0, 50, 1000), (100.04, 50, 1000)])
+    assert health["observed_seconds"] == pytest.approx(0.1)
+    assert health["observed_fraction"] == 1.0
+
+def test_reconnecting_keeps_the_callers_control_but_disconnect_releases_it(
+        tmp_path):
+    # The web app auto-connects on load; a second connect racing it replaces
+    # the device and must not drop the control the caller just acquired.
+    manager = CaptureManager(SessionStore(tmp_path / "health-control"))
+    manager.control.acquire("owner", "playwright")
+    manager.connect("mock")
+    manager.connect("mock")
+    assert manager.control.holder == "owner"
+    assert manager.device_kind == "mock"
+    manager.disconnect()
+    assert manager.control.holder is None
