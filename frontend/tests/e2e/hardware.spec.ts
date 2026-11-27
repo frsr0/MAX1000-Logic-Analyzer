@@ -246,10 +246,13 @@ async function waitForGeneratorProtocolOptions(page: any, timeoutMs = 15_000) {
   return count;
 }
 
-async function listLiveSessions(page: any) {
+// The session list is newest first and paged, so a fixed session from an
+// earlier hardware-matrix run is found by name rather than by being recent.
+async function listLiveSessions(page: any, search = '') {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15_000);
-  const data = await fetch('http://127.0.0.1:8000/api/sessions', {
+  const query = new URLSearchParams({ search, limit: '500' });
+  const data = await fetch(`http://127.0.0.1:8000/api/sessions?${query}`, {
     headers: {
       'X-Client-Id': liveClientId,
     },
@@ -260,13 +263,14 @@ async function listLiveSessions(page: any) {
 }
 
 async function openLiveSession(page: any, query: string, requireDecoder = true) {
-  const sessions = await listLiveSessions(page);
+  const sessions = await listLiveSessions(page, query);
   const pick = sessions.find((s: any) => String(s.name) === query)
     ?? sessions.find((s: any) => String(s.name).includes(query));
   expect(pick, `expected a live session matching ${query}`).toBeTruthy();
 
   await page.getByRole('button', { name: 'Sessions', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Sessions' })).toBeVisible();
+  await page.getByLabel('Search sessions').fill(pick.name);
   const nameBox = page.locator(`input.ch-name[value="${pick.name}"]`).first();
   await expect(nameBox).toBeVisible({ timeout: 15_000 });
   const row = nameBox.locator('xpath=ancestor::tr');
@@ -507,11 +511,15 @@ test('compression sweep shows raw and delta_rle throughput differences', async (
           : codec === 'rle' ? 'RLE' : 'Delta + RLE',
         exact: true,
       }).click();
+      // The previous capture left the state at 'done', so wait for this
+      // capture's own session before reading its timings.
+      const previousSession = (await captureState(page)).last_session_id ?? null;
       const startedAt = Date.now();
       await page.locator('.panel-body button.primary.big').click();
-      await expect.poll(async () => (await captureState(page)).state, {
-        timeout: 90_000,
-      }).toBe('done');
+      await expect.poll(async () => {
+        const current = await captureState(page);
+        return current.state === 'done' && (current.last_session_id ?? null) !== previousSession;
+      }, { timeout: 90_000 }).toBe(true);
       await expect(page.locator('canvas.waveform-canvas')).toBeVisible({ timeout: 30_000 });
       const elapsedMs = Date.now() - startedAt;
       const throughputMsps = (sampleCount / (elapsedMs / 1000)) / 1_000_000;
@@ -906,16 +914,18 @@ test('live hardware sessions show waveform screenshots across digital and analog
   await openLiveSession(page, 'LIS3DH WHO_AM_I live');
   await takeScreenshot(page, 'live-accelerometer-session-waveform.png', { fullPage: true });
 
-  const sessions = await listLiveSessions(page);
+  const matrixSession = 'HW validated Analog — one channel single 99400';
   const picks = [
     { query: 'Generator self-test (uart)', shot: 'live-generator-session-waveform.png', decoder: true },
     { query: 'MIL transaction - Modbus RTU demo', shot: 'live-mil-session-waveform.png', decoder: true },
     { query: 'LIS3DH WHO_AM_I live', shot: 'live-accelerometer-session-waveform.png', decoder: true },
-    { query: 'HW validated Analog — one channel single 1000000', shot: 'live-analog-fast-waveform.png', decoder: false },
+    // The analog rates are the measured ADC frame rates (99.4 kHz one
+    // channel, 49.7 kHz mixed), so the matrix names its sessions after them.
+    { query: matrixSession, shot: 'live-analog-fast-waveform.png', decoder: false },
     { query: 'HW validated Analog — four channels single 24000', shot: 'live-maximum-analog-waveform.png', decoder: false },
-    { query: 'HW validated Digital + analog single 125000', shot: 'live-mixed-analog-waveform.png', decoder: false },
+    { query: 'HW validated Digital + analog single 49700', shot: 'live-mixed-analog-waveform.png', decoder: false },
   ];
-  expect(sessions.some((s: any) => String(s.name).includes('HW validated Analog — one channel single 1000000')),
+  expect((await listLiveSessions(page, matrixSession)).length > 0,
     'run hardware-features.spec.ts with PLAYWRIGHT_HARDWARE_MATRIX=1 before refreshing live screenshots').toBeTruthy();
 
   const failures: string[] = [];

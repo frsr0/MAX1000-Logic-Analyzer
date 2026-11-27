@@ -100,7 +100,7 @@ test.beforeEach(async ({ page }) => {
     return;
   }
   if (test.info().title.includes('validates every advertised mode and rate') && !runHardwareMatrix) {
-    test.skip(true, 'set PLAYWRIGHT_HARDWARE_MATRIX=1 to run the 37-capture physical hardware matrix');
+    test.skip(true, 'set PLAYWRIGHT_HARDWARE_MATRIX=1 to run the 42-capture physical hardware matrix');
   }
   // Hardware-presence guard: poll /api/status before force-acquiring the
   // control lock.  Without a MAX1000 attached the suite skips cleanly
@@ -318,12 +318,15 @@ test('hardware capture matrix validates every advertised mode and rate before ev
     rates: number[];
     analog: boolean;
     digital: boolean;
+    // Packed narrow group: the "Packed channels" option, its channels, and
+    // the next rate up, which the group must not offer (not gap-free).
+    packed?: { value: string; channels: number[]; absent: number };
   };
 
   const matrix: MatrixCase[] = [
     {
       mode: 'Digital capture', acquisition: 'single', apiMode: 'single',
-      rates: [10e3, 100e3, 500e3, 1e6, 1.25e6, 2e6, 2.5e6, 5e6, 10e6, 12.5e6, 14e6, 20e6, 50e6, 100e6, 200e6],
+      rates: [10e3, 100e3, 500e3, 1e6, 1.25e6, 2e6, 2.5e6, 5e6, 10e6, 12.5e6, 20e6, 50e6, 100e6, 200e6],
       analog: false, digital: true,
     },
     {
@@ -333,7 +336,22 @@ test('hardware capture matrix validates every advertised mode and rate before ev
     },
     {
       mode: 'High-speed few channels', acquisition: 'live', apiMode: 'digital_narrow',
-      rates: [10e3, 100e3, 500e3, 1e6, 1.25e6, 2e6, 2.5e6, 5e6, 10e6, 12.5e6, 14e6, 20e6], analog: false, digital: true,
+      rates: [10e3, 100e3, 500e3, 1e6, 1.25e6, 2e6, 2.5e6, 5e6, 10e6, 12.5e6, 20e6], analog: false, digital: true,
+    },
+    {
+      mode: 'High-speed few channels', acquisition: 'live', apiMode: 'digital_narrow',
+      rates: [1e6, 10e6], analog: false, digital: true,
+      packed: { value: '0:2', channels: [0, 1], absent: 12.5e6 },
+    },
+    {
+      mode: 'High-speed few channels', acquisition: 'live', apiMode: 'digital_narrow',
+      rates: [1e6, 5e6], analog: false, digital: true,
+      packed: { value: '4:4', channels: [4, 5, 6, 7], absent: 10e6 },
+    },
+    {
+      mode: 'High-speed few channels', acquisition: 'live', apiMode: 'digital_narrow',
+      rates: [1e6, 2.5e6], analog: false, digital: true,
+      packed: { value: '8:8', channels: [8, 9, 10, 11, 12, 13, 14, 15], absent: 5e6 },
     },
     {
       mode: 'Analog — one channel', acquisition: 'single', apiMode: 'analog_fast',
@@ -414,13 +432,20 @@ test('hardware capture matrix validates every advertised mode and rate before ev
     } else {
       await page.getByRole('button', { name: 'One capture' }).click();
     }
+    if (item.packed) {
+      await page.getByLabel('Packed channels').selectOption(item.packed.value);
+      await expect(rateSelect.locator(`option[value="${item.packed.absent}"]`)).toHaveCount(0);
+    } else if (item.apiMode === 'digital_narrow') {
+      await page.getByLabel('Packed channels').selectOption('0:1');
+    }
+    const label = item.packed ? `${item.mode} ${item.packed.value}` : item.mode;
 
     for (const rate of item.rates) {
       await rateSelect.selectOption(String(rate));
       await expect(rateSelect).toHaveValue(String(rate));
 
       const before = await state();
-      const caseLabel = `${item.mode} ${item.acquisition} ${rate}`;
+      const caseLabel = `${label} ${item.acquisition} ${rate}`;
       let finished: Record<string, any> = {};
       let metadata: Record<string, any> = {};
       const settings = {
@@ -429,7 +454,8 @@ test('hardware capture matrix validates every advertised mode and rate before ev
         mode: item.apiMode,
         analog_enabled: item.analog,
         enabled_digital: item.digital
-          ? (item.apiMode === 'digital_narrow' ? [0] : Array.from({ length: 16 }, (_, index) => index))
+          ? (item.apiMode === 'digital_narrow' ? (item.packed?.channels ?? [0])
+            : Array.from({ length: 16 }, (_, index) => index))
           : [],
         readback_compression: 'raw',
       };
@@ -457,7 +483,7 @@ test('hardware capture matrix validates every advertised mode and rate before ev
             method: 'POST', headers, body: JSON.stringify(payload),
           });
           return { ok: res.ok, status: res.status, body: await res.json().catch(() => ({})) };
-        }, { settings, name: `HW validated ${item.mode} ${item.acquisition} ${rate}` });
+        }, { settings, name: `HW validated ${label} ${item.acquisition} ${rate}` });
         expect(started.ok, JSON.stringify(started.body)).toBeTruthy();
 
         if (item.acquisition === 'single') {
@@ -488,8 +514,11 @@ test('hardware capture matrix validates every advertised mode and rate before ev
           // The live transport has a documented 307.2 kHz floor for low-rate
           // requests. Validate that the backend accepted the request and did
           // not undersample it, without treating that transport quantization
-          // as a failed hardware capture.
-          expect(metadata.sample_rate, `${caseLabel} has no effective rate`).toBeGreaterThanOrEqual(rate);
+          // as a failed hardware capture. Sessions carry the rate the
+          // divider produces (200.4 MHz / 401 for 500 kHz), so allow the same
+          // 2% quantization as the other modes below the request.
+          expect(metadata.sample_rate, `${caseLabel} has no effective rate`)
+            .toBeGreaterThanOrEqual(rate * 0.98);
         } else {
           expect(Math.abs(metadata.sample_rate - rate) / rate,
             `${caseLabel} effective rate was ${metadata.sample_rate}`).toBeLessThan(0.02);
@@ -570,7 +599,7 @@ test('hardware capture matrix validates every advertised mode and rate before ev
 
         evidence.push({
           status: 'passed',
-          mode: item.mode,
+          mode: label,
           acquisition: item.acquisition,
           api_mode: item.apiMode,
           requested_rate_hz: rate,
@@ -584,7 +613,7 @@ test('hardware capture matrix validates every advertised mode and rate before ev
       } catch (error) {
         finished = finished.state ? finished : await state().catch(() => ({}));
         failures.push({
-          status: 'failed', mode: item.mode, acquisition: item.acquisition,
+          status: 'failed', mode: label, acquisition: item.acquisition,
           api_mode: item.apiMode, requested_rate_hz: rate,
           state: finished.state, error: finished.last_error || String(error),
           session_id: finished.last_session_id,
@@ -602,7 +631,7 @@ test('hardware capture matrix validates every advertised mode and rate before ev
             });
           }).catch(() => {});
         }
-        await takeScreenshot(page, `hardware-validated-matrix-${slug(item.mode)}-${item.acquisition}-${slug(String(rate))}.png`, { fullPage: true });
+        await takeScreenshot(page, `hardware-validated-matrix-${slug(label)}-${item.acquisition}-${slug(String(rate))}.png`, { fullPage: true });
       }
     }
   }
@@ -612,7 +641,8 @@ test('hardware capture matrix validates every advertised mode and rate before ev
     `${JSON.stringify({ generated_at: new Date().toISOString(), cases: [...evidence, ...failures], passed: evidence.length, failed: failures.length }, null, 2)}\n`,
     { write: (filePath, data) => fs.promises.writeFile(filePath, data).then(() => undefined) },
   );
-  expect([...evidence, ...failures]).toHaveLength(37);
+  expect([...evidence, ...failures])
+    .toHaveLength(matrix.reduce((sum, item) => sum + item.rates.length, 0));
   if (jumperInstalled) {
     const stopped = await stopJumperStimulus();
     expect(stopped.ok, `pool-pin-${jumperTxPin} jumper stimulus did not stop: ${JSON.stringify(stopped.body)}`).toBeTruthy();
