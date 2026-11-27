@@ -104,6 +104,7 @@ class MockDevice(HardwareDevice):
                 "rle_flush_fixed": True,
                 "continuous_no_host_loss": True,
                 "narrow_no_loss": True,
+                "narrow_lanes": True,
                 "gen_capture_unlimited": True,
             },
             supports_pre_trigger=True, supports_rolling=True,

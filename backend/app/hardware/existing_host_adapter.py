@@ -42,7 +42,14 @@ from .stream_decode import (
     decode_analog_fast_words,
     decode_digital_words,
 )
-from driver.wire_format import MODE_ANALOG_FAST, MODE_MIXED
+from driver.wire_format import (
+    MODE_ANALOG_FAST,
+    MODE_MIXED,
+    NARROW_FLAGS_MASK,
+    narrow_digital_flags,
+    narrow_group,
+    unpack_narrow_digital_words,
+)
 from ..triggers.hardware_support import to_register_config
 from ..triggers.software_trigger import project_generic_pattern_for_hardware
 
@@ -54,9 +61,10 @@ ADC_FAST_FRAME_RATE_HZ = 99_400.0
 # Live (auto-rearm) capture streams the SDRAM ring with raw readback and keeps
 # every sample only while the host link keeps up. Raw block reads of 16384-word
 # windows sustain about 1.41 M words/s on the board (FTDI link ceiling 1.66 M),
-# so 16-channel Live is capped at 1.25 MS/s and the one-channel narrow ring
-# (16 samples per word) at 20 MS/s, both about 12% below that. Faster rates
-# must use single-shot capture.
+# so 16-channel Live is capped at 1.25 MS/s, about 12% below that. Narrow
+# mode packs 16 / lanes samples of 1, 2, 4 or 8 channels per word, so the
+# same 1.25 M words/s carry 20 MS/s on one channel, 10 MS/s on two, 5 MS/s
+# on four and 2.5 MS/s on eight. Faster rates must use single-shot capture.
 LIVE_DIGITAL_MAX_RATE_HZ = 1_250_000.0
 LIVE_NARROW_MAX_RATE_HZ = 20_000_000.0
 # Live ring-stream window in samples (words; frames for analog): about 50 ms of
@@ -72,6 +80,26 @@ DIGITAL_FAST_BRAM_SAMPLES = 1024
 # of samples with 0 drops). 1M was the conservative pre-fix ceiling.
 DIGITAL_SDRAM_WORDS = 4_194_304
 DIGITAL_NARROW_LOGICAL_SAMPLES = DIGITAL_SDRAM_WORDS * 16
+
+
+def narrow_layout(settings) -> tuple[int, int]:
+    """(base, lanes) of the narrow group for *settings.enabled_digital*.
+
+    The smallest aligned group of 1, 2, 4 or 8 channels that holds every
+    enabled channel (D0 when none is enabled). Raises ValueError when they
+    span both halves.
+    """
+    return narrow_group(settings.enabled_digital or [0])
+
+
+def narrow_lane_mask(settings) -> int:
+    """Bit mask of the enabled channels inside the narrow group."""
+    base, lanes = narrow_layout(settings)
+    group = ((1 << lanes) - 1) << base
+    enabled = 0
+    for ch in settings.enabled_digital or [base]:
+        enabled |= 1 << int(ch)
+    return group & enabled
 # MAX6675 read timing. Symbols are (SCLK << 1) | CS.
 _MAX6675_SPI_CLK_DIV = 50_000          # generator symbol period about 0.5 ms
 _MAX6675_PREAMBLE_SYMBOLS = 520        # CS held high about 0.26 s: one full conversion (0.22 s max)
@@ -362,6 +390,7 @@ class ExistingHostAdapter(HardwareDevice):
                 "continuous_no_host_loss": bool(getattr(
                     self._dev, "continuous_no_host_loss", False)),
                 "narrow_no_loss": bool(getattr(self._dev, "narrow_no_loss", False)),
+                "narrow_lanes": bool(getattr(self._dev, "narrow_lanes", False)),
                 "gen_capture_unlimited": bool(getattr(
                     self._dev, "gen_capture_unlimited", False)),
             },
@@ -416,11 +445,12 @@ class ExistingHostAdapter(HardwareDevice):
                 "The MAX1000 has 64 Mbit SDRAM. This bitstream exposes a "
                 f"{DIGITAL_SDRAM_WORDS:,}-word 16-bit SDRAM capture ring "
                 f"({DIGITAL_NARROW_LOGICAL_SAMPLES:,} logical samples in "
-                "packed one-channel narrow mode).",
+                "packed one-channel narrow mode; 2, 4 or 8 packed channels "
+                "give 8, 4 or 2 times the depth).",
                 "Maximum analog scans AIN3, AIN1, AIN4, and AIN6 at ~24 kS/s "
                 "per lane via the packed MSO path. "
                 "Mixed mode streams 16 digital bits plus the reduced two-result "
-                "ADC frame (ADC1/AIN3 and ADC2/AIN1) at ~125 kframes/s.",
+                "ADC frame (ADC1/AIN3 and ADC2/AIN1) at ~49.7 kframes/s.",
             ],
             digital_pin_map=DIGITAL_PIN_MAP,
             analog_pin_map=BOARD_ANALOG_INPUTS,
@@ -453,12 +483,25 @@ class ExistingHostAdapter(HardwareDevice):
                 f for f in findings
                 if "exceeds capture depth" not in f.get("message", "")
             ]
-            if settings.num_samples > DIGITAL_NARROW_LOGICAL_SAMPLES:
+            try:
+                _base, lanes = narrow_layout(settings)
+            except ValueError as exc:
+                lanes = 1
+                findings.append({"level": "error", "message": str(exc)})
+            depth = DIGITAL_SDRAM_WORDS * (16 // lanes)
+            if settings.num_samples > depth:
                 findings.append({
                     "level": "error",
                     "message": f"{settings.num_samples} narrow samples exceeds "
-                               f"packed capture depth "
-                               f"{DIGITAL_NARROW_LOGICAL_SAMPLES}",
+                               f"packed capture depth {depth}",
+                })
+            if (lanes > 1 and self._dev is not None
+                    and not getattr(self._dev, "narrow_lanes", False)):
+                findings.append({
+                    "level": "error",
+                    "message": f"Packing {lanes} channels needs FPGA image "
+                               "generation 5 or later; this image packs one "
+                               "channel only",
                 })
         sample_clk = float(self._dev.sample_clk) if self._dev else 200_000_000.0
         if (settings.trigger.type in {"high", "low", "pattern", "bus_value"}
@@ -501,13 +544,18 @@ class ExistingHostAdapter(HardwareDevice):
 
     @staticmethod
     def _live_ceiling_message(settings: CaptureSettings, ceiling: float) -> str:
+        if settings.mode == "digital_narrow":
+            lanes = round(LIVE_NARROW_MAX_RATE_HZ / ceiling)
+            what = ("one-channel narrow digital" if lanes == 1
+                    else f"{lanes}-channel packed digital")
+        else:
+            what = "16-channel digital"
         return (
             f"Live capture at {settings.sample_rate / 1_000_000:g} MHz exceeds "
-            f"the {ceiling / 1_000_000:g} MHz limit for "
-            + ("one-channel narrow digital" if settings.mode == "digital_narrow"
-               else "16-channel digital")
-            + " live mode, which keeps every sample (16 channels up to "
-            f"{LIVE_DIGITAL_MAX_RATE_HZ / 1_000_000:g} MHz, one channel up to "
+            f"the {ceiling / 1_000_000:g} MHz limit for {what}"
+            " live mode, which keeps every sample (16 channels up to "
+            f"{LIVE_DIGITAL_MAX_RATE_HZ / 1_000_000:g} MHz; 8, 4, 2 or 1 packed "
+            "channels up to 2.5, 5, 10 or "
             f"{LIVE_NARROW_MAX_RATE_HZ / 1_000_000:g} MHz). Lower the live rate "
             "or use single-shot capture for faster rates.")
 
@@ -652,28 +700,35 @@ class ExistingHostAdapter(HardwareDevice):
             # Live readback is always raw: RLE throughput is data dependent
             # (as low as 0.6 MS/s on busy signals) and would drop samples.
             dev.set_readback_compression("raw")
-            digital_flags = old_flags & ~0x3E000 & ~0x100000
+            digital_flags = old_flags & ~NARROW_FLAGS_MASK & ~0x100000
             divider: Optional[int] = None
             warnings: List[str] = []
             if mode == "digital_narrow":
-                from driver.ols_spi_device import (
-                    narrow_digital_flags,
-                    unpack_narrow_digital_words,
-                )
-                channel = settings.enabled_digital[0] if settings.enabled_digital else 0
+                try:
+                    base, lanes = narrow_layout(settings)
+                except ValueError as exc:
+                    raise HardwareError(str(exc)) from exc
+                lane_mask = np.uint16(narrow_lane_mask(settings))
+                per_word = 16 // lanes
                 divider, result_rate = self._actual_sample_rate(
                     dev, float(settings.sample_rate))
                 rate_hz = float(settings.sample_rate)
-                window_samples = self._stream_window(rate_hz / 16.0)
-                warnings = [f"Packed 1-channel narrow digital mode on d{channel}"]
+                window_samples = self._stream_window(rate_hz / per_word)
+                warnings = [_narrow_digital_strategy.narrow_mode_note(base, lanes)]
                 dev._raw_flags = (
-                    (old_flags & ~0x3E000) | narrow_digital_flags(channel))
+                    (old_flags & ~NARROW_FLAGS_MASK)
+                    | narrow_digital_flags(base, lanes))
                 dev.set_analog_config(0)
 
                 def decode(data, window_samp, gap):
-                    sample_count = min(len(data) // 2 * 16, window_samp * 16)
-                    return unpack_narrow_digital_words(
-                        data, channel=channel, sample_count=sample_count), {}
+                    sample_count = min(len(data) // 2 * per_word,
+                                       window_samp * per_word)
+                    digital = unpack_narrow_digital_words(
+                        data, channel=base, sample_count=sample_count,
+                        lanes=lanes)
+                    if lanes > 1:
+                        digital &= lane_mask
+                    return digital, {}
             elif mode in ("rolling", "continuous"):
                 divider, result_rate = self._actual_sample_rate(
                     dev, float(settings.sample_rate))
@@ -781,7 +836,11 @@ class ExistingHostAdapter(HardwareDevice):
         ADC-paced whatever rate is requested.
         """
         if settings.mode == "digital_narrow":
-            return LIVE_NARROW_MAX_RATE_HZ
+            try:
+                _base, lanes = narrow_layout(settings)
+            except ValueError:
+                lanes = 1
+            return LIVE_NARROW_MAX_RATE_HZ / lanes
         if (settings.mode in ("continuous", "rolling") and settings.auto_rearm
                 and not settings.packed_mode):
             return LIVE_DIGITAL_MAX_RATE_HZ

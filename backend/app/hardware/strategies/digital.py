@@ -10,6 +10,8 @@ from ...capture.session import CaptureSettings
 from ..base import CaptureResult, HardwareError, ProgressCb
 from .base import CaptureDevice, CaptureStrategy
 
+from driver.wire_format import NARROW_FLAGS_MASK
+
 
 class DigitalCaptureStrategy(CaptureStrategy):
     """Single-shot and rolling general-purpose digital capture."""
@@ -18,7 +20,7 @@ class DigitalCaptureStrategy(CaptureStrategy):
 
     def _pre_capture(self, dev: CaptureDevice, settings: CaptureSettings) -> None:
         dev.set_analog_config(0)
-        dev.raw_flags &= ~0x3E000  # clear narrow-digital flags
+        dev.raw_flags &= ~NARROW_FLAGS_MASK  # clear narrow-digital flags
         # Use BRAM (fast mode) for small single-shot captures
         nsamp = int(settings.num_samples)
         dev.fast_mode_enabled = settings.mode == "single" and nsamp <= 1024
