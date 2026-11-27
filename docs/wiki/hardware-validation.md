@@ -20,6 +20,8 @@ narrow).
 | Packed lane probe, host driver direct, raw block reads, 20 s each, CH0 100 kHz square wave | 1 lane 20.04 MS/s, 2 lanes 10.02, 4 lanes 5.01, 8 lanes 2.505 MS/s; each 1.25 M words/s steady, 0 gaps, 0 overruns, dropped counter 0, about 4.0 million CH0 half-periods each with 0 outside tolerance |
 | Backend soak, `narrow_2`, `narrow_4`, `narrow_8`, 300 s each | PASS, 0 dropped, 0 gaps, observed 0.993 / 0.993 / 0.992 |
 | Backend soak, all modes, 60 s | rolling 0.992, digital_narrow 0.995, narrow_2 0.993, narrow_4 0.995, narrow_8 0.996, analog_continuous 0.998, mixed_continuous 0.998 (all 0 gaps, 0 dropped); analog_all_continuous 0.013 (gapped by design) |
+| Backend soak, all modes, 60 s, coverage from the ring cursor (ff5fcf7) | every streamed mode 1.000 (rolling, digital_narrow, narrow_2, narrow_4, narrow_8, analog_continuous, mixed_continuous), 0 gaps, 0 dropped; analog_all_continuous 0.014 (gapped by design) |
+| FPGA producer index against host time, 60 s at period 160 | 1,252,494 words/s against 1,252,500 expected (sample clock within 5 ppm of 200.4 MHz) |
 | `live_rle_cut_short_probe` | 12 iterations, 0 differ |
 | `python -m app.hw_validation codec` | 46/46, three times |
 | GHDL regression | 78 passed |
@@ -598,7 +600,14 @@ analog_all_continuous 24 kHz. A mode fails if it leaves streaming, no new chunk
 arrives for `--stall` seconds (default 20), samples are dropped, or memory
 grows past the limit. The ring-streamed modes (rolling, digital_narrow,
 narrow_2, narrow_4, narrow_8, analog_continuous, mixed_continuous) are also checked lossless by default: gaps
-may not grow and `observed_fraction` must be at least 0.95 after the warmup.
+may not grow and `observed_fraction` must be at least 0.999 after the warmup.
+For ring streams the backend measures `observed_fraction` from the ring cursor:
+samples kept divided by the samples the stream spanned (a lap skip counts as
+spanned but not kept), so a gap-free stream reads exactly 1.000. Repeated
+finite captures (four-channel analog) use wall-clock time from the first
+sample. Before ff5fcf7 the measure was wall-clock time from the start of
+the capture worker, which counted device setup and read latency as missing
+time: gap-free streams read 0.992-0.999.
 analog_all_continuous still repeats finite captures, so its gaps and observed
 fraction are reported only (`--max-gap-growth` and `--min-observed` override
 the defaults for every selected mode). It exits non-zero on any failure and
@@ -611,7 +620,9 @@ Results through the backend on the seed-8 image (2026-11-27): `narrow_2`,
 (observed 0.993, 0.993, 0.992). A 60 s run of all modes had rolling 0.992,
 digital_narrow 0.995, narrow_2 0.993, narrow_4 0.995, narrow_8 0.996,
 analog_continuous 0.998 and mixed_continuous 0.998, each with 0 gaps and 0
-dropped; analog_all_continuous was 0.013 (gapped by design).
+dropped; analog_all_continuous was 0.013 (gapped by design). These figures
+used the earlier wall-clock measure; with the ring-cursor measure (ff5fcf7)
+the same 60 s run reads 1.000 for every streamed mode.
 
 Results through the backend on the seed-6 image (2026-11-26/27, after commits
 6085e36, c73b2ca, 21ddc5e, 6731941, 8ed161c, c5fd17a, 7fab65c, 4210d63):

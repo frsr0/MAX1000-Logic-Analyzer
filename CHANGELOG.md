@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-11-27 - Live coverage reads 100%; hardware e2e race fixed
+
+- Live health (defb1d5, ff5fcf7): streamed Live chunks report the real time
+  they cover from the ring cursor, and `observed_fraction` is samples kept
+  divided by samples spanned, so a gap-free stream reads exactly 1.000 (it
+  read 0.992-0.999 because device setup and read latency counted as missing
+  time). Repeated finite captures measure wall-clock time from their first
+  sample. Measured against the producer index, the sample clock is within
+  5 ppm of 200.4 MHz. The backend soak's lossless threshold is now 0.999.
+  Board, 60 s each through the backend: every streamed mode 1.000 with 0
+  gaps and 0 dropped; analog_all_continuous 0.014 (gapped by design).
+- Control lock (defb1d5): `connect()` replacing an already connected device
+  no longer releases the control lock (an explicit disconnect still does).
+  A second connect racing the web app's startup auto-connect dropped the
+  caller's control, which failed the hardware e2e "device page" test and,
+  through a refused capture, the compression sweep. `hardware.spec.ts` now
+  passes 35/35 on the board.
+
 ## 2026-11-27 - Multi-channel narrow mode, seed 8 image (generation 5)
 
 - FPGA (32ddf7f, tests in hdl/tb/tb_narrow_width.vhd): narrow mode packs
