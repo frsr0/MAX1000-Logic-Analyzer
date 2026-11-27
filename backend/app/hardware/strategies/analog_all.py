@@ -25,18 +25,21 @@ from ...capture.sample_format import adc_to_volts
 from ..base import CaptureResult, HardwareError, ProgressCb
 from .base import CaptureDevice, CaptureStrategy
 from driver.mso_packed import decode_packed_stream
+from ..adc_rates import ADC_LEGACY_FRAME_RATE_HZ, packed_lane_rate_hz
 
 # Per-lane rate in packed 4-channel mode: the 4 ADC controller channels
 # round-robin the one-channel conversion rate (99.4 kS/s, measured from the
 # ring producer), so each lane gets a quarter. Streamed on the board
 # (2026-11-27, 20 s against host time) every lane gave 24,852 samples/s; the
 # 24 kS/s used before (from a 5 ms window) put the time axis 3.5% off.
-PACKED_LANE_RATE_HZ = 99_400.0 / 4
-# Packed word rate with the digital packets dropped (REG_FLAGS bit 23):
-# 60,925 words/s measured streaming the four lanes. It only paces the Live
-# window and the ring reader; the stream is compressed, so time comes from
-# the decoded samples.
-PACKED_ANALOG_WORDS_HZ = 61_000.0
+# The rate on a pre-generation-7 image; adc_rates.packed_lane_rate_hz gives
+# the rate for the connected image (a quarter of its ADC rate).
+PACKED_LANE_RATE_HZ = ADC_LEGACY_FRAME_RATE_HZ / 4
+# Packed words per analog sample with the digital packets dropped (REG_FLAGS
+# bit 23): 60,925 words/s for 4 x 24,852 samples/s measured on the board. It
+# only paces the Live window and the ring reader; the stream is compressed,
+# so time comes from the decoded samples.
+PACKED_WORDS_PER_SAMPLE = 60_925 / (4 * 24_852)
 # Word-clock used for the packed capture request (same as Test 5e).
 PACKED_WORD_RATE_HZ = 100_000_000.0
 # SDRAM word budget ceiling for a single packed capture.
@@ -70,7 +73,7 @@ class AnalogAllCaptureStrategy(CaptureStrategy):
         # and written at the fast clock, so the capture rate (sample counter)
         # only gates the window length: choose it so the word budget for the
         # window fits SDRAM, with a floor that keeps the window finite.
-        window_s = max(nsamp, 1) / PACKED_LANE_RATE_HZ
+        window_s = max(nsamp, 1) / packed_lane_rate_hz(dev)
         rate = min(PACKED_WORD_RATE_HZ,
                    max(1_000_000, PACKED_MAX_WORDS / window_s))
         word_budget = max(1024, min(PACKED_MAX_WORDS,
@@ -104,7 +107,7 @@ class AnalogAllCaptureStrategy(CaptureStrategy):
                 analog[f"a{adc_ch}"] = adc_to_volts(codes)
 
         return CaptureResult(
-            sample_rate=PACKED_LANE_RATE_HZ,
+            sample_rate=packed_lane_rate_hz(dev),
             digital=None,
             analog=analog,
             divider=max(0, round(dev.sample_clk / rate) - 1),

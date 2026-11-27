@@ -106,6 +106,7 @@ class MockDevice(HardwareDevice):
                 "narrow_no_loss": True,
                 "narrow_lanes": True,
                 "packed_analog_stream": True,
+                "fast_adc": True,
                 "gen_capture_unlimited": True,
             },
             supports_pre_trigger=True, supports_rolling=True,

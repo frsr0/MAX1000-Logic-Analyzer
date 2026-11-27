@@ -219,9 +219,6 @@ def test_live_narrow_ceiling_is_twenty_megahertz():
     # packed MSO runs through repeated captures
     CaptureSettings(mode="continuous", auto_rearm=True, packed_mode=True,
                     sample_rate=100_000_000, num_samples=1024),
-    # analog frames are ADC-paced whatever rate is requested
-    CaptureSettings(mode="analog_continuous", auto_rearm=True,
-                    sample_rate=1_000_000, num_samples=1024),
 ])
 def test_rate_ceiling_does_not_apply_outside_live_digital(settings):
     adapter = ExistingHostAdapter()
@@ -303,6 +300,7 @@ def test_real_hardware_capabilities_advertise_200mhz_digital_sampling():
         "narrow_no_loss": True,
         "narrow_lanes": True,
         "packed_analog_stream": True,
+        "fast_adc": False,
         "gen_capture_unlimited": True,
     }
     assert any("64 Mbit SDRAM" in note for note in caps.notes)
@@ -321,6 +319,7 @@ def test_adapter_capabilities_report_unknown_image_without_a_device():
         "narrow_no_loss": False,
         "narrow_lanes": False,
         "packed_analog_stream": False,
+        "fast_adc": False,
         "gen_capture_unlimited": False,
     }
 

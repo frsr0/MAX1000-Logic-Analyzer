@@ -44,8 +44,16 @@ from .stream_decode import (
 )
 from .strategies.analog_all import (
     PACKED_ADC_CHANNELS,
-    PACKED_ANALOG_WORDS_HZ,
-    PACKED_LANE_RATE_HZ,
+    PACKED_WORDS_PER_SAMPLE,
+)
+from .adc_rates import (
+    ANALOG_DECIMATION_MASK,
+    adc_frame_rate_hz,
+    decimation_flags,
+    decimation_for,
+    fast_adc,
+    packed_lane_rate_hz,
+    scan_frame_rate_hz,
 )
 from driver.mso_packed import (
     REG_FLAGS_PACKED_ANALOG_ONLY_MASK,
@@ -63,11 +71,7 @@ from driver.wire_format import (
 from ..triggers.hardware_support import to_register_config
 from ..triggers.software_trigger import project_generic_pattern_for_hardware
 
-# Measured from the ring producer: the FPGA writes one frame per ADC conversion
-# (11.93 MHz / 120 for one channel, half of that for the three-word mixed
-# frame). The rate is ADC-paced and independent of the requested capture rate.
-ADC_SCAN_FRAME_RATE_HZ = 49_700.0
-ADC_FAST_FRAME_RATE_HZ = 99_400.0
+# Analog frame rates are ADC-paced and depend on the image: see adc_rates.
 # Live (auto-rearm) capture streams the SDRAM ring with raw readback and keeps
 # every sample only while the host link keeps up. Raw block reads of 16384-word
 # windows sustain about 1.41 M words/s on the board (FTDI link ceiling 1.66 M),
@@ -405,15 +409,19 @@ class ExistingHostAdapter(HardwareDevice):
                 "narrow_lanes": bool(getattr(self._dev, "narrow_lanes", False)),
                 "packed_analog_stream": bool(getattr(
                     self._dev, "packed_analog_only", False)),
+                "fast_adc": fast_adc(self._dev),
                 "gen_capture_unlimited": bool(getattr(
                     self._dev, "gen_capture_unlimited", False)),
             },
             supports_pre_trigger=True, supports_rolling=True,
             supports_continuous=True, supports_analog=True,
-            analog_rate_note="MAX10 ADC supports 1 MSPS single-channel "
-                             "analog (measured ~99.5 kS/s on this image) and "
-                             "a packed 4-input physical analog scan at "
-                             "~24 kS/s per lane.",
+            analog_rate_note=(
+                f"One-channel analog at {adc_frame_rate_hz(self._dev):,.0f} S/s, "
+                f"mixed at {scan_frame_rate_hz(self._dev):,.0f} frames/s and "
+                f"four-channel analog at {packed_lane_rate_hz(self._dev):,.0f} "
+                "S/s per lane on this image (the MAX 10 ADC is rated for "
+                "1 MS/s); lower one-channel and mixed rates keep one ADC frame "
+                "in N."),
             generator_protocols=["uart", "rs485", "i2c", "spi", "swd", "bitbang"],
             generator_routes=[
                 GeneratorRouteCapability(
@@ -531,7 +539,7 @@ class ExistingHostAdapter(HardwareDevice):
                 "message": "Mixed mode captures 16 digital bits plus the current "
                            "two-result ADC path as a single time-correlated "
                            "packed frame at up to "
-                           f"{int(ADC_SCAN_FRAME_RATE_HZ):,} Hz. Digital is "
+                           f"{int(scan_frame_rate_hz(self._dev)):,} Hz. Digital is "
                            "sampled once per ADC frame; use digital-only mode "
                            "for higher digital sample rates.",
             })
@@ -549,15 +557,42 @@ class ExistingHostAdapter(HardwareDevice):
         # possibly while a capture owns the SPI link, and writing the pattern
         # trigger registers here would also overwrite a running capture's setup
         ceiling = self._live_rate_ceiling(settings)
-        if ceiling is not None and settings.sample_rate > ceiling:
+        if ceiling is not None and self._live_rate(settings) > ceiling:
             findings.append({
                 "level": "error",
-                "message": self._live_ceiling_message(settings, ceiling),
+                "message": self._live_ceiling_message(
+                    settings, ceiling, self._live_rate(settings)),
             })
         return findings
 
+    def _live_rate(self, settings: CaptureSettings) -> float:
+        """The rate a Live request actually runs at.
+
+        Digital rates are as requested. Analog frames are ADC-paced: the full
+        ADC rate of the connected image divided by the frame decimation the
+        request maps to (a request at or above the full rate gets it).
+        """
+        if settings.mode == "analog_continuous":
+            full = adc_frame_rate_hz(self._dev)
+        elif settings.mode == "mixed_continuous":
+            full = scan_frame_rate_hz(self._dev)
+        else:
+            return float(settings.sample_rate)
+        return full / decimation_for(self._dev, full, float(settings.sample_rate))
+
     @staticmethod
-    def _live_ceiling_message(settings: CaptureSettings, ceiling: float) -> str:
+    def _live_ceiling_message(settings: CaptureSettings, ceiling: float,
+                              rate: Optional[float] = None) -> str:
+        rate = float(settings.sample_rate) if rate is None else rate
+        if settings.mode in ("analog_continuous", "mixed_continuous"):
+            what = ("one-channel analog" if settings.mode == "analog_continuous"
+                    else "mixed digital + analog")
+            return (
+                f"Live {what} at {rate / 1000:g} kHz exceeds the "
+                f"{ceiling / 1000:g} kHz it can stream without gaps "
+                f"({LIVE_DIGITAL_MAX_RATE_HZ / 1_000_000:g} M words/s; a mixed "
+                "frame is three words). Pick a lower rate (one frame kept in N) "
+                "or use single-shot capture.")
         if settings.mode == "digital_narrow":
             lanes = round(LIVE_NARROW_MAX_RATE_HZ / ceiling)
             what = ("one-channel narrow digital" if lanes == 1
@@ -713,8 +748,9 @@ class ExistingHostAdapter(HardwareDevice):
                 ceiling = LIVE_DIGITAL_MAX_RATE_HZ
             else:
                 ceiling = self._live_rate_ceiling(settings)
-            if ceiling is not None and settings.sample_rate > ceiling:
-                raise HardwareError(self._live_ceiling_message(settings, ceiling))
+            if ceiling is not None and self._live_rate(settings) > ceiling:
+                raise HardwareError(self._live_ceiling_message(
+                    settings, ceiling, self._live_rate(settings)))
             old_flags = getattr(dev, "_raw_flags", 0)
             old_analog = getattr(dev, "analog_mode", 0)
             old_channel = getattr(dev, "analog_channel", None)
@@ -722,7 +758,8 @@ class ExistingHostAdapter(HardwareDevice):
             # (as low as 0.6 MS/s on busy signals) and would drop samples.
             dev.set_readback_compression("raw")
             digital_flags = (old_flags & ~NARROW_FLAGS_MASK & ~MODE_PACKED_MSO
-                             & ~REG_FLAGS_PACKED_ANALOG_ONLY_MASK)
+                             & ~REG_FLAGS_PACKED_ANALOG_ONLY_MASK
+                             & ~ANALOG_DECIMATION_MASK)
             # Words per second of covered real time for a ring whose words
             # map linearly to time; None for the compressed packed stream.
             words_per_s: Optional[float] = None
@@ -772,11 +809,11 @@ class ExistingHostAdapter(HardwareDevice):
                         "Four-channel analog Live streaming needs FPGA image "
                         "generation 6 or later")
                 packed = PackedAnalogStream()
-                result_rate = PACKED_LANE_RATE_HZ
-                # The packed ring is compressed: about 61 k words/s for the
-                # four lanes on the board. This paces the window and the
-                # reader's lap guard only.
-                rate_hz = PACKED_ANALOG_WORDS_HZ
+                result_rate = packed_lane_rate_hz(dev)
+                # The packed ring is compressed: about 0.61 words per analog
+                # sample on the board. This paces the window and the reader's
+                # lap guard only.
+                rate_hz = PACKED_WORDS_PER_SAMPLE * 4 * result_rate
                 window_samples = self._stream_window(rate_hz)
                 dev._raw_flags = (digital_flags | MODE_PACKED_MSO
                                   | REG_FLAGS_PACKED_ANALOG_ONLY_MASK)
@@ -788,21 +825,24 @@ class ExistingHostAdapter(HardwareDevice):
                         f"a{adc}": adc_to_volts(np.asarray(lanes[i], dtype=np.uint16))
                         for i, adc in enumerate(PACKED_ADC_CHANNELS)}
             elif mode == "analog_continuous":
-                result_rate = rate_hz = words_per_s = ADC_FAST_FRAME_RATE_HZ
+                full = adc_frame_rate_hz(dev)
+                keep = decimation_for(dev, full, float(settings.sample_rate))
+                result_rate = rate_hz = words_per_s = full / keep
                 window_samples = self._stream_window(rate_hz)
-                dev._raw_flags = digital_flags
+                dev._raw_flags = digital_flags | decimation_flags(keep)
                 dev.set_analog_config(MODE_ANALOG_FAST, adc_channel=1)
 
                 def decode(data, window_samp, gap):
                     return None, {"a1": adc_to_volts(decode_analog_fast_words(data))}
             else:
                 mixed = MixedStreamDecoder()
-                result_rate = ADC_SCAN_FRAME_RATE_HZ
+                full = scan_frame_rate_hz(dev)
+                keep = decimation_for(dev, full, float(settings.sample_rate))
+                result_rate = full / keep
                 # The ring gains three words per mixed frame.
-                rate_hz = words_per_s = ADC_SCAN_FRAME_RATE_HZ * 3
-                window_samples = self._stream_window(
-                    ADC_SCAN_FRAME_RATE_HZ, multiple=3)
-                dev._raw_flags = digital_flags
+                rate_hz = words_per_s = result_rate * 3
+                window_samples = self._stream_window(result_rate, multiple=3)
+                dev._raw_flags = digital_flags | decimation_flags(keep)
                 dev.set_analog_config(MODE_MIXED)
 
                 def decode(data, window_samp, gap):
@@ -924,6 +964,13 @@ class ExistingHostAdapter(HardwareDevice):
         if (settings.mode in ("continuous", "rolling") and settings.auto_rearm
                 and not settings.packed_mode):
             return LIVE_DIGITAL_MAX_RATE_HZ
+        # Analog frames: one word per one-channel frame, three per mixed
+        # frame, against the same ~1.25 M words/s link budget. One-channel
+        # analog at the full ADC rate fits; full-rate mixed does not.
+        if settings.mode == "analog_continuous":
+            return LIVE_DIGITAL_MAX_RATE_HZ
+        if settings.mode == "mixed_continuous":
+            return LIVE_DIGITAL_MAX_RATE_HZ / 3
         return None
 
     def _rolling_single_shot_capture(self, dev, *, rate: float, nsamp: int,

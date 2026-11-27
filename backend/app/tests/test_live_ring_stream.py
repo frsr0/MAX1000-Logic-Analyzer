@@ -8,10 +8,9 @@ from app.capture.capture_manager import CaptureManager
 from app.capture.sample_format import adc_to_volts
 from app.capture.session import CaptureSettings
 from app.capture.session_store import SessionStore
+from app.hardware.adc_rates import ADC_LEGACY_FRAME_RATE_HZ
 from app.hardware.base import CaptureResult, HardwareError
 from app.hardware.existing_host_adapter import (
-    ADC_FAST_FRAME_RATE_HZ,
-    ADC_SCAN_FRAME_RATE_HZ,
     ExistingHostAdapter,
 )
 from app.hardware.mock_device import MockDevice
@@ -246,7 +245,7 @@ def test_analog_stream_decodes_the_low_twelve_bits_as_channel_a1():
     assert seen["rate_hz"] == 99_400 and seen["window_samples"] == 4970
     result = results[0]
     assert result.digital is None and result.divider is None
-    assert result.sample_rate == 99_400.0 == ADC_FAST_FRAME_RATE_HZ
+    assert result.sample_rate == 99_400.0 == ADC_LEGACY_FRAME_RATE_HZ
     assert list(result.analog) == ["a1"]
     assert np.array_equal(result.analog["a1"], adc_to_volts(codes))
 
@@ -276,7 +275,7 @@ def test_mixed_stream_keeps_frames_across_windows_and_realigns_after_a_gap():
     assert seen["rate_hz"] == pytest.approx(49_700 * 3)
     assert seen["window_samples"] == 7455 and seen["window_samples"] % 3 == 0
     assert [r.gaps for r in results] == [0, 0, 1]
-    assert all(r.sample_rate == 49_700.0 == ADC_SCAN_FRAME_RATE_HZ for r in results)
+    assert all(r.sample_rate == 49_700.0 == ADC_LEGACY_FRAME_RATE_HZ / 2 for r in results)
     # no frame lost across the first two windows
     joined = results[0].digital.tolist() + results[1].digital.tolist()
     assert joined == frames[0][:200]
@@ -528,7 +527,7 @@ def test_four_channel_analog_streams_the_packed_ring_without_digital():
         mode="analog_all_continuous", auto_rearm=True, num_samples=16)))
     assert seen["flags"] == 0x1 | 0x100000 | REG_FLAGS_PACKED_ANALOG_ONLY_MASK
     dev.set_analog_config.assert_any_call(0)
-    assert seen["window_samples"] == 3050          # 50 ms of 61 k words/s
+    assert seen["window_samples"] == 3046          # 50 ms of ~61 k words/s
     first = results[0]
     assert sorted(first.analog) == ["a1", "a2", "a3", "a4"]
     assert first.digital is None
