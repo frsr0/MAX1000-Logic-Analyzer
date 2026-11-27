@@ -4,15 +4,41 @@ import { useApp } from '../state/appStore';
 
 const DIGITAL_FAST_DEPTH = 1024;
 const DIGITAL_SDRAM_DEPTH = 4_194_304;
-const DIGITAL_NARROW_MAX_SAMPLES = DIGITAL_SDRAM_DEPTH * 16;
-const DIGITAL_RATES = [10e3, 100e3, 500e3, 1e6, 1.25e6, 2e6, 5e6, 10e6, 12.5e6, 14e6, 20e6, 50e6, 100e6, 200e6];
+const DIGITAL_RATES = [10e3, 100e3, 500e3, 1e6, 1.25e6, 2e6, 2.5e6, 5e6, 10e6, 12.5e6, 14e6, 20e6, 50e6, 100e6, 200e6];
 // Live capture streams the SDRAM ring with uncompressed readback and keeps
-// every sample only while the host link keeps up: 16-channel words up to
-// 1.25 MS/s, the one-channel narrow ring (16 samples per word) up to 20 MS/s.
+// every sample only while the host link keeps up: about 1.25 M words/s.
+// 16-channel words carry 1.25 MS/s; packed narrow words carry 16 / lanes
+// samples of 1, 2, 4 or 8 adjacent channels, so 20, 10, 5 or 2.5 MS/s.
 const DIGITAL_LIVE_MAX_RATE = 1.25e6;
 const DIGITAL_LIVE_RATES = DIGITAL_RATES.filter((rate) => rate <= DIGITAL_LIVE_MAX_RATE);
 const NARROW_LIVE_MAX_RATE = 20e6;
-const NARROW_LIVE_RATES = DIGITAL_RATES.filter((rate) => rate <= NARROW_LIVE_MAX_RATE);
+const NARROW_LANE_COUNTS = [1, 2, 4, 8];
+
+// Smallest aligned group of 1, 2, 4 or 8 channels holding every channel
+// (the FPGA packs aligned groups), or null when there are none or they span
+// both halves.
+function narrowGroup(channels: number[]): { base: number; lanes: number } | null {
+  if (channels.length === 0) return null;
+  const lo = Math.min(...channels);
+  const hi = Math.max(...channels);
+  for (const lanes of NARROW_LANE_COUNTS) {
+    const base = lo - (lo % lanes);
+    if (hi < base + lanes) return { base, lanes };
+  }
+  return null;
+}
+
+function narrowLanes(channels: number[]) {
+  return narrowGroup(channels)?.lanes ?? 1;
+}
+
+function narrowGroupChannels(base: number, lanes: number) {
+  return Array.from({ length: lanes }, (_, i) => base + i);
+}
+
+function narrowGroupLabel(base: number, lanes: number) {
+  return lanes === 1 ? `D${base}` : `D${base}–D${base + lanes - 1}`;
+}
 const DIGITAL_DEPTHS = [1024, 10_000, 50_000, 100_000, 250_000, 500_000, 1_048_576, 2_097_152, DIGITAL_SDRAM_DEPTH];
 // The ADC writes one frame per conversion whatever rate is requested, so the
 // analog time base is the measured frame rate: 11.93 MHz / 120 for one
@@ -78,9 +104,9 @@ const SOURCES: {
   },
   {
     source: 'digital_narrow',
-    label: 'High-speed single channel',
-    detail: 'One digital line packed into a 16x deeper logical stream',
-    channels: 'one digital line',
+    label: 'High-speed few channels',
+    detail: '1, 2, 4 or 8 adjacent lines packed for faster gap-free live capture',
+    channels: '1-8 adjacent lines',
     liveOnly: true,
   },
   {
@@ -146,32 +172,34 @@ function formatDroppedSamples(value: number | null) {
   return value >= 0xFFFF ? '65535+' : value.toLocaleString();
 }
 
-function maxWindowSamplesForMode(mode: CaptureMode) {
-  if (mode === 'digital_narrow') return DIGITAL_NARROW_MAX_SAMPLES;
+// `lanes` is the packed narrow lane count (1, 2, 4 or 8); other modes ignore it.
+function maxWindowSamplesForMode(mode: CaptureMode, lanes = 1) {
+  if (mode === 'digital_narrow') return DIGITAL_SDRAM_DEPTH * (16 / lanes);
   return DIGITAL_SDRAM_DEPTH;
 }
 
-function windowOptionsForMode(mode: CaptureMode, sampleRate: number) {
-  const maxSamples = maxWindowSamplesForMode(mode);
+function windowOptionsForMode(mode: CaptureMode, sampleRate: number, lanes = 1) {
+  const maxSamples = maxWindowSamplesForMode(mode, lanes);
   return ROLLING_WINDOW_SECONDS.filter((seconds) => samplesForWindow(sampleRate, seconds) <= maxSamples);
 }
 
-function nearestWindowSeconds(samples: number, sampleRate: number, mode: CaptureMode) {
-  return nearestWindowSecondsForDuration(samples / Math.max(1, sampleRate), sampleRate, mode);
+function nearestWindowSeconds(samples: number, sampleRate: number, mode: CaptureMode, lanes = 1) {
+  return nearestWindowSecondsForDuration(samples / Math.max(1, sampleRate), sampleRate, mode, lanes);
 }
 
-function nearestWindowSecondsForDuration(durationSeconds: number, sampleRate: number, mode: CaptureMode) {
-  const options = windowOptionsForMode(mode, sampleRate);
+function nearestWindowSecondsForDuration(durationSeconds: number, sampleRate: number, mode: CaptureMode,
+  lanes = 1) {
+  const options = windowOptionsForMode(mode, sampleRate, lanes);
   return options.reduce((best, value) => (
     Math.abs(value - durationSeconds) < Math.abs(best - durationSeconds) ? value : best
   ), options[0]);
 }
 
-function rateOptionsForMode(mode: CaptureMode) {
+function rateOptionsForMode(mode: CaptureMode, lanes = 1) {
   if (mode === 'analog_fast' || mode === 'analog' || mode === 'analog_continuous') return ANALOG_FAST_RATES;
   if (mode === 'analog_all' || mode === 'analog_all_continuous') return ANALOG_ALL_RATES;
   if (mode === 'mixed' || mode === 'mixed_continuous') return MIXED_RATES;
-  if (mode === 'digital_narrow') return NARROW_LIVE_RATES;
+  if (mode === 'digital_narrow') return DIGITAL_RATES.filter((rate) => rate <= NARROW_LIVE_MAX_RATE / lanes);
   if (ROLLING_MODES.includes(mode)) return DIGITAL_LIVE_RATES;
   return DIGITAL_RATES;
 }
@@ -202,7 +230,7 @@ function hardwareSummary(mode: CaptureMode) {
     case 'continuous':
       return 'Live digital capture streams the SDRAM ring uncompressed and keeps every sample, up to 1.25 MHz on 16 channels.';
     case 'digital_narrow':
-      return 'Packed narrow mode streams one line live without gaps, up to 20 MHz, as a much longer logical stream.';
+      return 'Packed narrow mode streams 1, 2, 4 or 8 adjacent lines live without gaps, up to 20, 10, 5 or 2.5 MHz.';
     case 'mixed':
     case 'mixed_continuous':
       return 'Mixed mode captures 16 digital bits plus ADC1/AIN3 and ADC2/AIN1, sampled together at a shared scan frame rate.';
@@ -246,11 +274,17 @@ export function CaptureControls() {
   const analogMode = ANALOG_MODES.includes(captureSettings.mode as CaptureMode);
   const analogOnlyMode = ANALOG_ONLY_MODES.includes(captureSettings.mode as CaptureMode);
   const rollingMode = ROLLING_MODES.includes(captureSettings.mode as CaptureMode);
-  const rateOptions = rateOptionsForMode(captureSettings.mode as CaptureMode);
+  const narrowMode = captureSettings.mode === 'digital_narrow';
+  const narrowSelection = narrowMode ? narrowGroup(captureSettings.enabled_digital) : null;
+  const lanes = narrowMode ? narrowLanes(captureSettings.enabled_digital) : 1;
+  const rateOptions = useMemo(
+    () => rateOptionsForMode(captureSettings.mode as CaptureMode, lanes),
+    [captureSettings.mode, lanes],
+  );
   const depthOptions = depthOptionsForMode(captureSettings.mode as CaptureMode);
   const windowOptions = useMemo(
-    () => windowOptionsForMode(captureSettings.mode as CaptureMode, captureSettings.sample_rate),
-    [captureSettings.mode, captureSettings.sample_rate],
+    () => windowOptionsForMode(captureSettings.mode as CaptureMode, captureSettings.sample_rate, lanes),
+    [captureSettings.mode, captureSettings.sample_rate, lanes],
   );
   const activeModeLabel = labelForMode(captureSettings.mode as CaptureMode);
   const activeWindowSeconds = captureSettings.num_samples / Math.max(1, captureSettings.sample_rate);
@@ -327,10 +361,14 @@ export function CaptureControls() {
   }, [effectiveSettings, connected]);
 
   useEffect(() => {
-    const digitalSelectionOk = !analogOnlyMode
-      || captureSettings.enabled_digital.length === 0;
+    // Narrow mode needs every enabled channel inside one aligned group of at
+    // most 8 (D0-D7 or D8-D15); anything else falls back to D0.
+    const narrowSelectionOk = !narrowMode
+      || narrowGroup(captureSettings.enabled_digital) !== null;
+    const digitalSelectionOk = (!analogOnlyMode
+      || captureSettings.enabled_digital.length === 0) && narrowSelectionOk;
     const sampleWindowOk = rollingMode
-      ? captureSettings.num_samples <= maxWindowSamplesForMode(captureSettings.mode as CaptureMode)
+      ? captureSettings.num_samples <= maxWindowSamplesForMode(captureSettings.mode as CaptureMode, lanes)
       : depthOptions.includes(captureSettings.num_samples);
     if (rateOptions.includes(captureSettings.sample_rate)
         && sampleWindowOk
@@ -352,14 +390,17 @@ export function CaptureControls() {
               captureSettings.num_samples,
               captureSettings.sample_rate,
               captureSettings.mode as CaptureMode,
+              lanes,
             ),
           )
           : depthOptions[Math.min(depthOptions.length - 1, 1)],
       enabled_digital: analogOnlyMode
         ? NO_DIGITAL
-        : captureSettings.enabled_digital?.length
-          ? captureSettings.enabled_digital
-          : ALL_DIGITAL,
+        : !narrowSelectionOk
+          ? [0]
+          : captureSettings.enabled_digital?.length
+            ? captureSettings.enabled_digital
+            : ALL_DIGITAL,
       readback_compression: (!analogMode
         && captureSettings.mode !== 'mixed'
         && captureSettings.mode !== 'mixed_continuous')
@@ -376,6 +417,8 @@ export function CaptureControls() {
     captureSettings.readback_compression,
     captureSettings.sample_rate,
     depthOptions,
+    lanes,
+    narrowMode,
     rateOptions,
     rollingMode,
     setCaptureSettings,
@@ -418,6 +461,22 @@ export function CaptureControls() {
   };
   const selectAcquisition = (acq: Acquisition) => {
     setMode(modeForSource(currentSource, acq));
+  };
+  // Packed narrow group: fewer lanes allow a higher gap-free live rate. Keep
+  // the current rate when the new group still allows it, else take its max.
+  const selectNarrowGroup = (value: string) => {
+    const [base, nextLanes] = value.split(':').map(Number);
+    const nextRates = rateOptionsForMode('digital_narrow', nextLanes);
+    const sample_rate = nextRates.includes(captureSettings.sample_rate)
+      ? captureSettings.sample_rate
+      : nextRates[nextRates.length - 1];
+    const seconds = nearestWindowSecondsForDuration(
+      activeWindowSeconds, sample_rate, 'digital_narrow', nextLanes);
+    setCaptureSettings({
+      enabled_digital: narrowGroupChannels(base, nextLanes),
+      sample_rate,
+      num_samples: samplesForWindow(sample_rate, seconds),
+    });
   };
 
   const start = async () => {
@@ -483,7 +542,8 @@ export function CaptureControls() {
       {rollingMode && !analogMode && (
         <div className="finding info">
           <strong>Live sample coverage</strong><br />
-          Live keeps every sample: 16 channels up to 1.25 MHz, one channel up to 20 MHz.
+          Live keeps every sample: 16 channels up to 1.25 MHz; 8, 4, 2 or 1 packed channels
+          up to 2.5, 5, 10 or 20 MHz.
           Use One capture for faster rates.
         </div>
       )}
@@ -560,9 +620,27 @@ export function CaptureControls() {
           </button>
         </div>
         {currentSourceLiveOnly && (
-          <span className="mode-detail">High-speed single-channel capture runs continuously (packed narrow hardware path).</span>
+          <span className="mode-detail">High-speed packed capture runs continuously (packed narrow hardware path).</span>
         )}
       </div>
+
+      {narrowMode && (
+        <label className="field">
+          <span>Packed channels</span>
+          <select
+            value={narrowSelection ? `${narrowSelection.base}:${narrowSelection.lanes}` : '0:1'}
+            onChange={(e) => selectNarrowGroup(e.target.value)}
+          >
+            {NARROW_LANE_COUNTS.map((n) => (
+              <optgroup key={n} label={`${n} channel${n > 1 ? 's' : ''}, live up to ${formatRate(NARROW_LIVE_MAX_RATE / n)}`}>
+                {Array.from({ length: 16 / n }, (_, g) => g * n).map((base) => (
+                  <option key={base} value={`${base}:${n}`}>{narrowGroupLabel(base, n)}</option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+      )}
 
       <label className="field">
         <span>Sample rate</span>
@@ -575,6 +653,7 @@ export function CaptureControls() {
                 activeWindowSeconds,
                 sample_rate,
                 captureSettings.mode as CaptureMode,
+                lanes,
               );
               patch.num_samples = samplesForWindow(sample_rate, seconds);
             }
@@ -596,6 +675,7 @@ export function CaptureControls() {
             captureSettings.num_samples,
             captureSettings.sample_rate,
             captureSettings.mode as CaptureMode,
+            lanes,
           )}
             onChange={(e) => setCaptureSettings({
               num_samples: samplesForWindow(captureSettings.sample_rate, Number(e.target.value)),

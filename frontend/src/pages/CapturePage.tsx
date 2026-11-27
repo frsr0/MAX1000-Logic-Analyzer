@@ -26,7 +26,7 @@ function sessionModeLabel(mode: string) {
     single: 'Digital capture',
     rolling: 'Digital capture (continuous)',
     continuous: 'Digital capture (continuous)',
-    digital_narrow: 'High-speed single channel',
+    digital_narrow: 'High-speed few channels',
     analog: 'Analog — one channel',
     analog_fast: 'Analog — one channel',
     analog_continuous: 'Analog — one channel (continuous)',

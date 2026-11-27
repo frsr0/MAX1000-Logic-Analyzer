@@ -71,6 +71,7 @@ function makeCap(): Json {
       rle_flush_fixed: true,
       continuous_no_host_loss: true,
       narrow_no_loss: true,
+      narrow_lanes: true,
       gen_capture_unlimited: true,
     },
     supports_pre_trigger: true,

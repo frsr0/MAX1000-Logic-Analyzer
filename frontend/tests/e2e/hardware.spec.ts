@@ -351,7 +351,7 @@ test('capture controls reflect MAX1000 modes', async ({ page }) => {
   await expect(page.getByText('Advanced transfer options')).toBeVisible();
   await expect(page.locator('.mode-tile', { hasText: 'Digital capture' }).first()).toBeVisible();
   await expect(page.locator('.mode-tile', { hasText: 'Digital + analog' }).first()).toBeVisible();
-  await expect(page.locator('.mode-tile', { hasText: 'High-speed single channel' }).first()).toBeVisible();
+  await expect(page.locator('.mode-tile', { hasText: 'High-speed few channels' }).first()).toBeVisible();
   await expect(page.locator('.mode-tile', { hasText: 'Analog — one channel' }).first()).toBeVisible();
   await expect(page.locator('.mode-tile', { hasText: 'Analog — four channels' }).first()).toBeVisible();
   await expect(page.getByRole('option', { name: '200 MHz' })).toBeAttached();
@@ -367,7 +367,7 @@ test('capture controls reflect MAX1000 modes', async ({ page }) => {
   await expect(page.getByRole('option', { name: '2 MHz' })).toHaveCount(0);
   await expect(page.getByText('Live view always reads back uncompressed')).toBeVisible();
   await expect(page.getByRole('group', { name: 'Digital readback compression' })).toHaveCount(0);
-  await expect(page.getByText('Live keeps every sample: 16 channels up to 1.25 MHz, one channel up to 20 MHz.')).toBeVisible();
+  await expect(page.getByText('Live keeps every sample: 16 channels up to 1.25 MHz; 8, 4, 2 or 1 packed channels up to 2.5, 5, 10 or 20 MHz.')).toBeVisible();
   await takeScreenshot(page, 'capture-live-1-25mhz-lossless.png', { fullPage: true });
 
   await page.locator('.mode-tile', { hasText: 'Analog — one channel' }).click();
@@ -385,8 +385,13 @@ test('capture controls reflect MAX1000 modes', async ({ page }) => {
   await expect(page.getByText('Analog and mixed captures transfer without compression.')).toBeVisible();
   await expect(page.getByRole('option', { name: '49.7 kHz' })).toBeAttached();
 
-  await page.locator('.mode-tile', { hasText: 'High-speed single channel' }).click();
-  await expect(page.getByText('High-speed single-channel capture runs continuously (packed narrow hardware path).')).toBeVisible();
+  await page.locator('.mode-tile', { hasText: 'High-speed few channels' }).click();
+  await expect(page.getByText('High-speed packed capture runs continuously (packed narrow hardware path).')).toBeVisible();
+  await page.getByLabel('Packed channels').selectOption('0:4');
+  await expect(page.getByRole('option', { name: '5 MHz', exact: true })).toBeAttached();
+  await expect(page.getByRole('option', { name: '10 MHz', exact: true })).toHaveCount(0);
+  await takeScreenshot(page, 'capture-packed-4-channels.png', { fullPage: true });
+  await page.getByLabel('Packed channels').selectOption('0:1');
   await takeScreenshot(page, 'capture-controls.png', { fullPage: true });
 });
 

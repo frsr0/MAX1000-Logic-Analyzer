@@ -290,7 +290,7 @@ test('hardware capture controls screenshot matrix covers every advertised rate',
   const matrix: { mode: string; acquisition?: 'single' | 'live' }[] = [
     { mode: 'Digital capture' },
     { mode: 'Digital capture', acquisition: 'live' },
-    { mode: 'High-speed single channel', acquisition: 'live' },
+    { mode: 'High-speed few channels', acquisition: 'live' },
     { mode: 'Analog — one channel' },
     { mode: 'Analog — four channels' },
     { mode: 'Digital + analog' },
@@ -301,8 +301,8 @@ test('hardware capture controls screenshot matrix covers every advertised rate',
   }
   expect(coverage['Digital capture / single']).toContain('200 MHz');
   expect(coverage['Digital capture / live']).toEqual(['10 kHz', '100 kHz', '500 kHz', '1 MHz', '1.25 MHz']);
-  expect(coverage['High-speed single channel / live']).toContain('20 MHz');
-  expect(coverage['High-speed single channel / live']).not.toContain('50 MHz');
+  expect(coverage['High-speed few channels / live']).toContain('20 MHz');
+  expect(coverage['High-speed few channels / live']).not.toContain('50 MHz');
   expect(coverage['Analog — one channel / single']).toEqual(['99.4 kHz']);
   expect(coverage['Analog — four channels / single']).toEqual(['24 kHz']);
   expect(coverage['Digital + analog / single']).toEqual(['49.7 kHz']);
@@ -323,7 +323,7 @@ test('hardware capture matrix validates every advertised mode and rate before ev
   const matrix: MatrixCase[] = [
     {
       mode: 'Digital capture', acquisition: 'single', apiMode: 'single',
-      rates: [10e3, 100e3, 500e3, 1e6, 1.25e6, 2e6, 5e6, 10e6, 12.5e6, 14e6, 20e6, 50e6, 100e6, 200e6],
+      rates: [10e3, 100e3, 500e3, 1e6, 1.25e6, 2e6, 2.5e6, 5e6, 10e6, 12.5e6, 14e6, 20e6, 50e6, 100e6, 200e6],
       analog: false, digital: true,
     },
     {
@@ -332,8 +332,8 @@ test('hardware capture matrix validates every advertised mode and rate before ev
       analog: false, digital: true,
     },
     {
-      mode: 'High-speed single channel', acquisition: 'live', apiMode: 'digital_narrow',
-      rates: [10e3, 100e3, 500e3, 1e6, 1.25e6, 2e6, 5e6, 10e6, 12.5e6, 14e6, 20e6], analog: false, digital: true,
+      mode: 'High-speed few channels', acquisition: 'live', apiMode: 'digital_narrow',
+      rates: [10e3, 100e3, 500e3, 1e6, 1.25e6, 2e6, 2.5e6, 5e6, 10e6, 12.5e6, 14e6, 20e6], analog: false, digital: true,
     },
     {
       mode: 'Analog — one channel', acquisition: 'single', apiMode: 'analog_fast',
