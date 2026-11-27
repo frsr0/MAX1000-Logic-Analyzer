@@ -37,9 +37,9 @@ has negative setup slack for `fast_clk` and `sys_clk`; see
 | Field | Current evidence |
 |---|---|
 | Source baseline | 2026-09-16; commit `47bce3d` (`Close global coverage gaps`) atop `a84501e` (`Harden accelerometer live transport`) |
-| Build (2026-11-27) | Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed 8 (generation 5) |
-| Image (2026-11-27) | POF SHA-256 `0EF63792F7CA75B3DB178830F0E0955726ABC6F87573502E4264C9F81119168D`; Programmer checksum `0x01D3A01A`; 7,640/8,064 LEs |
-| Timing (2026-11-27) | Slow-85C setup: fast +0.189 ns, SDRAM +0.312 ns, system +0.152 ns |
+| Build (2026-11-27) | Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed 4 (generation 6) |
+| Image (2026-11-27) | POF SHA-256 `9386EEC263A706EEF538A6619067898452781B3456409D52A81C1F2770267111`; Programmer checksum `0x01D469FE`; 7,629/8,064 LEs |
+| Timing (2026-11-27) | Slow-85C setup: fast +0.098 ns, SDRAM +0.307 ns, system +0.159 ns |
 | Hardware suite (2026-11-26) | `python -m app.hw_validation` with `HW_VALIDATION_JUMPER_PRESENT=1`: 449/449 passed, 0 skipped (D1-D2 jumper fitted); codec 46/46 over three consecutive runs; GHDL 77/77 |
 | Superseded image (2026-11-25, seed 7) | POF SHA-256 `8D8A23AD...89FF05`; checksum `0x01DDE292`; 8,013/8,064 LEs; 449/449 passed, 0 skipped |
 | Superseded image (2026-11-24, seed 52) | POF SHA-256 `87771D0A...02967C`; checksum `0x01DE87CA`; 431/431 passed, 8 skipped (no jumper fixture) |

@@ -115,12 +115,15 @@ bench must terminate explicitly rather than timing out at `--stop-time`.
 ## Notes
 
 - The generated wrapper in `proj/` is overwritten by `compile.ps1`.
-- The current image (2026-11-27, generation 5) uses Quartus fitter seed 8,
-  7,640/8,064 logic elements (95%), slow 85 C setup slack `sys_clk` +0.152 ns,
-  `fast_clk` +0.189 ns and `sdram_core_clk` +0.312 ns, POF checksum `0x01D3A01A`
-  and SHA-256 `0EF63792F7CA75B3DB178830F0E0955726ABC6F87573502E4264C9F81119168D`.
-  `compile.ps1` defaults to seed 8. Narrow mode packs 1, 2, 4 or 8 channels
-  (`REG_FLAGS` bits 22:21; metadata `BF 05`, feature bit 7). The seed-6 image
+- The current image (2026-11-27, generation 6) uses Quartus fitter seed 4,
+  7,629/8,064 logic elements (95%), slow 85 C setup slack `sys_clk` +0.159 ns,
+  `fast_clk` +0.098 ns and `sdram_core_clk` +0.307 ns, POF checksum `0x01D469FE`
+  and SHA-256 `9386EEC263A706EEF538A6619067898452781B3456409D52A81C1F2770267111`.
+  `compile.ps1` defaults to seed 4. `REG_FLAGS` bit 23 ("packed analog only")
+  makes the packed MSO stream carry analog blocks only (metadata `BF 06`), so
+  four-channel analog Live can stream without gaps. The seed-8 generation-5
+  image (narrow mode packs 1, 2, 4 or 8 channels: `REG_FLAGS` bits 22:21,
+  metadata `BF 05`, feature bit 7) and the seed-6 image
   (2026-11-26) described next is superseded; its notes follow.
 - The 2026-11-26 image used Quartus fitter seed 6 and the three-times
   area-reduced RTL (first pass c85153a, e60b1de, ea5eb4d, 6eb736c: synthesis

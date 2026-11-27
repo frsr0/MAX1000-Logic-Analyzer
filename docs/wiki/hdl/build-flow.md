@@ -35,7 +35,7 @@
 
 ```powershell
 cd hdl\proj
-.\compile.ps1 -NoFlash          # default seed 8
+.\compile.ps1 -NoFlash          # default seed 4
 .\compile.ps1 -Flash
 ```
 
@@ -43,7 +43,7 @@ Parameters:
 
 | Parameter | Meaning |
 |---|---|
-| `-Seed` | Fitter seed; default 24, the best of the seeds 1-55 swept on the current RTL |
+| `-Seed` | Fitter seed; default 4 (2 of the 4 seeds tried on the current RTL closed timing: 4 and 9) |
 | `-NoFlash` | Compile without programming |
 | `-Flash` | Program `output_files\OLS_Logic_Analyzer.pof` into CFM |
 | `-RawOnly` | Set `FAST_RAW_BUILD=true` and omit the packed MSO pipeline |
@@ -57,9 +57,9 @@ Arrow USB Programmer2.
 
 ## Timing gate
 
-The current 2026-11-27 image (fitter seed 8, generation 5) has slow 1200 mV,
-85 C setup slack `sys_clk` +0.152 ns, `fast_clk` +0.189 ns and `sdram_core_clk`
-+0.312 ns (14 seeds swept, 3 closed: 8, 9, 4; 7,640/8,064 LEs). The text that
+The current 2026-11-27 image (fitter seed 4, generation 6) has slow 1200 mV,
+85 C setup slack `sys_clk` +0.159 ns, `fast_clk` +0.098 ns and `sdram_core_clk`
++0.307 ns (4 seeds tried, 2 closed: 4 and 9; 7,629/8,064 LEs). The text that
 follows describes the 2026-11-26 seed-6 image: it passes all 66 post-fit timing
 checks at the slow 1200 mV, 85 C corner. Worst setup slack is `fast_clk`
 +0.395 ns, `sdram_core_clk` +0.464 ns, and `sys_clk` +0.631 ns; fast 0 C worst
@@ -124,7 +124,7 @@ The signoff artifacts are under `hdl/proj/output_files/`:
 | `OLS_Logic_Analyzer.sof` | Volatile SRAM image |
 | `OLS_Logic_Analyzer.pof` | Persistent CFM image |
 
-The current (2026-11-27, seed 8) build's Programmer (POF) checksum is `0x01D3A01A` (the previous seed-6 build was `0x01D61500`; the
+The current (2026-11-27, seed 4) build's Programmer (POF) checksum is `0x01D469FE` (the previous seed-8 build was `0x01D3A01A` and the seed-6 build `0x01D61500`; the
 2026-09-09 seed-10 reference SOF was `0x0050492F`). A checksum identifies a build for bench
 records; it is not a cryptographic integrity proof. The current SOF and POF
 SHA-256 hashes are recorded in [Current Status](../current-status.md).

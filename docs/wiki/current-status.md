@@ -1,6 +1,20 @@
 # Current Implementation Status
 
-The board now runs the 2026-11-27 generation-5 image (fitter seed **8**, from a
+The board now runs the 2026-11-27 generation-6 image (fitter seed **4**; POF
+SHA-256 `9386EEC263A706EEF538A6619067898452781B3456409D52A81C1F2770267111`,
+Programmer checksum `0x01D469FE`). It adds `REG_FLAGS` bit 23, "packed analog
+only", which drops the digital RLE packets from the packed MSO stream (metadata
+`BF 06`), so four-channel analog Live streams the ring without gaps at 24.85 kHz
+per lane. It uses 7,629/8,064 logic elements (95%); slow 85 C setup slack is
+`sys_clk` +0.159 ns, `fast_clk` +0.098 ns, `sdram_core_clk` +0.307 ns. Board
+evidence (2026-11-27): packed stream 60,925 words/s with 0 gaps and 0 overruns,
+each lane 24,852 samples/s; backend soak `analog_all_continuous` 300 s with 0
+dropped, 0 gaps and observed 1.000; a 60 s soak of all eight modes at observed
+1.000; full suite 449/449 with 0 skipped; browser 5/5 (42 captures) and 35/35.
+Software gates: backend 956 passed, host 1,630, frontend 537 unit tests, GHDL
+78. See [hardware-validation](hardware-validation.md).
+
+The previous 2026-11-27 generation-5 image (fitter seed **8**, from a
 clean database; POF SHA-256
 `0EF63792F7CA75B3DB178830F0E0955726ABC6F87573502E4264C9F81119168D`, Programmer
 checksum `0x01D3A01A`). It adds multi-channel narrow mode: narrow packs 16 / L
@@ -64,7 +78,8 @@ backend rejects it). Analog frames are ADC-paced, so the time base is now 99.4
 kS/s (one channel) and 49.7 kframes/s (mixed). The backend soak, 600 s each at
 16-channel 1.25 MHz and narrow 20 MHz, had 0 gaps, 0 dropped and at least 99.3%
 observed; a 60 s run of all five modes was gap-free except four-channel analog
-(1.3% observed, gapped by design). See "Live throughput limits" in
+(1.3% observed, gapped by design on that image; gap-free since the generation-6
+image). See "Live throughput limits" in
 [hardware-validation](hardware-validation.md).
 
 The seed-24 image (2026-11-26, RTL f09e67d; POF SHA-256 `86FD498A...A08E43`,
@@ -227,7 +242,7 @@ be rebuilt and re-swept before it inherits this timing claim.
 | Packed narrow | Capture | 1, 2, 4 or 8 adjacent channels at 200.4 MHz; 16 / L x the SDRAM logical depth |
 | Packed narrow | Live | 1, 2, 4 or 8 channels up to 20, 10, 5 or 2.5 MHz, gap-free ring stream |
 | Analog fast | Single/live | One physical ADC lane, ADC-paced at 99.4 kS/s; Live is a gap-free ring stream |
-| Maximum analog | Single/live | Four physical lanes (`AIN3`, `AIN1`, `AIN4`, `AIN6`) at about 24 kS/s per lane; Live repeats finite captures (gapped) |
+| Maximum analog | Single/live | Four physical lanes (`AIN3`, `AIN1`, `AIN4`, `AIN6`) at 24.85 kS/s per lane; Live is a gap-free ring stream on a generation-6 image (older images repeat finite captures) |
 | Mixed scan | Single/live | 16 digital plus physical ADC1/ADC2 results (`a1`/`a2`, AIN3/AIN1) at 49.7 kframes/s; Live is a gap-free ring stream |
 
 Digital readback supports `raw`, direct full-word `rle`, and packed

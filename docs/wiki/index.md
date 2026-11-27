@@ -107,11 +107,12 @@ graph TB
   3,359 branches, 1,110 functions, and 3,780 lines with 391 passing tests plus
   one opt-in hardware skip. The frontend production build also passes.
 - Built with Quartus, targeting Intel MAX 10 `10M08SAU169C8G`, FAST_SPEED build
-- The current 2026-11-27 image (generation 5, multi-channel narrow mode) was
-  built with Quartus 25.1 and fitter **seed 8** (POF SHA-256 `0EF63792…19168D`,
-  checksum `0x01D3A01A`). Slow-85C setup slack is `sys_clk +0.152 ns`,
-  `fast_clk +0.189 ns` and `sdram_core_clk +0.312 ns`. It supersedes the
-  2026-11-26 seed-6 image below.
+- The current 2026-11-27 image (generation 6, packed analog only) was
+  built with Quartus 25.1 and fitter **seed 4** (POF SHA-256 `9386EEC2…267111`,
+  checksum `0x01D469FE`). Slow-85C setup slack is `sys_clk +0.159 ns`,
+  `fast_clk +0.098 ns` and `sdram_core_clk +0.307 ns`. It supersedes the
+  seed-8 generation-5 image (multi-channel narrow mode, checksum `0x01D3A01A`)
+  and the 2026-11-26 seed-6 image below.
 - The 2026-11-26 image was built with Quartus 25.1 and fitter **seed 6**
   (POF SHA-256 `017AA139…884333`, checksum `0x01D61500`). Slow-85C setup slack is
   `fast_clk +0.395 ns`, `sdram_core_clk +0.464 ns`, and `sys_clk +0.631 ns`; all

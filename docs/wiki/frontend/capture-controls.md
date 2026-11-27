@@ -21,7 +21,7 @@ type Acquisition = 'single' | 'live';
 | Mixed (16+analog) | single, live | 49.7 kframes/s | 16 digital + two physical ADC lanes (`a1`/`a2`: AIN3/AIN1); ADC-paced; Live is a gap-free ring stream |
 | Digital Narrow (tile "High-speed few channels", detail "1, 2, 4 or 8 adjacent lines packed for faster gap-free live capture") | live only | 200.4 MHz / 20, 10, 5, 2.5 MHz live for 1, 2, 4, 8 channels | 1, 2, 4 or 8 adjacent channels, up to 16× / lanes the SDRAM logical depth; Live is a gap-free ring stream |
 | Analog Fast | single, live | 99.4 kS/s | `AIN3`, one ADC lane; ADC-paced; Live is a gap-free ring stream |
-| Maximum Analog | single, live | 24 kS/s/lane | Four physical lanes: `AIN3`, `AIN1`, `AIN4`, `AIN6`; Live repeats finite captures and is labelled as gapped |
+| Maximum Analog | single, live | 24.85 kS/s/lane | Four physical lanes: `AIN3`, `AIN1`, `AIN4`, `AIN6`; on a generation-6 image (`packed_analog_stream`) the panel says "Live keeps every ADC frame at the measured frame rate (24.85 kHz per lane)" and the summary "Live view streams all four lanes without gaps."; older images repeat finite captures and keep the "Live view has gaps" warning |
 
 ## Rate Options
 
@@ -32,7 +32,7 @@ type Acquisition = 'single' | 'live';
 | Live Narrow | only the gap-free rates for the chosen group: up to 20 MHz (1 channel), 10 MHz (2), 5 MHz (4) or 2.5 MHz (8); the backend rejects a Live start above it |
 | Mixed | 49.7 kHz only |
 | Analog Fast | 99.4 kHz only |
-| Maximum Analog | 24 kHz only |
+| Maximum Analog | 24.85 kHz only (24 kHz before 2026-11-27) |
 
 ## Packed channels
 

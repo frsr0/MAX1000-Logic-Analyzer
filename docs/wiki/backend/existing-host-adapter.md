@@ -14,7 +14,7 @@ feature additions must update the shared driver contract as well as the adapter.
 
 | Constant | Value | Description |
 |---|---|---|
-| `ADC_SCAN_FRAME_RATE_HZ` | 49,700.0 | Mixed-mode frame rate (ADC-paced, measured from the ring producer); maximum-analog mode uses packed samples at about 24 kS/s per lane |
+| `ADC_SCAN_FRAME_RATE_HZ` | 49,700.0 | Mixed-mode frame rate (ADC-paced, measured from the ring producer); maximum-analog mode uses packed samples at 24,850 Hz per lane (the one-channel ADC rate / 4; it was 24,000) |
 | `ADC_FAST_FRAME_RATE_HZ` | 99,400.0 | High-speed single-analog frame rate (ADC-paced, 11.93 MHz / 120), whatever capture rate is requested |
 | `LIVE_DIGITAL_MAX_RATE_HZ` | 1,250,000.0 | Gap-free Live ceiling for 16-channel digital; a Live start above it is rejected |
 | `LIVE_NARROW_MAX_RATE_HZ` | 20,000,000.0 | Gap-free Live ceiling for one-channel narrow digital; with L packed channels the ceiling is this value / L (20, 10, 5, 2.5 MHz for 1, 2, 4, 8) |
@@ -68,9 +68,14 @@ digital for 1, 2, 4 or 8 channels (`digital_narrow`), one-channel analog (`analo
 (`mixed_continuous`). Rates above `LIVE_DIGITAL_MAX_RATE_HZ` or
 `LIVE_NARROW_MAX_RATE_HZ` / lanes are rejected; readback is always uncompressed (RLE
 throughput is data dependent). Four-channel analog (`analog_all_continuous`)
-still repeats finite captures, because its packed-stream Python decoder is
-about 20x too slow for Live, and is labelled as gapped in the UI. See "Live
-throughput limits" in `../hardware-validation.md`.
+streams the ring on a generation-6 image: it sets the packed and packed-analog-only
+flags (`REG_FLAGS` bit 23, so the digital RLE packets are dropped in the FPGA)
+and decodes the analog blocks with `PackedAnalogStream` into lanes a1-a4. The
+stream's `observed_fraction` is the decoded time plus the skipped words at the
+observed seconds per word. Older images keep repeated finite captures and the
+UI labels them as gapped; capabilities `image_features` lists
+`packed_analog_stream` when the image can stream. See "Live throughput limits"
+in `../hardware-validation.md`.
 
 `digital_narrow` captures the smallest aligned group that holds
 `settings.enabled_digital` (an aligned group of 1, 2, 4 or 8 channels) and masks

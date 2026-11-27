@@ -30,7 +30,7 @@ next requested channel.
 |---|---|---:|
 | Analog fast | Request one selected mux channel | 99.4 kS/s (one frame per conversion) |
 | Mixed scan | Request two ADC results alongside 16 digital inputs | 49.7 kframes/s |
-| Maximum analog | Packed MSO mode requests ADC1-ADC4 in round robin | about 24 kS/s per physical lane |
+| Maximum analog | Packed MSO mode requests ADC1-ADC4 in round robin | 24.85 kS/s per physical lane (one-channel ADC rate / 4) |
 
 The maximum-analog backend deliberately uses packed MSO output. The legacy
 raw `MODE_ANALOG_ALL` frame path did not represent eight independent physical

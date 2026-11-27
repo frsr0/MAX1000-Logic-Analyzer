@@ -113,10 +113,16 @@ after RLE; `rle` expands full words directly. Mixed/analog readback remains raw.
 ### `AnalogAllCaptureStrategy` (analog_all.py)
 
 - Configures: packed MSO mode rather than the legacy raw `MODE_ANALOG_ALL` frame
-- Captures: four genuinely distinct physical ADC lanes (ADC1-ADC4) at about
-  24 kS/s per lane
-- Live still repeats finite captures (its packed-stream Python decoder is about
-  20x too slow for streaming), so it is gapped by design
+- Captures: four genuinely distinct physical ADC lanes (ADC1-ADC4) at 24,850 Hz
+  per lane (the one-channel ADC rate 99,400 / 4; it was 24,000, which put the
+  time axis 3.5% off)
+- Live streams the ring gap-free on a generation-6 image (capabilities
+  `image_features` has `packed_analog_stream`): the packed-analog-only flag
+  (`REG_FLAGS` bit 23) drops the digital RLE packets, leaving about 61 k
+  words/s, and `PackedAnalogStream` decodes the analog blocks into lanes a1-a4.
+  Coverage (`observed_fraction`) is the decoded time plus the skipped words at
+  the observed seconds per word. Older images repeat finite captures and are
+  gapped
 - Derives a packed-word budget from the requested per-lane window, capped by
   4,194,304 SDRAM words
 - Readback: raw

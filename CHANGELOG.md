@@ -1,5 +1,55 @@
 # Changelog
 
+## 2026-11-27 - Four-channel analog Live is gap-free (generation 6)
+
+- Why it could not stream (12bcf89): the packed MSO capture interleaves analog
+  blocks with digital RLE packets, and every digital slice emits a packet at
+  least every 512 fast clocks. Idle pins alone produced 1,626,627 words/s
+  (96% of the packed ring), more than the FTDI link carries (about 1.41 M
+  words/s), so four-channel analog Live repeated short captures and recorded
+  about 1.4% of real time.
+- FPGA (12bcf89): `REG_FLAGS` bit 23 "packed analog only" makes `mso_capture`
+  accept and discard the digital RLE packets (the encoder keeps running); the
+  stream carries analog blocks only, 60,925 words/s measured for four lanes.
+  New port `mso_capture.digital_enable` (2-FF synchronised), plumbed
+  `OLS_Interface` (`Packed_Analog_Only`) -> core -> top. Image generation 6
+  (`CMD_GET_METADATA` bytes 10/11 `BF 06`; the feature byte is full, so the
+  host checks generation >= 6). `tb_mso_capture_probe` covers disabled,
+  analog-still-flowing and resumed; GHDL 78 passed. Quartus seed 4
+  (`compile.ps1` default, was 8): 4 seeds tried, 2 closed (4 and 9); slow 85 C
+  setup slack `sys_clk` +0.159 ns, `fast_clk` +0.098 ns, `sdram_core_clk`
+  +0.307 ns; 7,629 of 8,064 logic elements. POF SHA-256
+  `9386EEC263A706EEF538A6619067898452781B3456409D52A81C1F2770267111`,
+  Programmer checksum `0x01D469FE`.
+- Driver (5537528): `PackedAnalogStream` in `driver/mso_packed.py` decodes the
+  packed analog sub-stream incrementally, carries a block split across chunks,
+  resynchronises at start and after a gap on a v2 header plus four valid anchor
+  words, and ignores digital packets; about 1.76 M samples/s. New constants
+  `REG_FLAGS_PACKED_ANALOG_ONLY_MASK` and `PACKED_ANALOG_ONLY_MIN_GENERATION`,
+  and the `OLSDeviceSPI.packed_analog_only` property.
+- Backend (afe4342): `analog_all_continuous` streams the ring on a generation-6
+  image (decoded into lanes a1-a4); older images keep repeated captures.
+  Coverage is decoded time plus skipped words at the observed seconds per word.
+  Capabilities `image_features` gains `packed_analog_stream`. The packed lane
+  rate is now the one-channel ADC rate / 4 = 24,850 Hz (it was 24,000 Hz, so
+  four-channel analog time axes, single captures too, were 3.5% off); measured
+  24,852 samples/s per lane with all four lanes in step.
+- Frontend and scripts (2460413): four-channel analog offers 24.85 kHz. With
+  `packed_analog_stream` the capture panel says Live keeps every ADC frame at
+  the measured frame rate and the summary says it streams all four lanes
+  without gaps; older images keep the gap warning. The device page lists
+  "Four-channel analog Live". `scripts/backend_live_soak.py` reads
+  `/api/device/capabilities` and checks `analog_all_continuous` gap-free when
+  the image reports `packed_analog_stream`; its sample rate is 24,850.
+- Board (generation 6, D1-D2 jumper): packed stream probe 20 s, 60,925 words/s,
+  0 gaps, 0 overruns, dropped 0, no resyncs, 24,852 samples/s per lane.
+  Backend soak `analog_all_continuous` 300 s: 0 dropped, 0 gaps, observed 1.000.
+  60 s soak of all eight streamed modes: observed 1.000, 0 gaps, 0 dropped.
+  Full suite 449/449 with 0 skipped; codec 46/46 three times; browser
+  `hardware-features.spec.ts` 5/5 (42 captures) and `hardware.spec.ts` 35/35.
+  Software: backend 956 passed, host 1,630 passed, frontend 537 unit tests
+  (all at 100% coverage), soak script tests 49, GHDL 78.
+
 ## 2026-11-27 - Live coverage reads 100%; hardware e2e race fixed
 
 - Live health (defb1d5, ff5fcf7): streamed Live chunks report the real time

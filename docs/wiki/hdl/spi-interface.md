@@ -81,7 +81,7 @@ The SPI dispatch process decodes `pkt_cmd_active` and routes to sub-handlers:
 - `REG_DELAY_COUNT` (0x02): post-trigger delay
 - `REG_TRIGGER_MASK` (0x10): trigger channel mask
 - `REG_TRIGGER_VALUE` (0x11): trigger pattern
-- `REG_FLAGS` (0x20): mode flags (compression, analog, narrow, packed); bits 22:21 are log2 of the narrow lane count (0 = 1, 1 = 2, 2 = 4, 3 = 8 channels) on image generation 5
+- `REG_FLAGS` (0x20): mode flags (compression, analog, narrow, packed); bits 22:21 are log2 of the narrow lane count (0 = 1, 1 = 2, 2 = 4, 3 = 8 channels) on image generation 5; bit 23 is "packed analog only" (image generation 6): `mso_capture` discards the digital RLE packets so the packed stream carries analog blocks only
 - `REG_FAST_MODE` (0x21): fast mode configuration
 - `REG_CONT_MODE` (0x22): continuous mode settings
 - `REG_GEN_PROTO` (0x30): generator protocol
@@ -154,7 +154,9 @@ The current metadata payload has a tenth byte (index 9). Bit 0 advertises the
 live stream, and bit 3 the packed framed variant. Hosts that receive a shorter
 payload or clear bits retain the corresponding legacy path.
 
-On image generation 5, `CMD_GET_METADATA` bytes 10 and 11 are `BF 05`. In the
+On image generation 6, `CMD_GET_METADATA` bytes 10 and 11 are `BF 06` (generation 5
+reported `BF 05`). The feature byte is full, so a host checks the generation
+(byte 11 >= 6) for packed analog only. In the
 feature byte (byte 10), bit 7 (0x80) means multi-channel narrow mode (1, 2, 4
 or 8 lanes); byte 11 = 5 is the image generation. Bit 6 (0x40) stays reserved
 for the host's chained-delta readback flag and is clear on this image. Earlier

@@ -182,7 +182,68 @@ times in a row (rle readback 5.06-5.33 MS/s against raw 1.18 MS/s; no live case
 stalled in 396), the hardware validation suite 431/431 (8 jumper checks
 skipped), and the 75-testbench GHDL regression.
 
-## 2026-11-27 build (seed 8, generation 5)
+## 2026-11-27 build (seed 4, generation 6)
+
+Packed analog only (image commits 12bcf89, 5537528, afe4342, 2460413). The
+packed MSO capture (`REG_FLAGS` bit 20) interleaves analog blocks with digital
+RLE packets, and every digital slice emits a packet at least every 512 fast
+clocks, so idle pins alone produced about 1.6 M words/s (1,626,627 words/s
+measured; 96% of the packed ring was digital packets). That is more than the
+FTDI link carries (about 1.41 M words/s sustained), so four-channel analog Live
+could only repeat short captures and recorded about 1.4% of real time.
+`REG_FLAGS` bit 23, "packed analog only", makes `mso_capture` accept and discard
+the digital RLE packets (the encoder keeps running, so it cannot back up). The
+packed stream then carries analog blocks only: about 61 k words/s for four lanes
+(60,925 words/s measured). The new `mso_capture` port `digital_enable` is
+synchronised by two flip-flops and is plumbed `OLS_Interface`
+(`Packed_Analog_Only`) -> core -> top. `CMD_GET_METADATA` bytes 10 and 11 are now
+`BF 06`; the feature byte is full, so the host checks generation >= 6.
+`tb_mso_capture_probe` checks that no digital word leaves while the bit is set,
+that analog keeps flowing and that digital resumes; the full GHDL suite is 78
+passed.
+
+Host side: `driver/mso_packed.py` `PackedAnalogStream` decodes the packed analog
+sub-stream incrementally (a block split across chunks is carried; at start and
+after a gap it resynchronises on a v2 header followed by four valid anchor
+words, so the lanes restart from verbatim anchors and stay in step; digital
+packets are ignored) at about 1.76 M samples/s, 17 times what four-channel Live
+needs. The backend streams `analog_all_continuous` from the ring on a
+generation-6 image; older images keep repeated captures. The packed lane rate is
+now the one-channel ADC rate / 4 = 24,850 Hz (99,400 / 4), where it was 24,000
+Hz, so four-channel analog time axes (single captures too) were 3.5% off.
+
+A sweep of 4 seeds on this RTL closed timing at 2 (seeds 4 and 9). Seed 4 was
+shipped; `compile.ps1` now defaults to seed 4 (it was 8).
+
+Built and flashed 2026-11-27 with Quartus Prime Lite 25.1, full mixed-signal
+profile (`FAST_SPEED=true`, `FAST_RAW_BUILD=false`). Slow 1200 mV 85 °C setup
+slack `sys_clk` +0.159 ns, `fast_clk` +0.098 ns, `sdram_core_clk` +0.307 ns.
+7,629 of 8,064 logic elements (95%). POF SHA-256
+`9386EEC263A706EEF538A6619067898452781B3456409D52A81C1F2770267111`
+(Programmer checksum `0x01D469FE`).
+
+```powershell
+cd hdl\proj
+.\compile.ps1          # default seed 4
+.\flash_and_verify.ps1 -ExpectedChecksum 0x01D469FE
+```
+
+On the attached board (2026-11-27, D1-D2 jumper bench), driver-level packed
+stream probe, 20 s: 60,925 words/s, 0 gaps, 0 overruns, dropped counter 0, no
+decoder resyncs, each lane 24,852 samples/s. Backend soak over HTTP:
+`analog_all_continuous` for 300 s passed with 0 dropped, 0 gaps and observed
+1.000. A 60 s soak of all modes (rolling, digital_narrow, narrow_2, narrow_4,
+narrow_8, analog_continuous, analog_all_continuous, mixed_continuous) passed
+with observed 1.000, 0 gaps and 0 dropped in each. Full board suite
+(`HW_VALIDATION_JUMPER_PRESENT=1 python -m app.hw_validation --allow-skips`)
+449/449 with 0 skipped; codec suite 46/46 three times. Browser:
+`hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`,
+`PLAYWRIGHT_JUMPER_TX_PIN=2` and `PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5 (42
+captures); `hardware.spec.ts` 35/35. Software gates: backend 956 passed (100%
+coverage), host 1,630 passed (100%), frontend 537 unit tests (100%), soak script
+tests 49, source hygiene 0 problems.
+
+## 2026-11-27 build (seed 8, generation 5, superseded 2026-11-27)
 
 Multi-channel narrow mode (image commit 32ddf7f). Narrow mode used to pack 16 samples of one channel into
 each 16-bit SDRAM word. This image packs 16 / L samples of L = 1, 2, 4 or 8

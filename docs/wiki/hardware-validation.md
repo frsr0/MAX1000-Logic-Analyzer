@@ -4,7 +4,34 @@ Hardware validation runs against the FPGA image flashed on the MAX1000. These
 tests exercise register writes, capture timing, SDRAM readback, SPI transport,
 and lossless decompression on the real board.
 
-## Current exact-image result — 2026-11-27 (fitter seed 8, generation 5)
+## Current exact-image result — 2026-11-27 (fitter seed 4, generation 6)
+
+The board runs the packed-analog-only image (12bcf89), built and flashed
+2026-11-27 with Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed
+`4`. POF SHA-256
+`9386EEC263A706EEF538A6619067898452781B3456409D52A81C1F2770267111`;
+Programmer checksum `0x01D469FE`. Utilisation is 7,629/8,064 logic elements
+(95%). Slow 85 C setup slack is `sys_clk` +0.159 ns, `fast_clk` +0.098 ns and
+`sdram_core_clk` +0.307 ns. `CMD_GET_METADATA` ends `BF 06` (generation 6;
+`REG_FLAGS` bit 23 packed analog only). D1-D2 jumper bench.
+
+| Check | Result |
+|---|---|
+| Packed stream probe, host driver direct (`PackedAnalogStream`), 20 s | 60,925 words/s, 0 gaps, 0 overruns, dropped counter 0, no decoder resyncs, each lane 24,852 samples/s |
+| Backend soak over HTTP, `analog_all_continuous`, 300 s | PASS, 0 dropped, 0 gaps, observed 1.000 |
+| Backend soak over HTTP, all modes, 60 s | rolling, digital_narrow, narrow_2, narrow_4, narrow_8, analog_continuous, analog_all_continuous, mixed_continuous all PASS, observed 1.000, 0 gaps, 0 dropped |
+| `HW_VALIDATION_JUMPER_PRESENT=1 python -m app.hw_validation --allow-skips` | 449/449, 0 skipped |
+| `python -m app.hw_validation codec` | 46/46, three times |
+| Browser `hardware-features.spec.ts` (`PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2`, `PLAYWRIGHT_JUMPER_RX_CHANNEL=1`) | 5/5 (42 captures) |
+| Browser `hardware.spec.ts` | 35/35 |
+| GHDL regression | 78 passed |
+
+Before this image the packed stream carried digital RLE packets at 1,626,627
+words/s on idle pins (96% of the packed ring), more than the FTDI link carries
+(about 1.41 M words/s), so four-channel analog Live could only repeat short
+captures.
+
+## Exact-image result — 2026-11-27 (fitter seed 8, generation 5, superseded 2026-11-27)
 
 The board runs the multi-channel narrow image (32ddf7f), built 2026-11-27 with
 Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed `8`. POF
@@ -596,11 +623,14 @@ optionally the backend's RSS (`--pid`, needs `psutil`). It sends the current
 Live rates: rolling 1.25 MHz (16 channels), digital_narrow 20 MHz (one
 channel), narrow_2, narrow_4 and narrow_8 at 10, 5 and 2.5 MHz (D0 upwards),
 analog_continuous 99.4 kHz, mixed_continuous 49.7 kHz, and
-analog_all_continuous 24 kHz. A mode fails if it leaves streaming, no new chunk
+analog_all_continuous 24.85 kHz (24 kHz before 2026-11-27). A mode fails if it leaves streaming, no new chunk
 arrives for `--stall` seconds (default 20), samples are dropped, or memory
 grows past the limit. The ring-streamed modes (rolling, digital_narrow,
 narrow_2, narrow_4, narrow_8, analog_continuous, mixed_continuous) are also checked lossless by default: gaps
 may not grow and `observed_fraction` must be at least 0.999 after the warmup.
+analog_all_continuous is in that set too when `/api/device/capabilities`
+reports `packed_analog_stream` (generation 6); for older images it is dropped
+from the lossless set.
 For ring streams the backend measures `observed_fraction` from the ring cursor:
 samples kept divided by the samples the stream spanned (a lap skip counts as
 spanned but not kept), so a gap-free stream reads exactly 1.000. Repeated
@@ -608,12 +638,19 @@ finite captures (four-channel analog) use wall-clock time from the first
 sample. Before ff5fcf7 the measure was wall-clock time from the start of
 the capture worker, which counted device setup and read latency as missing
 time: gap-free streams read 0.992-0.999.
-analog_all_continuous still repeats finite captures, so its gaps and observed
-fraction are reported only (`--max-gap-growth` and `--min-observed` override
-the defaults for every selected mode). It exits non-zero on any failure and
+On an image older than generation 6, analog_all_continuous still repeats
+finite captures, so its gaps and observed fraction are reported only
+(`--max-gap-growth` and `--min-observed` override the defaults for every
+selected mode). It exits non-zero on any failure and
 always stops the capture and releases control. First run (2026-11-26, 30 s per
 mode, before Live streamed the ring): all five modes streamed with no stall or
 dropped sample.
+
+Results through the backend on the seed-4 generation-6 image (2026-11-27):
+analog_all_continuous for 300 s passed with 0 dropped, 0 gaps and observed
+1.000. A 60 s run of all eight modes (rolling, digital_narrow, narrow_2,
+narrow_4, narrow_8, analog_continuous, analog_all_continuous, mixed_continuous)
+passed with observed 1.000, 0 gaps and 0 dropped in each.
 
 Results through the backend on the seed-8 image (2026-11-27): `narrow_2`,
 `narrow_4` and `narrow_8` for 300 s each passed with 0 dropped and 0 gaps
@@ -622,7 +659,8 @@ digital_narrow 0.995, narrow_2 0.993, narrow_4 0.995, narrow_8 0.996,
 analog_continuous 0.998 and mixed_continuous 0.998, each with 0 gaps and 0
 dropped; analog_all_continuous was 0.013 (gapped by design). These figures
 used the earlier wall-clock measure; with the ring-cursor measure (ff5fcf7)
-the same 60 s run reads 1.000 for every streamed mode.
+the same 60 s run reads 1.000 for every streamed mode (analog_all_continuous
+was gapped on this generation-5 image and streams only from generation 6).
 
 Results through the backend on the seed-6 image (2026-11-26/27, after commits
 6085e36, c73b2ca, 21ddc5e, 6731941, 8ed161c, c5fd17a, 7fab65c, 4210d63):
@@ -632,7 +670,7 @@ Results through the backend on the seed-6 image (2026-11-26/27, after commits
 | 600 s, 16-channel rolling 1.25 MHz | 0 gaps, 0 dropped, observed at least 99.3% |
 | 600 s, narrow 20 MHz | 0 gaps, 0 dropped, observed at least 99.3% |
 | 60 s, rolling 1.25 MHz, narrow 20 MHz, analog 99.4 kHz, mixed 49.7 kHz | each 0 gaps, 0 dropped, 99.1-99.8% observed |
-| 60 s, four-channel analog | 1.3% observed (gapped by design) |
+| 60 s, four-channel analog | 1.3% observed (gapped by design on this image; gap-free from generation 6) |
 
 The soak found two backend bugs, both fixed: the per-bit Python narrow unpack
 kept up with only about 5.5 MS/s (now `np.unpackbits`), and the narrow mode
@@ -672,9 +710,15 @@ Analog Live is ADC-paced whatever rate is requested: the HDL writes one frame
 per conversion, measured from the ring producer at 99,400 frames/s for one
 channel (11.93 MHz / 120) and 49,700 frames/s for mixed. The backend stamps
 those rates (`ADC_FAST_FRAME_RATE_HZ`, `ADC_SCAN_FRAME_RATE_HZ`); before, the
-time axis was up to 10x wrong for one-channel analog. Four-channel analog stays
-about 24 kS/s per lane and still repeats finite captures, because its
-packed-stream Python decoder is about 20x too slow for Live.
+time axis was up to 10x wrong for one-channel analog. Four-channel analog runs
+at 24,850 samples/s per lane (the one-channel ADC rate / 4; 24,852 measured). On
+a generation-6 image Live streams it without gaps: `REG_FLAGS` bit 23 drops the
+digital RLE packets, which on idle pins were about 1.6 M words/s (1,626,627
+measured, 96% of the packed ring) and more than the link carries; the analog
+blocks alone are about 61 k words/s (60,925 measured), and the incremental
+`PackedAnalogStream` decoder handles about 1.76 M samples/s, 17x what Live
+needs. Older images still repeat finite captures (about 1.4% of real time
+recorded) because the packed stream is dominated by digital packets.
 
 ```
 set HW_VALIDATION_SOAK_S=600
