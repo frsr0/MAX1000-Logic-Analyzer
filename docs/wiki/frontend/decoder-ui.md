@@ -52,6 +52,10 @@ Decoder events rendered as coloured markers above the waveform canvas:
 
 ![Session dashboard with decoder activity](../../../frontend/test-results/screenshots/session-dashboard.png)
 
+![CAN and LIN bus health summaries on the dashboard](../../../frontend/test-results/screenshots/can-lin-health.png)
+
+![A trigger search match auto-scopes the decoder to that event](../../../frontend/test-results/screenshots/trigger-decoder-auto-scope.png)
+
 ## Dependencies
 
 | Module | File |

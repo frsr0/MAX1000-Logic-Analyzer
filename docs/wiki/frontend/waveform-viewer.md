@@ -75,6 +75,8 @@ Each channel has an assigned colour (configurable in ChannelPanel):
 
 ![Analog and digital waveform](../../../frontend/test-results/screenshots/analog-session-waveform.png)
 
+![Accelerometer I2C session with decode (mock fixture)](../../../frontend/test-results/screenshots/accelerometer-session-waveform.png)
+
 ![Eye diagram](../../../frontend/test-results/screenshots/eye-diagram.png)
 
 ![Markers panel](../../../frontend/test-results/screenshots/markers-panel.png)

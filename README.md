@@ -169,11 +169,16 @@ Main storage paths:
 
 ## UI Screenshots
 
-The general capture screenshots below were regenerated on 2026-09-16 from the
-attached MAX1000 and the then-persistent seed-10 image. The MCP4725 screenshot
-was recorded separately on 2026-09-28. The browser tests require the named
-session to be active and its waveform payload to finish loading before writing
-each PNG.
+The capture screenshots below were regenerated on 2026-11-28 from the attached
+MAX1000 running the generation-9 image (seed 5), by the hardware matrix
+(`hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, 48/48 cases)
+and the live `hardware.spec.ts` suite (35/35). The MCP4725 screenshot was
+recorded separately on 2026-09-28. The browser tests require the named session
+to be active and its waveform payload to finish loading before writing each
+PNG. Every matrix case has its own screenshot in the
+[hardware screenshot matrix](docs/wiki/hardware-screenshot-matrix.md). On this
+bench only AIN4 (the MCP4725 DAC) and AIN6 (a jumper from D0) are wired; AIN3
+and AIN1 float, so their traces are flat or drift.
 
 ### Device Overview
 
@@ -202,17 +207,25 @@ waveform remain legible when the README image is shown at its normal size.
 
 ![Analog fast hardware waveform](frontend/test-results/screenshots/live-analog-fast-waveform.png)
 
-*Current one-lane analog-fast acquisition on AIN3 (J1/5) at a measured
-1.002 MS/s. The trace is the actual attached-board input, not synthetic data.*
+*One-channel analog on AIN3 (J1/5) at the full 992.08 kS/s ADC rate. AIN3 is
+not wired on this bench, so the trace is the floating input (1.21-1.29 V), read
+from the board, not synthetic data.*
 
 ### Maximum Analog Hardware Waveform (4 ADC lanes)
 
 ![Maximum analog hardware waveform](frontend/test-results/screenshots/live-maximum-analog-waveform.png)
 
-*AIN3, AIN1, AIN4, and AIN6 captured together (24 kS/s per lane when the
-screenshot was taken; the lane rate is now 248.02 kS/s on generation 7 and later). The four
-distinct traces include the attached fixture response and floating-input
-activity present during the validation run.*
+*AIN3, AIN1, AIN4 and AIN6 captured together at 248.02 kS/s per lane. AIN4
+carries the MCP4725 DAC output (about 1.6 V) and AIN6 follows the D0 jumper;
+AIN3 and AIN1 float.*
+
+### Two-Channel Analog (generation 8 and later)
+
+![Two-channel analog hardware waveform](frontend/test-results/screenshots/live-analog-pair-waveform.png)
+
+*Two inputs, each at 496.04 kS/s (half the ADC rate), here the default pair AIN3
+and AIN1. Neither is wired on this bench, so both traces sit flat near 1.28 V;
+pick AIN4 or AIN6 under Analog inputs to see a driven signal.*
 
 ### MCP4725 DAC in the MIL tab
 
@@ -344,17 +357,17 @@ python -m app.hw_validation
 
 ## Rebuilding The FPGA Image
 
-The current image is seed `4`, generation 8, built and flashed on 2026-11-28. Its RTL adds two-channel analog (`REG_FLAGS` bit 7, Packed_Pair; bits 9:8 and 11:10 name the two lanes) and fixes the packed analog path: deltas were saturated to signed 11 bits (-1024..+1023), so a step over 1023 codes between two samples of one lane decoded wrong until the next block's anchor; they are now (sample - prev) mod 4096 read as signed 12 bits and the block width can be 0..12, so every step decodes exactly. `CMD_GET_METADATA` bytes 10/11 are now `BF 08`. The GHDL suite is 79 passed (new `tb_analog_wrap`). Slow 85 °C post-fit setup slack is `sys_clk` +0.600 ns, `fast_clk` +0.174 ns and `sdram_core_clk` +0.360 ns. It uses 7,769 of 8,064 logic elements (96%). Its POF SHA-256 is `8860B553AACFF6D56F842687E7FAB13F67ED2FD44F8B33748390214F78FAB996` (Programmer checksum `0x01DA86D2`). Of 3 seeds tried (8, 9, 4), only seed 4 closed timing (8 and 9 missed on `fast_clk` at -0.165 and -0.561 ns); `compile.ps1` now defaults to seed 4 (it was 8). The seed-8 image (2026-11-27, generation 7) is superseded: its RTL ran the ADC at 992,080 conversions/s, ten times the earlier 99,400. PLL c3 is now 9.92 MHz (12 MHz x 167 / 202) with the modular ADC IP's divide-by-10 setting, giving a 992.08 kHz ADC core clock just under the 1 MS/s rating; before it was 11.93 MHz with the divide-by-40 setting (a 298 kHz core clock). `ADC_Controller` keeps a command waiting while a conversion runs and matches results to channels through an in-order queue, where it used to wait for each result and so converted one period in three. `REG_FLAGS` bits 31:24 are a new analog frame decimation (keep one frame in value + 1). `CMD_GET_METADATA` bytes 10/11 were `BF 07`. The GHDL suite is 78 passed. Slow 85 °C post-fit setup slack is `sys_clk` +0.418 ns, `fast_clk` +0.350 ns and `sdram_core_clk` +0.148 ns. It uses 7,699 of 8,064 logic elements (95%). Its POF SHA-256 is `DF798F3B98BD0E5CDC96111042C97D4EDF982F5CB21C1B515484E1C4CCBAB1F1` (Programmer checksum `0x01D7AB13`). Of 3 seeds tried, 2 closed timing (8 and 9; seed 4 missed at -0.185 ns); `compile.ps1` then defaulted to seed 8. The seed-4 image (2026-11-27, generation 6) is superseded: its RTL added `REG_FLAGS` bit 23, "packed analog only": `mso_capture` accepts and discards the digital RLE packets (the encoder keeps running, so it cannot back up), and the packed stream carries analog blocks only, about 61 k words/s for four lanes (60,925 words/s measured) instead of about 1.6 M words/s on idle pins (1,626,627 measured; 96% of the packed ring was digital packets). That lets four-channel analog Live stream the ring without gaps. `CMD_GET_METADATA` bytes 10/11 are now `BF 06`; the feature byte is full, so the host checks generation >= 6. `tb_mso_capture_probe` checks that no digital word leaves while the bit is set, that analog keeps flowing and that digital resumes; the GHDL suite is 78 passed. Slow 85 °C post-fit setup slack is `sys_clk` +0.159 ns, `fast_clk` +0.098 ns and `sdram_core_clk` +0.307 ns. It uses 7,629 of 8,064 logic elements (95%). Its POF SHA-256 is `9386EEC263A706EEF538A6619067898452781B3456409D52A81C1F2770267111` (Programmer checksum `0x01D469FE`). Of 4 seeds tried, 2 closed timing (4 and 9); `compile.ps1` now defaults to seed 4. The seed-8 image (2026-11-27, generation 5) is superseded. Its RTL added multi-channel narrow mode: `REG_FLAGS` bits 22:21 select 1, 2, 4 or 8 lanes, `CMD_GET_METADATA` bytes 10/11 are `BF 05` (feature bit 7), and a new testbench `hdl/tb/tb_narrow_width.vhd` brings the GHDL suite to 78 passed. Slow 85 °C post-fit setup slack is `sys_clk` +0.152 ns, `fast_clk` +0.189 ns and `sdram_core_clk` +0.312 ns. It uses 7,640 of 8,064 logic elements (95%), 4,593 registers and 111,455 of 387,072 memory bits. Its POF SHA-256 is `0EF63792F7CA75B3DB178830F0E0955726ABC6F87573502E4264C9F81119168D` (Programmer checksum `0x01D3A01A`). Of 14 seeds swept, 3 closed timing (8, 9, 4) and every seed fit. The seed-6 image (2026-11-26) is superseded: its RTL was the block-RAM pass over the second area pass (d83086e, 7e9416c, 3389102; no host-visible change): `delta_calc` `prev[]` and the analog anchors and `capture_compressor`'s packed deltas moved into M9K block RAM, with one extra register after both 200 MHz RAM outputs; synthesis estimate 9,168 -> 8,873 LEs. Slow 85 °C post-fit setup slack is `sys_clk` +0.631 ns, `fast_clk` +0.395 ns and `sdram_core_clk` +0.464 ns, with all 66 timing checks passing. It uses 7,676 of 8,064 logic elements (95%). Its POF SHA-256 is `017AA139D79569A69A5800B17EC636241A8C9DB380168973648BC732F1884333` (Programmer checksum `0x01D61500`). On this RTL a sweep of seeds 1-40 closed timing at 21 seeds (best seed 6, then 29 and 27) and no seed fails to fit. The seed-24 image (2026-11-26, RTL f09e67d) is superseded: 7,772 of 8,064 logic elements, setup slack `sys_clk` +0.300 ns, `fast_clk` +0.307 ns and `sdram_core_clk` +0.313 ns, POF SHA-256 `86FD498AD5901AA8D7E99CA169BDFD0C3849ADA95695139376E2B8F54AA08E43` (Programmer checksum `0x01D933E1`); on its RTL 19 of 55 seeds closed timing. The seed-55 image (2026-11-26, RTL 6eb736c) is superseded: 7,933 of 8,064 logic elements, 504 of 504 LABs, setup slack `sys_clk` +0.549 ns, `fast_clk` +0.335 ns and `sdram_core_clk` +0.428 ns, POF SHA-256 `AFF621F5EECEE5CC13583BDD57D15EEB460A7B5A1EEC07211211F3A4307ECBAF2` (Programmer checksum `0x01DC7F73`); on its RTL 21 of 55 seeds closed timing. The seed-7 image (2026-11-25) is superseded; its RTL added four bug fixes (ee664b8) to the 2026-11-23/24 design: the FLA's `Index_Hold` is now wired (status reads no longer tear the ring indices across clock domains), `live_fifo_overflow` is read through its synchroniser, the `mso_capture` reset follows the FLA's fast_clk Run (a hardware trigger no longer stalls the analog packer or leaves stale first frames), and `REG_FLAGS` reads back bit 20 (packed mode). It keeps the earlier changes: the accelerometer bus is driven only for accelerometer bursts, a raw or rle stream that the host cuts short leaves nothing behind for the next read, SPI MOSI is sampled one `fast_clk` stage earlier, and the live FIFO's write-side pointer synchroniser has a third register. Seed 7 had setup slack `sys_clk` +0.526 ns, `fast_clk` +0.204 ns and `sdram_core_clk` +0.114 ns, 8,013 of 8,064 logic elements, POF SHA-256 `8D8A23ADD2A373A87FCBAAEC93479EB34B331C089C59985E3E4C69D21E89FF05` (Programmer checksum `0x01DDE292`); on its RTL a sweep of seeds 1-55 closed timing only at seeds 7, 11 and 1 and 22 seeds did not fit. The seed-52 image (2026-11-24, old RTL) is also superseded.
+The current image is seed `5`, generation 9, built and flashed on 2026-11-28. Its RTL makes the level trigger (`REG_TRIGGER_MASK` mode 00: the `high`, `low`, `pattern` and `bus_value` triggers) compare one real sample: the masked compare now runs on the coherent 200 MHz capture word (`level_match_cdc`) and only the result crosses into the 100 MHz system clock. Before, the 16 pins crossed one by one, so two channels changing together could be seen half old, half new and start a capture on a state that never existed. `CMD_GET_METADATA` bytes 10/11 are now `BF 09`. Slow 85 °C post-fit setup slack is `sys_clk` +0.108 ns, `fast_clk` +0.169 ns and `sdram_core_clk` +0.147 ns. It uses 7,668 of 8,064 logic elements (95%). Its POF SHA-256 is `D9E8F53AE7ED09FDCB9ABD5B216F02CE9982B6FCC31E09DDFA3D5B2A0F68A54D` (Programmer checksum `0x01D476F2`). Of 15 seeds swept, 2 closed timing (5 and 7); `compile.ps1` now defaults to seed 5 (it was 4). Generation 8 added two-channel analog (`REG_FLAGS` bit 7) and made packed analog deltas wrap modulo 4096 so every step decodes exactly; generation 7 runs the ADC at 992,080 conversions/s.
 
 ```powershell
 cd hdl\proj
-.\compile.ps1          # default seed 4
-.\flash_and_verify.ps1 -ExpectedChecksum 0x01DA86D2
+.\compile.ps1          # default seed 5
+.\flash_and_verify.ps1 -ExpectedChecksum 0x01D476F2
 ```
 
 With the digital D1-D2 jumper fitted, set `HW_VALIDATION_JUMPER_PRESENT=1` before an unattended run; otherwise the suite does not look for the jumper and Test 15b (crosstalk) fails.
 
-Earlier images, oldest first, with their timing, hashes and validation results, are in [docs/fpga-images.md](docs/fpga-images.md).
+Every image, with its timing, hashes, seed sweep and validation results, is in [docs/fpga-images.md](docs/fpga-images.md).
 
 For more detail, see:
 

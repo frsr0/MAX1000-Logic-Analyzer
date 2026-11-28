@@ -160,8 +160,13 @@ it. Short stalls from SDRAM backpressure stay well inside the gap of about
 1,000 fast_clk cycles before the next block's first delta.
 
 **Design limitations, not bugs:**
-- `internal_data_r` (16 bits sampled bit by bit from fast to sys) feeds the
-  sys-clock pattern trigger, so a pattern can match a state that never existed.
+- Fixed in image generation 9: `internal_data_r` (16 bits sampled bit by bit
+  from fast to sys) fed the sys-clock level trigger, so a pattern could match
+  a state that never existed. The level compare now runs in `level_match_cdc`
+  on the coherent fast_clk word and only its result crosses clocks.
+  `internal_data_r` still feeds the edge modes (per bit, exact) and the
+  serial pattern trigger, where one channel can lag another by one sys_clk
+  cycle (10 ns), well inside the half bit period it samples on.
 - `gen_miso_in` muxes raw pins into sys logic with no flop.
 - The analog-frame digital bits can tear in mixed frames.
 

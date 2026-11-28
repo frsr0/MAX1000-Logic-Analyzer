@@ -79,8 +79,8 @@ The SPI dispatch process decodes `pkt_cmd_active` and routes to sub-handlers:
 - `REG_DIVIDER` (0x00): sample rate divider (field: 24-bit)
 - `REG_SAMPLE_COUNT` (0x01): number of samples
 - `REG_DELAY_COUNT` (0x02): post-trigger delay
-- `REG_TRIGGER_MASK` (0x10): trigger channel mask
-- `REG_TRIGGER_VALUE` (0x11): trigger pattern
+- `REG_TRIGGER_MASK` (0x10): trigger channel mask (bits 15:0); bits 31:30 pick level (00), rising (01) or falling (10)
+- `REG_TRIGGER_VALUE` (0x11): trigger pattern; from image generation 9 the level compare runs on the coherent 200 MHz word (see [protocol-trigger](protocol-trigger.md))
 - `REG_FLAGS` (0x20): mode flags (compression, analog, narrow, packed); bits 22:21 are log2 of the narrow lane count (0 = 1, 1 = 2, 2 = 4, 3 = 8 channels) on image generation 5; bit 23 is "packed analog only" (image generation 6): `mso_capture` discards the digital RLE packets so the packed stream carries analog blocks only; bit 7 is "Packed_Pair" (image generation 8): the packed sweep converts lanes A, B, A, B instead of the four inputs, and then bits 9:8 name lane A and bits 11:10 lane B (the otherwise unused analog-channel field; lane i is ADC mux channel i+1: 0 = AIN3, 1 = AIN1, 2 = AIN4, 3 = AIN6), each input at half the ADC rate (496,040 S/s per channel); bits 31:24 are the analog frame decimation (image generation 7): keep one ADC frame in every (value + 1), counted in real ADC frames, so a lower rate is exactly the full rate / K (frame path only, one-channel and mixed; packed four-channel ignores it)
 - `REG_FAST_MODE` (0x21): fast mode configuration
 - `REG_CONT_MODE` (0x22): continuous mode settings

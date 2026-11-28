@@ -1,5 +1,56 @@
 # Changelog
 
+## 2026-11-28 - Level trigger compares one real sample (generation 9)
+
+- Bug fixed: the level trigger (`REG_TRIGGER_MASK` mode 00, the backend's
+  `high`, `low`, `pattern` and `bus_value` triggers) compared the pins in
+  sys_clk on `internal_data_r`, whose 16 bits each crossed from the 200 MHz
+  capture clock through their own two-flop synchroniser. Bits that changed
+  together could land in different sys_clk cycles, so the compare could see
+  half the old word and half the new one and start a capture on a state that
+  never existed on the pins (for example two channels swapping 01 -> 10 seen as
+  11). The architecture review had listed it as a design limitation.
+- Fix: new `hdl/rtl/level_match_cdc.vhd` does the masked compare in fast_clk on
+  the coherent capture word (`capture_data_fast`, each word one real sample)
+  and sends only the one-bit result across, held for three fast_clk cycles
+  (15 ns, longer than one 9.98 ns sys_clk period) so a match that lasts a
+  single 5 ns sample is still seen. `OLS_Interface` takes the word through a
+  new `Inputs_Fast` port and uses it when the new `FAST_LEVEL_MATCH` generic is
+  set (the core passes `FAST_SPEED`; other builds keep the sys_clk compare).
+  Edge triggers and the serial pattern trigger are unchanged: they look at
+  each channel on its own, which per-bit synchronisation keeps exact. A level
+  trigger now also catches a state that lasts one 5 ns sample (the old 100 MHz
+  compare could miss it).
+- New GHDL bench `tb_level_match_cdc`: two channels swap 01 <-> 10 400 times
+  while the other 14 change at random; a model of the old path (one bit 6 ns
+  late, as uneven routing can make it) fires on 11, `level_match_cdc` never
+  does, with sys_clk on the fast_clk edges and 3 ns off them; a one-sample 11
+  is caught from either fast edge phase. GHDL suite 80 passed.
+- New board test 14b2 (`test_level_trigger`): with a 1 kHz square on CH0, CH0
+  high and CH0 low triggers start every capture in that state, a two-channel
+  pattern that exists fires, and one that cannot stays idle. The first stored
+  sample comes about 5 sample periods after the trigger fires on every image,
+  so the square is slow enough that the level cannot change in between (with a
+  100 kHz square at 1 MS/s about one capture in four started in the other
+  state, on generation 8 as well). Unit tests cover the new test (host 1,646
+  tests, 100% coverage).
+- Board (2026-11-28): codec 46/46 three times, full suite 453/454; the failure is Test 12c's AIN3 lane-agreement check on a floating input, which failed 3 of 5 reruns on the generation 8 image too (in the mixed sweep the two undriven inputs read the same value). Browser `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2` and `PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5 (matrix 48/48 cases, now including two-channel analog single and Live); `hardware.spec.ts` 35/35 live, 33 passed + 2 skipped mock.
+- Image: generation 9 (`IMAGE_GENERATION` x"09"), seed 5, 7,668 LEs (95%), worst setup slack +0.108 ns (`sys_clk`), POF SHA-256 `D9E8F53AE7ED09FDCB9ABD5B216F02CE9982B6FCC31E09DDFA3D5B2A0F68A54D`, Programmer checksum `0x01D476F2`; 2 of 15 seeds closed timing.
+- Hardware matrix gains "Analog — two channels" (single and Live at
+  496,040 S/s) and the live screenshots gain `live-analog-pair-waveform.png`.
+  `scripts/render_screenshot_matrix.py` regenerates
+  `docs/wiki/hardware-screenshot-matrix.md` from the matrix manifest.
+- Backend (789fa2b): the Hardware page's capabilities note said four-channel
+  analog runs at ~24 kS/s per lane and mixed at ~49.7 kframes/s (generation-6
+  figures); it now takes the rates from `adc_rates` for the connected image
+  (248,020 S/s and 496,040 frames/s on generation 7 and later).
+- Screenshots regenerated on generation 9 and placed in the wiki and README
+  (capture controls, pages, decoder UI, machine-in-loop, waveform viewer); 36
+  screenshots of modes and rates the app no longer offers were removed (they
+  stay in git history), and two links to a screenshot deleted in 57c19c3 now
+  point to its history. The README's current-image paragraph carries only the
+  current image; the history is in `docs/fpga-images.md`.
+
 ## 2026-11-28 - Two-channel analog and exact packed steps (generation 8)
 
 - Bug fixed (image c6b79ac): the packed four-channel analog path (`mso_capture`:

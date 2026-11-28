@@ -4,7 +4,29 @@ Hardware validation runs against the FPGA image flashed on the MAX1000. These
 tests exercise register writes, capture timing, SDRAM readback, SPI transport,
 and lossless decompression on the real board.
 
-## Current exact-image result — 2026-11-28 (fitter seed 4, generation 8)
+## Current exact-image result — 2026-11-28 (fitter seed 5, generation 9)
+
+The board runs the level-trigger image (5298a3e), built and flashed 2026-11-28
+with Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed `5`. POF
+SHA-256 `D9E8F53AE7ED09FDCB9ABD5B216F02CE9982B6FCC31E09DDFA3D5B2A0F68A54D`; Programmer checksum `0x01D476F2`. Utilisation is 7,668/8,064 logic
+elements (95%). Slow 85 C setup slack is `sys_clk` +0.108 ns, `fast_clk`
++0.169 ns and `sdram_core_clk` +0.147 ns; all 66 timing checks pass (of 15 seeds
+swept, 5 and 7 closed). `CMD_GET_METADATA` ends `BF 09` (generation 9: the level
+trigger compares the coherent fast_clk word in `level_match_cdc`).
+
+| Check | Result |
+|---|---|
+| `flash_and_verify` cut-short probe | pass |
+| `python -m app.hw_validation codec` | 46/46, three times |
+| Level / pattern trigger (new Test 14b2) | pass 3/3 standalone on generation 9 (and on generation 8): CH0-high and CH0-low triggers start every capture in that state; a two-channel pattern that exists fires; one that cannot stays idle |
+| Full board suite | 453/454 passed, 0 skipped (449 + five new 14b2 checks); the failure is Test 12c's AIN3 mixed-lane agreement: the one failure is Test 12c's AIN3 lane-agreement check, which compares the mixed-mode median of an input against a one-channel capture of it; on this bench nothing drives AIN3 or AIN1, and in the mixed sweep both floating inputs read the same value (1826/1826, 1962/1961 in six reruns) while alone they read about 1343 and 1479, so the check passes only when the baseline drifts close (2 of 5 reruns failed on generation 9, 3 of 5 on the generation 8 image flashed back for comparison; a midscale DAC on AIN4 made no difference). It is a bench-dependent check, not a generation 9 change |
+| Browser | `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2` and `PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5 (matrix 48/48 cases, now including two-channel analog single and Live); `hardware.spec.ts` 35/35 live, 33 passed + 2 skipped mock |
+
+The torn-word case itself cannot be produced on cue on the bench (it needs two
+pins to change within a routing-skew window of the sys_clk edge); the GHDL bench
+`tb_level_match_cdc` covers it, including a model of the old path that does fire.
+
+## Previous exact-image result — 2026-11-28 (fitter seed 4, generation 8, superseded)
 
 The board runs the two-channel analog image (c6b79ac), built and flashed
 2026-11-28 with Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed
@@ -546,8 +568,8 @@ python hw_smoke_test.py
 ```
 
 The focused packed-MSO check and both physical analogue jumper checks passed.
-The decodable analogue MSO proof is
-[mso-analog-uart-live.png](../../frontend/test-results/screenshots/mso-analog-uart-live.png).
+The decodable analogue MSO proof was `mso-analog-uart-live.png` (removed from the
+tree in 57c19c3; `git show 57c19c3^:frontend/test-results/screenshots/mso-analog-uart-live.png`).
 
 ## Historical smoke result — 2026-07-20
 

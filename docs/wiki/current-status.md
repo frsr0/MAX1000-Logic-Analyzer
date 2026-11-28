@@ -1,4 +1,18 @@
-The board now runs the 2026-11-28 generation-8 image (fitter seed **4**; POF
+The board now runs the 2026-11-28 generation-9 image (fitter seed **5**; POF
+SHA-256 `D9E8F53AE7ED09FDCB9ABD5B216F02CE9982B6FCC31E09DDFA3D5B2A0F68A54D`,
+Programmer checksum `0x01D476F2`). Its level trigger (`REG_TRIGGER_MASK` mode 00: the
+`high`, `low`, `pattern` and `bus_value` triggers) compares one real sample: the
+masked compare runs in `level_match_cdc` on the coherent 200 MHz capture word and
+only the result crosses into sys_clk. Before, the 16 pins crossed one by one, so
+two channels changing together could be seen half old, half new and start a
+capture on a state that never existed (metadata `BF 09`). It uses 7,668/8,064
+logic elements (95%); slow 85 C setup slack is `sys_clk` +0.108 ns, `fast_clk`
++0.169 ns, `sdram_core_clk` +0.147 ns (2 of 15 seeds closed: 5 and 7). Board
+evidence (2026-11-28): codec 46/46 three times; full suite 453/454 (the one failure is Test 12c's AIN3 lane check on two floating inputs, which fails as often on the generation 8 image; see hardware-validation); browser `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2` and `PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5 (matrix 48/48 cases, now including two-channel analog single and Live); `hardware.spec.ts` 35/35 live, 33 passed + 2 skipped mock. Software gates: GHDL 80 (new
+`tb_level_match_cdc`), host 1,646 (100% coverage). See
+[hardware-validation](hardware-validation.md).
+
+The previous 2026-11-28 generation-8 image (fitter seed **4**; POF
 SHA-256 `8860B553AACFF6D56F842687E7FAB13F67ED2FD44F8B33748390214F78FAB996`,
 Programmer checksum `0x01DA86D2`). It adds a two-channel analog source
 (`REG_FLAGS` bit 7, Packed_Pair: the packed sweep converts lanes A, B, A, B; bits

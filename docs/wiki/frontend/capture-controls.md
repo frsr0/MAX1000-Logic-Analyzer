@@ -71,6 +71,17 @@ Digital modes: raw, direct `rle`, or packed-delta-plus-RLE `delta_rle`.
 readback is always uncompressed, whatever is selected, because RLE throughput
 depends on the signal.
 
+The live browser suite's compression sweep captures the same waveform raw and
+with `delta_rle` at 1 MHz and 10 MHz and records each stage's timing in
+[compression-sweep-results.md](../../../frontend/test-results/screenshots/compression-sweep-results.md)
+(2026-11-28, generation 9: `delta_rle` read back in about 25 ms where raw took
+about 35 ms). The sessions it made are shown here:
+
+| Rate | Raw | Delta + RLE |
+|---|---|---|
+| 1 MHz | [PNG](../../../frontend/test-results/screenshots/compression-sweep-1000000-raw.png) | [PNG](../../../frontend/test-results/screenshots/compression-sweep-1000000-delta_rle.png) |
+| 10 MHz | [PNG](../../../frontend/test-results/screenshots/compression-sweep-10000000-raw.png) | [PNG](../../../frontend/test-results/screenshots/compression-sweep-10000000-delta_rle.png) |
+
 ## State
 
 Connected to `useApp().captureSettings` with `setCaptureSettings()` partial updates.
@@ -88,3 +99,17 @@ Connected to `useApp().captureSettings` with `setCaptureSettings()` partial upda
 ![Channel layout](../../../frontend/test-results/screenshots/channel-layout.png)
 
 ![Raw sample inspector](../../../frontend/test-results/screenshots/raw-inspector.png)
+
+![Capture controls on the live board: source tiles, timing, rate and depth](../../../frontend/test-results/screenshots/live-capture-controls.png)
+
+![Two-channel analog session (AIN3 and AIN1 at 496.04 kS/s each; both float on the bench)](../../../frontend/test-results/screenshots/live-analog-pair-waveform.png)
+
+![High-speed few channels with a packed group of four (D0-D3)](../../../frontend/test-results/screenshots/capture-packed-4-channels.png)
+
+![Readback compression set to Delta + RLE under Advanced transfer options](../../../frontend/test-results/screenshots/capture-compression-delta-rle.png)
+
+![Pre-trigger at 25%: the hint shows the pre- and post-trigger sample split](../../../frontend/test-results/screenshots/hardware-pretrigger-controls.png)
+
+![A capture queued with Run in background, finished as a real MAX1000 session](../../../frontend/test-results/screenshots/hardware-capture-job.png)
+
+![Capture queue: a submitted job polled to its resulting session](../../../frontend/test-results/screenshots/capture-job-queue.png)

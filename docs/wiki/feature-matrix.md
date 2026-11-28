@@ -23,7 +23,7 @@ has an explicit scope boundary.
 | Digital RLE | Readback codec selection | Full-word/direct RLE | **HW**; bit-exact matrix through 200.4 MHz |
 | Packed `delta_rle` | Readback codec selection | Delta calculator + digital RLE + MSO stream | **HW**; lossless finite matrix and live characterization |
 | Raw readback | Session waveform transport | SPI block read path | **HW** |
-| Triggering | Trigger panel and backend trigger service | UART byte hardware trigger, generic pattern trigger, plus software search | **HW**; Test 14f (internal FSM) and 14g (UART 0x55 through physical jumper, match_mask=0xFF) |
+| Triggering | Trigger panel and backend trigger service | Level/edge trigger (`REG_TRIGGER_MASK`), UART byte hardware trigger, generic pattern trigger, plus software search | **HW**; Test 14f (internal FSM) and 14g (UART 0x55 through physical jumper, match_mask=0xFF); Test 14b2 level and two-channel pattern triggers; from generation 9 the level compare runs on the coherent 200 MHz word (`level_match_cdc`), so it cannot fire on a torn mix of two states |
 | Measurements | Measurements panel/API | Digital, analog, bus measurement services | **SW** and frontend E2E coverage |
 | Waveform LOD/downsampling | Canvas viewer | WaveformStore, worker, MSAW/LOD services | **SW**; transport and zoom performance coverage |
 
@@ -89,12 +89,12 @@ has an explicit scope boundary.
 | Item | Current validated value |
 |---|---|
 | FPGA | Intel MAX 10 `10M08SAU169C8G` |
-| Full build | `FAST_SPEED=true`, `FAST_RAW_BUILD=false`, Quartus 25.1, seed 4 (2026-11-28) |
-| Timing | Slow-85C setup: `fast_clk` **+0.174 ns**, `sdram_core_clk` **+0.360 ns**, `sys_clk` **+0.600 ns** |
-| Logic use | 7,769/8,064 LEs (96%) |
+| Full build | `FAST_SPEED=true`, `FAST_RAW_BUILD=false`, Quartus 25.1, seed 5 (2026-11-28) |
+| Timing | Slow-85C setup: `fast_clk` **+0.169 ns**, `sdram_core_clk` **+0.147 ns**, `sys_clk` **+0.108 ns** |
+| Logic use | 7,668/8,064 LEs (95%) |
 | Generator divider | 24-bit `REG_GEN_BAUD`; feature-advertised through metadata |
-| Current POF | SHA-256 `8860B553AACFF6D56F842687E7FAB13F67ED2FD44F8B33748390214F78FAB996`, checksum `0x01DA86D2` (generation 8, metadata `BF 08`) |
-| Current regression | Seed 4, generation 8 (2026-11-28): full board suite 449/449 passed, 0 skipped; codec 46/46 three times; soaks of `analog_pair_continuous` 496,040 Hz per channel and `analog_all_continuous` 248,020 Hz per lane, 300 s each, observed 1.000, 0 gaps; 30 s soak of all nine Live modes at 1.000; browser 5/5 and 35/35; 79 GHDL. The generation-7 image (seed 8, 449/449) is superseded |
+| Current POF | SHA-256 `D9E8F53AE7ED09FDCB9ABD5B216F02CE9982B6FCC31E09DDFA3D5B2A0F68A54D`, checksum `0x01D476F2` (generation 9, metadata `BF 09`) |
+| Current regression | Seed 5, generation 9 (2026-11-28): full board suite 453/454 (Test 12c AIN3 check on floating inputs, bench-dependent, fails as often on generation 8); codec 46/46 three times; Test 14b2 level/pattern triggers 3/3; browser `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2` and `PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5 (matrix 48/48 cases, now including two-channel analog single and Live); `hardware.spec.ts` 35/35 live, 33 passed + 2 skipped mock; 80 GHDL. Previous: seed 4, generation 8 (2026-11-28): full board suite 449/449 passed, 0 skipped; codec 46/46 three times; soaks of `analog_pair_continuous` 496,040 Hz per channel and `analog_all_continuous` 248,020 Hz per lane, 300 s each, observed 1.000, 0 gaps; 30 s soak of all nine Live modes at 1.000; browser 5/5 and 35/35; 79 GHDL. The generation-7 image (seed 8, 449/449) is superseded |
 | Historical full-device reference SOF | `0x0050492F` (seed 10), programmed into configuration flash 2026-09-09 |
 | Historical full-device reference regression | 436/436 cold-power-cycle full suite; 57/57 GHDL (2026-09-09); browser hardware suites 5/5 and 34/34. Later MCP4725 pin-map work has [focused evidence](../evidence/mcp4725-fast-2026-09-28/README.md), not this full-suite signoff. |
 

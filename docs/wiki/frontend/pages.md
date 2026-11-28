@@ -81,3 +81,11 @@ These Playwright captures show the main application surfaces in mock mode:
 ![Settings](../../../frontend/test-results/screenshots/settings-page.png)
 
 ![Diagnostics](../../../frontend/test-results/screenshots/diagnostics-page-latest.png)
+
+![Command palette (Ctrl+K) over the Hardware page](../../../frontend/test-results/screenshots/command-palette.png)
+
+![Control lock: taking control is refused while another client holds it](../../../frontend/test-results/screenshots/settings-control-denial.png)
+
+![A capture that fails to start reports the device error in a toast](../../../frontend/test-results/screenshots/capture-start-failure-toast.png)
+
+![A capture error on the WebSocket appears as a toast](../../../frontend/test-results/screenshots/capture-ws-error-toast.png)

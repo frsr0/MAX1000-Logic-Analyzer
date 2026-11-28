@@ -182,7 +182,55 @@ times in a row (rle readback 5.06-5.33 MS/s against raw 1.18 MS/s; no live case
 stalled in 396), the hardware validation suite 431/431 (8 jumper checks
 skipped), and the 75-testbench GHDL regression.
 
-## 2026-11-28 build (seed 4, generation 8)
+## 2026-11-28 build (seed 5, generation 9)
+
+Level trigger compares one real sample (image commit 5298a3e).
+
+The level trigger (`REG_TRIGGER_MASK` mode 00; the backend's `high`, `low`,
+`pattern` and `bus_value` triggers) compared the pins in sys_clk on
+`internal_data_r`, whose 16 bits each crossed from the 200 MHz capture clock
+through their own two-flop synchroniser. Bits that changed together could land
+in different sys_clk cycles, so the compare could see half the old word and half
+the new one and start a capture on a state that never existed on the pins (two
+channels swapping 01 -> 10 seen as 11). The new `level_match_cdc` does the masked
+compare in fast_clk on the coherent capture word (`capture_data_fast`) and sends
+only the one-bit result across, held for three fast_clk cycles (15 ns, longer
+than one 9.98 ns sys_clk period) so a match that lasts a single 5 ns sample is
+still seen. `OLS_Interface` takes the word on a new `Inputs_Fast` port and uses
+it when `FAST_LEVEL_MATCH` is set (the core passes `FAST_SPEED`). Edge triggers
+and the serial pattern trigger are unchanged: they look at each channel on its
+own, which per-bit synchronisation keeps exact. `CMD_GET_METADATA` bytes 10 and
+11 are now `BF 09`; the host needs no change (every feature check is
+"generation >= N").
+
+Simulation: new `tb_level_match_cdc` (a model of the old path fires on two
+channels swapping 01 <-> 10, `level_match_cdc` never does, at two sys_clk phases;
+a one-sample match is caught from either fast edge phase); `tb_spi_rsp_bytes`
+expects `BF 09`. Full GHDL suite 80 passed.
+
+Board test 14b2 (`test_level_trigger`, new): with a 1 kHz square on CH0, CH0-high
+and CH0-low triggers start every capture in that state, a two-channel pattern
+that exists fires, and one that cannot stays idle. The first stored sample comes
+about 5 sample periods after the trigger fires, on generation 8 as well, so the
+test uses a square slow enough that the level cannot change in between (with a
+100 kHz square at 1 MS/s about one capture in four started in the other state).
+The tear itself cannot be made on cue on the bench; the GHDL bench covers it.
+
+A sweep of 15 seeds on this RTL closed timing at seeds 5 (+0.108 ns) and 7
+(+0.037 ns); the next best were 2 (-0.046) and 8 (-0.05), and most misses were on
+`sdram_core_clk`. `compile.ps1` now defaults to seed 5 (it was 4).
+
+Built and flashed 2026-11-28 with Quartus Prime Lite 25.1, full mixed-signal profile. Slow 1200 mV 85 °C setup slack `sys_clk` +0.108 ns, `fast_clk` +0.169 ns, `sdram_core_clk` +0.147 ns; all 66 timing checks pass. 7,668 of 8,064 logic elements (95%), 4,636 registers, 111,467 of 387,072 memory bits. POF SHA-256 `D9E8F53AE7ED09FDCB9ABD5B216F02CE9982B6FCC31E09DDFA3D5B2A0F68A54D` (Programmer checksum `0x01D476F2`).
+
+```powershell
+cd hdl\proj
+.\compile.ps1          # default seed 5
+.\flash_and_verify.ps1 -ExpectedChecksum 0x01D476F2
+```
+
+On the attached board (2026-11-28): `flash_and_verify` cut-short probe pass, codec suite 46/46 three times; Test 14b2 3/3 standalone. Full board suite 453/454 passed, 0 skipped (449 + the five new 14b2 checks); the one failure is Test 12c's AIN3 lane-agreement check, which compares the mixed-mode median of an input against a one-channel capture of it; on this bench nothing drives AIN3 or AIN1, and in the mixed sweep both floating inputs read the same value (1826/1826, 1962/1961 in six reruns) while alone they read about 1343 and 1479, so the check passes only when the baseline drifts close (2 of 5 reruns failed on generation 9, 3 of 5 on the generation 8 image flashed back for comparison; a midscale DAC on AIN4 made no difference). It is a bench-dependent check, not a generation 9 change. Browser: `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2` and `PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5 (matrix 48/48 cases, now including two-channel analog single and Live); `hardware.spec.ts` 35/35 live, 33 passed + 2 skipped mock.
+
+## 2026-11-28 build (seed 4, generation 8, superseded 2026-11-28)
 
 Two-channel analog and exact packed steps (image commit c6b79ac). Two changes.
 

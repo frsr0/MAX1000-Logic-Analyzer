@@ -2,7 +2,7 @@
 
 **Directory:** `hdl/tb/`
 
-All 79 `tb_*.vhd` files are part of the required GHDL 6.0 gate. There are no
+All 80 `tb_*.vhd` files are part of the required GHDL 6.0 gate. There are no
 orphan, toolchain-blocked, expected-failure, or ignored testbench lists.
 
 ## Run the gate
@@ -73,11 +73,13 @@ The previous eight XFAILs are now ordinary required tests:
 | Capture/readout | `tb_minimal_capture`, `tb_capture_path`, `tb_capture_compressor`, `tb_batched_reads`, `tb_core_batched_reads`, `tb_core_stream`, `tb_repeated_blockreads`, `tb_stream_readout`, `tb_stream_tput`, `tb_raw_stream_teardown`, `tb_ols_rle_raw_stream`, `tb_top` |
 | FAST/continuous | `tb_fast_analyzer`, `tb_fast_capture_budget`, `tb_fast_capture_elastic_buffer`, `tb_continuous`, `tb_continuous_rate1`, `tb_continuous_wedge`, `tb_fifo_bridge`, `tb_fla_drop`, `tb_flush_path`, `tb_pump_tput` |
 | Packed/MSO/compression | `tb_analog_packer`, `tb_analog_wrap`, `tb_analog_preamble`, `tb_mso_capture_probe`, `tb_mso_full_roundtrip`, `tb_rle_compressor`, `tb_delta_rle_compressor`, `tb_digital_rle_exactly_once`, `tb_packed_continuous_renew` |
-| Generator/trigger | `tb_signal_gen`, `tb_gen_full`, `tb_gen_loopback`, `tb_gen_start`, `tb_gen_start_sim`, `tb_gen_spi_decode`, `tb_gen_uart_decode`, `tb_gen_uart_repeat_decode`, `tb_bit_engine_repeat`, `tb_bit_engine_div24`, `tb_protocol_trigger` |
+| Generator/trigger | `tb_signal_gen`, `tb_gen_full`, `tb_gen_loopback`, `tb_gen_start`, `tb_gen_start_sim`, `tb_gen_spi_decode`, `tb_gen_uart_decode`, `tb_gen_uart_repeat_decode`, `tb_bit_engine_repeat`, `tb_bit_engine_div24`, `tb_protocol_trigger`, `tb_level_match_cdc` |
 | Peripheral/control | `tb_adc_controller`, `tb_uart_interface`, `tb_sdram_controller`, `tb_sdram_interface`, `tb_led_controller` |
 | Diagnostic/seams | `tb_probe_core`, `tb_probe_run`, `tb_tiny` |
 
-`tb_analog_wrap` (generation 8) checks that the packed delta coding round-trips exactly: 256 samples each of a full-scale square wave, a wrapping +1500 ramp and random codes, at block widths 3..12. `tb_analog_packer` is now 12-bit and `tb_spi_rsp_bytes` expects `BF 08`; the GHDL suite is 79 passed.
+`tb_analog_wrap` (generation 8) checks that the packed delta coding round-trips exactly: 256 samples each of a full-scale square wave, a wrapping +1500 ramp and random codes, at block widths 3..12. `tb_analog_packer` is now 12-bit and `tb_spi_rsp_bytes` expected `BF 08` then.
+
+`tb_level_match_cdc` (generation 9) checks the level-trigger compare on the coherent fast_clk word: bits 1:0 swap 01 <-> 10 400 times (the trigger state 11 never exists) while bits 15:2 change at random; a model of the old per-bit path (bit 0 reaching sys_clk 6 ns late) fires on it, `level_match_cdc` never does, with sys_clk on the fast_clk edges and 3 ns off them. A 11 that lasts one 5 ns sample is caught from either fast edge phase within 4 sys cycles, and the mask and value select the match. `tb_spi_rsp_bytes` expects `BF 09`; the GHDL suite is 80 passed.
 
 `tb_adc_controller` Test 4 runs against a modular-ADC model that follows the IP handshake (acknowledge at conversion end, results one conversion late, slow path when no command waits; channel-tagged data through `adc_model_tagged` in `sim_pkg`). It checks 400 conversions in 400 slots with every result on its channel and none lost.
 

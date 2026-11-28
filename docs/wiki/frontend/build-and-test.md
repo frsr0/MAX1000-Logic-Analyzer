@@ -94,9 +94,14 @@ $env:PLAYWRIGHT_HARDWARE_MATRIX='1'
 npm run test:e2e -- hardware-features.spec.ts
 ```
 
-The 37-case matrix requires `status=passed`, a completed waveform, and an
-effective-rate error below 2% for every advertised combination. Its manifest
-is `frontend/test-results/screenshots/hardware-validated-matrix.json`.
+The matrix (48 cases on 2026-11-28) requires `status=passed`, a completed
+waveform, and an effective-rate error below 2% for every advertised
+combination. Its manifest is
+`frontend/test-results/screenshots/hardware-validated-matrix.json`; after a run,
+`python scripts/render_screenshot_matrix.py --image "<image description>"`
+rewrites [Hardware Screenshot Matrix](../hardware-screenshot-matrix.md) from it.
+Run the matrix before the live `hardware.spec.ts` gallery: the live waveform
+screenshots open sessions the matrix created.
 
 ## CI gates
 
@@ -146,12 +151,14 @@ Durable screenshots live in `frontend/test-results/screenshots/`. Key files:
 | `live-accelerometer-session-waveform.png` | Attached LIS3DH waveform and decoded response |
 | `live-analog-fast-waveform.png` | One-lane attached-board analog-fast capture |
 | `live-maximum-analog-waveform.png` | Four-lane attached-board analog capture |
+| `live-analog-pair-waveform.png` | Two-channel attached-board analog capture |
 | `live-mixed-analog-waveform.png` | Attached-board digital and analog mixed frame |
 | `bit-banger-preview-sweep.png` | Preset/script preview and sweep |
 | `settings-control-denial.png` | Control-lock denial |
 | `decoder-builder.png` | Decoder creation/run |
 | `exports.png` | HTML, PDF, and PulseView-VCD downloads |
 | `hardware-validated-matrix-*.png` | Real-board capture matrix |
+| `hardware-matrix-*.png` | Setup panel at every advertised source, timing and rate |
 
 The current matrix index is [Hardware Screenshot Matrix](../hardware-screenshot-matrix.md).
 Decoder interaction details remain on [Decoder UI](decoder-ui.md).
