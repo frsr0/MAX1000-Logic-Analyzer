@@ -62,13 +62,15 @@ class I2cDecoder(Decoder):
         # Auto glitch filter from measured SCL period (~1/8 bit) — same
         # auto-sizing rule as the legacy decoder.
         rises = np.nonzero((scl[1:] == 1) & (scl[:-1] == 0))[0] + 1
+        # An explicit setting is used as given; 0 means auto (the setting's
+        # help says so). Auto used to raise an explicit value too.
         ft = int(settings.get("glitch_filter") or 0)
-        if len(rises) >= 3:
-            periods = np.diff(rises)
-            med = int(np.median(periods))
-            ft = max(ft, max(2, med // 8))
-        else:
-            ft = max(ft, 2)
+        if ft <= 0:
+            if len(rises) >= 3:
+                med = int(np.median(np.diff(rises)))
+                ft = max(2, med // 8)
+            else:
+                ft = 2
         scl = _glitch_filter(scl, ft)
         sda = _glitch_filter(sda, ft)
 
@@ -93,10 +95,14 @@ class I2cDecoder(Decoder):
         txn_rw = None
         total = max(1, len(ctl))
 
+        # End of the SCL-high plateau starting at i: the first low sample at
+        # or after i (n if none). A binary search over the low samples instead
+        # of a per-sample Python scan of every plateau.
+        scl_low = np.flatnonzero(scl[:n] == 0)
+
         def plateau_mid(i: int) -> int:
-            j = i
-            while j < n and scl[j] == 1:
-                j += 1
+            k = int(np.searchsorted(scl_low, i))
+            j = int(scl_low[k]) if k < len(scl_low) else n
             return max(0, min((i + j) // 2, n - 1))
 
         for k, (pos, kind) in enumerate(ctl):
@@ -142,11 +148,17 @@ class I2cDecoder(Decoder):
                     shown = val if addr_fmt == "8bit_rw" else addr7
                     label = (f"0x{shown:02X} {'R' if val & 1 else 'W'} "
                              f"{'ACK' if ack else 'NACK'}")
+                    # 11110xx is the first byte of a 10-bit address, which
+                    # this decoder does not join with the second byte: say
+                    # so rather than show it as 7-bit address 0x78..0x7B.
+                    ten_bit = 0x78 <= addr7 <= 0x7B
+                    if ten_bit:
+                        label += " (10-bit address prefix, not decoded)"
                     result.events.append(ctx.event(
                         "i2c_address", bit_start, end, label,
                         fields={"kind": "address", "address": addr7,
-                                "rw": rw, "ack": ack, "ten_bit": False},
-                        severity="normal" if ack else "warning"))
+                                "rw": rw, "ack": ack, "ten_bit": ten_bit},
+                        severity="normal" if ack and not ten_bit else "warning"))
                 else:
                     label = f"0x{val:02X} {'ACK' if ack else 'NACK'}"
                     result.events.append(ctx.event(

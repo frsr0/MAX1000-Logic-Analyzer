@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import json
+import logging
+import time
+import os
 import re
 import shutil
 import threading
@@ -20,7 +23,32 @@ from .session import Session, new_id
 # Session and decoder ids become directory and file names, and some arrive
 # from clients (export options, measurement settings, imported JSON). Refuse
 # anything that could step outside the session directory.
+log = logging.getLogger("msa.store")
 _SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+
+
+def _atomic_write(path: Path, write) -> None:
+    """Write ``path`` via a temporary file in the same directory and an
+    atomic rename, so a crash or a concurrent reader never sees half a file.
+    Windows refuses the rename while a reader has the target open (a Live
+    window fetch), so retry briefly before giving up."""
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        with open(tmp, "wb") as f:
+            write(f)
+        attempt = 0
+        while True:
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                attempt += 1
+                if attempt >= 20:
+                    raise
+                time.sleep(0.01)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
 
 
 def safe_id(kind: str, value: str) -> str:
@@ -54,7 +82,8 @@ class SessionStore:
                 try:
                     self._sessions[d.name] = Session.model_validate_json(
                         f.read_text(encoding="utf-8"))
-                except Exception:
+                except Exception as exc:  # noqa: BLE001 - keep loading the rest
+                    log.warning("Skipping unreadable session %s: %s", d.name, exc)
                     continue
 
     def list_sessions(self) -> List[Session]:
@@ -78,8 +107,8 @@ class SessionStore:
             self._sessions[session.id] = session
             d = self._dir(session.id)
             d.mkdir(parents=True, exist_ok=True)
-            (d / "session.json").write_text(
-                session.model_dump_json(indent=2), encoding="utf-8")
+            text = session.model_dump_json(indent=2).encode("utf-8")
+            _atomic_write(d / "session.json", lambda f: f.write(text))
 
     def delete(self, session_id: str) -> bool:
         with self._lock:
@@ -126,7 +155,7 @@ class SessionStore:
         # live rolling captures (and starving LOD rebuilds, which made the
         # frontend's live window fetches never complete). Plain savez writes
         # the same bytes in ~5% of the time.
-        np.savez(d / "waveform.npz", **arrays)
+        _atomic_write(d / "waveform.npz", lambda f: np.savez(f, **arrays))
         with self._lock:
             self._cache_put(self._wf_cache, session_id, wf)
             self._lod_cache.pop(session_id, None)

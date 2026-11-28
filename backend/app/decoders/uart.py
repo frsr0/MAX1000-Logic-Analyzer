@@ -138,11 +138,18 @@ class UartDecoder(Decoder):
                 pbit = _bit_at(sig, centre, spb)
                 expect = (ones & 1) if parity == "even" else ((ones & 1) ^ 1)
                 parity_err = (pbit != expect)
-            # stop bit(s): tolerate +-1 sample, as the legacy decoder does
+            # stop bit(s): sampled like the data bits (majority over the bit
+            # centre and +-spb/4) when there are at least 4 samples per bit;
+            # "any of three adjacent samples high" let a glitch pass as a
+            # stop bit there and under-reported framing errors. Below that,
+            # keep the legacy +-1 sample tolerance.
             centre += spb
             stop_pos = int(round(centre))
-            stop_ok = any(0 <= stop_pos + d < n and sig[stop_pos + d] == 1
-                          for d in (-1, 0, 1))
+            if spb >= 4:
+                stop_ok = stop_pos < n and _bit_at(sig, centre, spb) == 1
+            else:
+                stop_ok = any(0 <= stop_pos + d < n and sig[stop_pos + d] == 1
+                              for d in (-1, 0, 1))
             end = int(round(centre + spb * (stop_bits - 0.5)))
             end = min(end, n - 1)
 

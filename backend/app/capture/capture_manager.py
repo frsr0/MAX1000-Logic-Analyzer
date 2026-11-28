@@ -35,6 +35,9 @@ log = logging.getLogger("msa.capture")
 _UPSTREAM_WAIT_S = 300.0
 
 
+# Finished capture jobs kept for job_status() polling.
+MAX_FINISHED_JOBS = 200
+
 class ControlLock:
     """One client controls the hardware at a time; others are read-only
     viewers until the lock is released or force-taken."""
@@ -497,9 +500,13 @@ class CaptureManager:
             if stopped:
                 self.capture_state = "cancelled"
             return stopped
-        if self.capture_state in ("capturing", "armed"):
-            self._stop_evt.set()
-            return True
+        # Check and set under the lock start_capture clears the event with:
+        # a stop that read a stale "capturing" could otherwise land just
+        # after the next capture started and stop that one instead.
+        with self._cap_lock:
+            if self.capture_state in ("capturing", "armed"):
+                self._stop_evt.set()
+                return True
         return False
 
     def stop_mil_live_capture(self) -> bool:
@@ -525,6 +532,12 @@ class CaptureManager:
         with self._job_lock:
             self._jobs[job["id"]] = job
             self._job_queue.append(job["id"])
+            # keep the newest MAX_FINISHED_JOBS finished jobs; queued and
+            # running ones always stay (the store used to grow forever)
+            finished = [jid for jid, j in self._jobs.items()
+                        if j["state"] in ("done", "error", "cancelled")]
+            for jid in finished[:max(0, len(finished) - MAX_FINISHED_JOBS)]:
+                del self._jobs[jid]
             if self._queue_thread is None or not self._queue_thread.is_alive():
                 self._queue_thread = threading.Thread(target=self._run_job_queue,
                                                        daemon=True, name="capture-job-queue")
