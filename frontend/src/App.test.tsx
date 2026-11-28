@@ -34,7 +34,7 @@ const socketHarness = vi.hoisted(() => {
 vi.mock('./api/websocket', () => ({ ReconnectingSocket: socketHarness.Socket }));
 vi.mock('./layout/AppShell', () => ({ AppShell: () => <div>shell</div> }));
 
-import App from './App';
+import App, { LIVE_REFRESH_MS } from './App';
 import { api } from './api/client';
 import { useApp } from './state/appStore';
 import { waveformView } from './state/waveformStore';
@@ -194,6 +194,11 @@ it('handles every capture event including progress with and without status', asy
   await message('/ws/capture', 'ignored');
   expect(refreshStatus).toHaveBeenCalledTimes(6);
   expect(refreshSessions).toHaveBeenCalledTimes(3);
+  // A Live stream sends capture_complete per chunk: within the window the
+  // full refresh waits for one trailing run instead of firing every time.
+  await message('/ws/capture', 'capture_complete');
+  await message('/ws/capture', 'capture_complete');
+  expect(refreshSessions).toHaveBeenCalledTimes(3);
   expect(setLiveFollow).toHaveBeenCalledWith(false);
   expect(toast).toHaveBeenNthCalledWith(1, 'error', 'Capture failed: bad wire');
   expect(toast).toHaveBeenNthCalledWith(2, 'warning', 'slow clock');
@@ -219,28 +224,34 @@ it('rebinds session sockets and handles decoder and live-waveform messages', asy
   await message('/ws/decoder/one', 'decoder_complete', { error: '', cancelled: true, event_count: 1 });
   await message('/ws/decoder/one', 'decoder_complete', { error: '', cancelled: false, event_count: 12 });
   await message('/ws/decoder/one', 'ignored');
-  expect(refreshActiveSession).toHaveBeenCalledTimes(5);
+  // Live progress is throttled: the first refreshes at once, the second
+  // waits for the end of the window (below).
+  expect(refreshActiveSession).toHaveBeenCalledTimes(4);
   expect(requestAnnotations).toHaveBeenCalledTimes(5);
   expect(toast).toHaveBeenNthCalledWith(1, 'error', 'Decoder failed: decode failed');
   expect(toast).toHaveBeenNthCalledWith(2, 'success', 'Decoder finished: 12 events');
 
   await message('/ws/session/one', 'measurement_updated');
-  expect(refreshActiveSession).toHaveBeenCalledTimes(6);
+  expect(refreshActiveSession).toHaveBeenCalledTimes(5);
   await message('/ws/session/one', 'trigger_resolved', { trigger_sample: 42 });
   expect(waveformView.trigSample).toBe(42);
-  expect(refreshActiveSession).toHaveBeenCalledTimes(7);
+  expect(refreshActiveSession).toHaveBeenCalledTimes(6);
   // A non-numeric trigger sample must not poison the marker position.
   waveformView.trigSample = 7;
   await message('/ws/session/one', 'trigger_resolved', {});
   expect(waveformView.trigSample).toBe(7);
-  expect(refreshActiveSession).toHaveBeenCalledTimes(8);
+  expect(refreshActiveSession).toHaveBeenCalledTimes(7);
   waveformView.trigSample = 8;
   await message('/ws/session/one', 'waveform_ready', { num_samples: 80, sample_rate: 4000, rolling: true, chunk_samples: 16 });
   expect(updateLive).toHaveBeenCalledWith(80, 4000, 8, true, 16);
-  expect(refreshActiveSession).toHaveBeenCalledTimes(9);
+  // Still inside the window: the second live progress and this rolling
+  // update share one trailing refresh.
+  expect(refreshActiveSession).toHaveBeenCalledTimes(7);
+  await waitFor(() => expect(refreshActiveSession).toHaveBeenCalledTimes(8),
+    { timeout: LIVE_REFRESH_MS * 2 });
   await message('/ws/session/one', 'waveform_ready');
   expect(updateLive).toHaveBeenLastCalledWith(50, 2000, 8, false, 0);
-  expect(refreshActiveSession).toHaveBeenCalledTimes(9);
+  expect(refreshActiveSession).toHaveBeenCalledTimes(8);
   await message('/ws/session/one', 'ignored');
 
   const oldDecoder = socket('/ws/decoder/one');

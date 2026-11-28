@@ -5,6 +5,11 @@ import { api } from './api/client';
 import { AppShell } from './layout/AppShell';
 import { useApp } from './state/appStore';
 import { waveformView } from './state/waveformStore';
+import { throttle } from './state/throttle';
+
+// Refreshes that a Live stream would otherwise trigger once per chunk run at
+// most this often (see state/throttle.ts).
+export const LIVE_REFRESH_MS = 1000;
 
 export default function App() {
   const { refreshStatus, refreshSessions, refreshCapabilities, loadCatalogs,
@@ -76,6 +81,14 @@ export default function App() {
       }
     });
 
+    // A Live stream sends capture_complete for every chunk; the status bar
+    // gets its numbers from capture_progress, so the full refresh is
+    // throttled. The first call is immediate, so a single capture is not
+    // delayed.
+    const refreshAfterCapture = throttle(() => {
+      refreshStatus();
+      refreshSessions();
+    }, LIVE_REFRESH_MS);
     const captureWs = new ReconnectingSocket('/ws/capture');
     const unsubCapture = captureWs.subscribe((msg) => {
       const st = useApp.getState().status;
@@ -101,8 +114,7 @@ export default function App() {
           refreshStatus();
           break;
         case 'capture_complete':
-          refreshStatus();
-          refreshSessions();
+          refreshAfterCapture();
           break;
         case 'capture_cancelled':
           // Backend publishes this on Stop; without it the status bar keeps
@@ -131,6 +143,7 @@ export default function App() {
     return () => {
       unsubStatus(); unsubCapture(); unsubLogs();
       statusWs.close(); captureWs.close(); logsWs.close();
+      refreshAfterCapture.cancel();
     };
   }, []);
 
@@ -141,6 +154,12 @@ export default function App() {
       && s.activeSession.settings.mode === 'rolling'));
   useEffect(() => {
     if (!activeId) return;
+    // Live decoder progress and rolling waveform_ready arrive once per chunk;
+    // the session JSON (decoder counts, packet table) is refreshed at most
+    // once a second for them.
+    const refreshLiveSession = throttle(() => {
+      void useApp.getState().refreshActiveSession();
+    }, LIVE_REFRESH_MS);
     const ws = new ReconnectingSocket(`/ws/decoder/${activeId}`);
     const unsub = ws.subscribe((msg) => {
       if (msg.type === 'decoder_progress') {
@@ -150,7 +169,7 @@ export default function App() {
         // packet stream does not fill the toast queue.
         const s = useApp.getState().activeSession;
         if (s?.id === activeId && msg.data?.live) {
-          void useApp.getState().refreshActiveSession();
+          refreshLiveSession();
           waveformView.decodersVersion++;
           waveformView.requestAnnotations(0);
         }
@@ -189,12 +208,13 @@ export default function App() {
           // Rolling decoder runs append events to the same session. Refresh
           // the session metadata so the packet table picks up new counts;
           // ordinary waveform updates do not need this extra request.
-          if (rolling) void useApp.getState().refreshActiveSession();
+          if (rolling) refreshLiveSession();
         }
       }
     });
     return () => {
       unsub(); ws.close(); unsubSes(); sesWs.close();
+      refreshLiveSession.cancel();
     };
   }, [activeId, activeIsAccelerometer]);
 

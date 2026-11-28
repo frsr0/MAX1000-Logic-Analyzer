@@ -301,7 +301,7 @@ class CaptureManager:
             "last_error": self.last_error,
             "control": self.control.info(),
             "ws_clients": manager.client_count,
-            "session_count": len(self.store.list_sessions()),
+            "session_count": self.store.count(),
         }
 
     # ── capture ──────────────────────────────────────────────────────
