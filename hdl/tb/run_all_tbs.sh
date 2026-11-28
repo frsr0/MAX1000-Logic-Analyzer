@@ -134,6 +134,7 @@ RTL_ORDER=(
   rle_compressor.vhd
   capture_compressor.vhd
   delta_calc.vhd
+  level_match_cdc.vhd
   analog_packer.vhd
   mso_stream_mux.vhd
   fast_capture_budget.vhd

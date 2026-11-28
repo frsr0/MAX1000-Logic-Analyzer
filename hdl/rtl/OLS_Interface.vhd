@@ -11,7 +11,10 @@ ENTITY OLS_Interface IS
   GENERIC (
       CLK_Frequency   :   INTEGER     := 12000000;    
       SAMPLE_CLK_HZ  :   INTEGER     := 200_000_000;
-    Max_Samples     :   NATURAL     := 25000
+    Max_Samples     :   NATURAL     := 25000;
+    -- Level trigger compares Inputs_Fast in FAST_CLK (level_match_cdc)
+    -- instead of the per-bit-synchronised sys_clk Inputs word.
+    FAST_LEVEL_MATCH :  BOOLEAN     := false
 
   );
 PORT (
@@ -27,7 +30,9 @@ PORT (
   SPI_MOSI     : IN  STD_LOGIC := '0';
   SPI_MISO     : OUT STD_LOGIC := 'Z';
   Interface_Mode : OUT STD_LOGIC := '1';
-  Inputs       : IN  STD_LOGIC_VECTOR(31 downto 0) := (others => '0');  
+  Inputs       : IN  STD_LOGIC_VECTOR(31 downto 0) := (others => '0');
+  -- The same pins as one coherent FAST_CLK word (capture_data_fast).
+  Inputs_Fast  : IN  STD_LOGIC_VECTOR(15 downto 0) := (others => '0');
   Rate_Div     : BUFFER NATURAL range 1 to 500000000 := 12; 
   Samples      : BUFFER NATURAL range 1 to Max_Samples   := Max_Samples;  
   Start_Offset : BUFFER NATURAL range 0 to Max_Samples   := 0;  
@@ -139,6 +144,8 @@ ARCHITECTURE BEHAVIORAL OF OLS_Interface IS
   SIGNAL pattern_width   : NATURAL range 1 to 32 := 8;
   SIGNAL pattern_trigger : STD_LOGIC := '0';
   SIGNAL inputs_prev    : STD_LOGIC_VECTOR(31 downto 0) := (others => '0');
+  SIGNAL level_match_fast : STD_LOGIC := '0';  -- sys_clk, from level_match_cdc
+  SIGNAL level_match      : STD_LOGIC := '0';
   SIGNAL Divider : NATURAL range 0 to 16777215 := 0;
   -- Count registers only ever need to represent values up to 2*Max_Samples-1
   -- (larger writes saturate); a constrained range keeps them ~23 bits wide
@@ -398,6 +405,8 @@ ARCHITECTURE BEHAVIORAL OF OLS_Interface IS
   -- stream flush fix (bit2), continuous capture runs between host reads (bit3),
   -- narrow 200 MHz loses no samples (bit4), generator capture has no fixed
   -- 50 ms limit (bit5: a burst ends on Gen_Busy or Full, 2 s watchdog).
+  -- Generation 9: the level trigger compares the coherent fast_clk word
+  -- (level_match_cdc), so it no longer fires on a torn mix of two states.
   -- Generation 8: packed analog deltas wrap modulo 4096 (width up to 12) so
   -- steps over 1023 codes decode exactly (they saturated before), and
   -- REG_FLAGS bit 7 sweeps two packed lanes (bits 9:8, 11:10) at half the
@@ -412,7 +421,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_Interface IS
   -- (bit7, REG_FLAGS bits 22:21). Bit6 is reserved for the host's
   -- chained-delta readback flag and stays clear on this image.
   CONSTANT IMAGE_FEATURES2 : STD_LOGIC_VECTOR(7 downto 0) := x"BF";
-  CONSTANT IMAGE_GENERATION : STD_LOGIC_VECTOR(7 downto 0) := x"08";
+  CONSTANT IMAGE_GENERATION : STD_LOGIC_VECTOR(7 downto 0) := x"09";
   -- Shared watchdog tick: one free-running prescaler in the CLK domain. The
   -- software timeouts that can tolerate a 16-cycle quantum count these ticks
   -- instead of CLK cycles, so they need no second (sub)counter and their
@@ -635,6 +644,29 @@ BEGIN
     wrusedw => live_fifo_wrusedw,
     rdusedw => live_fifo_rdusedw
   );
+
+  -- Level trigger (REG_TRIGGER_MASK mode "00"). On FAST_SPEED builds the
+  -- masked compare runs on the coherent fast_clk word and only the result
+  -- crosses clocks, so it can no longer match a mix of an old and a new word
+  -- (each bit of Inputs crosses on its own). Edge modes stay on Inputs: they
+  -- look at each bit separately, which per-bit synchronisation keeps exact.
+  gen_level_fast : IF FAST_LEVEL_MATCH GENERATE
+    Level_Match_Inst : entity work.level_match_cdc
+      generic map (WIDTH => 16)
+      port map (
+        Fast_Clk  => FAST_CLK,
+        Sys_Clk   => CLK,
+        Inputs_F  => Inputs_Fast,
+        Mask      => Trigger_Mask(15 downto 0),
+        Value     => Trigger_Values(15 downto 0),
+        Match_Sys => level_match_fast
+      );
+    level_match <= level_match_fast;
+  END GENERATE;
+  gen_level_sys : IF NOT FAST_LEVEL_MATCH GENERATE
+    level_match <= '1' WHEN UNSIGNED((Inputs(15 downto 0) XOR Trigger_Values(15 downto 0))
+                                     AND Trigger_Mask(15 downto 0)) = 0 ELSE '0';
+  END GENERATE;
 
   Generic_Trigger : entity work.Generic_Pattern_Trigger
     port map (
@@ -885,7 +917,7 @@ BEGIN
           Run <= '1';
         ELSIF (Trigger_Mask(31 downto 30) = "00") THEN
           -- Level trigger: fire when inputs match Trigger_Values on masked bits
-          IF (UNSIGNED((Inputs(15 downto 0) XOR Trigger_Values(15 downto 0)) AND Trigger_Mask(15 downto 0)) = 0) THEN
+          IF level_match = '1' THEN
             Run <= '1';
           END IF;
         ELSIF (Trigger_Mask(31 downto 30) = "01") THEN

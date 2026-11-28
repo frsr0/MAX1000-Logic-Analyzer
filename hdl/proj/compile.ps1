@@ -6,7 +6,13 @@ param(
     [switch]$RawOnly,
     # Keep the old direct PLL c4 forward instead of the DDIO clock forward.
     [switch]$LegacyClkForward,
-    # Verified full mixed-signal seed under Quartus 25.1: 4 (image generation
+    # Verified full mixed-signal seed under Quartus 25.1: 5 (image generation
+    # 9, 2026-11-28: the level trigger compares the coherent fast_clk word in
+    # level_match_cdc). 2 of 15 seeds swept closed (5 +0.108, 7 +0.037);
+    # seed 5 slow-85C setup slack sys_clk +0.108, fast_clk +0.169,
+    # sdram_core_clk +0.147, 7,668 LEs (95%). Seeds 8 (-0.05) and 2 (-0.046)
+    # were next; most misses were on sdram_core_clk.
+    # Before that, generation 8 used seed 4 (image generation
     # 8, 2026-11-28: packed analog deltas wrap modulo 4096 and REG_FLAGS bit 7
     # sweeps two packed lanes). 1 of 3 seeds swept closed; seed 4 slow-85C
     # setup slack sys_clk +0.600, fast_clk +0.174, sdram_core_clk +0.360,
@@ -40,7 +46,7 @@ param(
     # This is a dense, fitter-seed-sensitive build: at 99% occupancy every seed
     # gives a different slack mix, and some RTL changes need 505 of the 504
     # LABs, so re-sweep (seed_sweep_parallel.ps1) after any RTL or pin change.
-    [int]$Seed = 4
+    [int]$Seed = 5
 )
 
 # Every path below is relative to this script's folder (the wrapper and QSF are
@@ -295,6 +301,7 @@ $qsfLines = @(
     'set_global_assignment -name VHDL_FILE ../rtl/capture_compressor.vhd',
     'set_global_assignment -name VHDL_FILE ../rtl/delta_rle_compressor.vhd',
     'set_global_assignment -name VHDL_FILE ../rtl/delta_calc.vhd',
+    'set_global_assignment -name VHDL_FILE ../rtl/level_match_cdc.vhd',
     'set_global_assignment -name VHDL_FILE ../rtl/analog_packer.vhd',
     'set_global_assignment -name VHDL_FILE ../rtl/digital_rle.vhd',
     'set_global_assignment -name VHDL_FILE ../rtl/mso_stream_mux.vhd',

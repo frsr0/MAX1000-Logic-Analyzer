@@ -207,11 +207,13 @@ ARCHITECTURE BEHAVIORAL OF OLS_Logic_Analyzer IS
   GENERIC (
       CLK_Frequency   :   INTEGER     := 12000000;    
       SAMPLE_CLK_HZ  :   INTEGER     := 200_000_000;
-    Max_Samples     :   NATURAL     := 25000
+    Max_Samples     :   NATURAL     := 25000;
+    FAST_LEVEL_MATCH :  BOOLEAN     := false
   );
   PORT (
     CLK : IN STD_LOGIC;
     FAST_CLK : IN STD_LOGIC := '0';
+    Inputs_Fast  : IN  STD_LOGIC_VECTOR(15 downto 0) := (others => '0');
     Live_Stream_Data  : IN STD_LOGIC_VECTOR(15 downto 0) := (others => '0');
     Live_Stream_Valid : IN STD_LOGIC := '0';
     SPI_CS       : IN  STD_LOGIC := '1';
@@ -451,9 +453,11 @@ BEGIN
   Pump_Overflow_Count <= pump_overflow_count_i;
   OLS_Interface1 : OLS_Interface
   GENERIC MAP (
-      CLK_Frequency => CLK_Frequency,SAMPLE_CLK_HZ => SAMPLE_CLK_HZ,Max_Samples   => Max_Samples
+      CLK_Frequency => CLK_Frequency,SAMPLE_CLK_HZ => SAMPLE_CLK_HZ,Max_Samples   => Max_Samples,
+      FAST_LEVEL_MATCH => FAST_SPEED
   ) PORT MAP (
     CLK           => CLK,
+    Inputs_Fast   => Inputs_Fast(15 downto 0),
     FAST_CLK      => FAST_CLK,
     Live_Stream_Data  => live_stream_data_i,
     Live_Stream_Valid => live_stream_valid_i,
