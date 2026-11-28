@@ -14,12 +14,16 @@ Generation 7 also keeps one frame in every K (REG_FLAGS bits 31:24 = K - 1)
 on the frame path (one-channel and mixed), counted in real ADC frames, so a
 lower rate is exactly the full rate / K. Packed four-channel capture is not
 decimated.
+
+Generation 8 adds a two-lane packed sweep (A, B, A, B): each of the two
+inputs is converted every other slot, at half the ADC rate.
 """
 from __future__ import annotations
 
 ADC_LEGACY_FRAME_RATE_HZ = 99_400.0
 ADC_FAST_FRAME_RATE_HZ = 992_080.0
 ADC_FAST_MIN_GENERATION = 7
+PACKED_PAIR_MIN_GENERATION = 8
 
 ANALOG_DECIMATION_SHIFT = 24
 ANALOG_DECIMATION_MASK = 0xFF << ANALOG_DECIMATION_SHIFT
@@ -47,6 +51,19 @@ def scan_frame_rate_hz(dev) -> float:
 def packed_lane_rate_hz(dev) -> float:
     """Samples per second per lane in packed four-channel capture."""
     return adc_frame_rate_hz(dev) / 4
+
+
+def packed_pair(dev) -> bool:
+    """True for an image with the two-lane packed sweep (generation 8)."""
+    try:
+        return int(getattr(dev, "image_generation", 0) or 0) >= PACKED_PAIR_MIN_GENERATION
+    except (TypeError, ValueError):
+        return False
+
+
+def pair_rate_hz(dev) -> float:
+    """Samples per second per input in the two-lane packed sweep."""
+    return adc_frame_rate_hz(dev) / 2
 
 
 def decimation_for(dev, full_rate_hz: float, requested_hz: float) -> int:

@@ -78,15 +78,15 @@ def decode_digital(packets: List[int], total_samples: int) -> np.ndarray:
 
 
 def _is_header(w: int) -> bool:
-    """analog_packer header: bit15=0, W in 0..11, bit10=1, bits[9:0]=0."""
-    return (w & 0x87FF) == 0x0400 and ((w >> 11) & 0xF) <= 11
+    """analog_packer header: bit15=0, W in 0..12, bit10=1, bits[9:0]=0."""
+    return (w & 0x87FF) == 0x0400 and ((w >> 11) & 0xF) <= 12
 
 
 def decode_analog(words: List[int]) -> Dict[str, np.ndarray]:
     """Decode analog packed blocks into per-channel sample arrays.
 
     Block format (analog_packer.vhd):
-      Header  : bit15=0, bits[14:11]=W (bits/delta, 0..11), bit10=1, bits[9:0]=0
+      Header  : bit15=0, bits[14:11]=W (bits/delta, 0..12), bit10=1, bits[9:0]=0
       Anchors : 4 words, bits[11:0] = channel 0..3 first 12-bit sample
       Payload : ceil(12*W / 15) words, bits[14:0] = signed W-bit deltas
 
@@ -103,7 +103,7 @@ def decode_analog(words: List[int]) -> Dict[str, np.ndarray]:
             # plausible header instead of decoding every later block shifted.
             i += 1
             continue
-        width_idx = (w >> 11) & 0xF  # W = bits per delta (0..11)
+        width_idx = (w >> 11) & 0xF  # W = bits per delta (0..12)
         i += 1  # consume header
 
         anchors: List[int] = []

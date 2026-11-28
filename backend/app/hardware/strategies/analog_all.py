@@ -24,7 +24,12 @@ from ...capture.session import CaptureSettings
 from ...capture.sample_format import adc_to_volts
 from ..base import CaptureResult, HardwareError, ProgressCb
 from .base import CaptureDevice, CaptureStrategy
-from driver.mso_packed import decode_packed_stream
+from driver.mso_packed import (
+    REG_FLAGS_PACKED_ANALOG_ONLY_MASK,
+    REG_FLAGS_PACKED_PAIR_LANES_MASK,
+    REG_FLAGS_PACKED_PAIR_MASK,
+    decode_packed_stream,
+)
 from ..adc_rates import ADC_LEGACY_FRAME_RATE_HZ, packed_lane_rate_hz
 
 # Per-lane rate in packed 4-channel mode: the 4 ADC controller channels
@@ -56,8 +61,23 @@ class AnalogAllCaptureStrategy(CaptureStrategy):
     def _pre_capture(self, dev: CaptureDevice, settings: CaptureSettings) -> None:
         dev.set_readback_compression("raw")
         # Enable the mso_capture packed pipeline (REG_FLAGS bit 20). This is
-        # the only RTL path that converts all 4 ADC controller channels.
-        dev.raw_flags |= 0x100000  # MODE_PACKED_MSO
+        # the only RTL path that converts all 4 ADC controller channels. A
+        # two-lane sweep left by an earlier capture is cleared.
+        dev.raw_flags = ((dev.raw_flags | 0x100000)  # MODE_PACKED_MSO
+                         & ~REG_FLAGS_PACKED_PAIR_MASK
+                         & ~REG_FLAGS_PACKED_PAIR_LANES_MASK)
+
+    def _sample_rate(self, dev: CaptureDevice) -> float:
+        """Samples per second per output channel."""
+        return packed_lane_rate_hz(dev)
+
+    def _analog_from_lanes(self, lanes, settings: CaptureSettings) -> dict:
+        analog = {}
+        for idx, adc_ch in enumerate(PACKED_ADC_CHANNELS):
+            codes = np.asarray(lanes[idx], dtype=np.uint16)
+            if codes.size:
+                analog[f"a{adc_ch}"] = adc_to_volts(codes)
+        return analog
 
     def _do_capture(
         self,
@@ -73,7 +93,7 @@ class AnalogAllCaptureStrategy(CaptureStrategy):
         # and written at the fast clock, so the capture rate (sample counter)
         # only gates the window length: choose it so the word budget for the
         # window fits SDRAM, with a floor that keeps the window finite.
-        window_s = max(nsamp, 1) / packed_lane_rate_hz(dev)
+        window_s = max(nsamp, 1) / self._sample_rate(dev)
         rate = min(PACKED_WORD_RATE_HZ,
                    max(1_000_000, PACKED_MAX_WORDS / window_s))
         word_budget = max(1024, min(PACKED_MAX_WORDS,
@@ -100,14 +120,10 @@ class AnalogAllCaptureStrategy(CaptureStrategy):
             raise HardwareError(
                 "Packed analog capture returned no complete frames")
 
-        analog = {}
-        for idx, adc_ch in enumerate(PACKED_ADC_CHANNELS):
-            codes = np.asarray(lanes[idx], dtype=np.uint16)
-            if codes.size:
-                analog[f"a{adc_ch}"] = adc_to_volts(codes)
+        analog = self._analog_from_lanes(lanes, settings)
 
         return CaptureResult(
-            sample_rate=packed_lane_rate_hz(dev),
+            sample_rate=self._sample_rate(dev),
             digital=None,
             analog=analog,
             divider=max(0, round(dev.sample_clk / rate) - 1),
@@ -116,6 +132,9 @@ class AnalogAllCaptureStrategy(CaptureStrategy):
     def _recover(self, dev: CaptureDevice) -> None:
         super()._recover(dev)
         try:
-            dev.raw_flags &= ~0x100000  # MODE_PACKED_MSO
+            dev.raw_flags &= ~(0x100000  # MODE_PACKED_MSO
+                               | REG_FLAGS_PACKED_PAIR_MASK
+                               | REG_FLAGS_PACKED_PAIR_LANES_MASK
+                               | REG_FLAGS_PACKED_ANALOG_ONLY_MASK)
         except Exception:
             pass

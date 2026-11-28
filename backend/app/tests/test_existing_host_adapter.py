@@ -301,6 +301,7 @@ def test_real_hardware_capabilities_advertise_200mhz_digital_sampling():
         "narrow_lanes": True,
         "packed_analog_stream": True,
         "fast_adc": False,
+        "packed_pair": False,
         "gen_capture_unlimited": True,
     }
     assert any("64 Mbit SDRAM" in note for note in caps.notes)
@@ -320,6 +321,7 @@ def test_adapter_capabilities_report_unknown_image_without_a_device():
         "narrow_lanes": False,
         "packed_analog_stream": False,
         "fast_adc": False,
+        "packed_pair": False,
         "gen_capture_unlimited": False,
     }
 

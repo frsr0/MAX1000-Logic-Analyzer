@@ -34,6 +34,7 @@ from .strategies import (
     mixed as _mixed_strategy,
     analog as _analog_strategy,
     analog_all as _analog_all_strategy,
+    analog_pair as _analog_pair_strategy,
     narrow_digital as _narrow_digital_strategy,
 )
 from .packed_decoder import decode as packed_decode
@@ -46,6 +47,7 @@ from .strategies.analog_all import (
     PACKED_ADC_CHANNELS,
     PACKED_WORDS_PER_SAMPLE,
 )
+from .strategies.analog_pair import PAIR_NEEDS_IMAGE, pair_analog, pair_flags
 from .adc_rates import (
     ANALOG_DECIMATION_MASK,
     adc_frame_rate_hz,
@@ -53,10 +55,14 @@ from .adc_rates import (
     decimation_for,
     fast_adc,
     packed_lane_rate_hz,
+    packed_pair,
+    pair_rate_hz,
     scan_frame_rate_hz,
 )
 from driver.mso_packed import (
     REG_FLAGS_PACKED_ANALOG_ONLY_MASK,
+    REG_FLAGS_PACKED_PAIR_LANES_MASK,
+    REG_FLAGS_PACKED_PAIR_MASK,
     PackedAnalogStream,
 )
 from driver.wire_format import (
@@ -410,6 +416,7 @@ class ExistingHostAdapter(HardwareDevice):
                 "packed_analog_stream": bool(getattr(
                     self._dev, "packed_analog_only", False)),
                 "fast_adc": fast_adc(self._dev),
+                "packed_pair": packed_pair(self._dev),
                 "gen_capture_unlimited": bool(getattr(
                     self._dev, "gen_capture_unlimited", False)),
             },
@@ -419,7 +426,10 @@ class ExistingHostAdapter(HardwareDevice):
                 f"One-channel analog at {adc_frame_rate_hz(self._dev):,.0f} S/s, "
                 f"mixed at {scan_frame_rate_hz(self._dev):,.0f} frames/s and "
                 f"four-channel analog at {packed_lane_rate_hz(self._dev):,.0f} "
-                "S/s per lane on this image (the MAX 10 ADC is rated for "
+                "S/s per lane"
+                + (f", two-channel analog at {pair_rate_hz(self._dev):,.0f} S/s "
+                   "per channel" if packed_pair(self._dev) else "")
+                + " on this image (the MAX 10 ADC is rated for "
                 "1 MS/s); lower one-channel and mixed rates keep one ADC frame "
                 "in N."),
             generator_protocols=["uart", "rs485", "i2c", "spi", "swd", "bitbang"],
@@ -485,6 +495,7 @@ class ExistingHostAdapter(HardwareDevice):
         _mixed_strategy.MixedCaptureStrategy,
         _analog_strategy.AnalogCaptureStrategy,
         _analog_all_strategy.AnalogAllCaptureStrategy,
+        _analog_pair_strategy.AnalogPairCaptureStrategy,
         _narrow_digital_strategy.NarrowDigitalCaptureStrategy,
     ]
 
@@ -545,7 +556,7 @@ class ExistingHostAdapter(HardwareDevice):
             })
         elif settings.analog_enabled or settings.mode in (
                 "analog", "analog_fast", "analog_all", "analog_continuous",
-                "analog_all_continuous"):
+                "analog_all_continuous", "analog_pair", "analog_pair_continuous"):
             findings.append({
                 "level": "info",
                 "message": "Analog mode uses RTL analog-only frames. "
@@ -553,6 +564,9 @@ class ExistingHostAdapter(HardwareDevice):
                            "channel; maximum analog captures the documented "
                            "physical analog profile.",
             })
+        if (settings.mode in ("analog_pair", "analog_pair_continuous")
+                and self._dev is not None and not packed_pair(self._dev)):
+            findings.append({"level": "error", "message": PAIR_NEEDS_IMAGE})
         # validation must not touch the hardware: it runs in an API thread,
         # possibly while a capture owns the SPI link, and writing the pattern
         # trigger registers here would also overwrite a running capture's setup
@@ -702,7 +716,7 @@ class ExistingHostAdapter(HardwareDevice):
     # see supports_packed_analog_stream); older images repeat captures.
     STREAM_MODES = ("digital_narrow", "rolling", "continuous",
                     "analog_continuous", "mixed_continuous",
-                    "analog_all_continuous")
+                    "analog_all_continuous", "analog_pair_continuous")
 
     @property
     def supports_packed_analog_stream(self) -> bool:
@@ -733,8 +747,8 @@ class ExistingHostAdapter(HardwareDevice):
         if mode not in self.STREAM_MODES:
             raise HardwareError(
                 "stream_capture is only implemented for digital_narrow, "
-                "rolling, continuous, analog_continuous, mixed_continuous "
-                "and analog_all_continuous")
+                "rolling, continuous, analog_continuous, mixed_continuous, "
+                "analog_all_continuous and analog_pair_continuous")
         # The adapter lock is held only while the driver advances the stream
         # (and for setup/teardown), never while a chunk is handed to the
         # consumer: holding it for the whole stream blocked every other
@@ -759,6 +773,8 @@ class ExistingHostAdapter(HardwareDevice):
             dev.set_readback_compression("raw")
             digital_flags = (old_flags & ~NARROW_FLAGS_MASK & ~MODE_PACKED_MSO
                              & ~REG_FLAGS_PACKED_ANALOG_ONLY_MASK
+                             & ~REG_FLAGS_PACKED_PAIR_MASK
+                             & ~REG_FLAGS_PACKED_PAIR_LANES_MASK
                              & ~ANALOG_DECIMATION_MASK)
             # Words per second of covered real time for a ring whose words
             # map linearly to time; None for the compressed packed stream.
@@ -824,6 +840,21 @@ class ExistingHostAdapter(HardwareDevice):
                     return None, {
                         f"a{adc}": adc_to_volts(np.asarray(lanes[i], dtype=np.uint16))
                         for i, adc in enumerate(PACKED_ADC_CHANNELS)}
+            elif mode == "analog_pair_continuous":
+                if not packed_pair(dev):
+                    raise HardwareError(PAIR_NEEDS_IMAGE)
+                packed = PackedAnalogStream()
+                result_rate = pair_rate_hz(dev)
+                # Same compressed packed ring as four-channel Live, carrying
+                # the same total samples per second.
+                rate_hz = PACKED_WORDS_PER_SAMPLE * 2 * result_rate
+                window_samples = self._stream_window(rate_hz)
+                dev._raw_flags = (digital_flags | MODE_PACKED_MSO
+                                  | pair_flags(settings))
+                dev.set_analog_config(0)
+
+                def decode(data, window_samp, gap):
+                    return None, pair_analog(packed.feed(data, gap), settings)
             elif mode == "analog_continuous":
                 full = adc_frame_rate_hz(dev)
                 keep = decimation_for(dev, full, float(settings.sample_rate))
@@ -891,7 +922,7 @@ class ExistingHostAdapter(HardwareDevice):
                     previous_end = end
                 digital, analog = decode(data, window_samp, new_gap)
                 length = (len(digital) if digital is not None
-                          else len(analog["a1"]))
+                          else len(next(iter(analog.values()))))
                 if covered is not None:
                     if words_per_s is not None:
                         pending_span += covered / words_per_s

@@ -565,9 +565,11 @@ class CaptureManager:
 
     def _capture_worker(self, settings: CaptureSettings, name: str) -> None:
         dev = self.device
-        single_modes = ("single", "analog", "analog_fast", "analog_all", "mixed")
+        single_modes = ("single", "analog", "analog_fast", "analog_all",
+                        "analog_pair", "mixed")
         continuous_modes = ("continuous", "rolling", "digital_narrow", "analog_continuous",
-                            "analog_all_continuous", "mixed_continuous")
+                            "analog_all_continuous", "analog_pair_continuous",
+                            "mixed_continuous")
         live_session: Optional[Session] = None
         repeat = max(1, settings.repeat_count) if settings.mode in single_modes else \
             (10**9 if settings.mode in continuous_modes else 1)
@@ -750,6 +752,10 @@ class CaptureManager:
             return True
         if settings.mode == "analog_all_continuous":
             return bool(getattr(dev, "supports_packed_analog_stream", False))
+        if settings.mode == "analog_pair_continuous":
+            # Images without the pair sweep fail in the stream with a clear
+            # message rather than falling back to repeated captures.
+            return True
         return settings.mode in ("rolling", "continuous") and not settings.packed_mode
 
     def _rolling_chunk_samples(self, settings: CaptureSettings, *, streaming=False) -> int:
