@@ -179,6 +179,16 @@ def test_poll_is_rate_limited():
     assert dev._poll_dropped_samples(min_interval=0) == 9
 
 
+def test_first_poll_reads_even_just_after_boot(monkeypatch):
+    """time.monotonic() counts from boot on Linux: 5 s of uptime must not
+    make the first poll look as recent as the 60 s rate limit."""
+    monkeypatch.setattr(dev_mod.time, "monotonic", lambda: 5.0)
+    dev = _device()
+    dev.image_features = 0x02
+    dev.pkt.read_register.return_value = 5
+    assert dev._poll_dropped_samples(min_interval=60) == 5
+
+
 class _Stop:
     def __init__(self, values):
         self.values = iter(values)

@@ -705,7 +705,10 @@ class OLSDeviceSPI:
         self.image_generation = 0
         self.image_features = 0
         self._dropped_samples = None
-        self._dropped_polled_at = 0.0
+        # never polled: -inf, not 0.0. time.monotonic() counts from boot on
+        # Linux, so on a machine up for less than min_interval a 0.0 start
+        # made the first poll look too recent and return no count at all.
+        self._dropped_polled_at = float("-inf")
         self._readback_hardware_is_raw = True
         # Raw readback through held-CS raw streams (see read_capture_range).
         self.raw_stream_readback = True
