@@ -97,6 +97,29 @@ def test_delta_batch_with_light_overflow_keeps_delta_and_retries_block(delta_dec
     assert data == b''.join(struct.pack('<H', 0x1000 + i) * 512 for i in range(8))
 
 
+
+@pytest.mark.parametrize("count, overflow", [(512 + 100, {1}), (100, {0})])
+def test_stale_tail_of_a_partial_last_block_does_not_switch_to_rle(delta_decode, count, overflow):
+    """The last block runs past the range; its stale tail may overflow delta."""
+    dev = _device(overflow_blocks=overflow)
+    dev.pkt.read_capture_block.side_effect = (
+        lambda addr, compressed=False: b'ok%d' % (addr // 1024))
+
+    data = dev.read_capture_range(start_sample=0, sample_count=count)
+
+    assert dev._delta_fallback_rle is False
+    dev.pkt.write_register.assert_not_called()
+    expect = b''.join(struct.pack('<H', 0x1000 + i) * 512 for i in range(2))
+    assert data == expect[:count * 2]
+
+
+def test_a_bad_block_inside_the_range_still_counts(delta_decode):
+    dev = _device(overflow_blocks={1})   # 1 of 2 whole blocks: 50%
+
+    dev.read_capture_range(start_sample=0, sample_count=1024)
+
+    assert dev._delta_fallback_rle is True
+
 def test_readback_codec_follows_fallback_until_mode_changes():
     dev = _device()
     dev.set_readback_compression('delta_rle')

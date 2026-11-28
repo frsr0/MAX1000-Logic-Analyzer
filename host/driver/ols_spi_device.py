@@ -2609,8 +2609,20 @@ class OLSDeviceSPI:
                     # than raw there, so switch the session to rle and re-fetch
                     # this same batch (sample/remaining not advanced yet;
                     # pending is always None here since pipeline needs not use_compress).
-                    if (decode_codec == 'delta_rle' and need_raw
-                            and len(need_raw) * 4 >= len(decoded)):
+                    # The read's last block can run past the requested range
+                    # (50,000 samples is not whole blocks). Its tail is stale
+                    # SDRAM from an earlier capture, discarded after the read;
+                    # busy stale data there (say, packed analog) overflowed
+                    # delta and switched short reads to rle. It is left out of
+                    # the busy count, and is still re-read raw below if bad.
+                    judged = len(decoded)
+                    if (next_remaining <= 0 and judged
+                            and drops[-1] + (remaining - next_remaining)
+                            - (judged - 1) * (512 - drops[0]) < 512):
+                        judged -= 1
+                    busy = [j for j in need_raw if j < judged]
+                    if (decode_codec == 'delta_rle' and busy
+                            and len(busy) * 4 >= judged):
                         self._delta_fallback_rle = True
                         self._apply_compression_flags()
                         codec = self._readback_codec()
