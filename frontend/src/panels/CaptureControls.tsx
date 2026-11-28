@@ -57,6 +57,16 @@ const FAST_MIXED_RATES = [20, 8, 4, 2].map((n) => FAST_ADC_RATE / n);
 // words/s) is past the ~1.25 M words/s gap-free link budget.
 const FAST_MIXED_LIVE_RATES = FAST_MIXED_RATES.filter((rate) => rate * 3 <= 1.25e6);
 const FAST_ANALOG_ALL_RATES = [FAST_ADC_RATE / 4];
+// Two-channel analog (generation 8, image feature packed_pair): the packed
+// sweep converts the two inputs alternately, half the ADC rate each.
+const PAIR_RATES = [FAST_ADC_RATE / 2];
+// Packed lanes as named in four-channel mode: a1..a4.
+const PAIR_INPUTS = [
+  { channel: 1, label: 'a1 · AIN3' },
+  { channel: 2, label: 'a2 · AIN1' },
+  { channel: 3, label: 'a3 · AIN4' },
+  { channel: 4, label: 'a4 · AIN6' },
+];
 const ANALOG_DEPTHS = [1024, 10_000, 50_000, 100_000, 250_000];
 const ROLLING_WINDOW_SECONDS = [
   100e-6, 500e-6, 1e-3, 5e-3, 10e-3, 50e-3,
@@ -67,7 +77,8 @@ const NO_DIGITAL: number[] = [];
 
 type CaptureMode = 'single' | 'continuous' | 'rolling' | 'digital_narrow' | 'triggered' | 'analog'
   | 'analog_fast' | 'analog_all' | 'mixed' | 'analog_continuous'
-  | 'analog_all_continuous' | 'mixed_continuous';
+  | 'analog_all_continuous' | 'mixed_continuous'
+  | 'analog_pair' | 'analog_pair_continuous';
 const READBACK_CHOICES = [
   { codec: 'rle', label: 'RLE',
     title: 'Run-length encoding: fastest for logic signals (recommended)' },
@@ -79,17 +90,20 @@ const READBACK_CHOICES = [
 const ANALOG_MODES: CaptureMode[] = [
   'analog', 'analog_fast', 'analog_all', 'mixed',
   'analog_continuous', 'analog_all_continuous', 'mixed_continuous',
+  'analog_pair', 'analog_pair_continuous',
 ];
 const ANALOG_ONLY_MODES: CaptureMode[] = [
   'analog', 'analog_fast', 'analog_all',
   'analog_continuous', 'analog_all_continuous',
+  'analog_pair', 'analog_pair_continuous',
 ];
 const ROLLING_MODES: CaptureMode[] = [
   'continuous', 'rolling', 'digital_narrow', 'analog_continuous',
-  'analog_all_continuous', 'mixed_continuous',
+  'analog_all_continuous', 'mixed_continuous', 'analog_pair_continuous',
 ];
 
-type CaptureSource = 'digital' | 'mixed' | 'digital_narrow' | 'analog_fast' | 'analog_all';
+type CaptureSource = 'digital' | 'mixed' | 'digital_narrow' | 'analog_fast' | 'analog_pair'
+  | 'analog_all';
 type Acquisition = 'single' | 'live';
 
 const SOURCES: {
@@ -98,6 +112,8 @@ const SOURCES: {
   detail: string;
   channels: string;
   liveOnly?: boolean;
+  // Image feature the source needs; it is hidden without it.
+  needs?: string;
 }[] = [
   {
     source: 'digital',
@@ -125,6 +141,13 @@ const SOURCES: {
     channels: 'AIN3 (1 lane)',
   },
   {
+    source: 'analog_pair',
+    label: 'Analog — two channels',
+    detail: 'Two analog inputs sampled alternately at half the ADC rate each, gap-free live',
+    channels: '2 of AIN3, AIN1, AIN4, AIN6',
+    needs: 'packed_pair',
+  },
+  {
     source: 'analog_all',
     label: 'Analog — four channels',
     detail: 'Four physical analog inputs captured together at the scan rate',
@@ -142,6 +165,8 @@ function modeForSource(source: CaptureSource, acq: Acquisition): CaptureMode {
       return acq === 'live' ? 'mixed_continuous' : 'mixed';
     case 'analog_fast':
       return acq === 'live' ? 'analog_continuous' : 'analog_fast';
+    case 'analog_pair':
+      return acq === 'live' ? 'analog_pair_continuous' : 'analog_pair';
     case 'analog_all':
       return acq === 'live' ? 'analog_all_continuous' : 'analog_all';
   }
@@ -152,6 +177,7 @@ function sourceForMode(mode: CaptureMode): CaptureSource {
   if (mode === 'mixed' || mode === 'mixed_continuous') return 'mixed';
   if (mode === 'analog_fast' || mode === 'analog' || mode === 'analog_continuous') return 'analog_fast';
   if (mode === 'analog_all' || mode === 'analog_all_continuous') return 'analog_all';
+  if (mode === 'analog_pair' || mode === 'analog_pair_continuous') return 'analog_pair';
   return 'digital';
 }
 
@@ -212,6 +238,7 @@ function rateOptionsForMode(mode: CaptureMode, lanes = 1, fastAdc = false) {
   if (mode === 'analog_all' || mode === 'analog_all_continuous') {
     return fastAdc ? FAST_ANALOG_ALL_RATES : ANALOG_ALL_RATES;
   }
+  if (mode === 'analog_pair' || mode === 'analog_pair_continuous') return PAIR_RATES;
   if (mode === 'mixed') return fastAdc ? FAST_MIXED_RATES : MIXED_RATES;
   if (mode === 'mixed_continuous') return fastAdc ? FAST_MIXED_LIVE_RATES : MIXED_RATES;
   if (mode === 'digital_narrow') return DIGITAL_RATES.filter((rate) => rate <= NARROW_LIVE_MAX_RATE / lanes);
@@ -257,6 +284,10 @@ function hardwareSummary(mode: CaptureMode, packedStream = false) {
       return 'High-speed analog captures one analog input (AIN3) at the best ADC rate.';
     case 'analog_all':
       return 'Maximum analog captures the physical MAX1000 analog profile: AIN3, AIN1, AIN4, and AIN6.';
+    case 'analog_pair':
+    case 'analog_pair_continuous':
+      return 'Two-channel analog converts the two chosen inputs alternately, each at half the ADC rate, '
+        + 'evenly spaced; live view streams both without gaps.';
     case 'analog_all_continuous':
       return 'Maximum analog captures the physical MAX1000 analog profile: AIN3, AIN1, AIN4, and AIN6. '
         + (packedStream
@@ -271,6 +302,7 @@ export function CaptureControls() {
   const { status, captureSettings, setCaptureSettings, toast, controlMode, capabilities } = useApp();
   const packedStream = Boolean(capabilities?.image_features?.packed_analog_stream);
   const fastAdc = Boolean(capabilities?.image_features?.fast_adc);
+  const imageFeatures = capabilities?.image_features ?? {};
   const [scenarios, setScenarios] = useState<{ id: string; name: string }[]>([]);
   const [findings, setFindings] = useState<{ level: string; message: string }[]>([]);
   const [milRunning, setMilRunning] = useState(false);
@@ -576,12 +608,14 @@ export function CaptureControls() {
         </div>
       )}
       {(captureSettings.mode === 'analog_continuous' || captureSettings.mode === 'mixed_continuous'
+        || captureSettings.mode === 'analog_pair_continuous'
         || (captureSettings.mode === 'analog_all_continuous' && packedStream)) && (
         <div className="finding info">
           <strong>Live sample coverage</strong><br />
           Live keeps every ADC frame at the measured frame rate
           ({formatRate(captureSettings.sample_rate)}
-          {captureSettings.mode === 'analog_all_continuous' ? ' per lane' : ''}).
+          {captureSettings.mode === 'analog_all_continuous' ? ' per lane' : ''}
+          {captureSettings.mode === 'analog_pair_continuous' ? ' per channel' : ''}).
         </div>
       )}
       {accelerometerRunning && rollingMode && !analogMode ? (
@@ -605,7 +639,8 @@ export function CaptureControls() {
       <div className="field">
         <span>Capture source</span>
         <div className="mode-grid">
-          {SOURCES.map((opt) => (
+          {SOURCES.filter((opt) => !opt.needs || imageFeatures[opt.needs]
+            || opt.source === currentSource).map((opt) => (
             <button
               key={opt.source}
               type="button"
@@ -663,6 +698,34 @@ export function CaptureControls() {
             ))}
           </select>
         </label>
+      )}
+
+      {currentSource === 'analog_pair' && (
+        <div className="field">
+          <span>Analog inputs</span>
+          {[0, 1].map((slot) => {
+            const pair = captureSettings.analog_pair ?? [1, 2];
+            return (
+              <select
+                key={slot}
+                aria-label={slot === 0 ? 'First analog input' : 'Second analog input'}
+                value={pair[slot]}
+                onChange={(e) => {
+                  const next = [...pair];
+                  const chosen = Number(e.target.value);
+                  // Picking the other slot's input swaps the two.
+                  if (next[1 - slot] === chosen) next[1 - slot] = next[slot];
+                  next[slot] = chosen;
+                  setCaptureSettings({ analog_pair: next });
+                }}
+              >
+                {PAIR_INPUTS.map((input) => (
+                  <option key={input.channel} value={input.channel}>{input.label}</option>
+                ))}
+              </select>
+            );
+          })}
+        </div>
       )}
 
       <label className="field">
@@ -779,7 +842,7 @@ export function CaptureControls() {
 
       {(captureSettings.mode === 'single' || captureSettings.mode === 'analog'
         || captureSettings.mode === 'analog_fast' || captureSettings.mode === 'analog_all'
-        || captureSettings.mode === 'mixed') && (
+        || captureSettings.mode === 'analog_pair' || captureSettings.mode === 'mixed') && (
         <label className="field">
           <span>Repeat N</span>
           <input type="number" min={1} max={100} value={captureSettings.repeat_count}

@@ -709,3 +709,54 @@ it('defaults analog sources to their fastest rate on a fast-ADC image', () => {
   fireEvent.click(screen.getByRole('button', { name: 'One capture' }));
   expect(useApp.getState().captureSettings).toMatchObject({ mode: 'mixed', sample_rate: 496_040 });
 });
+
+
+it('offers two-channel analog only on an image with the pair sweep', () => {
+  const { rerender } = render(<CaptureControls />);
+  expect(screen.queryByRole('button', { name: /Analog — two channels/ })).toBeNull();
+
+  useApp.setState({ capabilities: { image_features: { fast_adc: true, packed_pair: true } } as never });
+  rerender(<CaptureControls />);
+  fireEvent.click(screen.getByRole('button', { name: /Analog — two channels/ }));
+  expect(useApp.getState().captureSettings).toMatchObject({
+    mode: 'analog_pair', analog_enabled: true, enabled_digital: [], sample_rate: 496_040,
+    readback_compression: 'raw' });
+  expect(rateLabels()).toEqual(['496.04 kHz']);
+  expect(screen.getByText(/converts the two chosen inputs alternately/)).toBeTruthy();
+  expect(screen.getByLabelText('Repeat N')).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Continuous view' }));
+  expect(useApp.getState().captureSettings).toMatchObject({
+    mode: 'analog_pair_continuous', auto_rearm: true });
+  expect(screen.getByText(/Live keeps every ADC frame at the measured frame rate/).textContent)
+    .toContain('496.04 kHz per channel');
+});
+
+
+it('picks two different inputs for two-channel analog, swapping on a clash', () => {
+  useApp.setState({
+    captureSettings: settings({ mode: 'analog_pair', analog_enabled: true, enabled_digital: [],
+      sample_rate: 496_040 }),
+    capabilities: { image_features: { fast_adc: true, packed_pair: true } } as never,
+  });
+  render(<CaptureControls />);
+  const first = screen.getByLabelText('First analog input') as HTMLSelectElement;
+  const second = screen.getByLabelText('Second analog input') as HTMLSelectElement;
+  expect([first.value, second.value]).toEqual(['1', '2']);
+  fireEvent.change(first, { target: { value: '3' } });
+  expect(useApp.getState().captureSettings.analog_pair).toEqual([3, 2]);
+  fireEvent.change(second, { target: { value: '3' } });
+  expect(useApp.getState().captureSettings.analog_pair).toEqual([2, 3]);
+  fireEvent.change(second, { target: { value: '4' } });
+  expect(useApp.getState().captureSettings.analog_pair).toEqual([2, 4]);
+});
+
+
+it('keeps a persisted two-channel source visible on an image without the sweep', () => {
+  useApp.setState({
+    captureSettings: settings({ mode: 'analog_pair_continuous', analog_enabled: true,
+      enabled_digital: [], auto_rearm: true, sample_rate: 496_040 }),
+  });
+  render(<CaptureControls />);
+  expect(screen.getByRole('button', { name: /Analog — two channels/ })).toBeTruthy();
+});

@@ -32,6 +32,8 @@ function sessionModeLabel(mode: string) {
     analog_continuous: 'Analog — one channel (continuous)',
     analog_all: 'Analog — four channels',
     analog_all_continuous: 'Analog — four channels (continuous)',
+    analog_pair: 'Analog — two channels',
+    analog_pair_continuous: 'Analog — two channels (continuous)',
     mixed: 'Digital + analog',
     mixed_continuous: 'Digital + analog (continuous)',
   };
