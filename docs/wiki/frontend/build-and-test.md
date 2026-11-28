@@ -116,8 +116,12 @@ screenshots open sessions the matrix created.
 
 `.github/workflows/hardware-matrix.yml` runs the two live Playwright suites on
 a self-hosted runner labeled `max1000`. The workflow attempts a real connect
-and fails when the board or native D2XX stack is unavailable. It runs manually,
-on relevant pull requests, and weekly.
+and fails when the board or native D2XX stack is unavailable. It runs only when
+started by hand (Actions > Hardware Matrix > Run workflow): GitHub's own runners
+have no board, and with no `max1000` runner registered the pull-request and
+weekly triggers it used to have only queued until GitHub cancelled them. The CI
+workflow (`test.yml`) runs on pushes to `master` and on pull requests, with no
+schedule.
 
 The focused live hardware checks are opt-in because they require an already
 running backend and exclusive board ownership:
