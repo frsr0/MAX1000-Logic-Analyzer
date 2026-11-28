@@ -32,7 +32,8 @@ def test_mcp_route_redirect_and_serial_api():
     # Avoid starting FastMCP's single-use session manager in the shared
     # multi-module pytest app.  The live Streamable HTTP handshake is covered
     # by the running-server smoke command/documented endpoint.
-    client = TestClient(app, base_url="http://localhost:8000")
+    client = TestClient(app, base_url="http://localhost:8000",
+                        headers={"Authorization": "Bearer test-token"})
     redirect = client.post("/mcp", follow_redirects=False)
     assert redirect.status_code == 307
     assert redirect.headers["location"] == "/mcp/"
@@ -79,7 +80,8 @@ def test_virtual_tcp_bridge_answers_ping_and_status():
 
 
 def test_virtual_status_endpoint_reports_tcp_fallback():
-    client = TestClient(app, base_url="http://localhost:8000")
+    client = TestClient(app, base_url="http://localhost:8000",
+                        headers={"Authorization": "Bearer test-token"})
     response = client.get("/api/serial/virtual")
     assert response.status_code == 200
     body = response.json()

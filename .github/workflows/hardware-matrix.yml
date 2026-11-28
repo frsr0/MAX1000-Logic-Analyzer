@@ -49,6 +49,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The backend refuses /api without its access token: one random token
+      # per run, inherited by the backend, curl and Playwright.
+      - name: Generate backend access token
+        run: echo "MSA_TOKEN=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')" >> "$GITHUB_ENV"
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -84,7 +89,7 @@ jobs:
           nohup python run.py > backend.log 2>&1 &
           echo $! > backend.pid
           for i in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:8000/api/status >/dev/null 2>&1; then
+            if curl -fsS -H "Authorization: Bearer $MSA_TOKEN" http://127.0.0.1:8000/api/status >/dev/null 2>&1; then
               echo "Backend ready (${i}s)"
               exit 0
             fi
@@ -103,9 +108,10 @@ jobs:
           # via /api/status.  A failed connect is not an error by itself; a
           # missing device after it fails the job.
           curl -fsS -X POST http://127.0.0.1:8000/api/connect \
+            -H "Authorization: Bearer $MSA_TOKEN" \
             -H 'Content-Type: application/json' \
             -d '{"device_id":"hardware"}' >/dev/null 2>&1 || true
-          device_present=$(curl -fsS http://127.0.0.1:8000/api/status | python -c \
+          device_present=$(curl -fsS -H "Authorization: Bearer $MSA_TOKEN" http://127.0.0.1:8000/api/status | python -c \
             "import json,sys; s=json.load(sys.stdin); print('yes' if s.get('device_connected') and s.get('device_kind') == 'hardware' else 'no')")
           echo "device_present=$device_present" >> "$GITHUB_OUTPUT"
           if [ "$device_present" != "yes" ]; then

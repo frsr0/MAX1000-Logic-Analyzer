@@ -2399,7 +2399,7 @@ def test_diagnostics_lan_failure_and_missing_qrcode_package(monkeypatch):
     class BrokenSocket:
         def __init__(self, *args, **kwargs): raise OSError("network unavailable")
     monkeypatch.setattr(socket, "socket", BrokenSocket)
-    assert diagnostics_api._lan_urls() == ["http://localhost:8000"]
+    assert diagnostics_api._lan_urls() == ["http://127.0.0.1:8000"]
     monkeypatch.setitem(sys.modules, "qrcode", None)
     with pytest.raises(HTTPException, match="qrcode package not installed"):
         diagnostics_api.qr_code()
@@ -2440,7 +2440,8 @@ def test_diagnostics_qrcode_png_success_without_optional_image_backend(monkeypat
 
     response = diagnostics_api.qr_code()
 
-    qr.make.assert_called_once_with("http://192.0.2.10:8000")
+    # the QR code is the pairing link, so a phone opens the app signed in
+    qr.make.assert_called_once_with("http://192.0.2.10:8000/pair?token=test-token")
     assert response.media_type == "image/png" and response.body == b"png"
 
 

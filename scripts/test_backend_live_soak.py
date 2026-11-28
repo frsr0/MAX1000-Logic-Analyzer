@@ -573,17 +573,19 @@ def test_cleanup_failures_only_warn(capsys):
 def test_main_builds_a_client_from_the_base_url():
     t = Time()
     fake = FakeApi(t)
-    with patch.object(bls, "Api", return_value=fake) as api_cls:
+    with patch.object(bls, "Api", return_value=fake) as api_cls, \
+            patch.object(bls, "default_token", return_value="file-token"):
         assert bls.main(["--base-url", "http://h:1", "--duration", "5",
                          "--modes", "rolling", "--timeout", "3"],
                         clock=t.clock, sleep=t.sleep) == 0
     args, kwargs = api_cls.call_args
     assert args[0] == "http://h:1" and args[1].startswith("backend-live-soak-")
-    assert kwargs == {"timeout": 3.0}
+    assert kwargs == {"timeout": 3.0, "token": "file-token"}
     with patch.object(bls, "Api", return_value=fake) as api_cls:
         bls.main(["--client-id", "mine", "--duration", "5", "--modes",
-                  "rolling"], clock=t.clock, sleep=t.sleep)
+                  "rolling", "--token", "given"], clock=t.clock, sleep=t.sleep)
     assert api_cls.call_args.args[1] == "mine"
+    assert api_cls.call_args.kwargs["token"] == "given"
 
 
 def test_summary_table_lists_every_mode():
@@ -629,7 +631,29 @@ def test_api_sends_json_with_the_client_id_header():
     assert json.loads(req.data) == {"a": 1}
     assert req.get_header("X-client-id") == "cid"
     assert req.get_header("Content-type") == "application/json"
+    assert req.get_header("Authorization") is None
     assert seen["timeout"] == 4.0
+
+
+def test_api_sends_the_access_token_as_a_bearer_header():
+    seen = {}
+
+    def opener(request, timeout):
+        seen["request"] = request
+        return FakeResponse(b"{}")
+
+    bls.Api("http://h", "cid", opener=opener, token="tok").call("GET", "/p")
+    assert seen["request"].get_header("Authorization") == "Bearer tok"
+
+
+def test_default_token_prefers_the_environment_then_the_file(tmp_path):
+    token_file = tmp_path / "access_token"
+    assert bls.default_token({"MSA_TOKEN": " env "}, token_file) == "env"
+    assert bls.default_token({}, token_file) is None          # no file yet
+    token_file.write_text("  \n")
+    assert bls.default_token({}, token_file) is None          # empty file
+    token_file.write_text("file-token\n")
+    assert bls.default_token({"MSA_TOKEN": " "}, token_file) == "file-token"
 
 
 def test_api_get_without_body_and_empty_response():

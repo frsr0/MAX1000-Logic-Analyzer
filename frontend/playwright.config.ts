@@ -1,4 +1,30 @@
 import { defineConfig, devices } from '@playwright/test';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// The backend refuses /api, /ws and /mcp without its access token
+// (backend/app/security.py). Use MSA_TOKEN, else the repo's token file (a
+// backend already running from this checkout), else a fresh one; export it so
+// the backend these tests start uses the same token. The browser context gets
+// it as the pairing cookie, exactly as a paired browser would.
+function accessToken(): string {
+  const fromEnv = process.env.MSA_TOKEN?.trim();
+  if (fromEnv) return fromEnv;
+  const file = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'data', 'access_token');
+  try {
+    const fromFile = fs.readFileSync(file, 'utf8').trim();
+    if (fromFile) return fromFile;
+  } catch { /* no backend has run from this checkout yet */ }
+  return crypto.randomBytes(24).toString('base64url');
+}
+const token = accessToken();
+process.env.MSA_TOKEN = token;
+const authCookie = (domain: string) => ({
+  name: 'msa_auth', value: token, domain, path: '/', expires: -1,
+  httpOnly: true, secure: false, sameSite: 'Strict' as const,
+});
 
 const isCi = Boolean(process.env.CI);
 
@@ -13,6 +39,7 @@ export default defineConfig({
   use: {
     baseURL: 'http://127.0.0.1:4173',
     trace: 'on-first-retry',
+    storageState: { cookies: [authCookie('127.0.0.1'), authCookie('localhost')], origins: [] },
     screenshot: 'only-on-failure',
     viewport: { width: 1440, height: 1400 },
     deviceScaleFactor: 1,

@@ -50,16 +50,45 @@ python run.py                 # default port 8000
 # or: python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-On startup the server prints the URLs:
+On startup the server prints pairing links (each signs a browser in):
 
 ```
-  Open the app at:
-    http://localhost:8000
-    http://192.168.x.x:8000
-  Phone/tablet QR code:  http://192.168.x.x:8000/connect
+  Open the app (pairing link: it signs this browser in):
+    http://127.0.0.1:8000/pair?token=...
+    http://192.168.x.x:8000/pair?token=...
+  Phone/tablet QR code (in a paired browser):  http://192.168.x.x:8000/connect
+  Scripts and MCP: Authorization: Bearer <token in data/access_token>
 ```
 
-API docs (Swagger): `http://localhost:8000/docs`.
+API docs (Swagger, in a paired browser): `http://127.0.0.1:8000/docs`.
+
+### Access token
+
+The backend listens on the LAN, so it only answers clients that carry its
+access token. The token is created on first start in `data/access_token`
+(readable by your user only); set `MSA_TOKEN` to choose it yourself.
+
+- **Browsers:** open the pairing link the startup banner prints
+  (`http://127.0.0.1:8000/pair?token=...`). It sets an HttpOnly, SameSite=Strict
+  cookie and redirects to the app. A browser that is not paired shows a
+  **Pair this browser** screen where you can paste the token instead. The
+  packaged desktop app pairs its window automatically.
+- **Phones and tablets:** scan the QR code on the Diagnostics page (or at
+  `/connect`) in a browser that is already paired; the code is the LAN
+  pairing link.
+- **Scripts, curl and MCP clients:** send `Authorization: Bearer <token>`.
+  `scripts/backend_live_soak.py` and the Playwright tests read the token from
+  `MSA_TOKEN` or `data/access_token` themselves.
+
+Without the token, `/api`, `/ws`, `/mcp`, `/connect` and the API docs answer
+401 (WebSockets close with code 4401). The backend also refuses requests whose
+Host header is not one of this machine's names or addresses (421) and writes
+or WebSockets whose Origin is another site (403), so a web page elsewhere
+cannot drive the board through your browser. CORS is same-origin; add
+origins with `MSA_CORS_ORIGINS` and host names with `MSA_ALLOWED_HOSTS`
+(comma-separated) only if you need them. Keep the token private: anyone
+with it on your network can use the analyser. Delete `data/access_token` and
+restart to issue a new one (every browser then pairs again).
 
 ### AI / MCP integration
 
@@ -67,10 +96,12 @@ The backend exposes the analyser through the standard MCP Streamable HTTP
 endpoint at `http://localhost:8000/mcp/` (the no-slash `/mcp` URL redirects).
 It uses the same live device, capture
 manager, saved sessions, decoders, measurements, and waveform store as the
-browser UI. Configure an MCP client with that URL, for example:
+browser UI. Configure an MCP client with that URL and the access token as
+a bearer header, for example:
 
 ```text
-http://localhost:8000/mcp/
+http://127.0.0.1:8000/mcp/
+Authorization: Bearer <contents of data/access_token>
 ```
 
 The MCP tools cover device status and control, captures, sessions, bounded raw
@@ -131,9 +162,11 @@ stress test) → **Capture**. Everything — decoders, measurements, exports,
 generator loopback — works against synthetic data. Or from the CLI:
 
 ```bash
-curl -X POST localhost:8000/api/connect -H 'Content-Type: application/json' -d '{"device_id":"mock"}'
-curl -X POST localhost:8000/api/diagnostics/mock-capture -H 'Content-Type: application/json' \
-     -d '{"scenario":"uart","num_samples":100000}'
+TOKEN=$(cat data/access_token)
+curl -X POST 127.0.0.1:8000/api/connect -H "Authorization: Bearer $TOKEN" \
+     -H 'Content-Type: application/json' -d '{"device_id":"mock"}'
+curl -X POST 127.0.0.1:8000/api/diagnostics/mock-capture -H "Authorization: Bearer $TOKEN" \
+     -H 'Content-Type: application/json' -d '{"scenario":"uart","num_samples":100000}'
 ```
 
 ### Real hardware mode
@@ -166,8 +199,9 @@ modified. The full hardware validation suite remains available:
 
 ### Opening from another LAN device
 
-The backend binds `0.0.0.0`. On the phone/tablet, open the printed LAN URL
-or scan the QR at `http://<host-ip>:8000/connect`. Multiple clients can view
+The backend binds `0.0.0.0`. On the phone/tablet, open the printed LAN
+pairing link or scan the QR code at `http://<host-ip>:8000/connect` from a
+browser that is already paired (see **Access token**). Multiple clients can view
 simultaneously; only the client holding the **control lock** can issue
 hardware commands (Settings page → acquire/force/release, or read-only mode).
 

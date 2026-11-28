@@ -10,6 +10,7 @@ import type {
 } from './types';
 import { parseWaveformPayload, WaveformPayload } from './binary';
 import { backendUrl } from './endpoint';
+import { reportUnpaired } from './pairing';
 
 export function clientId(): string {
   let id = localStorage.getItem('msa_client_id');
@@ -40,6 +41,7 @@ async function req<T>(method: string, path: string, body?: unknown,
     ...(cache ? { cache } : {}),
   });
   if (!res.ok) {
+    if (res.status === 401) reportUnpaired();
     let detail = res.statusText;
     try {
       const j = await res.json();

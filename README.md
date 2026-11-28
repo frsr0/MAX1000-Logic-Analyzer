@@ -258,7 +258,11 @@ cd ..\backend
 python run.py
 ```
 
-Open `http://localhost:8000`. For frontend development with hot reload, leave
+Open the pairing link the backend prints at startup
+(`http://127.0.0.1:8000/pair?token=...`): the backend answers only browsers and
+scripts that carry its access token, created in `data/access_token` (see
+"Access token" in [WEBAPP.md](WEBAPP.md); scripts send
+`Authorization: Bearer <token>`). For frontend development with hot reload, leave
 the backend running and use a second shell:
 
 ```powershell

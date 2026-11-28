@@ -252,9 +252,12 @@ async function listLiveSessions(page: any, search = '') {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15_000);
   const query = new URLSearchParams({ search, limit: '500' });
+  // Called from Node, not the page, so it has no pairing cookie: send the
+  // access token playwright.config.ts exported as MSA_TOKEN.
   const data = await fetch(`http://127.0.0.1:8000/api/sessions?${query}`, {
     headers: {
       'X-Client-Id': liveClientId,
+      Authorization: `Bearer ${process.env.MSA_TOKEN ?? ''}`,
     },
     signal: controller.signal,
   }).then((res) => res.json());

@@ -1,26 +1,27 @@
 /**
- * Build a local backend URL without the Windows localhost IPv6 fallback.
+ * Backend URLs are same-origin: the backend serves this app (Vite proxies in
+ * development) and its access cookie and Origin check are per origin.
  *
- * Uvicorn is intentionally bound to IPv4 (0.0.0.0) so LAN clients continue
- * to work. On Windows, however, `localhost` resolves to ::1 first; when the
- * browser connects to an IPv4-only listener it waits for the IPv6 refusal
- * timeout before retrying 127.0.0.1. That turns a live status/sample request
- * into an apparent multi-second UI lag. Normalize only the default local
- * app origin; LAN hostnames and development proxies retain same-origin URLs.
+ * The packaged app is reached as http://localhost:8000 by habit, but Uvicorn
+ * listens on IPv4 only and Windows resolves `localhost` to ::1 first, so every
+ * request would wait for the IPv6 refusal before retrying 127.0.0.1 (seconds
+ * of apparent UI lag). Rather than send requests cross-origin to 127.0.0.1
+ * (which would lose the pairing cookie and fail the Origin check), the page
+ * moves itself to 127.0.0.1 once at startup; see localOriginRedirect.
  */
 export function backendUrl(path: string): string {
-  if (typeof location === 'undefined'
-      || location.hostname !== 'localhost'
-      || location.port !== '8000') {
-    return path;
-  }
-  return `${location.protocol}//127.0.0.1:8000${path}`;
+  return path;
 }
 
 export function backendWebSocketUrl(path: string): string {
   const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  if (location.hostname === 'localhost' && location.port === '8000') {
-    return `${protocol}//127.0.0.1:8000${path}`;
-  }
   return `${protocol}//${location.host}${path}`;
+}
+
+type Loc = Pick<Location, 'hostname' | 'port' | 'protocol' | 'pathname' | 'search' | 'hash'>;
+
+/** The 127.0.0.1 URL to move a localhost:8000 page to, or null. */
+export function localOriginRedirect(loc: Loc = location): string | null {
+  if (loc.hostname !== 'localhost' || loc.port !== '8000') return null;
+  return `${loc.protocol}//127.0.0.1:8000${loc.pathname}${loc.search}${loc.hash}`;
 }

@@ -172,6 +172,16 @@ it('parses text success and all structured HTTP error forms', async () => {
   await expect(api.status()).rejects.toMatchObject({ status: 503, message: 'Unavailable' });
 });
 
+it('reports a refused access token so the app can ask to pair', async () => {
+  const heard = vi.fn();
+  window.addEventListener('msa:unpaired', heard);
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(
+    Response.json({ detail: 'Not paired' }, { status: 401 })));
+  await expect(api.status()).rejects.toMatchObject({ status: 401, message: 'Not paired' });
+  expect(heard).toHaveBeenCalledOnce();
+  window.removeEventListener('msa:unpaired', heard);
+});
+
 it('parses waveform and overview binary data and rejects their HTTP errors', async () => {
   localStorage.setItem('msa_client_id', 'strict-client');
   const buf = buildWaveformPayload('s');

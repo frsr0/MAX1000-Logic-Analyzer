@@ -13,11 +13,12 @@ from app.main import app
 from app.state import capture_manager
 
 HDR = {"X-Client-Id": "test-client"}
+AUTH = {"Authorization": "Bearer test-token"}
 
 
 @pytest.fixture(scope="module")
 def client():
-    with TestClient(app) as c:
+    with TestClient(app, base_url="http://localhost:8000", headers=AUTH) as c:
         yield c
     capture_manager.disconnect()
 

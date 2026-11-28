@@ -807,3 +807,17 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .dashboard-suspects { display: grid; gap: 4px; }
 .timing-suspect { display: grid; grid-template-columns: 100px 1fr 110px; gap: 8px; padding: 6px 8px; border: 1px solid var(--warning); border-radius: 4px; background: var(--panel-alt); color: var(--text); text-align: left; cursor: pointer; }
 .timing-suspect:hover { background: var(--warning); color: #111; }
+
+/* Pair this browser (backend refused the access token) */
+.pairing-overlay {
+  position: fixed; inset: 0; z-index: 1000;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(5, 8, 16, 0.86);
+}
+.pairing-card {
+  max-width: 460px; margin: 16px; padding: 24px;
+  background: var(--bg2); border: 1px solid var(--accent-dim); border-radius: 10px;
+}
+.pairing-card h2 { margin-top: 0; color: var(--accent); }
+.pairing-card form { display: flex; gap: 8px; margin-top: 16px; }
+.pairing-card input { flex: 1; }

@@ -25,8 +25,14 @@ cd ../backend
 python run.py
 ```
 
-Open `http://localhost:8000`. The backend serves the built frontend and owns
-the hardware connection, sessions, decoders, exports, and WebSocket updates.
+Open the pairing link the backend prints at startup
+(`http://127.0.0.1:8000/pair?token=...`). The backend only answers browsers that
+carry its access token; the link signs this browser in with a cookie. If you
+open the app without it, a **Pair this browser** screen asks for the token from
+`data/access_token`. For a phone or tablet, scan the QR code on the
+Diagnostics page from a browser that is already paired. The backend serves the
+built frontend and owns the hardware connection, sessions, decoders, exports,
+and WebSocket updates.
 
 ## First run: connect a device
 
