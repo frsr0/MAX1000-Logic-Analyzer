@@ -2315,6 +2315,79 @@ def test_trigger_edge_falling(dev, debug_on=False):
     save_result(f"test14b_trigger_edge_falling_debug_{debug_on}", data, {"trigger": "falling"})
 
 # ====================================================================
+# Test 14b2: Level / pattern trigger (REG_TRIGGER_MASK mode 00)
+# ====================================================================
+LEVEL_TRIGGER_RUNS = 4
+
+
+def test_level_trigger(dev):
+    """Level triggers start the capture on the matching state.
+
+    CH0 carries a 1 kHz debug square (5,000 samples high, 5,000 low at
+    10 MS/s). A CH0-high or CH0-low trigger must start each capture in that
+    state. The first stored sample comes about 5 sample periods after the
+    trigger fires, so the square is slow enough that the level cannot change
+    in between (a 100 kHz square at 1 MS/s does, about one capture in four). A two-channel pattern with a channel that sits still must fire
+    when the pattern exists and stay idle when it cannot. From image
+    generation 9 the compare runs on the coherent 200 MHz word
+    (level_match_cdc), so it cannot fire on a torn mix of two states either;
+    tb_level_match_cdc covers that, as the board cannot make a tear on cue.
+    """
+    print_header("Test 14b2: Level / pattern trigger")
+    rate = 10_000_000
+    dev.reset(); dev.spi.flush(); time.sleep(0.02)
+    dev.set_debug_ch0(True, freq_hz=1_000)
+    time.sleep(0.02)
+    try:
+        base = dev.capture(rate_hz=100_000, nsamples=512, timeout=5)
+        if not base:
+            check(False, "level trigger: untriggered reference capture returned data")
+            return
+        ch, ns = samples_to_channels(base, stride=2)
+        tr0 = sum(1 for i in range(1, ns) if ch[0][i] != ch[0][i - 1])
+        check(tr0 >= 6, f"level trigger: CH0 debug square present ({tr0} transitions)")
+        static = {c: ch[c][0] for c in range(1, 16) if len(set(ch[c][:ns])) == 1}
+
+        for value in (1, 0):
+            starts = []
+            for _ in range(LEVEL_TRIGGER_RUNS):
+                d = dev.capture(rate_hz=rate, nsamples=512, timeout=5,
+                                trigger=(1, value))
+                if not d:
+                    starts.append(None)
+                    continue
+                c, _n = samples_to_channels(d, stride=2)
+                starts.append(c[0][0])
+            log(f"  CH0={value} trigger: first samples {starts}")
+            check(all(s == value for s in starts),
+                  f"level trigger CH0={value}: every capture starts with CH0={value} "
+                  f"({starts})")
+
+        if not static:
+            skip("level trigger pattern: no channel other than CH0 held still")
+            return
+        k = min(static)
+        s = static[k]
+        d = dev.capture(rate_hz=rate, nsamples=512, timeout=5,
+                        trigger=((1 << k) | 1, (s << k) | 1))
+        ok = False
+        if d:
+            c, _n = samples_to_channels(d, stride=2)
+            ok = c[0][0] == 1 and c[k][0] == s
+        check(ok, f"pattern trigger CH0=1 CH{k}={s} (a state on the pins) fires "
+                  "and the capture starts in it")
+        t0 = time.time()
+        d = dev.capture(rate_hz=rate, nsamples=512, timeout=1.5,
+                        trigger=((1 << k) | 1, ((1 - s) << k) | 1))
+        check(not d, f"pattern trigger CH0=1 CH{k}={1 - s} (never on the pins) "
+                     f"stays idle ({time.time() - t0:.1f} s)")
+    finally:
+        dev.reset(); dev.spi.flush()
+        dev.set_debug_ch0(False)
+    save_result("test14b2_level_trigger", b"", {"rate_hz": rate})
+
+
+# ====================================================================
 # Test 14c: Abort during active capture
 # ====================================================================
 def test_abort_capture(dev):
@@ -4944,6 +5017,9 @@ def main():
 
         log("\n--- Falling edge trigger test (debug OFF + ON) ---")
         run_with_debug(test_trigger_edge_falling, dev, "Falling edge trigger")
+
+        log("\n--- Level / pattern trigger test ---")
+        test_level_trigger(dev)
 
         log("\n--- Abort capture test ---")
         test_abort_capture(dev)
