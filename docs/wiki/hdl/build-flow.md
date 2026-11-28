@@ -35,7 +35,7 @@
 
 ```powershell
 cd hdl\proj
-.\compile.ps1 -NoFlash          # default seed 8
+.\compile.ps1 -NoFlash          # default seed 4
 .\compile.ps1 -Flash
 ```
 
@@ -43,7 +43,7 @@ Parameters:
 
 | Parameter | Meaning |
 |---|---|
-| `-Seed` | Fitter seed; default 4 (2 of the 4 seeds tried on the current RTL closed timing: 4 and 9) |
+| `-Seed` | Fitter seed; default 4 (of seeds 8, 9 and 4 tried on the current RTL only seed 4 closed timing) |
 | `-NoFlash` | Compile without programming |
 | `-Flash` | Program `output_files\OLS_Logic_Analyzer.pof` into CFM |
 | `-RawOnly` | Set `FAST_RAW_BUILD=true` and omit the packed MSO pipeline |
@@ -57,9 +57,12 @@ Arrow USB Programmer2.
 
 ## Timing gate
 
-The current 2026-11-27 image (fitter seed 8, generation 7) has slow 1200 mV,
-85 C setup slack `sys_clk` +0.418 ns, `fast_clk` +0.350 ns and `sdram_core_clk`
-+0.148 ns (3 seeds tried, 2 closed: 8 and 9; seed 4 missed at -0.185 ns; 7,699/8,064 LEs). The text that
+The current 2026-11-28 image (fitter seed 4, generation 8) has slow 1200 mV,
+85 C setup slack `sys_clk` +0.600 ns, `fast_clk` +0.174 ns and `sdram_core_clk`
++0.360 ns (3 seeds tried, only seed 4 closed; seeds 8 at -0.165 ns and 9 at
+-0.561 ns missed on `fast_clk`; 7,769/8,064 LEs). The previous 2026-11-27 seed-8
+generation-7 image had `sys_clk` +0.418 ns, `fast_clk` +0.350 ns and
+`sdram_core_clk` +0.148 ns. The text that
 follows describes the 2026-11-26 seed-6 image: it passes all 66 post-fit timing
 checks at the slow 1200 mV, 85 C corner. Worst setup slack is `fast_clk`
 +0.395 ns, `sdram_core_clk` +0.464 ns, and `sys_clk` +0.631 ns; fast 0 C worst
@@ -124,7 +127,7 @@ The signoff artifacts are under `hdl/proj/output_files/`:
 | `OLS_Logic_Analyzer.sof` | Volatile SRAM image |
 | `OLS_Logic_Analyzer.pof` | Persistent CFM image |
 
-The current (2026-11-27, seed 8, generation 7) build's Programmer (POF) checksum is `0x01D7AB13` (the previous seed-4 build was `0x01D469FE`, the generation-5 seed-8 build `0x01D3A01A` and the seed-6 build `0x01D61500`; the
+The current (2026-11-28, seed 4, generation 8) build's Programmer (POF) checksum is `0x01DA86D2` (the previous seed-8 generation-7 build was `0x01D7AB13`, the seed-4 generation-6 build `0x01D469FE`, the generation-5 seed-8 build `0x01D3A01A` and the seed-6 build `0x01D61500`; the
 2026-09-09 seed-10 reference SOF was `0x0050492F`). A checksum identifies a build for bench
 records; it is not a cryptographic integrity proof. The current SOF and POF
 SHA-256 hashes are recorded in [Current Status](../current-status.md).

@@ -108,21 +108,27 @@ The HDL simulation suite covers:
 
 Use GHDL from `hdl/` or run the focused regression scripts in `hdl/tb/`.
 
-The current GHDL 6.0 gate runs all **77/77** `tb_*.vhd` benches as required
+The current GHDL 6.0 gate runs all **79/79** `tb_*.vhd` benches as required
 tests. There are no excluded benches, XFAILs, or XPASSes, and every passing
 bench must terminate explicitly rather than timing out at `--stop-time`.
 
 ## Notes
 
 - The generated wrapper in `proj/` is overwritten by `compile.ps1`.
-- The current image (2026-11-27, generation 7) uses Quartus fitter seed 8,
-  7,699/8,064 logic elements (95%), slow 85 C setup slack `sys_clk` +0.418 ns,
-  `fast_clk` +0.350 ns and `sdram_core_clk` +0.148 ns, POF checksum `0x01D7AB13`
-  and SHA-256 `DF798F3B98BD0E5CDC96111042C97D4EDF982F5CB21C1B515484E1C4CCBAB1F1`.
-  `compile.ps1` defaults to seed 8. It runs the ADC at 992,080 conversions/s
+- The current image (2026-11-28, generation 8) uses Quartus fitter seed 4,
+  7,769/8,064 logic elements (96%), slow 85 C setup slack `sys_clk` +0.600 ns,
+  `fast_clk` +0.174 ns and `sdram_core_clk` +0.360 ns, POF checksum `0x01DA86D2`
+  and SHA-256 `8860B553AACFF6D56F842687E7FAB13F67ED2FD44F8B33748390214F78FAB996`.
+  `compile.ps1` defaults to seed 4 (of seeds 8, 9 and 4 only seed 4 closed
+  timing). It adds two-channel analog (`REG_FLAGS` bit 7, Packed_Pair: lanes A, B,
+  A, B, named by bits 9:8 and 11:10, each at 496,040 S/s) and fixes the packed
+  analog deltas (they wrap modulo 4096 as signed 12-bit and block width is 0..12;
+  they were saturated to signed 11 bits, so a step over 1023 codes decoded wrong
+  for up to three samples); new testbench `tb_analog_wrap`; metadata `BF 08`. The
+  seed-8 generation-7 image is superseded: it ran the ADC at 992,080 conversions/s
   (PLL c3 9.92 MHz, ADC IP divide-by-10, pipelined command issue in
   `ADC_Controller`), adds the analog frame decimation in `REG_FLAGS` bits 31:24
-  and reports metadata `BF 07`. The seed-4 generation-6 image is superseded: its
+  and reported metadata `BF 07` (POF checksum `0x01D7AB13`). The seed-4 generation-6 image is superseded: its
   `REG_FLAGS` bit 23 ("packed analog only")
   makes the packed MSO stream carry analog blocks only (metadata `BF 06`), so
   four-channel analog Live can stream without gaps. The seed-8 generation-5

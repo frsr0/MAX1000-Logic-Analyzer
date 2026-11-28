@@ -1,4 +1,29 @@
-The board now runs the 2026-11-27 generation-7 image (fitter seed **8**; POF
+The board now runs the 2026-11-28 generation-8 image (fitter seed **4**; POF
+SHA-256 `8860B553AACFF6D56F842687E7FAB13F67ED2FD44F8B33748390214F78FAB996`,
+Programmer checksum `0x01DA86D2`). It adds a two-channel analog source
+(`REG_FLAGS` bit 7, Packed_Pair: the packed sweep converts lanes A, B, A, B; bits
+9:8 name lane A and bits 11:10 lane B) at 496,040 S/s per channel, and fixes the
+packed analog path: deltas were saturated to signed 11 bits (-1024..+1023), so a
+step over 1023 codes between two samples of one lane decoded wrong for up to three
+samples; they now wrap modulo 4096 as a signed 12-bit value (block width 0..12) and
+every step decodes exactly (metadata `BF 08`). It uses 7,769/8,064 logic elements
+(96%); slow 85 C setup slack is `sys_clk` +0.600 ns, `fast_clk` +0.174 ns,
+`sdram_core_clk` +0.360 ns (of seeds 8, 9 and 4 only seed 4 closed). Board
+evidence (2026-11-28): backend soak 300 s each at `analog_pair_continuous` 496,040
+Hz per channel and `analog_all_continuous` 248,020 Hz per lane, 0 gaps, 0 dropped,
+observed 1.000; a 30 s soak of all nine Live modes at observed 1.000; browser 5/5
+and 35/35; full suite 449/449 passed, 0 skipped. Software gates: backend 977 passed, host
+1,639, frontend 542 unit tests, GHDL 79. Analog accuracy: a one-channel input reads
+the same at 992 and 99.2 kS/s and a full-scale edge settles within one sample; in
+any multi-channel sweep AIN4 reads about 10 codes (about 0.25% of full scale) lower
+while AIN6 is high (analog coupling between inputs, not a data error); input
+bandwidth beyond these steps is not characterised. Known issue: with the web app
+open in a browser tab rendering a Live session on the same PC, the backend Live
+soaks lost samples (digital rolling 84-95% observed, several gaps), while with no
+tab open every mode kept 100%; not investigated yet. See
+[hardware-validation](hardware-validation.md).
+
+The previous 2026-11-27 generation-7 image (fitter seed **8**; POF
 SHA-256 `DF798F3B98BD0E5CDC96111042C97D4EDF982F5CB21C1B515484E1C4CCBAB1F1`,
 Programmer checksum `0x01D7AB13`). The ADC converts at 992,080 conversions/s
 (it was 99,400): PLL c3 is 9.92 MHz with the ADC IP's divide-by-10 setting, and
@@ -250,6 +275,7 @@ be rebuilt and re-swept before it inherits this timing claim.
 | Packed narrow | Capture | 1, 2, 4 or 8 adjacent channels at 200.4 MHz; 16 / L x the SDRAM logical depth |
 | Packed narrow | Live | 1, 2, 4 or 8 channels up to 20, 10, 5 or 2.5 MHz, gap-free ring stream |
 | Analog fast | Single/live | One physical ADC lane, ADC-paced at 992.08 kS/s (generation 7; 99.4 kS/s before), lower rates by decimation; Live is a gap-free ring stream at the full rate |
+| Two-channel analog | Single/live | Any two different inputs of `AIN3`, `AIN1`, `AIN4`, `AIN6` at 496.04 kS/s per channel (generation 8; `packed_pair`); Live is a gap-free ring stream |
 | Maximum analog | Single/live | Four physical lanes (`AIN3`, `AIN1`, `AIN4`, `AIN6`) at 248.02 kS/s per lane (24.85 before generation 7); Live is a gap-free ring stream on a generation-6 image (older images repeat finite captures) |
 | Mixed scan | Single/live | 16 digital plus physical ADC1/ADC2 results (`a1`/`a2`, AIN3/AIN1) at 496.04 kframes/s (49.7 before generation 7); Live is a gap-free ring stream up to 248.02 kHz |
 

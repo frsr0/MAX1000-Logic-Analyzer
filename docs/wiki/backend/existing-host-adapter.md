@@ -86,7 +86,7 @@ image without `narrow_lanes` ("needs FPGA image generation 5"; capabilities
 reads e.g. "Packed 4-channel narrow digital mode on d8-d11". The mixed-mode
 capabilities note says about 49.7 kframes/s on older images (it said about 125); on a generation-7 image capabilities report `image_features.fast_adc` and an `analog_rate_note` with that image's rates.
 
-`backend/app/hardware/adc_rates.py` holds the connected image's ADC rate: 992,080 Hz on generation 7 (99,400 before), mixed half of it (496,040 frames/s) and packed four-channel a quarter per lane (248,020). One-channel and mixed captures map the requested rate to a frame decimation K (written to `REG_FLAGS` bits 31:24: keep one ADC frame in K) and stamp the full rate / K. Single-shot analog and mixed use the vectorised decoders.
+`backend/app/hardware/adc_rates.py` holds the connected image's ADC rate: 992,080 Hz on generation 7 (99,400 before), mixed half of it (496,040 frames/s) and packed four-channel a quarter per lane (248,020). On generation 8 it also has `PACKED_PAIR_MIN_GENERATION = 8`, `packed_pair(dev)` and `pair_rate_hz(dev)` (496,040 Hz per channel for the two-channel analog modes `analog_pair` and `analog_pair_continuous`; capabilities `image_features.packed_pair`; older images get "Two-channel analog needs FPGA image generation 8 or later"). One-channel and mixed captures map the requested rate to a frame decimation K (written to `REG_FLAGS` bits 31:24: keep one ADC frame in K) and stamp the full rate / K. Single-shot analog and mixed use the vectorised decoders.
 
 ### `self_test()`
 

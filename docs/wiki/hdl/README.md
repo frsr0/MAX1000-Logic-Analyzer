@@ -84,14 +84,14 @@ matrix and measured ratios.
 
 ### Project
 - [Build Flow](build-flow.md) — Quartus project, constraints, compile/seed-sweep scripts, timing
-- [Testbenches](testbenches.md) — all 75 HDL benches in one required gate,
+- [Testbenches](testbenches.md) — all 79 HDL benches in one required gate,
   with explicit completion and no exclusions or expected failures
 
 ## Current timing note
 
-The current Quartus 25.1 seed-8 build (2026-11-27, image generation 7) closes
-slow-85C setup with `fast_clk` **+0.350 ns**, `sdram_core_clk` **+0.148 ns**, and
-`sys_clk` **+0.418 ns**. It includes the
+The current Quartus 25.1 seed-4 build (2026-11-28, image generation 8) closes
+slow-85C setup with `fast_clk` **+0.174 ns**, `sdram_core_clk` **+0.360 ns**, and
+`sys_clk` **+0.600 ns**. It includes the
 24-bit generator divider and carry-chain fast capture budget. See
 [Build Flow](build-flow.md).
 
@@ -100,7 +100,7 @@ slow-85C setup with `fast_clk` **+0.350 ns**, `sdram_core_clk` **+0.148 ns**, an
 | FPGA | Intel MAX 10 10M08SAU169C8G |
 | Speed grade | C8 |
 | Build profile | FAST_SPEED (200 MHz sample clock) |
-| Toolchain / seed | Quartus Prime Lite 25.1 / seed 8 |
-| Current board validation | 2026-11-27; POF SHA-256 `DF798F3B…CCBAB1F1`, checksum `0x01D7AB13`; one-channel analog 992,080 frames/s, 300 s soaks of `analog_continuous` (992,080 Hz), `mixed_continuous` and `analog_all_continuous` (248,020 Hz) observed 1.000 with 0 gaps, full suite 449/449 with 0 skipped, codec 46/46 three times, GHDL 78 |
-| Utilisation | 7,699/8,064 LEs (95%) |
+| Toolchain / seed | Quartus Prime Lite 25.1 / seed 4 |
+| Current board validation | 2026-11-28; POF SHA-256 `8860B553…FAB996`, checksum `0x01DA86D2`; 300 s soaks of `analog_pair_continuous` (496,040 Hz per channel) and `analog_all_continuous` (248,020 Hz per lane) observed 1.000 with 0 gaps, full suite 449/449 passed, 0 skipped, codec 46/46 three times, GHDL 79 |
+| Utilisation | 7,769/8,064 LEs (96%) |
 | Historical reference | 2026-09-09, seed 10, SOF `0x0050492F`: 7,713 LEs (96%), 4,802 registers; unplug/replug full suite 436/436, browser hardware 5/5 and 34/34 |

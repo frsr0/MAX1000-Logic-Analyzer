@@ -37,10 +37,11 @@ has negative setup slack for `fast_clk` and `sys_clk`; see
 | Field | Current evidence |
 |---|---|
 | Source baseline | 2026-09-16; commit `47bce3d` (`Close global coverage gaps`) atop `a84501e` (`Harden accelerometer live transport`) |
-| Build (2026-11-27) | Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed 8 (generation 7) |
-| Image (2026-11-27) | POF SHA-256 `DF798F3B98BD0E5CDC96111042C97D4EDF982F5CB21C1B515484E1C4CCBAB1F1`; Programmer checksum `0x01D7AB13`; 7,699/8,064 LEs |
-| Timing (2026-11-27) | Slow-85C setup: fast +0.350 ns, SDRAM +0.148 ns, system +0.418 ns |
+| Build (2026-11-28) | Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed 4 (generation 8) |
+| Image (2026-11-28) | POF SHA-256 `8860B553AACFF6D56F842687E7FAB13F67ED2FD44F8B33748390214F78FAB996`; Programmer checksum `0x01DA86D2`; 7,769/8,064 LEs; GHDL 79 passed (new `tb_analog_wrap`); full board suite 449/449 passed, 0 skipped |
+| Timing (2026-11-28) | Slow-85C setup: fast +0.174 ns, SDRAM +0.360 ns, system +0.600 ns |
 | Hardware suite (2026-11-26) | `python -m app.hw_validation` with `HW_VALIDATION_JUMPER_PRESENT=1`: 449/449 passed, 0 skipped (D1-D2 jumper fitted); codec 46/46 over three consecutive runs; GHDL 77/77 |
+| Superseded image (2026-11-27, seed 8, generation 7) | POF SHA-256 `DF798F3B...CCBAB1F1`; checksum `0x01D7AB13`; 7,699/8,064 LEs; 449/449 passed, 0 skipped |
 | Superseded image (2026-11-27, seed 4, generation 6) | POF SHA-256 `9386EEC2...267111`; checksum `0x01D469FE`; 7,629/8,064 LEs; 449/449 passed, 0 skipped |
 | Superseded image (2026-11-25, seed 7) | POF SHA-256 `8D8A23AD...89FF05`; checksum `0x01DDE292`; 8,013/8,064 LEs; 449/449 passed, 0 skipped |
 | Superseded image (2026-11-24, seed 52) | POF SHA-256 `87771D0A...02967C`; checksum `0x01DE87CA`; 431/431 passed, 8 skipped (no jumper fixture) |

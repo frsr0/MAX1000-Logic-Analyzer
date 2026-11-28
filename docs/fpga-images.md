@@ -182,7 +182,118 @@ times in a row (rle readback 5.06-5.33 MS/s against raw 1.18 MS/s; no live case
 stalled in 396), the hardware validation suite 431/431 (8 jumper checks
 skipped), and the 75-testbench GHDL regression.
 
-## 2026-11-27 build (seed 8, generation 7)
+## 2026-11-28 build (seed 4, generation 8)
+
+Two-channel analog and exact packed steps (image commit c6b79ac). Two changes.
+
+- Packed delta fix: the packed four-channel path (`delta_calc` ->
+  `analog_packer`) stored each sample as a delta from the previous sample of the
+  same lane, saturated to signed 11 bits (-1024..+1023). Any step over 1023 codes
+  between two samples of one lane decoded wrong until the next block's anchor, up
+  to three samples later (a block is 4 anchors + 12 deltas = 4 samples per lane).
+  A bench probe found it: a full-scale D0 square wave into AIN6 during a
+  four-channel capture read 3071 (4095 - 1024) for up to three samples after each
+  falling edge, and edges appeared only at block boundaries (half periods 80, 80,
+  80, 80, 80, 76 samples instead of an even 79/80). It predates generation 7, but
+  generation 7's ten-times-faster sampling made it much easier to hit (lane
+  samples 4 us apart instead of 40 us). Deltas are now (sample - prev) mod 4096
+  read as a signed 12-bit value, and the block width W can be 0..12 (was 0..11;
+  the 4-bit header field holds it), so every step decodes exactly with the host's
+  12-bit masked running sum; a full-scale step 4095 -> 3 is the tiny delta +4.
+  Worst case a block is 1 header + 4 anchors + 10 payload words = 15 words per 16
+  samples. The host decoders (`host/driver/mso_packed.py`,
+  `backend/app/hardware/packed_decoder.py`) accept W=12 headers (aa8fd00,
+  3ee13ec); they already summed modulo 4096. After the fix, the four-channel a4
+  square wave has high level 4094.9 (sd 0.64) against 4065 (sd 321) before; edges
+  settle within one sample and half periods are 79..80 samples (mean 79.36 =
+  320.0 us, matching 248,020 S/s).
+- Two-channel analog: `REG_FLAGS` bit 7 (Packed_Pair) makes the packed sweep
+  convert lanes A, B, A, B instead of the four inputs. In that mode bits 9:8 name
+  lane A and bits 11:10 lane B (the otherwise unused analog-channel field); lane i
+  is ADC mux channel i+1 (lane 0 = AIN3 `a1`, 1 = AIN1 `a2`, 2 = AIN4 `a3`,
+  3 = AIN6 `a4`). Each of the two inputs is converted every other ADC slot, evenly
+  spaced, at half the ADC rate: 496,040 S/s per channel (992,080 / 2). The packer
+  is unchanged; the host merges packed lanes 0+2 into A and 1+3 into B (driver
+  `merge_pair_lanes`, `packed_pair_flags`; `OLSDeviceSPI.packed_pair` is true for
+  generation >= 8). `CMD_GET_METADATA` bytes 10 and 11 are now `BF 08`.
+
+Backend (3ee13ec): modes `analog_pair` (single capture) and
+`analog_pair_continuous` (Live; streams the packed ring with digital packets
+dropped through `REG_FLAGS` bit 23, like four-channel Live); new `CaptureSettings`
+field `analog_pair: [int, int]` (two different analog channel numbers 1..4,
+default [1, 2]); new strategy `backend/app/hardware/strategies/analog_pair.py` (a
+subclass of the four-channel strategy). `adc_rates` gains
+`PACKED_PAIR_MIN_GENERATION = 8`, `packed_pair(dev)` and `pair_rate_hz(dev)`;
+capabilities `image_features` gain `packed_pair` and `analog_rate_note` mentions
+the two-channel rate on generation 8. Images older than 8 get the validation error
+"Two-channel analog needs FPGA image generation 8 or later". Frontend (b129dfd):
+new capture source tile "Analog — two channels" (only on images reporting
+`packed_pair`, or when already selected), one rate of 496.04 kHz, two selects
+"First analog input" and "Second analog input" (picking the other slot's input
+swaps them), Live coverage note "per channel"; the Device page lists "Two-channel
+analog". On the board an AIN6 square wave in pair mode at 496.04 kS/s has half
+periods of 158..159 samples (mean 158.75 = 320.0 us) and edges clean within one
+2 us sample.
+
+Simulation: new `tb_analog_wrap` round-trips 256 samples (a full-scale square, a
+wrapping +1500 ramp and random codes) exactly at widths 3..12; `tb_analog_packer`
+is now 12-bit; `tb_spi_rsp_bytes` expects `BF 08`. Full GHDL suite 79 passed.
+
+A sweep of seeds 8, 9 and 4 on this RTL closed timing only at seed 4; seeds 8
+(-0.165 ns) and 9 (-0.561 ns) missed on `fast_clk`. `compile.ps1` now defaults to
+seed 4 (it was 8).
+
+Built and flashed 2026-11-28 with Quartus Prime Lite 25.1, full mixed-signal
+profile. Slow 1200 mV 85 °C setup slack `sys_clk` +0.600 ns, `fast_clk` +0.174 ns,
+`sdram_core_clk` +0.360 ns. 7,769 of 8,064 logic elements (96%). POF SHA-256
+`8860B553AACFF6D56F842687E7FAB13F67ED2FD44F8B33748390214F78FAB996`
+(Programmer checksum `0x01DA86D2`).
+
+```powershell
+cd hdl\proj
+.\compile.ps1          # default seed 4
+.\flash_and_verify.ps1 -ExpectedChecksum 0x01DA86D2
+```
+
+Analog accuracy (2026-11-28, `backend/probes/probe_adc_fast_quality.py`, commit
+519f03f; MCP4725 DAC on SDA D3 / SCL D4 driving AIN4, D0 -> AIN6 jumper):
+one-channel AIN4 reads the same at 992 kS/s and at 99.2 kS/s (means within 1.2
+codes at DAC codes 200..3900); a DAC 0.16 -> 3.14 V step rises 10-90% in 5.0 us,
+which is the MCP4725's own slew; a D0 edge into AIN6 settles within one sample
+(1 us) at 992 kS/s, high 4094.2 / low 3.6 codes. Limitation: in any multi-channel
+sweep (four-channel or pair) AIN4 reads about 10 codes (8 mV, about 0.25% of full
+scale) lower while AIN6 is high: analog coupling between inputs, not a data error;
+the four-channel AIN4 reading is 1..11 codes below the one-channel reading. Analog
+input bandwidth beyond these steps is not characterised.
+
+Driver fix (01791ac): a `delta_rle` read whose sample count is not whole blocks
+ends with a block that runs past the range, and its tail is stale SDRAM from an
+earlier capture. When that stale data was busy (packed analog left by a Live soak)
+it overflowed delta and, in a short read whose final batch had two blocks, counted
+as 50% busy and switched the whole session to `rle` (the hardware compression-sweep
+e2e then found no `delta_rle` timing at 1 MHz). That partial last block is now
+left out of the busy count (still re-read raw if bad). The soak script
+(`scripts/backend_live_soak.py`, 519f03f) gains `analog_pair_continuous` (AIN4 +
+AIN6 at 496,040 Hz), lossless-checked and run only on an image reporting
+`packed_pair`; otherwise it prints "skipping analog_pair_continuous: not on this
+image".
+
+On the attached board (2026-11-28): `flash_and_verify` cut-short probe pass, codec
+suite 46/46 three times; backend soak over HTTP, 300 s each,
+`analog_pair_continuous` at 496,040 Hz per channel and `analog_all_continuous` at
+248,020 Hz per lane, PASS, 0 gaps, 0 dropped, observed 1.000; a 30 s soak of all
+nine Live modes all PASS, observed 1.000, 0 gaps. Browser: `hardware.spec.ts`
+35/35; `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`,
+`PLAYWRIGHT_JUMPER_TX_PIN=2` and `PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5. Full board
+suite: 449/449 passed, 0 skipped. Software gates: GHDL 79 passed, backend 977 passed
+(100% coverage), host 1,639 passed (100%), frontend 542 unit tests, soak script
+tests 50.
+
+Known issue: with the web app open in a browser tab rendering a Live session on
+the same PC, the backend Live soaks lost samples (digital rolling 84-95% observed,
+several gaps); with no tab open every mode kept 100%. Not investigated yet.
+
+## 2026-11-27 build (seed 8, generation 7, superseded 2026-11-28)
 
 Analog sampling at 992 kS/s (image commit 1713559). The ADC now converts at
 992,080 conversions/s; it was 99,400. Two causes held it back.

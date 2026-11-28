@@ -134,7 +134,31 @@ after RLE; `rle` expands full words directly. Mixed/analog readback remains raw.
   gapped
 - Derives a packed-word budget from the requested per-lane window, capped by
   4,194,304 SDRAM words
+- Packed deltas wrap modulo 4096 on generation 8 (block width 0..12), so a step
+  over 1023 codes between two samples of one lane decodes exactly; before that
+  such a step decoded wrong until the next block's anchor (up to three samples)
 - Readback: raw
+
+### `AnalogPairCaptureStrategy` (analog_pair.py)
+
+- A subclass of the four-channel strategy; modes `analog_pair` (single capture) and
+  `analog_pair_continuous` (Live)
+- Configures: the packed MSO mode with `REG_FLAGS` bit 7 (Packed_Pair), so the
+  sweep converts lanes A, B, A, B; bits 9:8 name lane A and bits 11:10 lane B
+  (lane i is ADC mux channel i+1: 0 = AIN3 `a1`, 1 = AIN1 `a2`, 2 = AIN4 `a3`,
+  3 = AIN6 `a4`)
+- Settings: `CaptureSettings.analog_pair` is `[int, int]`, two different analog
+  channel numbers 1..4 (default `[1, 2]`)
+- Captures: each input is converted every other ADC slot, evenly spaced, at half
+  the ADC rate: 496,040 Hz per channel on generation 8 (`adc_rates.pair_rate_hz`).
+  The host merges packed lanes 0+2 into A and 1+3 into B (driver
+  `merge_pair_lanes`, `packed_pair_flags`)
+- Live streams the packed ring with the digital packets dropped through
+  `REG_FLAGS` bit 23, like four-channel Live
+- Validation: `adc_rates` has `PACKED_PAIR_MIN_GENERATION = 8` and
+  `packed_pair(dev)`; capabilities `image_features` has `packed_pair`; an older
+  image gets "Two-channel analog needs FPGA image generation 8 or later"
+- Readback: raw packed blocks; the decoder accepts block width up to 12
 
 ### `NarrowDigitalCaptureStrategy` (narrow_digital.py)
 
@@ -187,6 +211,7 @@ def _strategy_for(self, settings: CaptureSettings) -> CaptureStrategy:
 | `mixed.py` | Mixed capture strategy |
 | `analog.py` | Analog-fast capture strategy |
 | `analog_all.py` | Maximum analog capture strategy |
+| `analog_pair.py` | Two-channel analog capture strategy (subclass of the four-channel strategy) |
 | `narrow_digital.py` | Narrow packed digital capture strategy |
 | `__init__.py` | Re-exports all strategy classes |
 

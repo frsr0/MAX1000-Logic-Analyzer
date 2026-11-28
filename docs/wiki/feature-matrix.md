@@ -17,7 +17,8 @@ has an explicit scope boundary.
 | Accelerometer direct live waveform | Live accelerometer card and worker | Ordered binary FPGA FIFO tap with legacy text fallback | **SW + HW**; per-client lossless transport, sequence-gap reset, and separate queue/timing metrics |
 | Narrow packed capture | Narrow live mode control, "Packed channels" picker and decoder | 16 / L samples of 1, 2, 4 or 8 adjacent channels per word (feature bit 7 for more than one) | **HW**: 1 lane at 200.4 MHz, 1/2/4/8 lanes gap-free Live at 20/10/5/2.5 MHz (2026-11-27); maintained simulation coverage |
 | Analog-fast | Analog-fast mode and analog waveform | One MAX10 ADC lane | **HW**; ADC1/AIN3 profile and physical analog checks; 992.08 kS/s on generation 7 (99.4 kS/s before), lower rates by frame decimation, Live at the full rate |
-| Maximum analog | Maximum-analog single/live modes | Packed MSO path, ADC1-ADC4 (`AIN3`, `AIN1`, `AIN4`, `AIN6`) | **HW**; four distinct lanes at 248.02 kS/s each on generation 7 (24.85 kS/s on generation 6); Live is gap-free on a generation-6 image (`REG_FLAGS` bit 23 drops the digital packets) |
+| Two-channel analog | "Analog - two channels" source, two input selects | Packed MSO path with `REG_FLAGS` bit 7 (Packed_Pair): lanes A, B, A, B; bits 9:8 and 11:10 name the lanes; host merges lanes 0+2 and 1+3 | **HW** (generation 8); any two different inputs of `AIN3`, `AIN1`, `AIN4`, `AIN6` at 496.04 kS/s per channel, single and Live (gap-free, 300 s soak) |
+| Maximum analog | Maximum-analog single/live modes | Packed MSO path, ADC1-ADC4 (`AIN3`, `AIN1`, `AIN4`, `AIN6`) | **HW**; four distinct lanes at 248.02 kS/s each on generation 7 (24.85 kS/s on generation 6); Live is gap-free on a generation-6 image (`REG_FLAGS` bit 23 drops the digital packets); since generation 8 deltas wrap modulo 4096 so steps over 1023 codes decode exactly |
 | Mixed-signal capture | Mixed mode and analog/digital panels | Raw five-byte frames: 16 digital bits plus two ADC results | **HW**; 500,000 packed words; 496.04 kframes/s on generation 7 (49.7 before), Live up to 248.02 kHz |
 | Digital RLE | Readback codec selection | Full-word/direct RLE | **HW**; bit-exact matrix through 200.4 MHz |
 | Packed `delta_rle` | Readback codec selection | Delta calculator + digital RLE + MSO stream | **HW**; lossless finite matrix and live characterization |
@@ -88,12 +89,12 @@ has an explicit scope boundary.
 | Item | Current validated value |
 |---|---|
 | FPGA | Intel MAX 10 `10M08SAU169C8G` |
-| Full build | `FAST_SPEED=true`, `FAST_RAW_BUILD=false`, Quartus 25.1, seed 8 (2026-11-27) |
-| Timing | Slow-85C setup: `fast_clk` **+0.350 ns**, `sdram_core_clk` **+0.148 ns**, `sys_clk` **+0.418 ns** |
-| Logic use | 7,699/8,064 LEs (95%) |
+| Full build | `FAST_SPEED=true`, `FAST_RAW_BUILD=false`, Quartus 25.1, seed 4 (2026-11-28) |
+| Timing | Slow-85C setup: `fast_clk` **+0.174 ns**, `sdram_core_clk` **+0.360 ns**, `sys_clk` **+0.600 ns** |
+| Logic use | 7,769/8,064 LEs (96%) |
 | Generator divider | 24-bit `REG_GEN_BAUD`; feature-advertised through metadata |
-| Current POF | SHA-256 `DF798F3B98BD0E5CDC96111042C97D4EDF982F5CB21C1B515484E1C4CCBAB1F1`, checksum `0x01D7AB13` (generation 7, metadata `BF 07`) |
-| Current regression | Seed 8, generation 7 (2026-11-27): 449/449 connected-board suite with 0 skipped; codec 46/46 three times; one-channel analog 992,080 frames/s; soaks of `analog_continuous` 992,080 Hz, `mixed_continuous` 248,020 Hz and `analog_all_continuous` 248,020 Hz per lane, 300 s each, observed 1.000, 0 gaps; 60 s all-mode soak at 1.000; browser 5/5 and 35/35; 78 GHDL |
+| Current POF | SHA-256 `8860B553AACFF6D56F842687E7FAB13F67ED2FD44F8B33748390214F78FAB996`, checksum `0x01DA86D2` (generation 8, metadata `BF 08`) |
+| Current regression | Seed 4, generation 8 (2026-11-28): full board suite 449/449 passed, 0 skipped; codec 46/46 three times; soaks of `analog_pair_continuous` 496,040 Hz per channel and `analog_all_continuous` 248,020 Hz per lane, 300 s each, observed 1.000, 0 gaps; 30 s soak of all nine Live modes at 1.000; browser 5/5 and 35/35; 79 GHDL. The generation-7 image (seed 8, 449/449) is superseded |
 | Historical full-device reference SOF | `0x0050492F` (seed 10), programmed into configuration flash 2026-09-09 |
 | Historical full-device reference regression | 436/436 cold-power-cycle full suite; 57/57 GHDL (2026-09-09); browser hardware suites 5/5 and 34/34. Later MCP4725 pin-map work has [focused evidence](../evidence/mcp4725-fast-2026-09-28/README.md), not this full-suite signoff. |
 

@@ -21,6 +21,7 @@ type Acquisition = 'single' | 'live';
 | Mixed (16+analog) | single, live | 496.04 kframes/s (49.7 before generation 7); Live up to 248.02 kHz | 16 digital + two physical ADC lanes (`a1`/`a2`: AIN3/AIN1); ADC-paced; Live is a gap-free ring stream |
 | Digital Narrow (tile "High-speed few channels", detail "1, 2, 4 or 8 adjacent lines packed for faster gap-free live capture") | live only | 200.4 MHz / 20, 10, 5, 2.5 MHz live for 1, 2, 4, 8 channels | 1, 2, 4 or 8 adjacent channels, up to 16× / lanes the SDRAM logical depth; Live is a gap-free ring stream |
 | Analog Fast | single, live | 992.08 kS/s (99.4 before generation 7) | `AIN3`, one ADC lane; ADC-paced; Live is a gap-free ring stream |
+| Analog - two channels | single, live | 496.04 kS/s per channel (generation 8) | Tile shown only on images reporting `packed_pair` (or when already selected); two selects, "First analog input" and "Second analog input" (picking the other slot's input swaps them); Live coverage note says "per channel" |
 | Maximum Analog | single, live | 248.02 kS/s/lane (24.85 before generation 7) | Four physical lanes: `AIN3`, `AIN1`, `AIN4`, `AIN6`; on a generation-6 image (`packed_analog_stream`) the panel says "Live keeps every ADC frame at the measured frame rate (the lane rate: 248.02 kHz on generation 7, 24.85 kHz before)" and the summary "Live view streams all four lanes without gaps."; older images repeat finite captures and keep the "Live view has gaps" warning |
 
 ## Rate Options
@@ -32,6 +33,7 @@ type Acquisition = 'single' | 'live';
 | Live Narrow | only the gap-free rates for the chosen group: up to 20 MHz (1 channel), 10 MHz (2), 5 MHz (4) or 2.5 MHz (8); the backend rejects a Live start above it |
 | Mixed | `fast_adc` image (generation 7): 49.604, 124.01, 248.02, 496.04 kHz (Live: up to 248.02 kHz); older images 49.7 kHz only |
 | Analog Fast | `fast_adc` image: 99.208, 248.02, 496.04, 992.08 kHz (fastest is the default); older images 99.4 kHz only |
+| Analog - two channels | `packed_pair` image (generation 8): 496.04 kHz per channel only |
 | Maximum Analog | `fast_adc` image: 248.02 kHz per lane only; older images 24.85 kHz only (24 kHz before 2026-11-27) |
 
 The lower analog rates are exactly the full rate / K, made by the FPGA's frame decimation (`REG_FLAGS` bits 31:24); the backend stamps the capture with that rate.

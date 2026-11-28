@@ -330,16 +330,19 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
   single-channel on FPGA image generation 7, 99.4 kS/s on older images; lower
   rates are the full rate / K by frame decimation; 248.02 kS/s per lane
   for the four-input physical scan, whose Live view streams without gaps on image
-  generation 6 and later; 3.3 V internal reference). Mixed mode
+  generation 6 and later; 496.04 kS/s per channel for the two-channel analog
+  source on generation 8, Live too; 3.3 V internal reference). Mixed mode
   carries 16 digital bits plus the reduced two-result ADC frame (`a0`/`a1`) at
   496.04 kframes/s on generation 7 (49.7 kframes/s before), with Live up to
   248.02 kHz. High-speed analog uses one
   selected ADC mux channel; maximum analog uses the validated packed physical
-  profile ADC1,2,3,4 -> AIN3, AIN1, AIN4, AIN6. AC coupling,
+  profile ADC1,2,3,4 -> AIN3, AIN1, AIN4, AIN6; "Analog - two channels" converts
+  any two different inputs of those four. In any multi-channel sweep AIN4 reads
+  about 10 codes lower while AIN6 is high (analog coupling between inputs). AC coupling,
   probe relays, per-channel gain
   are **marked unavailable** — never faked. Mock analog exists only in mock mode.
-- The four capture modes are full digital, mixed, high-speed single-analog,
-  and maximum physical-analog; see `docs/ANALOG_MODE_PLAN.md` for the RTL
+- The capture modes are full digital, mixed, high-speed single-analog,
+  two-channel analog (generation 8) and maximum physical-analog; see `docs/ANALOG_MODE_PLAN.md` for the RTL
   profile bits and validation status.
 - The extra 200 MHz narrow rolling option ("High-speed few channels") is
   digital-only: it packs 1, 2, 4 or 8 adjacent channels (an aligned group chosen
@@ -374,9 +377,9 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
 - Mixed/analog/digital recovery is validated by back-to-back hardware tests;
   each capture setup writes the complete mode state.
 - Continuous `Rate_Div=1` startup is covered by HDL and hardware validation.
-- FPGA utilization on the current image (fitter seed 8, 2026-11-27) is
-  7,699/8,064 LEs (95%). Worst slow 1200 mV 85 C setup slack
-  is +0.148 ns on sdram_core_clk (sys_clk +0.418 ns, fast_clk +0.350 ns). Planned: trim duplicate
+- FPGA utilization on the current image (fitter seed 4, 2026-11-28) is
+  7,769/8,064 LEs (96%). Worst slow 1200 mV 85 C setup slack
+  is +0.174 ns on fast_clk (sys_clk +0.600 ns, sdram_core_clk +0.360 ns). Planned: trim duplicate
   debug/test mux logic guided by synthesis reports; do not block feature fixes
   on logic cleanup unless compile fails.
 

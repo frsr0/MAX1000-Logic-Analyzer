@@ -4,7 +4,53 @@ Hardware validation runs against the FPGA image flashed on the MAX1000. These
 tests exercise register writes, capture timing, SDRAM readback, SPI transport,
 and lossless decompression on the real board.
 
-## Current exact-image result — 2026-11-27 (fitter seed 8, generation 7)
+## Current exact-image result — 2026-11-28 (fitter seed 4, generation 8)
+
+The board runs the two-channel analog image (c6b79ac), built and flashed
+2026-11-28 with Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed
+`4`. POF SHA-256
+`8860B553AACFF6D56F842687E7FAB13F67ED2FD44F8B33748390214F78FAB996`;
+Programmer checksum `0x01DA86D2`. Utilisation is 7,769/8,064 logic elements
+(96%). Slow 85 C setup slack is `sys_clk` +0.600 ns, `fast_clk` +0.174 ns and
+`sdram_core_clk` +0.360 ns (of seeds 8, 9 and 4 only seed 4 closed; seeds 8 and 9
+missed on `fast_clk` at -0.165 and -0.561 ns). `CMD_GET_METADATA` ends `BF 08`
+(generation 8: `REG_FLAGS` bit 7 Packed_Pair, deltas wrap modulo 4096, block width
+0..12).
+
+| Check | Result |
+|---|---|
+| `flash_and_verify` cut-short probe | pass |
+| `python -m app.hw_validation codec` | 46/46, three times |
+| Packed step probe, four-channel, full-scale D0 square wave into AIN6 | after the fix: high level 4094.9 (sd 0.64) against 4065 (sd 321) before; edges settle within one sample; half periods 79..80 samples (mean 79.36 = 320.0 us, matching 248,020 S/s). Before the fix the signal read 3071 (4095 - 1024) for up to three samples after each falling edge and half periods were 80, 80, 80, 80, 80, 76 |
+| Two-channel analog, AIN6 square wave at 496.04 kS/s | half periods 158..159 samples (mean 158.75 = 320.0 us); edges clean within one 2 us sample |
+| Backend soak over HTTP, `analog_pair_continuous` 496,040 Hz per channel and `analog_all_continuous` 248,020 Hz per lane, 300 s each | PASS, 0 gaps, 0 dropped, observed 1.000 |
+| Backend soak over HTTP, all nine Live modes, 30 s | all PASS, observed 1.000, 0 gaps |
+| Full board suite | 449/449 passed, 0 skipped |
+| Browser `hardware.spec.ts` | 35/35 |
+| Browser `hardware-features.spec.ts` (`PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2`, `PLAYWRIGHT_JUMPER_RX_CHANNEL=1`) | 5/5 |
+
+Analog accuracy (`backend/probes/probe_adc_fast_quality.py`, commit 519f03f; bench:
+MCP4725 DAC on SDA D3 / SCL D4 driving AIN4, D0 -> AIN6 jumper): one-channel AIN4
+reads the same at 992 kS/s and at 99.2 kS/s (means within 1.2 codes at DAC codes
+200..3900); a DAC 0.16 -> 3.14 V step rises 10-90% in 5.0 us, which is the
+MCP4725's own slew; a D0 edge into AIN6 settles within one sample (1 us) at
+992 kS/s, high 4094.2 / low 3.6 codes. Limitation: in any multi-channel sweep
+(four-channel or pair) AIN4 reads about 10 codes (8 mV, about 0.25% of full scale)
+lower while AIN6 is high: analog coupling between inputs, not a data error; the
+four-channel AIN4 reading is 1..11 codes below the one-channel reading. Analog
+input bandwidth beyond these steps is not characterised.
+
+Known issue: with the web app open in a browser tab rendering a Live session on the
+same PC, the backend Live soaks lost samples (digital rolling 84-95% observed,
+several gaps); with no tab open every mode kept 100%. Not investigated yet.
+
+Software gates: GHDL 79 passed (new `tb_analog_wrap`: 256 samples with a
+full-scale square, a wrapping +1500 ramp and random codes round-trip exactly at
+widths 3..12; `tb_analog_packer` is now 12-bit; `tb_spi_rsp_bytes` expects
+`BF 08`), backend 977 passed (100% coverage), host 1,639 passed (100%), frontend
+542 unit tests, soak script tests 50.
+
+## Previous exact-image result — 2026-11-27 (fitter seed 8, generation 7, superseded 2026-11-28)
 
 The board runs the 992 kS/s analog image (1713559), built and flashed
 2026-11-27 with Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed
