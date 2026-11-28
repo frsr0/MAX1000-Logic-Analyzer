@@ -927,6 +927,8 @@ test('live hardware sessions show waveform screenshots across digital and analog
     // lane), so the matrix names its sessions after them.
     { query: matrixSession, shot: 'live-analog-fast-waveform.png', decoder: false },
     { query: 'HW validated Analog — four channels single 248020', shot: 'live-maximum-analog-waveform.png', decoder: false },
+    // generation 8: two lanes at 496.04 kHz each
+    { query: 'HW validated Analog — two channels single 496040', shot: 'live-analog-pair-waveform.png', decoder: false },
     { query: 'HW validated Digital + analog single 496040', shot: 'live-mixed-analog-waveform.png', decoder: false },
   ];
   expect((await listLiveSessions(page, matrixSession)).length > 0,

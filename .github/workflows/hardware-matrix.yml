@@ -2,9 +2,9 @@
 #
 # Runs the real-physical-hardware Playwright suites against a MAX1000 board:
 #   - frontend/tests/e2e/hardware-features.spec.ts with
-#     PLAYWRIGHT_HARDWARE_MATRIX=1: 37 real captures across every advertised
-#     mode/rate, per-case effective-rate tolerance < 2%, has_waveform, and
-#     failures === 0
+#     PLAYWRIGHT_HARDWARE_MATRIX=1: one real capture per advertised
+#     mode/rate (the cases are listed in docs/wiki/hardware-screenshot-matrix.md),
+#     per-case effective-rate tolerance < 2%, has_waveform, and failures === 0
 #   - frontend/tests/e2e/hardware.spec.ts in live (non-mock) mode
 #
 # This CANNOT run on GitHub-hosted runners: it needs the FTDI D2XX driver

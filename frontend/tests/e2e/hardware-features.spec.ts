@@ -299,6 +299,7 @@ test('hardware capture controls screenshot matrix covers every advertised rate',
     { mode: 'High-speed few channels', acquisition: 'live' },
     { mode: 'Analog — one channel' },
     { mode: 'Analog — four channels' },
+    { mode: 'Analog — two channels' },
     { mode: 'Digital + analog' },
   ];
   const coverage: Record<string, string[]> = {};
@@ -313,6 +314,8 @@ test('hardware capture controls screenshot matrix covers every advertised rate',
   expect(coverage['Analog — one channel / single']).toEqual(
     ['99.208 kHz', '248.02 kHz', '496.04 kHz', '992.08 kHz']);
   expect(coverage['Analog — four channels / single']).toEqual(['248.02 kHz']);
+  // generation 8: two lanes, each at half the 992.08 kS/s ADC
+  expect(coverage['Analog — two channels / single']).toEqual(['496.04 kHz']);
   expect(coverage['Digital + analog / single']).toEqual(
     ['49.604 kHz', '124.01 kHz', '248.02 kHz', '496.04 kHz']);
 });
@@ -377,6 +380,14 @@ test('hardware capture matrix validates every advertised mode and rate before ev
     {
       mode: 'Analog — four channels', acquisition: 'live', apiMode: 'analog_all_continuous',
       rates: [248_020], analog: true, digital: false,
+    },
+    {
+      mode: 'Analog — two channels', acquisition: 'single', apiMode: 'analog_pair',
+      rates: [496_040], analog: true, digital: false,
+    },
+    {
+      mode: 'Analog — two channels', acquisition: 'live', apiMode: 'analog_pair_continuous',
+      rates: [496_040], analog: true, digital: false,
     },
     {
       mode: 'Digital + analog', acquisition: 'single', apiMode: 'mixed',
