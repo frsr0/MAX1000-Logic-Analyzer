@@ -75,15 +75,16 @@ class CaptureProgress(BaseModel):
 class GeneratorConfig(BaseModel):
     protocol: str = "uart"       # protocol ids are device-specific; MAX1000 hardware exposes uart | rs485 | i2c | spi | swd | bitbang
     data_hex: str = ""           # payload bytes as hex string
-    baud: int = 115200
-    tx_pin: int = 3
-    scl_pin: int = 1
-    i2c_address: int = 0x19
-    i2c_register: int = 0x0F
-    i2c_read_len: int = 0
-    freq_hz: float = 100000.0
-    duty_pct: float = 50.0
-    repeat: int = 1
+    # bounds keep nonsense out; adapters apply each image's exact limits
+    baud: int = Field(default=115200, ge=1, le=100_000_000)
+    tx_pin: int = Field(default=3, ge=0, le=63)
+    scl_pin: int = Field(default=1, ge=0, le=63)
+    i2c_address: int = Field(default=0x19, ge=0, le=0x7F)
+    i2c_register: int = Field(default=0x0F, ge=0, le=0xFF)
+    i2c_read_len: int = Field(default=0, ge=0, le=255)
+    freq_hz: float = Field(default=100000.0, gt=0, le=1e9, allow_inf_nan=False)
+    duty_pct: float = Field(default=50.0, ge=0, le=100, allow_inf_nan=False)
+    repeat: int = Field(default=1, ge=0, le=1_000_000)
     continuous: bool = False
     extra: Dict[str, Any] = Field(default_factory=dict)
 

@@ -42,4 +42,8 @@ LOD_FACTOR = 4
 MAX_SAMPLES = 4_194_304
 BRAM_SAMPLES = 1024
 
+# Largest request body the backend reads (413 above it). A full-depth session
+# exported as JSON is a few base64 arrays of MAX_SAMPLES values each.
+MAX_REQUEST_BYTES = 128 * 1024 * 1024
+
 SESSION_DIR.mkdir(parents=True, exist_ok=True)

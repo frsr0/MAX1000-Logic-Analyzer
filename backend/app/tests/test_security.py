@@ -201,3 +201,23 @@ def test_pairing_on_localhost_moves_to_127_0_0_1_first():
     assert r.status_code == 303 and "msa_auth=test-token" in r.headers["set-cookie"]
     wrong = client().get("/pair?token=nope", follow_redirects=False)
     assert wrong.status_code == 401
+
+
+def test_destructive_and_driver_level_routes_need_the_control_lock():
+    """Session delete/import, the debug bundle and COM-pair creation used to
+    skip the control lock; another client's request is now refused."""
+    from app.state import capture_manager
+    capture_manager.control.acquire("holder", force=True)
+    try:
+        other = client(headers={**AUTH, "X-Client-Id": "other"})
+        for method, path, body in (
+                ("DELETE", "/api/sessions/ses_missing", None),
+                ("POST", "/api/sessions", {"json_text": "{}"}),
+                ("POST", "/api/diagnostics/debug-bundle", None),
+                ("POST", "/api/serial/virtual/com-pair",
+                 {"port_a": "COM20", "port_b": "COM21"})):
+            r = other.request(method, path, json=body)
+            assert r.status_code == 409, (path, r.status_code, r.text)
+            assert "controlled by another client" in r.json()["detail"]
+    finally:
+        capture_manager.control.release("holder")

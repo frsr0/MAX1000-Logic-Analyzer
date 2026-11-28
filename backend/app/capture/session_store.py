@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import threading
 from collections import OrderedDict
@@ -14,6 +15,18 @@ from ..config import SESSION_DIR
 from .lod import LodPyramid
 from .sample_format import WaveformData
 from .session import Session, new_id
+
+
+# Session and decoder ids become directory and file names, and some arrive
+# from clients (export options, measurement settings, imported JSON). Refuse
+# anything that could step outside the session directory.
+_SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+
+
+def safe_id(kind: str, value: str) -> str:
+    if not isinstance(value, str) or not _SAFE_ID.match(value):
+        raise ValueError(f"Invalid {kind} id: {value!r}")
+    return value
 
 
 class SessionStore:
@@ -32,7 +45,7 @@ class SessionStore:
     # ── metadata ─────────────────────────────────────────────────────
 
     def _dir(self, session_id: str) -> Path:
-        return self.root / session_id
+        return self.root / safe_id("session", session_id)
 
     def _load_all(self) -> None:
         for d in sorted(self.root.iterdir()) if self.root.exists() else []:
@@ -168,17 +181,19 @@ class SessionStore:
                             events: List[dict]) -> None:
         d = self._dir(session_id) / "decoders"
         d.mkdir(parents=True, exist_ok=True)
-        (d / f"{decoder_id}.json").write_text(
+        (d / f"{safe_id('decoder', decoder_id)}.json").write_text(
             json.dumps(events), encoding="utf-8")
 
     def load_decoder_events(self, session_id: str, decoder_id: str) -> List[dict]:
-        f = self._dir(session_id) / "decoders" / f"{decoder_id}.json"
+        f = (self._dir(session_id) / "decoders"
+             / f"{safe_id('decoder', decoder_id)}.json")
         if not f.exists():
             return []
         return json.loads(f.read_text(encoding="utf-8"))
 
     def delete_decoder_events(self, session_id: str, decoder_id: str) -> None:
-        f = self._dir(session_id) / "decoders" / f"{decoder_id}.json"
+        f = (self._dir(session_id) / "decoders"
+             / f"{safe_id('decoder', decoder_id)}.json")
         if f.exists():
             f.unlink()
 

@@ -15,7 +15,7 @@ from ..exports.npz_export import npz_export
 from ..exports.report_export import html_report
 from ..exports.pdf_export import pdf_report
 from ..exports.vcd_export import vcd_export, vcd_export_iter
-from .deps import get_session_or_404, get_waveform_or_404
+from .deps import get_session_or_404, get_waveform_or_404, require_decoder
 from ..state import store
 
 router = APIRouter(tags=["exports"])
@@ -45,7 +45,8 @@ class CsvOptions(BaseModel):
 def export_csv(session_id: str, opts: CsvOptions):
     session = get_session_or_404(session_id)
     if opts.decoder_instance:
-        events = store.load_decoder_events(session_id, opts.decoder_instance)
+        events = store.load_decoder_events(
+            session_id, require_decoder(session, opts.decoder_instance))
         text = decoder_csv(events)
         fname = _filename(session, "decoded.csv")
         _record(session, "csv", fname, opts.model_dump())

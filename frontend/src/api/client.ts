@@ -290,7 +290,9 @@ export async function downloadExport(sessionId: string, format: string, body: un
 }
 
 export async function downloadDebugBundle() {
-  const res = await fetch(backendUrl('/api/diagnostics/debug-bundle'), { method: 'POST' });
+  const res = await fetch(backendUrl('/api/diagnostics/debug-bundle'), {
+    method: 'POST', headers: { 'X-Client-Id': clientId() },
+  });
   if (!res.ok) throw new ApiError(res.status, res.statusText);
   const blob = await res.blob();
   const a = document.createElement('a');

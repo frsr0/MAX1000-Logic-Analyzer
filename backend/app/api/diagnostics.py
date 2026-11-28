@@ -45,7 +45,9 @@ def diagnostics():
 
 
 @router.post("/api/diagnostics/debug-bundle")
-def debug_bundle():
+def debug_bundle(client_id: str = Depends(client_id_header)):
+    # reads the device's debug registers and bundles logs: control holder only
+    require_control(client_id)
     data = build_debug_bundle(capture_manager)
     fname = f"debug_bundle_{time.strftime('%Y%m%d_%H%M%S')}.zip"
     return Response(content=data, media_type="application/zip", headers={

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import time
 import uuid
-from typing import Any, Dict, List, Literal, Optional
+from typing import Annotated, Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -84,9 +84,18 @@ class TriggerConfig(BaseModel):
     execution: Literal["hardware", "post_capture", "unavailable"] = "hardware"
 
 
+# Request bounds. The device adapters still apply the connected image's
+# exact limits (validate_settings); these only keep nonsense out: zero,
+# negative, NaN or infinite rates, absurd sample counts, out-of-range channels.
+MAX_SAMPLE_RATE_HZ = 1e9
+MAX_LOGICAL_SAMPLES = 1 << 27      # 16 x the 4 Mi SDRAM words (narrow packing)
+MAX_REPEAT_COUNT = 100_000
+
+
 class CaptureSettings(BaseModel):
-    sample_rate: float = 1_000_000.0
-    num_samples: int = 10_000
+    sample_rate: float = Field(default=1_000_000.0, gt=0, le=MAX_SAMPLE_RATE_HZ,
+                               allow_inf_nan=False)
+    num_samples: int = Field(default=10_000, ge=1, le=MAX_LOGICAL_SAMPLES)
     mode: Literal["single", "continuous", "rolling", "triggered", "digital_narrow", "analog", "mixed",
                   "analog_fast", "analog_all", "analog_continuous",
                   "analog_all_continuous", "mixed_continuous",
@@ -95,10 +104,11 @@ class CaptureSettings(BaseModel):
     # The two analog inputs of analog_pair modes, by analog channel number
     # (1..4 = a1..a4 = AIN3, AIN1, AIN4, AIN6, as in four-channel mode).
     analog_pair: List[int] = Field(default_factory=lambda: [1, 2])
-    enabled_digital: List[int] = Field(default_factory=lambda: list(range(16)))
+    enabled_digital: List[Annotated[int, Field(ge=0, le=15)]] = Field(
+        default_factory=lambda: list(range(16)), max_length=16)
     trigger: TriggerConfig = Field(default_factory=TriggerConfig)
     auto_rearm: bool = False
-    repeat_count: int = 1
+    repeat_count: int = Field(default=1, ge=0, le=MAX_REPEAT_COUNT)
     auto_save: bool = False
     readback_compression: ReadbackCompression = "rle"
     packed_mode: bool = False

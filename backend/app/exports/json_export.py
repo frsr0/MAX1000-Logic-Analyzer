@@ -9,6 +9,13 @@ import numpy as np
 
 from ..capture.sample_format import WaveformData
 from ..capture.session import Session
+from ..config import MAX_SAMPLES
+
+# Imported arrays: plain numeric types, one dimension, at most MAX_SAMPLES
+# values. dtype and shape come from the file, so check them before numpy
+# allocates anything (an object dtype or a huge shape would be a DoS).
+_IMPORT_DTYPES = {"bool", "uint8", "uint16", "uint32", "int8", "int16",
+                  "int32", "float32", "float64"}
 
 FORMAT_VERSION = 1
 
@@ -19,8 +26,18 @@ def _b64(arr: np.ndarray) -> dict:
 
 
 def _unb64(obj: dict) -> np.ndarray:
+    dtype = str(obj.get("dtype", ""))
+    if dtype not in _IMPORT_DTYPES:
+        raise ValueError(f"Unsupported array dtype in import: {dtype!r}")
+    shape = obj.get("shape")
+    if (not isinstance(shape, list) or len(shape) != 1
+            or not isinstance(shape[0], int) or not 0 <= shape[0] <= MAX_SAMPLES):
+        raise ValueError(f"Imported arrays must be 1-D with at most "
+                         f"{MAX_SAMPLES:,} values (shape {shape!r})")
     raw = base64.b64decode(obj["data"])
-    return np.frombuffer(raw, dtype=obj["dtype"]).reshape(obj["shape"]).copy()
+    if len(raw) != shape[0] * np.dtype(dtype).itemsize:
+        raise ValueError("Imported array data does not match its shape")
+    return np.frombuffer(raw, dtype=dtype).copy()
 
 
 def session_to_json(session: Session, wf: Optional[WaveformData],

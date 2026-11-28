@@ -166,13 +166,17 @@ def test_generator_sweep_api_maps_validation_and_hardware_errors(monkeypatch):
 
 
 def test_session_import_supports_csv_vcd_and_rejects_missing_source():
+    from app.state import capture_manager
+    # importing needs the control lock; an earlier test may have left it held
+    capture_manager.control.acquire("test-client", force=True)
     csv = sessions_api.import_session(sessions_api.SessionImport(
-        source_text="D0\n0\n1\n", source_format="csv", sample_rate=1_000))
+        source_text="D0\n0\n1\n", source_format="csv", sample_rate=1_000),
+        client_id="test-client")
     vcd = sessions_api.import_session(sessions_api.SessionImport(
         source_text=("$timescale 1 us $end\n$var wire 1 ! D0 $end\n"
                      "#0\n0!\n#1\n1!\n"),
         source_format="vcd",
-    ))
+    ), client_id="test-client")
     try:
         assert csv["name"] == "CSV import (imported)"
         assert vcd["name"] == "VCD import (imported)"
@@ -181,7 +185,8 @@ def test_session_import_supports_csv_vcd_and_rejects_missing_source():
         store.delete(vcd["id"])
 
     with pytest.raises(HTTPException) as error:
-        sessions_api.import_session(sessions_api.SessionImport())
+        sessions_api.import_session(sessions_api.SessionImport(),
+                                    client_id="test-client")
     assert error.value.status_code == 400
 
 

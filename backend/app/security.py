@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Iterable, Optional
 from urllib.parse import parse_qs, urlsplit
 
-from .config import DATA_DIR, PORT
+from .config import DATA_DIR, MAX_REQUEST_BYTES, PORT
 
 log = logging.getLogger("msa.security")
 
@@ -195,6 +195,10 @@ class AccessGuard:
             return
         if kind == "http" and path == PAIR_PATH:
             await self._pair(scope, send, host)
+            return
+        length = headers.get("content-length", "")
+        if length.isdigit() and int(length) > MAX_REQUEST_BYTES:
+            await self._deny(kind, send, 413, "Request body too large")
             return
         if is_protected(path) and not token_matches(request_token(headers)):
             await self._deny(kind, send, 401,

@@ -115,7 +115,7 @@ class MilEmulator:
             cfg = req.config
             preset_id = "inline"
         elif req.path:
-            path = Path(req.path).expanduser().resolve()
+            path = self._preset_file(req.path)
             cfg = self._load_file(path)
             preset_id = str(path)
         elif req.preset_id:
@@ -123,8 +123,9 @@ class MilEmulator:
                 cfg = BUILTIN_PRESETS[req.preset_id]
                 preset_id = req.preset_id
             else:
-                cfg = self._load_file(Path(req.preset_id).expanduser().resolve())
-                preset_id = req.preset_id
+                path = self._preset_file(req.preset_id)
+                cfg = self._load_file(path)
+                preset_id = str(path)
         else:
             raise ValueError("Provide preset_id, path, or config")
 
@@ -173,10 +174,7 @@ class MilEmulator:
                 "sample_rate": max(float(settings.sample_rate),
                                    float(cfg.trigger.baud) * 16.0),
                 "analog_enabled": False,
-                "enabled_digital": sorted(set([
-                    cfg.trigger.rx_pin, cfg.trigger.tx_pin,
-                    *cfg.capture.extra_digital_channels,
-                ])),
+                "enabled_digital": _capture_channels(cfg),
                 "readback_compression": "raw",
             })
             # Seed the window with idle-high lines.  This gives Capture a
@@ -517,10 +515,7 @@ class MilEmulator:
         settings = CaptureSettings(
             sample_rate=sample_rate,
             num_samples=total,
-            enabled_digital=sorted(set([
-                cfg.trigger.rx_pin, cfg.trigger.tx_pin,
-                *cfg.capture.extra_digital_channels,
-            ])),
+            enabled_digital=_capture_channels(cfg),
             mode="digital_narrow",
             trigger={
                 "type": "uart_byte",
@@ -585,11 +580,33 @@ class MilEmulator:
             return []
         return sorted(PRESET_DIR.glob("*.json"))
 
+    @staticmethod
+    def _preset_file(raw: str) -> Path:
+        """A preset file inside PRESET_DIR, by name or by the full path the
+        preset listing reports. Anything else is refused: the backend is on
+        the LAN and must not read arbitrary files for a client."""
+        root = PRESET_DIR.resolve()
+        candidate = Path(raw).expanduser()
+        if not candidate.is_absolute():
+            candidate = root / candidate
+        candidate = candidate.resolve()
+        if not candidate.is_relative_to(root) or candidate == root:
+            raise ValueError(f"MIL preset files must be in {root}")
+        return candidate
+
     def _load_file(self, path: Path) -> MilConfig:
         if path.suffix.lower() != ".json":
             raise ValueError("MIL preset files must be .json")
         with path.open("r", encoding="utf-8") as f:
             return MilConfig(**json.load(f))
+
+
+def _capture_channels(cfg: MilConfig) -> list:
+    """RX, TX and the extra channels a MIL capture records, limited to the
+    16 digital channels (a preset may list a stray channel number)."""
+    return sorted({ch for ch in (cfg.trigger.rx_pin, cfg.trigger.tx_pin,
+                                 *cfg.capture.extra_digital_channels)
+                   if 0 <= ch <= 15})
 
 
 def _registers(cfg: MilConfig):

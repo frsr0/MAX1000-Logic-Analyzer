@@ -377,7 +377,8 @@ def test_mil_manual_capture_and_invalid_extra_channel(monkeypatch):
     try:
         session = store.get(session_id)
         assert session.channels[2].name == "MIL extra CH2"
-        assert session.settings.enabled_digital == [-1, 0, 1, 2]
+        # the stray -1 is not a digital channel and is left out
+        assert session.settings.enabled_digital == [0, 1, 2]
     finally:
         store.delete(session_id)
 
