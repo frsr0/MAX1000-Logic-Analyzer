@@ -351,6 +351,19 @@ def _serialised(method):
     return wrapper
 
 
+def _serialised_generator(method):
+    """_serialised for a generator that holds CS low between its yields: the
+    lock is held from the first next() until the generator finishes or is
+    closed, so no other thread can put a packet into the held-CS stream.
+    (Plain _serialised would release it as soon as the generator object is
+    returned, before any byte moves.)"""
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with _LINK_LOCK:
+            yield from method(self, *args, **kwargs)
+    return wrapper
+
+
 class SPIDevice:
     """Low-level SPI device wrapper using packet protocol."""
 
@@ -596,7 +609,7 @@ class SPIDevice:
                 return parsed
             if cmd in self.FAST_NO_RESEND:
                 # never resend ARM/START; only look for a late reply
-                return self._poll_reply(seq, timeout)
+                return self._reply_or_forget(self._poll_reply(seq, timeout))
 
         # Phase 1: Send request (separate CS transaction)
         first = self.spi.tx_bytes(req)
@@ -606,39 +619,45 @@ class SPIDevice:
             if parsed:
                 return parsed
 
-        # Phase 2: Wait a bit, then read response (separate CS transaction)
-        deadline = time.time() + timeout
-        for attempt in range(8):
-            time.sleep(0.0005)
-            # Read response bytes: preamble + SYNC_RSP + status + seq + len + payload + crc
-            # Start with 132 bytes (more than enough for typical responses)
-            r = self.spi.tx_read(132)
-            if not r:
-                continue
-            # Strip preamble byte (first byte)
-            data = r[1:] if len(r) > 1 else r
-            self._rx_buf += data
-            parsed = self._pop_response(seq)
-            if parsed:
-                return parsed
-            if time.time() > deadline:
-                break
-        return None
+        # Phase 2: read the response (separate CS transactions)
+        return self._reply_or_forget(self._poll_reply(seq, timeout))
+
+    def _reply_or_forget(self, parsed):
+        """A command that got no reply may mean the FPGA was reloaded or
+        reset behind this open link: stop trusting remembered register
+        values (read_register_cached / write_register_if_changed)."""
+        if parsed is None:
+            self._reg_shadow.clear()
+        return parsed
+
+    # A reply normally sits in the FPGA by the first poll. Always poll at least
+    # this many times (a lost reply then costs a few ms, as it always did),
+    # then keep polling until the caller's timeout: it used to stop after
+    # these eight polls whatever the timeout, so arm_capture(timeout=10)
+    # gave up on a slow-but-coming reply within milliseconds.
+    MIN_REPLY_POLLS = 8
+    # Commands the FPGA answers within microseconds pass this short timeout,
+    # so a lost reply fails as fast as it did under the old fixed loop.
+    QUICK_REPLY_TIMEOUT = 0.02
 
     def _poll_reply(self, seq, timeout):
-        """Phase 2 of transaction(): only poll for the reply, never resend."""
+        """Poll for the reply to ``seq`` (never resend) until ``timeout``,
+        but at least MIN_REPLY_POLLS times."""
         deadline = time.time() + timeout
-        for _ in range(8):
+        polls = 0
+        while True:
             time.sleep(0.0005)
+            # preamble + SYNC_RSP + status + seq + len + payload + crc: 132
+            # bytes covers every short reply
             r = self.spi.tx_read(132)
+            polls += 1
             if r:
-                self._rx_buf += r[1:] if len(r) > 1 else r
+                self._rx_buf += r[1:] if len(r) > 1 else r   # drop preamble
                 parsed = self._pop_response(seq)
                 if parsed:
                     return parsed
-            if time.time() > deadline:
-                break
-        return None
+            if polls >= self.MIN_REPLY_POLLS and time.time() >= deadline:
+                return None
 
     def read_capture_block(self, addr: int, timeout: float = 5.0,
                            compressed: bool = False) -> bytes:
@@ -921,11 +940,13 @@ class SPIDevice:
         if seq is None:
             raise ValueError("capture_seq is required for CMD_ACK_CAPTURE_DONE")
         payload = struct.pack('<I', seq & 0xFFFFFFFF)
-        result = self.transaction(CMD_ACK_CAPTURE_DONE, payload)
+        result = self.transaction(CMD_ACK_CAPTURE_DONE, payload,
+                                  timeout=self.QUICK_REPLY_TIMEOUT)
         return result is not None and result[0] == ST_OK
 
     def get_status(self) -> dict:
-        return self.parse_status(self.transaction(CMD_GET_STATUS))
+        return self.parse_status(self.transaction(
+            CMD_GET_STATUS, timeout=self.QUICK_REPLY_TIMEOUT))
 
     @staticmethod
     def parse_status(result) -> dict:
@@ -949,7 +970,8 @@ class SPIDevice:
 
     def write_register(self, addr: int, value: int) -> bool:
         payload = bytes([addr & 0xFF]) + struct.pack('<I', value)
-        result = self.transaction(CMD_WRITE_REG, payload)
+        result = self.transaction(CMD_WRITE_REG, payload,
+                                  timeout=self.QUICK_REPLY_TIMEOUT)
         ok = result is not None and result[0] == ST_OK
         if ok:
             self._reg_shadow[addr & 0xFF] = int(value) & 0xFFFFFFFF
@@ -959,7 +981,8 @@ class SPIDevice:
 
     def read_register(self, addr: int) -> int:
         payload = bytes([addr & 0xFF])
-        result = self.transaction(CMD_READ_REG, payload)
+        result = self.transaction(CMD_READ_REG, payload,
+                                  timeout=self.QUICK_REPLY_TIMEOUT)
         if result and result[0] == ST_OK:
             value = struct.unpack('<I', result[2][:4])[0]
             self._reg_shadow[addr & 0xFF] = value
@@ -992,7 +1015,8 @@ class SPIDevice:
         across command, ack, and stream data.
         """
         payload = struct.pack('<I', _ring_byte_address(start_sample))
-        result = self.transaction(CMD_START_STREAM, payload)
+        result = self.transaction(CMD_START_STREAM, payload,
+                                  timeout=self.QUICK_REPLY_TIMEOUT)
         if result is None or result[0] != ST_STREAM_ACTIVE or len(result[2]) < 8:
             raise RuntimeError("start_stream failed")
         return struct.unpack('<II', result[2][:8])
@@ -1075,6 +1099,7 @@ class SPIDevice:
                 return producer, oldest, data
         raise RuntimeError("start_raw_stream_read failed")
 
+    @_serialised
     def start_live_stream_read(self, sample_count: int, stop_evt=None,
                                ack_pad: int | None = None,
                                compact_3bit: bool = False) -> tuple:
@@ -1137,6 +1162,7 @@ class SPIDevice:
                 req, seq, n_bytes, stop_evt)
         raise RuntimeError("live stream path requires stream_command")
 
+    @_serialised_generator
     def start_live_stream_continuous(self, stop_evt=None, packed_tokens=False,
                                      sparse_packed=False, sparse_sample_bits=3,
                                      sparse_rle=False, tagged_packed=False):

@@ -541,7 +541,7 @@ def test_chunk_generator_overlap_mode_propagates_writer_failures():
     assert instance._stream_open is False
 
 
-def test_stream_payload_returns_empty_if_reader_does_not_finish(monkeypatch):
+def test_stream_payload_raises_if_reader_does_not_finish(monkeypatch):
     class NonRunningThread:
         def __init__(self, target, daemon):
             self.target = target
@@ -558,10 +558,16 @@ def test_stream_payload_returns_empty_if_reader_does_not_finish(monkeypatch):
     instance = _ols_with()
     instance._drain = MagicMock()
     monkeypatch.setattr(ols_spi.threading, "Thread", NonRunningThread)
-    assert instance.stream_payload(b"payload") == b""
-    # The stalled reader is retained so the next _drain joins it before
-    # touching the device again.
+    # no silent empty result while a thread may still be reading the device
+    with pytest.raises(RuntimeError, match="reader still running"):
+        instance.stream_payload(b"payload")
+    # The stalled reader is retained so the next _drain waits for it (and
+    # leaves the queue alone while it is still reading).
     assert instance._pending_reader is not None
+    instance._drain = ols_spi.OLS._drain.__get__(instance)
+    instance.dev.getQueueStatus.reset_mock()
+    instance._drain(timeout=0.0)
+    instance.dev.getQueueStatus.assert_not_called()
 
 
 def test_drain_joins_and_clears_finished_pending_reader():

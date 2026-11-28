@@ -120,7 +120,7 @@ def test_kick_live_gen_empties_the_generator_fifo_first():
     dev.start_gen = MagicMock()
     order = []
     dev.pkt.transaction.side_effect = lambda cmd, *a, **k: order.append(("txn", cmd))
-    dev.pkt.load_gen_data.side_effect = lambda *a, **k: order.append(("load",))
+    dev.pkt.load_gen_data.side_effect = lambda *a, **k: order.append(("load",)) or True
     assert dev._kick_live_gen() is True
     assert order[0] == ("txn", CMD_GEN_STOP) and ("load",) in order
 

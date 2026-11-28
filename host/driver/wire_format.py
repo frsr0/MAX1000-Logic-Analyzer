@@ -40,8 +40,10 @@ def analog_frame_stride(mode: int) -> int:
     HDL frame formats (Fast_Logic_Analyzer_SDRAM.vhd):
       Digital-only (mode & MODE_MIXED == False): 2 bytes (16-bit sample)
       Mixed (MODE_MIXED): 5 bytes (2 digital + 3 ADC for 2 x 12-bit)
-      Analog fast (MODE_ANALOG_FAST, profile "01"): 3 bytes (2 x 12-bit ADC)
-      Maximum analog (MODE_ANALOG_FAST | 0x20): 2 bytes (1 x 12-bit ADC)
+      Analog fast (analog-only, bit 0x20 clear): 2 bytes (one 12-bit result
+        per frame; the one-channel 992 kS/s path decodes this on hardware)
+      Legacy maximum-analog frame (analog-only | 0x20): 12 bytes (eight
+        12-bit fields); four-channel analog now uses the packed MSO path
     Wire padding to 16-bit words is handled by analog_wire_stride.
     """
     if mode & MODE_MIXED and not (mode & MODE_ANALOG_ONLY):
@@ -204,12 +206,17 @@ def unpack_narrow_digital_words(data: bytes, channel: int = 0,
     # beyond a per-bit Python loop. Little-endian words with bit 0 earliest
     # are exactly the little-endian bit order of their bytes, so the packed
     # stream is one little-endian bit string of (sample, lane) pairs.
+    if not 0 <= int(channel) <= 15:
+        raise ValueError(f"narrow channel must be 0..15, not {channel}")
     raw = np.frombuffer(data[:len(data) - (len(data) % 2)], dtype=np.uint8)
     available = (len(raw) * 8) // lanes
-    total = available if sample_count is None else int(sample_count)
+    # Never pad: a short read used to come back as the requested length with
+    # zeros at the end, which looks like a real low signal. Return what was
+    # read; the caller sees the shortfall (the backend reports truncation).
+    total = available if sample_count is None else min(int(sample_count), available)
     out = np.zeros(total, dtype=np.uint16)
-    used = min(total, available)
-    ch = max(0, min(15, int(channel)))
+    used = total
+    ch = int(channel)
     base = ch - ch % lanes
     if lanes == 1:
         bits = np.unpackbits(raw, bitorder="little")[:used]

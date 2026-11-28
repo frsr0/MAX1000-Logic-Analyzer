@@ -91,8 +91,11 @@ class OLS:
         reader = self._pending_reader
         if reader is not None:
             reader.join(timeout)
-            if not reader.is_alive():
-                self._pending_reader = None
+            if reader.is_alive():
+                # Still reading: draining now would take its bytes. Leave the
+                # queue to it; the next drain tries again.
+                return
+            self._pending_reader = None
         deadline = time.time() + timeout
         while time.time() < deadline:
             q = self.dev.getQueueStatus()
@@ -900,6 +903,11 @@ class OLS:
         reader.start()
         self.dev.write(buf)
         reader.join(timeout + 1.0)
-        if not reader.is_alive():
-            self._pending_reader = None
+        if reader.is_alive():
+            # The reader stops at its own deadline, so this means the device
+            # stopped answering mid-read. Do not hand back a partial result
+            # while that thread may still be consuming bytes behind the next
+            # transaction.
+            raise RuntimeError("SPI stream read did not finish; reader still running")
+        self._pending_reader = None
         return result[0] if result else b''
