@@ -7,9 +7,9 @@ that the host misreads as 8 lanes, so this strategy captures the packed
 16-bit word stream and decodes it with the host driver's
 decode_packed_stream, yielding 4 genuinely distinct analog lanes.
 
-Measured on hardware (hw_validation Test 5e): 4 lanes x 120 samples in a
-5 ms packed capture window -> ~24 kS/s per lane (ADC round-robin split
-4 ways across ~96-100 kS/s aggregate). The packed stream compresses, so
+The lane rate is the ADC rate split 4 ways (adc_rates.packed_lane_rate_hz):
+248,020 S/s per lane from image generation 7 (992,080 conversions/s), about
+24.85 kS/s before. The packed stream compresses, so
 requested capture words != analog sample count; window duration is
 num_samples / lane_rate, and the capture word budget is derived from it.
 """

@@ -479,10 +479,13 @@ class ExistingHostAdapter(HardwareDevice):
                 f"({DIGITAL_NARROW_LOGICAL_SAMPLES:,} logical samples in "
                 "packed one-channel narrow mode; 2, 4 or 8 packed channels "
                 "give 8, 4 or 2 times the depth).",
-                "Maximum analog scans AIN3, AIN1, AIN4, and AIN6 at ~24 kS/s "
-                "per lane via the packed MSO path. "
-                "Mixed mode streams 16 digital bits plus the reduced two-result "
-                "ADC frame (ADC1/AIN3 and ADC2/AIN1) at ~49.7 kframes/s.",
+                # rates follow the connected image (generation 7 runs the ADC
+                # ten times faster); a fixed figure here went stale
+                "Maximum analog scans AIN3, AIN1, AIN4, and AIN6 at "
+                f"{packed_lane_rate_hz(self._dev):,.0f} S/s per lane via the "
+                "packed MSO path. Mixed mode streams 16 digital bits plus the "
+                "reduced two-result ADC frame (ADC1/AIN3 and ADC2/AIN1) at "
+                f"{scan_frame_rate_hz(self._dev):,.0f} frames/s.",
             ],
             digital_pin_map=DIGITAL_PIN_MAP,
             analog_pin_map=BOARD_ANALOG_INPUTS,

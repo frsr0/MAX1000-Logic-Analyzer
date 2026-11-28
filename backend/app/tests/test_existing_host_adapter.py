@@ -305,6 +305,13 @@ def test_real_hardware_capabilities_advertise_200mhz_digital_sampling():
         "gen_capture_unlimited": True,
     }
     assert any("64 Mbit SDRAM" in note for note in caps.notes)
+    # the analog note follows the image: this one predates the generation-7 ADC
+    assert any("24,850 S/s per lane" in note and "49,700 frames/s" in note
+               for note in caps.notes)
+    adapter._dev.image_generation = 9
+    notes = adapter.get_capabilities().notes
+    assert any("248,020 S/s per lane" in note and "496,040 frames/s" in note
+               for note in notes)
     assert caps.generator_protocols == ["uart", "rs485", "i2c", "spi", "swd", "bitbang"]
 
 
