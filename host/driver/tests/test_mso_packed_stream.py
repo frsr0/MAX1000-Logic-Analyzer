@@ -6,9 +6,12 @@ import pytest
 
 from driver.mso_packed import (
     PACKED_ANALOG_ONLY_MIN_GENERATION,
+    PACKED_PAIR_MIN_GENERATION,
     REG_FLAGS_PACKED_ANALOG_ONLY_MASK,
     PackedAnalogStream,
     decode_analog_words,
+    merge_pair_lanes,
+    packed_pair_flags,
 )
 
 
@@ -140,11 +143,12 @@ def test_v1_blocks_after_sync_continue_from_the_running_values():
     assert got == [lane + [lane[-1]] * 4 for lane in expect]
 
 
-@pytest.mark.parametrize("width", [12, 15])
+@pytest.mark.parametrize("width", [13, 15])
 def test_widths_the_packer_cannot_emit_are_not_headers(width):
     from driver.mso_packed import _is_v2_header
     assert not _is_v2_header(0x0400 | (width << 11))
     assert _is_v2_header(0x0400 | (11 << 11))
+    assert _is_v2_header(0x0400 | (12 << 11))     # generation 8
 
 
 def test_a_chunk_with_no_header_is_dropped_whole():
@@ -153,3 +157,55 @@ def test_a_chunk_with_no_header_is_dropped_whole():
     assert dec.feed(_bytes([0x7FFF] * 7)) == [[], [], [], []]
     assert dec.skipped_words == 7
     assert dec.feed(_bytes(words)) == expect
+
+
+def _wrapped_block(samples, width):
+    """Encode 16 samples as a generation-8 packer does: deltas modulo 4096."""
+    words = [0x0400 | (width << 11)] + [s & 0xFFF for s in samples[:4]]
+    prev = list(samples[:4])
+    bits = nbits = 0
+    for k, s in enumerate(samples[4:], start=4):
+        d = (s - prev[k % 4] + 2048) % 4096 - 2048
+        prev[k % 4] = s
+        assert -(1 << (width - 1)) <= d < (1 << (width - 1))
+        bits |= (d & ((1 << width) - 1)) << nbits
+        nbits += width
+    for _ in range(-(-(12 * width) // 15)):
+        words.append(bits & 0x7FFF)
+        bits >>= 15
+    return words
+
+
+def test_wrapped_deltas_decode_full_scale_steps_exactly():
+    rng = random.Random(5)
+    samples, ramp = [], 700
+    for k in range(16):
+        lane, i = k % 4, k // 4
+        if lane == 0:
+            samples.append(4095 if i % 2 else 0)
+        elif lane == 1:
+            ramp = (ramp + 1500) % 4096
+            samples.append(ramp)
+        elif lane == 2:
+            samples.append(rng.randrange(4096))
+        else:
+            samples.append(3000 if i % 2 else 100)
+    words = _wrapped_block(samples, 12)
+    expect = [[s for k, s in enumerate(samples) if k % 4 == lane] for lane in range(4)]
+    assert decode_analog_words(words) == expect
+    assert PackedAnalogStream().feed(_bytes(words)) == expect
+    # a full-scale square wave wraps to +-1: two-bit deltas
+    square = [4095 if (k // 4) % 2 else 0 for k in range(16)]
+    assert decode_analog_words(_wrapped_block(square, 2))[0] == [0, 4095, 0, 4095]
+
+
+def test_pair_flags_and_lane_merge():
+    assert PACKED_PAIR_MIN_GENERATION == 8
+    assert packed_pair_flags(2, 3) == (1 << 7) | (2 << 8) | (3 << 10)
+    for bad in ((1, 1), (0, 4), (-1, 2)):
+        with pytest.raises(ValueError):
+            packed_pair_flags(*bad)
+    # sweep slots convert A, B, A, B: lane 0 then lane 2 is A in time order
+    lanes = [[0, 4], [1, 5], [2, 6], [3, 7]]
+    assert merge_pair_lanes(lanes) == [[0, 2, 4, 6], [1, 3, 5, 7]]
+    assert merge_pair_lanes([[0, 4], [1], [2], [3]]) == [[0, 2, 4], [1, 3]]

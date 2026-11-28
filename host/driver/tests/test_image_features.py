@@ -273,3 +273,10 @@ def test_packed_analog_only_needs_generation_6(generation, streams):
     dev = _device()
     dev.image_generation = generation
     assert dev.packed_analog_only is streams
+
+
+@pytest.mark.parametrize("generation, pair", [(0, False), (7, False), (8, True), (9, True)])
+def test_packed_pair_needs_generation_8(generation, pair):
+    dev = _device()
+    dev.image_generation = generation
+    assert dev.packed_pair is pair

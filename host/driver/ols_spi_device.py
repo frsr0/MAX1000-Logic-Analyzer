@@ -1134,6 +1134,13 @@ class OLSDeviceSPI:
         return (int(self.image_generation)
                 >= _mso_packed.PACKED_ANALOG_ONLY_MIN_GENERATION)
 
+    @property
+    def packed_pair(self):
+        """True when a packed capture can sweep two analog lanes at half the
+        ADC rate each (REG_FLAGS bit 7, image generation 8)."""
+        return (int(self.image_generation)
+                >= _mso_packed.PACKED_PAIR_MIN_GENERATION)
+
     def ring_words_per_second(self, rate):
         """Words the SDRAM ring gains per second at sample *rate*.
 

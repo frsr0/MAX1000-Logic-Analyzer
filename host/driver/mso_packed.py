@@ -5,12 +5,12 @@ The FPGA `mso_capture` front end (enabled by REG_FLAGS bit 20) writes a single
 sub-streams:
 
   * bit15 = 0  -> Analog Packed Block Frame
-        v1 header: bits[14:11] = 4-bit width W (bits/sample, 0..11),
+        v1 header: bits[14:11] = 4-bit width W (bits/sample, 0..12),
                    bits[10:0]  = reserved.
                    Words 1..N  : 16 signed W-bit deltas packed LSB-first
                                  into consecutive 15-bit slots.
                                  N = ceil(16*W/15).
-        v2 header: bits[14:11] = 4-bit width W (bits/sample, 0..11),
+        v2 header: bits[14:11] = 4-bit width W (bits/sample, 0..12),
                    bit10 = 1    => inline anchors present,
                    bits[9:0] = reserved.
                    Words 1..4  : 12-bit verbatim anchors for channels 0..3.
@@ -22,6 +22,10 @@ sub-streams:
         In v2 the first sample for each channel in the block comes from the
         anchor word, then the remaining three samples/channel are reconstructed
         from the packed deltas.
+        Deltas are added modulo 4096. From image generation 8 the FPGA
+        wraps them that way (width up to 12), so every step decodes
+        exactly; earlier images saturated them to signed 11 bits, and a
+        step over 1023 codes read wrong until the next block's anchor.
 
   * bit15 = 1  -> Digital RLE packet (value-carrying)
         bits[14:13] = 2-bit slice ID (0..3, each slice = 4 of the 16 pins)
@@ -50,6 +54,8 @@ REG_FLAGS_PACKED_MASK = 1 << REG_FLAGS_PACKED_BIT
 
 WORD_ROUTE_MASK = 0x8000  # bit 15
 ANALOG_HEADER_ANCHOR_MASK = 0x0400  # bit 10 in analog header
+# Widest delta a block can carry (12 from image generation 8, 11 before).
+MAX_DELTA_WIDTH = 12
 
 
 def _words(data):
@@ -205,9 +211,48 @@ PACKED_ANALOG_ONLY_MIN_GENERATION = 6
 
 def _is_v2_header(word):
     """A v2 analog block header: bit15 0, anchor flag set, reserved bits 0
-    and a width the packer can emit (0..11)."""
+    and a width the packer can emit (0..12; 12 from image generation 8)."""
     return ((word & 0x87FF) == ANALOG_HEADER_ANCHOR_MASK
-            and ((word >> 11) & 0xF) <= 11)
+            and ((word >> 11) & 0xF) <= MAX_DELTA_WIDTH)
+
+
+# REG_FLAGS bit 7 (image generation 8): the packed sweep converts two lanes,
+# A, B, A, B, instead of the four inputs. REG_FLAGS bits 9:8 name lane A and
+# bits 11:10 lane B; lane i is ADC mux channel i + 1 (AIN3, AIN1, AIN4,
+# AIN6). Each of the two is converted every other ADC slot, evenly, so it
+# runs at half the ADC rate. The packer still emits four lanes: slots 0 and
+# 2 carry A, slots 1 and 3 carry B (see merge_pair_lanes).
+REG_FLAGS_PACKED_PAIR_BIT = 7
+REG_FLAGS_PACKED_PAIR_MASK = 1 << REG_FLAGS_PACKED_PAIR_BIT
+REG_FLAGS_PACKED_PAIR_LANES_MASK = 0xF << 8
+PACKED_PAIR_MIN_GENERATION = 8
+
+
+def packed_pair_flags(lane_a, lane_b):
+    """REG_FLAGS bits for a two-lane packed sweep of lanes *lane_a*, *lane_b*
+    (0..3, distinct)."""
+    if not (0 <= lane_a <= 3 and 0 <= lane_b <= 3) or lane_a == lane_b:
+        raise ValueError("a packed pair needs two different lanes 0..3")
+    return REG_FLAGS_PACKED_PAIR_MASK | (lane_a << 8) | (lane_b << 10)
+
+
+def merge_pair_lanes(lanes):
+    """Two time-ordered sample lists from a two-lane sweep's four lanes.
+
+    Sweep slot 0 converts before slot 2 in every sweep, so lane A is
+    lanes[0][0], lanes[2][0], lanes[0][1], ... and lane B likewise from
+    lanes 1 and 3.
+    """
+    merged = []
+    for first, second in ((lanes[0], lanes[2]), (lanes[1], lanes[3])):
+        n = min(len(first), len(second))
+        out = [0] * (2 * n)
+        out[0::2] = first[:n]
+        out[1::2] = second[:n]
+        if len(first) > n:
+            out.append(first[n])
+        merged.append(out)
+    return merged
 
 
 class PackedAnalogStream:
