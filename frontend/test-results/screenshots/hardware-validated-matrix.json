@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-09-16T08:48:32.915Z",
+  "generated_at": "2026-11-28T14:48:02.852Z",
   "cases": [
     {
       "status": "passed",
@@ -14,13 +14,14 @@
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 57343,
+          "min": 65529,
           "max": 65535,
           "distinct_words": 2,
-          "ch13_transitions": 483
+          "jumper_rx_channel": 1,
+          "jumper_rx_transitions": 483
         }
       },
-      "session_id": "ses_40810a9069"
+      "session_id": "ses_8df2defb66"
     },
     {
       "status": "passed",
@@ -35,13 +36,14 @@
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 57343,
+          "min": 65529,
           "max": 65535,
           "distinct_words": 2,
-          "ch13_transitions": 810
+          "jumper_rx_channel": 1,
+          "jumper_rx_transitions": 800
         }
       },
-      "session_id": "ses_c39f68c205"
+      "session_id": "ses_661e623021"
     },
     {
       "status": "passed",
@@ -49,20 +51,21 @@
       "acquisition": "single",
       "api_mode": "single",
       "requested_rate_hz": 500000,
-      "effective_rate_hz": 500000,
+      "effective_rate_hz": 499750.6234413965,
       "samples": 1024,
       "digital_channels": 16,
       "analog_channels": [],
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 57343,
+          "min": 65529,
           "max": 65535,
           "distinct_words": 2,
-          "ch13_transitions": 195
+          "jumper_rx_channel": 1,
+          "jumper_rx_transitions": 195
         }
       },
-      "session_id": "ses_2d4e63aee1"
+      "session_id": "ses_f11264fdc7"
     },
     {
       "status": "passed",
@@ -70,20 +73,43 @@
       "acquisition": "single",
       "api_mode": "single",
       "requested_rate_hz": 1000000,
-      "effective_rate_hz": 1000000,
+      "effective_rate_hz": 1002000,
       "samples": 1024,
       "digital_channels": 16,
       "analog_channels": [],
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 57343,
+          "min": 65529,
           "max": 65535,
           "distinct_words": 2,
-          "ch13_transitions": 875
+          "jumper_rx_channel": 1,
+          "jumper_rx_transitions": 873
         }
       },
-      "session_id": "ses_d2ba317567"
+      "session_id": "ses_69b61ab91b"
+    },
+    {
+      "status": "passed",
+      "mode": "Digital capture",
+      "acquisition": "single",
+      "api_mode": "single",
+      "requested_rate_hz": 1250000,
+      "effective_rate_hz": 1252500,
+      "samples": 1024,
+      "digital_channels": 16,
+      "analog_channels": [],
+      "waveform_content": {
+        "digital": {
+          "samples": 1024,
+          "min": 65529,
+          "max": 65535,
+          "distinct_words": 2,
+          "jumper_rx_channel": 1,
+          "jumper_rx_transitions": 699
+        }
+      },
+      "session_id": "ses_d8fd3e33e5"
     },
     {
       "status": "passed",
@@ -91,20 +117,43 @@
       "acquisition": "single",
       "api_mode": "single",
       "requested_rate_hz": 2000000,
-      "effective_rate_hz": 2000000,
+      "effective_rate_hz": 2004000,
       "samples": 1024,
       "digital_channels": 16,
       "analog_channels": [],
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 57343,
+          "min": 65529,
           "max": 65535,
           "distinct_words": 2,
-          "ch13_transitions": 437
+          "jumper_rx_channel": 1,
+          "jumper_rx_transitions": 439
         }
       },
-      "session_id": "ses_3dba038f64"
+      "session_id": "ses_7c98e90f28"
+    },
+    {
+      "status": "passed",
+      "mode": "Digital capture",
+      "acquisition": "single",
+      "api_mode": "single",
+      "requested_rate_hz": 2500000,
+      "effective_rate_hz": 2505000,
+      "samples": 1024,
+      "digital_channels": 16,
+      "analog_channels": [],
+      "waveform_content": {
+        "digital": {
+          "samples": 1024,
+          "min": 65529,
+          "max": 65535,
+          "distinct_words": 2,
+          "jumper_rx_channel": 1,
+          "jumper_rx_transitions": 350
+        }
+      },
+      "session_id": "ses_dab4d93c41"
     },
     {
       "status": "passed",
@@ -112,20 +161,21 @@
       "acquisition": "single",
       "api_mode": "single",
       "requested_rate_hz": 5000000,
-      "effective_rate_hz": 5000000,
+      "effective_rate_hz": 5010000,
       "samples": 1024,
       "digital_channels": 16,
       "analog_channels": [],
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 57343,
+          "min": 65529,
           "max": 65535,
           "distinct_words": 2,
-          "ch13_transitions": 176
+          "jumper_rx_channel": 1,
+          "jumper_rx_transitions": 173
         }
       },
-      "session_id": "ses_ce4bcb05b5"
+      "session_id": "ses_6ac9399234"
     },
     {
       "status": "passed",
@@ -133,20 +183,21 @@
       "acquisition": "single",
       "api_mode": "single",
       "requested_rate_hz": 10000000,
-      "effective_rate_hz": 10000000,
+      "effective_rate_hz": 10020000,
       "samples": 1024,
       "digital_channels": 16,
       "analog_channels": [],
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 57343,
+          "min": 65529,
           "max": 65535,
           "distinct_words": 2,
-          "ch13_transitions": 87
+          "jumper_rx_channel": 1,
+          "jumper_rx_transitions": 89
         }
       },
-      "session_id": "ses_8d5c73ffcb"
+      "session_id": "ses_8abe4d10cf"
     },
     {
       "status": "passed",
@@ -154,41 +205,21 @@
       "acquisition": "single",
       "api_mode": "single",
       "requested_rate_hz": 12500000,
-      "effective_rate_hz": 12500000,
+      "effective_rate_hz": 12525000,
       "samples": 1024,
       "digital_channels": 16,
       "analog_channels": [],
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 57343,
+          "min": 65529,
           "max": 65535,
           "distinct_words": 2,
-          "ch13_transitions": 69
+          "jumper_rx_channel": 1,
+          "jumper_rx_transitions": 71
         }
       },
-      "session_id": "ses_0949040187"
-    },
-    {
-      "status": "passed",
-      "mode": "Digital capture",
-      "acquisition": "single",
-      "api_mode": "single",
-      "requested_rate_hz": 14000000,
-      "effective_rate_hz": 14000000,
-      "samples": 1024,
-      "digital_channels": 16,
-      "analog_channels": [],
-      "waveform_content": {
-        "digital": {
-          "samples": 1024,
-          "min": 57343,
-          "max": 65535,
-          "distinct_words": 2,
-          "ch13_transitions": 62
-        }
-      },
-      "session_id": "ses_2c9ba2cfc7"
+      "session_id": "ses_a9d6b15e01"
     },
     {
       "status": "passed",
@@ -196,20 +227,21 @@
       "acquisition": "single",
       "api_mode": "single",
       "requested_rate_hz": 20000000,
-      "effective_rate_hz": 20000000,
+      "effective_rate_hz": 20040000,
       "samples": 1024,
       "digital_channels": 16,
       "analog_channels": [],
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 57343,
+          "min": 65529,
           "max": 65535,
           "distinct_words": 2,
-          "ch13_transitions": 46
+          "jumper_rx_channel": 1,
+          "jumper_rx_transitions": 46
         }
       },
-      "session_id": "ses_c3ba98ff48"
+      "session_id": "ses_72173d4500"
     },
     {
       "status": "passed",
@@ -217,20 +249,21 @@
       "acquisition": "single",
       "api_mode": "single",
       "requested_rate_hz": 50000000,
-      "effective_rate_hz": 50000000,
+      "effective_rate_hz": 50100000,
       "samples": 1024,
       "digital_channels": 16,
       "analog_channels": [],
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 57343,
+          "min": 65529,
           "max": 65535,
           "distinct_words": 2,
-          "ch13_transitions": 44
+          "jumper_rx_channel": 1,
+          "jumper_rx_transitions": 18
         }
       },
-      "session_id": "ses_58387d0a63"
+      "session_id": "ses_9bdf79b9e4"
     },
     {
       "status": "passed",
@@ -238,20 +271,21 @@
       "acquisition": "single",
       "api_mode": "single",
       "requested_rate_hz": 100000000,
-      "effective_rate_hz": 100000000,
+      "effective_rate_hz": 100200000,
       "samples": 1024,
       "digital_channels": 16,
       "analog_channels": [],
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 57343,
+          "min": 65529,
           "max": 65535,
           "distinct_words": 2,
-          "ch13_transitions": 44
+          "jumper_rx_channel": 1,
+          "jumper_rx_transitions": 10
         }
       },
-      "session_id": "ses_247daaf4ec"
+      "session_id": "ses_33a623a620"
     },
     {
       "status": "passed",
@@ -259,20 +293,21 @@
       "acquisition": "single",
       "api_mode": "single",
       "requested_rate_hz": 200000000,
-      "effective_rate_hz": 200000000,
+      "effective_rate_hz": 200400000,
       "samples": 1024,
       "digital_channels": 16,
       "analog_channels": [],
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 57343,
+          "min": 65529,
           "max": 65535,
           "distinct_words": 2,
-          "ch13_transitions": 45
+          "jumper_rx_channel": 1,
+          "jumper_rx_transitions": 5
         }
       },
-      "session_id": "ses_c66da2765f"
+      "session_id": "ses_3874e24975"
     },
     {
       "status": "passed",
@@ -280,19 +315,19 @@
       "acquisition": "live",
       "api_mode": "rolling",
       "requested_rate_hz": 10000,
-      "effective_rate_hz": 307200,
+      "effective_rate_hz": 10000,
       "samples": 1024,
       "digital_channels": 16,
       "analog_channels": [],
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 3,
-          "max": 3,
-          "distinct_words": 1
+          "min": 65529,
+          "max": 65535,
+          "distinct_words": 2
         }
       },
-      "session_id": "ses_1ab4086b96"
+      "session_id": "ses_3ab5b69f41"
     },
     {
       "status": "passed",
@@ -300,19 +335,19 @@
       "acquisition": "live",
       "api_mode": "rolling",
       "requested_rate_hz": 100000,
-      "effective_rate_hz": 307200,
+      "effective_rate_hz": 100000,
       "samples": 1024,
       "digital_channels": 16,
       "analog_channels": [],
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 3,
-          "max": 3,
-          "distinct_words": 1
+          "min": 65529,
+          "max": 65535,
+          "distinct_words": 2
         }
       },
-      "session_id": "ses_07b91885db"
+      "session_id": "ses_9649ea0b6b"
     },
     {
       "status": "passed",
@@ -320,19 +355,19 @@
       "acquisition": "live",
       "api_mode": "rolling",
       "requested_rate_hz": 500000,
-      "effective_rate_hz": 500000,
+      "effective_rate_hz": 499750.6234413965,
       "samples": 1024,
       "digital_channels": 16,
       "analog_channels": [],
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 3,
-          "max": 3,
-          "distinct_words": 1
+          "min": 65529,
+          "max": 65535,
+          "distinct_words": 2
         }
       },
-      "session_id": "ses_401e13dc1e"
+      "session_id": "ses_2dd9593a6c"
     },
     {
       "status": "passed",
@@ -340,259 +375,387 @@
       "acquisition": "live",
       "api_mode": "rolling",
       "requested_rate_hz": 1000000,
-      "effective_rate_hz": 1000000,
+      "effective_rate_hz": 1002000,
       "samples": 1024,
       "digital_channels": 16,
       "analog_channels": [],
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 3,
-          "max": 3,
-          "distinct_words": 1
+          "min": 65529,
+          "max": 65535,
+          "distinct_words": 2
         }
       },
-      "session_id": "ses_9c226fc3a7"
+      "session_id": "ses_a893b285cb"
     },
     {
       "status": "passed",
       "mode": "Digital capture",
       "acquisition": "live",
       "api_mode": "rolling",
-      "requested_rate_hz": 2000000,
-      "effective_rate_hz": 2000000,
+      "requested_rate_hz": 1250000,
+      "effective_rate_hz": 1252500,
       "samples": 1024,
       "digital_channels": 16,
       "analog_channels": [],
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 3,
-          "max": 3,
-          "distinct_words": 1
+          "min": 65529,
+          "max": 65535,
+          "distinct_words": 2
         }
       },
-      "session_id": "ses_d093b18aab"
+      "session_id": "ses_055a88a49d"
     },
     {
       "status": "passed",
-      "mode": "Digital capture",
-      "acquisition": "live",
-      "api_mode": "rolling",
-      "requested_rate_hz": 5000000,
-      "effective_rate_hz": 5000000,
-      "samples": 1024,
-      "digital_channels": 16,
-      "analog_channels": [],
-      "waveform_content": {
-        "digital": {
-          "samples": 1024,
-          "min": 3,
-          "max": 3,
-          "distinct_words": 1
-        }
-      },
-      "session_id": "ses_34d53f81d1"
-    },
-    {
-      "status": "passed",
-      "mode": "Digital capture",
-      "acquisition": "live",
-      "api_mode": "rolling",
-      "requested_rate_hz": 10000000,
-      "effective_rate_hz": 10000000,
-      "samples": 1024,
-      "digital_channels": 16,
-      "analog_channels": [],
-      "waveform_content": {
-        "digital": {
-          "samples": 1024,
-          "min": 3,
-          "max": 3,
-          "distinct_words": 1
-        }
-      },
-      "session_id": "ses_97dab32e45"
-    },
-    {
-      "status": "passed",
-      "mode": "Digital capture",
-      "acquisition": "live",
-      "api_mode": "rolling",
-      "requested_rate_hz": 12500000,
-      "effective_rate_hz": 12500000,
-      "samples": 1024,
-      "digital_channels": 16,
-      "analog_channels": [],
-      "waveform_content": {
-        "digital": {
-          "samples": 1024,
-          "min": 3,
-          "max": 3,
-          "distinct_words": 1
-        }
-      },
-      "session_id": "ses_241c79d3f0"
-    },
-    {
-      "status": "passed",
-      "mode": "Digital capture",
-      "acquisition": "live",
-      "api_mode": "rolling",
-      "requested_rate_hz": 14000000,
-      "effective_rate_hz": 14000000,
-      "samples": 1024,
-      "digital_channels": 16,
-      "analog_channels": [],
-      "waveform_content": {
-        "digital": {
-          "samples": 1024,
-          "min": 3,
-          "max": 3,
-          "distinct_words": 1
-        }
-      },
-      "session_id": "ses_f0b487f04c"
-    },
-    {
-      "status": "passed",
-      "mode": "Digital capture",
-      "acquisition": "live",
-      "api_mode": "rolling",
-      "requested_rate_hz": 20000000,
-      "effective_rate_hz": 20000000,
-      "samples": 1024,
-      "digital_channels": 16,
-      "analog_channels": [],
-      "waveform_content": {
-        "digital": {
-          "samples": 1024,
-          "min": 3,
-          "max": 3,
-          "distinct_words": 1
-        }
-      },
-      "session_id": "ses_ca59e4f8e8"
-    },
-    {
-      "status": "passed",
-      "mode": "Digital capture",
-      "acquisition": "live",
-      "api_mode": "rolling",
-      "requested_rate_hz": 50000000,
-      "effective_rate_hz": 50000000,
-      "samples": 1024,
-      "digital_channels": 16,
-      "analog_channels": [],
-      "waveform_content": {
-        "digital": {
-          "samples": 1024,
-          "min": 3,
-          "max": 3,
-          "distinct_words": 1
-        }
-      },
-      "session_id": "ses_ee0105d972"
-    },
-    {
-      "status": "passed",
-      "mode": "High-speed single channel",
+      "mode": "High-speed few channels",
       "acquisition": "live",
       "api_mode": "digital_narrow",
-      "requested_rate_hz": 200000000,
-      "effective_rate_hz": 200000000,
-      "samples": 1024,
+      "requested_rate_hz": 10000,
+      "effective_rate_hz": 10000,
+      "samples": 4096,
       "digital_channels": 16,
       "analog_channels": [],
       "waveform_content": {
         "digital": {
-          "samples": 1024,
-          "min": 3,
-          "max": 3,
+          "samples": 4096,
+          "min": 1,
+          "max": 1,
           "distinct_words": 1
         }
       },
-      "session_id": "ses_3d334138a3"
+      "session_id": "ses_0823efac39"
     },
     {
       "status": "passed",
-      "mode": "Analog — one channel",
-      "acquisition": "single",
-      "api_mode": "analog_fast",
+      "mode": "High-speed few channels",
+      "acquisition": "live",
+      "api_mode": "digital_narrow",
       "requested_rate_hz": 100000,
       "effective_rate_hz": 100000,
-      "samples": 1024,
-      "digital_channels": 0,
-      "analog_channels": [
-        "a1"
-      ],
+      "samples": 4096,
+      "digital_channels": 16,
+      "analog_channels": [],
       "waveform_content": {
-        "analog": {
-          "a1": {
-            "samples": 1024,
-            "min_v": 0.04512820392847061,
-            "max_v": 1.2095969915390015,
-            "distinct_values": 46
-          }
+        "digital": {
+          "samples": 4096,
+          "min": 1,
+          "max": 1,
+          "distinct_words": 1
         }
       },
-      "session_id": "ses_edb46ee78a"
+      "session_id": "ses_992f9fb195"
     },
     {
       "status": "passed",
-      "mode": "Analog — one channel",
-      "acquisition": "single",
-      "api_mode": "analog_fast",
-      "requested_rate_hz": 200000,
-      "effective_rate_hz": 200000,
-      "samples": 1024,
-      "digital_channels": 0,
-      "analog_channels": [
-        "a1"
-      ],
-      "waveform_content": {
-        "analog": {
-          "a1": {
-            "samples": 1024,
-            "min_v": 0.04432234540581703,
-            "max_v": 1.2176556587219238,
-            "distinct_values": 47
-          }
-        }
-      },
-      "session_id": "ses_2deae5abcd"
-    },
-    {
-      "status": "passed",
-      "mode": "Analog — one channel",
-      "acquisition": "single",
-      "api_mode": "analog_fast",
+      "mode": "High-speed few channels",
+      "acquisition": "live",
+      "api_mode": "digital_narrow",
       "requested_rate_hz": 500000,
       "effective_rate_hz": 499750.6234413965,
-      "samples": 1024,
-      "digital_channels": 0,
-      "analog_channels": [
-        "a1"
-      ],
+      "samples": 4096,
+      "digital_channels": 16,
+      "analog_channels": [],
       "waveform_content": {
-        "analog": {
-          "a1": {
-            "samples": 1024,
-            "min_v": 0.04593406617641449,
-            "max_v": 1.215238094329834,
-            "distinct_values": 45
-          }
+        "digital": {
+          "samples": 4096,
+          "min": 1,
+          "max": 1,
+          "distinct_words": 1
         }
       },
-      "session_id": "ses_eb1931ba1a"
+      "session_id": "ses_ac7c856cbe"
+    },
+    {
+      "status": "passed",
+      "mode": "High-speed few channels",
+      "acquisition": "live",
+      "api_mode": "digital_narrow",
+      "requested_rate_hz": 1000000,
+      "effective_rate_hz": 1002000,
+      "samples": 4096,
+      "digital_channels": 16,
+      "analog_channels": [],
+      "waveform_content": {
+        "digital": {
+          "samples": 4096,
+          "min": 1,
+          "max": 1,
+          "distinct_words": 1
+        }
+      },
+      "session_id": "ses_1fdc8a894d"
+    },
+    {
+      "status": "passed",
+      "mode": "High-speed few channels",
+      "acquisition": "live",
+      "api_mode": "digital_narrow",
+      "requested_rate_hz": 1250000,
+      "effective_rate_hz": 1252500,
+      "samples": 4096,
+      "digital_channels": 16,
+      "analog_channels": [],
+      "waveform_content": {
+        "digital": {
+          "samples": 4096,
+          "min": 1,
+          "max": 1,
+          "distinct_words": 1
+        }
+      },
+      "session_id": "ses_bac426b6d4"
+    },
+    {
+      "status": "passed",
+      "mode": "High-speed few channels",
+      "acquisition": "live",
+      "api_mode": "digital_narrow",
+      "requested_rate_hz": 2000000,
+      "effective_rate_hz": 2004000,
+      "samples": 4096,
+      "digital_channels": 16,
+      "analog_channels": [],
+      "waveform_content": {
+        "digital": {
+          "samples": 4096,
+          "min": 1,
+          "max": 1,
+          "distinct_words": 1
+        }
+      },
+      "session_id": "ses_952bf02a40"
+    },
+    {
+      "status": "passed",
+      "mode": "High-speed few channels",
+      "acquisition": "live",
+      "api_mode": "digital_narrow",
+      "requested_rate_hz": 2500000,
+      "effective_rate_hz": 2505000,
+      "samples": 4096,
+      "digital_channels": 16,
+      "analog_channels": [],
+      "waveform_content": {
+        "digital": {
+          "samples": 4096,
+          "min": 1,
+          "max": 1,
+          "distinct_words": 1
+        }
+      },
+      "session_id": "ses_55cf09a45d"
+    },
+    {
+      "status": "passed",
+      "mode": "High-speed few channels",
+      "acquisition": "live",
+      "api_mode": "digital_narrow",
+      "requested_rate_hz": 5000000,
+      "effective_rate_hz": 5010000,
+      "samples": 4096,
+      "digital_channels": 16,
+      "analog_channels": [],
+      "waveform_content": {
+        "digital": {
+          "samples": 4096,
+          "min": 1,
+          "max": 1,
+          "distinct_words": 1
+        }
+      },
+      "session_id": "ses_6a5d0eeb06"
+    },
+    {
+      "status": "passed",
+      "mode": "High-speed few channels",
+      "acquisition": "live",
+      "api_mode": "digital_narrow",
+      "requested_rate_hz": 10000000,
+      "effective_rate_hz": 10020000,
+      "samples": 4096,
+      "digital_channels": 16,
+      "analog_channels": [],
+      "waveform_content": {
+        "digital": {
+          "samples": 4096,
+          "min": 1,
+          "max": 1,
+          "distinct_words": 1
+        }
+      },
+      "session_id": "ses_c43c2c5174"
+    },
+    {
+      "status": "passed",
+      "mode": "High-speed few channels",
+      "acquisition": "live",
+      "api_mode": "digital_narrow",
+      "requested_rate_hz": 12500000,
+      "effective_rate_hz": 12525000,
+      "samples": 4096,
+      "digital_channels": 16,
+      "analog_channels": [],
+      "waveform_content": {
+        "digital": {
+          "samples": 4096,
+          "min": 1,
+          "max": 1,
+          "distinct_words": 1
+        }
+      },
+      "session_id": "ses_84eae909aa"
+    },
+    {
+      "status": "passed",
+      "mode": "High-speed few channels",
+      "acquisition": "live",
+      "api_mode": "digital_narrow",
+      "requested_rate_hz": 20000000,
+      "effective_rate_hz": 20040000,
+      "samples": 4096,
+      "digital_channels": 16,
+      "analog_channels": [],
+      "waveform_content": {
+        "digital": {
+          "samples": 4096,
+          "min": 1,
+          "max": 1,
+          "distinct_words": 1
+        }
+      },
+      "session_id": "ses_8b10749c6d"
+    },
+    {
+      "status": "passed",
+      "mode": "High-speed few channels 0:2",
+      "acquisition": "live",
+      "api_mode": "digital_narrow",
+      "requested_rate_hz": 1000000,
+      "effective_rate_hz": 1002000,
+      "samples": 4096,
+      "digital_channels": 16,
+      "analog_channels": [],
+      "waveform_content": {
+        "digital": {
+          "samples": 4096,
+          "min": 1,
+          "max": 3,
+          "distinct_words": 2
+        }
+      },
+      "session_id": "ses_ac310a0342"
+    },
+    {
+      "status": "passed",
+      "mode": "High-speed few channels 0:2",
+      "acquisition": "live",
+      "api_mode": "digital_narrow",
+      "requested_rate_hz": 10000000,
+      "effective_rate_hz": 10020000,
+      "samples": 4096,
+      "digital_channels": 16,
+      "analog_channels": [],
+      "waveform_content": {
+        "digital": {
+          "samples": 4096,
+          "min": 1,
+          "max": 3,
+          "distinct_words": 2
+        }
+      },
+      "session_id": "ses_aa5ab6f1ba"
+    },
+    {
+      "status": "passed",
+      "mode": "High-speed few channels 4:4",
+      "acquisition": "live",
+      "api_mode": "digital_narrow",
+      "requested_rate_hz": 1000000,
+      "effective_rate_hz": 1002000,
+      "samples": 4096,
+      "digital_channels": 16,
+      "analog_channels": [],
+      "waveform_content": {
+        "digital": {
+          "samples": 4096,
+          "min": 240,
+          "max": 240,
+          "distinct_words": 1
+        }
+      },
+      "session_id": "ses_c0c5e9c6a6"
+    },
+    {
+      "status": "passed",
+      "mode": "High-speed few channels 4:4",
+      "acquisition": "live",
+      "api_mode": "digital_narrow",
+      "requested_rate_hz": 5000000,
+      "effective_rate_hz": 5010000,
+      "samples": 4096,
+      "digital_channels": 16,
+      "analog_channels": [],
+      "waveform_content": {
+        "digital": {
+          "samples": 4096,
+          "min": 240,
+          "max": 240,
+          "distinct_words": 1
+        }
+      },
+      "session_id": "ses_5578779a5a"
+    },
+    {
+      "status": "passed",
+      "mode": "High-speed few channels 8:8",
+      "acquisition": "live",
+      "api_mode": "digital_narrow",
+      "requested_rate_hz": 1000000,
+      "effective_rate_hz": 1002000,
+      "samples": 4096,
+      "digital_channels": 16,
+      "analog_channels": [],
+      "waveform_content": {
+        "digital": {
+          "samples": 4096,
+          "min": 65280,
+          "max": 65280,
+          "distinct_words": 1
+        }
+      },
+      "session_id": "ses_fe6a46ae2e"
+    },
+    {
+      "status": "passed",
+      "mode": "High-speed few channels 8:8",
+      "acquisition": "live",
+      "api_mode": "digital_narrow",
+      "requested_rate_hz": 2500000,
+      "effective_rate_hz": 2505000,
+      "samples": 4096,
+      "digital_channels": 16,
+      "analog_channels": [],
+      "waveform_content": {
+        "digital": {
+          "samples": 4096,
+          "min": 65280,
+          "max": 65280,
+          "distinct_words": 1
+        }
+      },
+      "session_id": "ses_25dd0db5b1"
     },
     {
       "status": "passed",
       "mode": "Analog — one channel",
       "acquisition": "single",
       "api_mode": "analog_fast",
-      "requested_rate_hz": 1000000,
-      "effective_rate_hz": 1002000,
+      "requested_rate_hz": 99208,
+      "effective_rate_hz": 99208,
       "samples": 1024,
       "digital_channels": 0,
       "analog_channels": [
@@ -602,21 +765,45 @@
         "analog": {
           "a1": {
             "samples": 1024,
-            "min_v": 0.04432234540581703,
-            "max_v": 1.2128205299377441,
-            "distinct_values": 48
+            "min_v": 1.2216849327087402,
+            "max_v": 1.2926007509231567,
+            "distinct_values": 12
           }
         }
       },
-      "session_id": "ses_f940ede707"
+      "session_id": "ses_31a90e1d28"
+    },
+    {
+      "status": "passed",
+      "mode": "Analog — one channel",
+      "acquisition": "single",
+      "api_mode": "analog_fast",
+      "requested_rate_hz": 992080,
+      "effective_rate_hz": 992080,
+      "samples": 1024,
+      "digital_channels": 0,
+      "analog_channels": [
+        "a1"
+      ],
+      "waveform_content": {
+        "analog": {
+          "a1": {
+            "samples": 1024,
+            "min_v": 1.2136263847351074,
+            "max_v": 1.29340660572052,
+            "distinct_values": 20
+          }
+        }
+      },
+      "session_id": "ses_322b4f4f75"
     },
     {
       "status": "passed",
       "mode": "Analog — one channel",
       "acquisition": "live",
       "api_mode": "analog_continuous",
-      "requested_rate_hz": 100000,
-      "effective_rate_hz": 100000,
+      "requested_rate_hz": 99208,
+      "effective_rate_hz": 99208,
       "samples": 1024,
       "digital_channels": 0,
       "analog_channels": [
@@ -626,21 +813,21 @@
         "analog": {
           "a1": {
             "samples": 1024,
-            "min_v": 0.04512820392847061,
-            "max_v": 1.2168498039245605,
-            "distinct_values": 45
+            "min_v": 1.228131890296936,
+            "max_v": 1.2950183153152466,
+            "distinct_values": 16
           }
         }
       },
-      "session_id": "ses_cc2771333b"
+      "session_id": "ses_2a029516d0"
     },
     {
       "status": "passed",
       "mode": "Analog — one channel",
       "acquisition": "live",
       "api_mode": "analog_continuous",
-      "requested_rate_hz": 200000,
-      "effective_rate_hz": 200000,
+      "requested_rate_hz": 992080,
+      "effective_rate_hz": 992080,
       "samples": 1024,
       "digital_channels": 0,
       "analog_channels": [
@@ -650,70 +837,22 @@
         "analog": {
           "a1": {
             "samples": 1024,
-            "min_v": 0.04432234540581703,
-            "max_v": 1.2224907875061035,
-            "distinct_values": 46
+            "min_v": 1.2200732231140137,
+            "max_v": 1.2926007509231567,
+            "distinct_values": 20
           }
         }
       },
-      "session_id": "ses_92a4086e48"
-    },
-    {
-      "status": "passed",
-      "mode": "Analog — one channel",
-      "acquisition": "live",
-      "api_mode": "analog_continuous",
-      "requested_rate_hz": 500000,
-      "effective_rate_hz": 499750.6234413965,
-      "samples": 1024,
-      "digital_channels": 0,
-      "analog_channels": [
-        "a1"
-      ],
-      "waveform_content": {
-        "analog": {
-          "a1": {
-            "samples": 1024,
-            "min_v": 0.04512820392847061,
-            "max_v": 1.2257142066955566,
-            "distinct_values": 45
-          }
-        }
-      },
-      "session_id": "ses_db58f87050"
-    },
-    {
-      "status": "passed",
-      "mode": "Analog — one channel",
-      "acquisition": "live",
-      "api_mode": "analog_continuous",
-      "requested_rate_hz": 1000000,
-      "effective_rate_hz": 1002000,
-      "samples": 1024,
-      "digital_channels": 0,
-      "analog_channels": [
-        "a1"
-      ],
-      "waveform_content": {
-        "analog": {
-          "a1": {
-            "samples": 1024,
-            "min_v": 0.043516483157873154,
-            "max_v": 1.2265201807022095,
-            "distinct_values": 45
-          }
-        }
-      },
-      "session_id": "ses_16433a951b"
+      "session_id": "ses_2a68a2d277"
     },
     {
       "status": "passed",
       "mode": "Analog — four channels",
       "acquisition": "single",
       "api_mode": "analog_all",
-      "requested_rate_hz": 24000,
-      "effective_rate_hz": 24000,
-      "samples": 520,
+      "requested_rate_hz": 248020,
+      "effective_rate_hz": 248020,
+      "samples": 488,
       "digital_channels": 0,
       "analog_channels": [
         "a1",
@@ -724,41 +863,41 @@
       "waveform_content": {
         "analog": {
           "a1": {
-            "samples": 520,
-            "min_v": 0.11120878905057907,
-            "max_v": 1.2160439491271973,
-            "distinct_values": 45
+            "samples": 488,
+            "min_v": 1.2265201807022095,
+            "max_v": 3.2419779300689697,
+            "distinct_values": 125
           },
           "a2": {
-            "samples": 520,
-            "min_v": 0.11120878905057907,
-            "max_v": 1.252307653427124,
-            "distinct_values": 45
+            "samples": 488,
+            "min_v": 1.8518681526184082,
+            "max_v": 3.222637414932251,
+            "distinct_values": 106
           },
           "a3": {
-            "samples": 520,
-            "min_v": 0.6954578757286072,
-            "max_v": 1.3465933799743652,
-            "distinct_values": 282
+            "samples": 488,
+            "min_v": 1.5738461017608643,
+            "max_v": 1.7092307806015015,
+            "distinct_values": 38
           },
           "a4": {
-            "samples": 520,
-            "min_v": 0.12007325887680054,
-            "max_v": 1.3667398691177368,
-            "distinct_values": 64
+            "samples": 488,
+            "min_v": 2.9067399501800537,
+            "max_v": 3.299999952316284,
+            "distinct_values": 156
           }
         }
       },
-      "session_id": "ses_b53b1e09c6"
+      "session_id": "ses_214bd99559"
     },
     {
       "status": "passed",
       "mode": "Analog — four channels",
       "acquisition": "live",
       "api_mode": "analog_all_continuous",
-      "requested_rate_hz": 24000,
-      "effective_rate_hz": 24000,
-      "samples": 520,
+      "requested_rate_hz": 248020,
+      "effective_rate_hz": 248020,
+      "samples": 488,
       "digital_channels": 0,
       "analog_channels": [
         "a1",
@@ -769,40 +908,102 @@
       "waveform_content": {
         "analog": {
           "a1": {
-            "samples": 520,
-            "min_v": 0.11040292680263519,
-            "max_v": 1.2200732231140137,
-            "distinct_values": 46
+            "samples": 488,
+            "min_v": 1.2168498039245605,
+            "max_v": 3.2355310916900635,
+            "distinct_values": 124
           },
           "a2": {
-            "samples": 520,
-            "min_v": 0.11040292680263519,
-            "max_v": 1.259560465812683,
-            "distinct_values": 46
+            "samples": 488,
+            "min_v": 1.835750937461853,
+            "max_v": 3.2186079025268555,
+            "distinct_values": 99
           },
           "a3": {
-            "samples": 520,
-            "min_v": 0.4827106297016144,
-            "max_v": 1.0258607864379883,
-            "distinct_values": 291
+            "samples": 488,
+            "min_v": 1.5923808813095093,
+            "max_v": 1.6874724626541138,
+            "distinct_values": 42
           },
           "a4": {
-            "samples": 520,
-            "min_v": 0.11684981733560562,
-            "max_v": 1.3723809719085693,
-            "distinct_values": 66
+            "samples": 488,
+            "min_v": 2.893040180206299,
+            "max_v": 3.299999952316284,
+            "distinct_values": 161
           }
         }
       },
-      "session_id": "ses_8dcc723b71"
+      "session_id": "ses_beaf9f27b1"
+    },
+    {
+      "status": "passed",
+      "mode": "Analog — two channels",
+      "acquisition": "single",
+      "api_mode": "analog_pair",
+      "requested_rate_hz": 496040,
+      "effective_rate_hz": 496040,
+      "samples": 464,
+      "digital_channels": 0,
+      "analog_channels": [
+        "a1",
+        "a2"
+      ],
+      "waveform_content": {
+        "analog": {
+          "a1": {
+            "samples": 464,
+            "min_v": 1.2716482877731323,
+            "max_v": 1.29340660572052,
+            "distinct_values": 17
+          },
+          "a2": {
+            "samples": 464,
+            "min_v": 1.270842432975769,
+            "max_v": 1.2926007509231567,
+            "distinct_values": 15
+          }
+        }
+      },
+      "session_id": "ses_7117e81794"
+    },
+    {
+      "status": "passed",
+      "mode": "Analog — two channels",
+      "acquisition": "live",
+      "api_mode": "analog_pair_continuous",
+      "requested_rate_hz": 496040,
+      "effective_rate_hz": 496040,
+      "samples": 464,
+      "digital_channels": 0,
+      "analog_channels": [
+        "a1",
+        "a2"
+      ],
+      "waveform_content": {
+        "analog": {
+          "a1": {
+            "samples": 464,
+            "min_v": 1.2756776809692383,
+            "max_v": 1.29340660572052,
+            "distinct_values": 13
+          },
+          "a2": {
+            "samples": 464,
+            "min_v": 1.2700365781784058,
+            "max_v": 1.2942124605178833,
+            "distinct_values": 14
+          }
+        }
+      },
+      "session_id": "ses_9e2e091e46"
     },
     {
       "status": "passed",
       "mode": "Digital + analog",
       "acquisition": "single",
       "api_mode": "mixed",
-      "requested_rate_hz": 125000,
-      "effective_rate_hz": 125093.6329588015,
+      "requested_rate_hz": 49604,
+      "effective_rate_hz": 49604,
       "samples": 1024,
       "digital_channels": 16,
       "analog_channels": [
@@ -812,35 +1013,75 @@
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 57343,
+          "min": 65529,
           "max": 65535,
           "distinct_words": 2,
-          "ch13_transitions": 185
+          "jumper_rx_channel": 1,
+          "jumper_rx_transitions": 208
         },
         "analog": {
           "a1": {
             "samples": 1024,
-            "min_v": 0.06769230961799622,
-            "max_v": 1.2192673683166504,
-            "distinct_values": 48
+            "min_v": 1.2321611642837524,
+            "max_v": 1.6713552474975586,
+            "distinct_values": 23
           },
           "a2": {
             "samples": 1024,
-            "min_v": 0.06930402666330338,
-            "max_v": 1.2458608150482178,
-            "distinct_values": 46
+            "min_v": 1.6544321775436401,
+            "max_v": 1.8558974266052246,
+            "distinct_values": 23
           }
         }
       },
-      "session_id": "ses_9c270d8853"
+      "session_id": "ses_58763abd69"
+    },
+    {
+      "status": "passed",
+      "mode": "Digital + analog",
+      "acquisition": "single",
+      "api_mode": "mixed",
+      "requested_rate_hz": 496040,
+      "effective_rate_hz": 496040,
+      "samples": 1024,
+      "digital_channels": 16,
+      "analog_channels": [
+        "a1",
+        "a2"
+      ],
+      "waveform_content": {
+        "digital": {
+          "samples": 1024,
+          "min": 65529,
+          "max": 65535,
+          "distinct_words": 2,
+          "jumper_rx_channel": 1,
+          "jumper_rx_transitions": 203
+        },
+        "analog": {
+          "a1": {
+            "samples": 1024,
+            "min_v": 1.228131890296936,
+            "max_v": 1.6713552474975586,
+            "distinct_values": 26
+          },
+          "a2": {
+            "samples": 1024,
+            "min_v": 1.651208758354187,
+            "max_v": 1.8518681526184082,
+            "distinct_values": 22
+          }
+        }
+      },
+      "session_id": "ses_50f645b189"
     },
     {
       "status": "passed",
       "mode": "Digital + analog",
       "acquisition": "live",
       "api_mode": "mixed_continuous",
-      "requested_rate_hz": 125000,
-      "effective_rate_hz": 125093.6329588015,
+      "requested_rate_hz": 49604,
+      "effective_rate_hz": 49604,
       "samples": 1024,
       "digital_channels": 16,
       "analog_channels": [
@@ -850,28 +1091,65 @@
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 57343,
+          "min": 65529,
           "max": 65535,
           "distinct_words": 2
         },
         "analog": {
           "a1": {
             "samples": 1024,
-            "min_v": 0.06688644737005234,
-            "max_v": 1.2095969915390015,
-            "distinct_values": 49
+            "min_v": 1.2297435998916626,
+            "max_v": 1.6705493927001953,
+            "distinct_values": 23
           },
           "a2": {
             "samples": 1024,
-            "min_v": 0.0684981644153595,
-            "max_v": 1.2498900890350342,
-            "distinct_values": 46
+            "min_v": 1.6544321775436401,
+            "max_v": 1.8534798622131348,
+            "distinct_values": 22
           }
         }
       },
-      "session_id": "ses_48872ca6c8"
+      "session_id": "ses_cd11c8a69c"
+    },
+    {
+      "status": "passed",
+      "mode": "Digital + analog",
+      "acquisition": "live",
+      "api_mode": "mixed_continuous",
+      "requested_rate_hz": 248020,
+      "effective_rate_hz": 248020,
+      "samples": 1024,
+      "digital_channels": 16,
+      "analog_channels": [
+        "a1",
+        "a2"
+      ],
+      "waveform_content": {
+        "digital": {
+          "samples": 1024,
+          "min": 65529,
+          "max": 65535,
+          "distinct_words": 2
+        },
+        "analog": {
+          "a1": {
+            "samples": 1024,
+            "min_v": 1.2224907875061035,
+            "max_v": 1.6705493927001953,
+            "distinct_values": 22
+          },
+          "a2": {
+            "samples": 1024,
+            "min_v": 1.6495970487594604,
+            "max_v": 1.8454211950302124,
+            "distinct_values": 22
+          }
+        }
+      },
+      "session_id": "ses_fb95100e97"
     }
   ],
-  "passed": 37,
+  "passed": 48,
   "failed": 0
 }
