@@ -8,7 +8,7 @@ two channels changing together could be seen half old, half new and start a
 capture on a state that never existed (metadata `BF 09`). It uses 7,668/8,064
 logic elements (95%); slow 85 C setup slack is `sys_clk` +0.108 ns, `fast_clk`
 +0.169 ns, `sdram_core_clk` +0.147 ns (2 of 15 seeds closed: 5 and 7). Board
-evidence (2026-11-28): codec 46/46 three times; full suite 453/454 (the one failure is Test 12c's AIN3 lane check on two floating inputs, which fails as often on the generation 8 image; see hardware-validation); browser `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2` and `PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5 (matrix 48/48 cases, now including two-channel analog single and Live); `hardware.spec.ts` 35/35 live, 33 passed + 2 skipped mock. Software gates: GHDL 80 (new
+evidence (2026-11-28): codec 46/46 three times; full suite 450/450 passed, 4 skipped (Test 12c now judges mixed-lane identity only on driven inputs; AIN3 and AIN1 float here; before that change 453/454); browser `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2` and `PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5 (matrix 48/48 cases, now including two-channel analog single and Live); `hardware.spec.ts` 35/35 live, 33 passed + 2 skipped mock. Software gates: GHDL 80 (new
 `tb_level_match_cdc`), host 1,646 (100% coverage). See
 [hardware-validation](hardware-validation.md).
 
