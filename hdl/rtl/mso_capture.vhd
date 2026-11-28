@@ -84,7 +84,7 @@ architecture rtl of mso_capture is
   signal digital_sample : std_logic_vector(15 downto 0) := (others => '0');
 
   -- pipeline interconnect
-  signal d_out  : std_logic_vector(10 downto 0);
+  signal d_out  : std_logic_vector(11 downto 0);
   signal d_v    : std_logic;
   -- delta_calc -> analog_packer anchor RAM write port and block bank.
   signal anc_we    : std_logic;

@@ -12,7 +12,7 @@ use IEEE.numeric_std.all;
 --      frame as a verbatim per-channel anchor,
 --   2. subtracts the previous sample *of that same channel* for the remaining
 --      samples in the frame to form a signed delta (adjacent-sample
---      difference), saturated to signed 11 bits, and
+--      difference) taken modulo 4096 as a signed 12-bit value, and
 --   3. tracks the maximum signed bit-width required by those emitted deltas so
 --      the downstream packer knows how many bits per sample it must reserve.
 --
@@ -21,15 +21,22 @@ use IEEE.numeric_std.all;
 -- channel). This avoids the v1 "first sample from zero" offset problem while
 -- keeping the stream self-contained.
 --
+-- Deltas wrap rather than saturate (image generation 8). Codes are 12 bits,
+-- so (sample - prev) mod 4096 read as a signed 12-bit value always
+-- reconstructs exactly with the host's 12-bit masked running sum, and a
+-- full-scale step (4095 -> 3) is the small delta +4. Earlier images
+-- saturated to signed 11 bits: any step over 1023 codes between two samples
+-- of one channel decoded wrong until the next block's anchor.
+--
 -- Pipelining (4 stages) for the 200.4 MHz FAST_CLK domain
 -- -------------------------------------------------------
 -- A silicon-accurate fit on the 10M08 (C8) showed the flat single-cycle path
--- channel-mux -> 13-bit subtract -> saturate -> width priority-scan -> max-fold
+-- channel-mux -> subtract -> saturate -> width priority-scan -> max-fold
 -- at ~12.6 ns (~79 MHz). It is split across three register stages, each a short
 -- slice of that chain:
 --   S1: capture sample/prev for the selected channel
---   S2: 13-bit subtract -> diff
---   S3: saturate(diff) -> delta   ||  req_width(diff) -> width   (parallel)
+--   S2: 12-bit wrapping subtract -> diff
+--   S3: diff -> delta             ||  req_width(diff) -> width   (parallel)
 --   S4: fold width into the running block max; emit delta + block result
 -- delta_out and block_width/block_done are produced together in S4, so the
 -- packer's "block_done coincident with the last delta" contract is preserved;
@@ -59,9 +66,9 @@ entity delta_calc is
     anchor_bank  : out std_logic := '0';
     anchor_valid : out std_logic := '0';                -- pulses with block_done
 
-    delta_out    : out std_logic_vector(10 downto 0) := (others => '0'); -- signed 11-bit
+    delta_out    : out std_logic_vector(11 downto 0) := (others => '0'); -- signed 12-bit, mod 4096
     delta_valid  : out std_logic := '0';                -- delta_out valid this cycle
-    block_width  : out std_logic_vector(3 downto 0) := (others => '0');  -- max bits/sample 1..11
+    block_width  : out std_logic_vector(3 downto 0) := (others => '0');  -- max bits/sample 1..12
     block_done   : out std_logic := '0'                 -- pulses with the last delta of a block
   );
 end delta_calc;
@@ -105,40 +112,34 @@ architecture rtl of delta_calc is
 
   -- S1b: one more register after the prev RAM. prev1 is the M9K output,
   -- which arrives a RAM clock-to-output after the edge; feeding it straight
-  -- into the 13-bit subtract left too little of the 5 ns FAST_CLK period.
+  -- into the subtract left too little of the 5 ns FAST_CLK period.
   -- The rest of stage 1 is delayed with it.
   signal sample1b : unsigned(11 downto 0) := (others => '0');
   signal prev1b   : unsigned(11 downto 0) := (others => '0');
   signal v1b, first1b, last1b, bank1b : std_logic := '0';
 
   -- S2 -> S3 pipeline registers
-  signal diff1   : signed(12 downto 0) := (others => '0');
+  signal diff1   : signed(11 downto 0) := (others => '0');
   signal v2      : std_logic := '0';
   signal first2  : std_logic := '0';
   signal last2   : std_logic := '0';
 
   -- S3 -> S4 pipeline registers
-  signal dsat2   : std_logic_vector(10 downto 0) := (others => '0');
+  signal dsat2   : std_logic_vector(11 downto 0) := (others => '0');
   signal w2      : unsigned(3 downto 0) := (others => '0');
   signal v3      : std_logic := '0';
   signal first3  : std_logic := '0';
   signal last3   : std_logic := '0';
 
-  -- Minimum signed bit-width (1..11) needed to hold the 13-bit delta once
-  -- saturated to 11 bits. Fixed 12-iteration priority scan from the MSB down
-  -- (a static LUT tree), capped at 11 so an out-of-range transient maps to the
-  -- saturated value's width. Result equals req_width of the saturated delta.
-  function req_width_c(d : signed(12 downto 0)) return unsigned is
+  -- Minimum signed bit-width (1..12) that holds the 12-bit delta: a fixed
+  -- priority scan from below the sign bit down (a static LUT tree).
+  function req_width_c(d : signed(11 downto 0)) return unsigned is
     variable w : unsigned(3 downto 0) := to_unsigned(1, 4);
-    variable s : std_logic := d(12);   -- sign bit
+    variable s : std_logic := d(11);   -- sign bit
   begin
-    for i in 11 downto 0 loop
+    for i in 10 downto 0 loop
       if d(i) /= s then
-        if i + 2 > 11 then
-          w := to_unsigned(11, 4);
-        else
-          w := to_unsigned(i + 2, 4);
-        end if;
+        w := to_unsigned(i + 2, 4);
         exit;
       end if;
     end loop;
@@ -222,8 +223,7 @@ begin
 
         -- ------- Stage 2: select prev/ch sample pair into the subtract stage
         if v1b = '1' then
-          diff1 <= signed(resize(sample1b, 13))
-                   - signed(resize(prev1b, 13));
+          diff1 <= signed(sample1b - prev1b);  -- mod 4096
           v2     <= '1';
           first2 <= first1b;
           last2  <= last1b;
@@ -232,15 +232,9 @@ begin
           v2 <= '0';
         end if;
 
-        -- ------- Stage 3: saturate and width, in parallel from diff1 --------
+        -- ------- Stage 3: delta and width, in parallel from diff1 ----------
         if v2 = '1' then
-          if diff1 > 1023 then
-            dsat2 <= std_logic_vector(to_signed(1023, 11));
-          elsif diff1 < -1024 then
-            dsat2 <= std_logic_vector(to_signed(-1024, 11));
-          else
-            dsat2 <= std_logic_vector(diff1(10 downto 0));
-          end if;
+          dsat2  <= std_logic_vector(diff1);
           w2     <= req_width_c(diff1);
           v3     <= '1';
           first3 <= first2;

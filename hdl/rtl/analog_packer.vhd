@@ -5,20 +5,21 @@ use IEEE.numeric_std.all;
 -- analog_packer : anchor+delta bit-packer for the analog stream
 -- ---------------------------------------------------------------------------
 -- Back end of the analog compression pipeline. It buffers one block of
--- BLOCK_SAMPLES (12) signed 11-bit deltas plus 4 verbatim channel anchors
+-- BLOCK_SAMPLES (12) signed 12-bit deltas plus 4 verbatim channel anchors
 -- from delta_calc, then serialises them into the fixed 16-bit output word
 -- stream using the "Analog Packed Block Frame" format (bit 15 = '0' on every
 -- word):
 --
 --   Word 0   (Header) : bit15='0', bits[14:11] = 4-bit width index W
---                        (bits per packed delta, 0..11),
+--                        (bits per packed delta, 0..12),
 --                        bit10 = 1 => 4 inline verbatim anchors follow,
 --                        bits[9:0] = reserved (0).
 --   Word 1..4 (Anchor): bit15='0', bits[11:0] = channel 0..3 first sample.
 --   Word 5..N (Payload): bit15='0', bits[14:0] = 12 signed W-bit deltas
 --                        packed contiguously LSB-first into 15-bit slots.
 --
--- The 4-bit width index spans the full 1..11-bit range delta_calc can request,
+-- The 4-bit width index spans the full 1..12-bit range delta_calc can request
+-- (12 since image generation 8, when deltas became modulo 4096),
 -- so every emitted delta round-trips bit-exact. W = 0 (a perfectly flat tail
 -- after the anchors) emits header + anchors only.
 --
@@ -47,7 +48,7 @@ use IEEE.numeric_std.all;
 entity analog_packer is
   generic (
     BLOCK_SAMPLES : positive := 12;  -- deltas per block (matches delta_calc)
-    MAX_WIDTH     : positive := 11   -- >= 11 for lossless (4-bit header holds 0..15)
+    MAX_WIDTH     : positive := 12   -- >= 12 for lossless (4-bit header holds 0..15)
   );
   port (
     clk         : in  std_logic;
@@ -55,7 +56,7 @@ entity analog_packer is
     clk_en      : in  std_logic := '1';              -- global clock enable
 
     -- Delta input (from delta_calc)
-    delta_in    : in  std_logic_vector(10 downto 0); -- signed 11-bit
+    delta_in    : in  std_logic_vector(11 downto 0); -- signed 12-bit, mod 4096
     delta_valid : in  std_logic;                     -- delta_in valid
     -- Anchor RAM write port (from delta_calc) and the bank holding the
     -- anchors of the block that block_done completes.
@@ -87,7 +88,7 @@ architecture rtl of analog_packer is
                    DRAIN);
   signal state : state_t := FILL;
 
-  type buf_array is array(0 to BLOCK_SAMPLES-1) of std_logic_vector(10 downto 0);
+  type buf_array is array(0 to BLOCK_SAMPLES-1) of std_logic_vector(11 downto 0);
   signal buf   : buf_array := (others => (others => '0'));
   -- FILL and PACK are disjoint states: the buffer is never read and written
   -- on the same cycle.  Tell Quartus it may use the native M9K behaviour
@@ -125,12 +126,12 @@ architecture rtl of analog_packer is
   signal pack_count   : natural range 0 to BLOCK_SAMPLES-1 := 0;
 
   -- LOAD -> SHIFT -> ACC pipeline registers
-  signal sample_r : unsigned(10 downto 0) := (others => '0'); -- registered buffer read
+  signal sample_r : unsigned(11 downto 0) := (others => '0'); -- registered buffer read
   signal chunk_r  : unsigned(MAX_WIDTH-1 downto 0) := (others => '0'); -- masked delta
   signal hs_r     : natural range 0 to 14 := 0;                       -- shift amount for it
   signal emit_r   : std_logic := '0';                                 -- this sample fills a word
   signal chunk_shift_r : unsigned(ACC_W-1 downto 0) := (others => '0');
-  signal sample_hold_r : unsigned(10 downto 0) := (others => '0');    -- extra register stage for RAM output
+  signal sample_hold_r : unsigned(11 downto 0) := (others => '0');    -- extra register stage for RAM output
   signal pack_last_r : std_logic := '0';                              -- latched end-of-block flag
   signal pack_commit_r : std_logic := '0';                            -- advance pack_count/state next cycle
 
@@ -158,7 +159,7 @@ begin
   out_valid <= out_valid_r;
 
   process(clk)
-    variable m12  : unsigned(11 downto 0);
+    variable m13  : unsigned(12 downto 0);
     variable wi   : integer range 0 to MAX_WIDTH;
     variable nacc : unsigned(ACC_W-1 downto 0);
   begin
@@ -220,8 +221,8 @@ begin
             if pending_valid_r = '0' then
               pending_data_r <= '0' & std_logic_vector(w_lat) & '1' & "0000000000";
               pending_valid_r <= '1';
-              m12 := shift_left(to_unsigned(1, 12), to_integer(w_lat)) - 1;
-              mask_lat <= m12(MAX_WIDTH-1 downto 0);
+              m13 := shift_left(to_unsigned(1, 13), to_integer(w_lat)) - 1;
+              mask_lat <= resize(m13, MAX_WIDTH);
               state <= EMIT_ANCHOR_LOAD;
             end if;
 

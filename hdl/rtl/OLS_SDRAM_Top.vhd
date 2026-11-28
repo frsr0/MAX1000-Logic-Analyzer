@@ -192,6 +192,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_SDRAM_Top IS
   -- Parallel bit-packing capture (mso_capture) interconnect
   signal packed_mode  : std_logic := '0';
   signal packed_analog_only : std_logic := '0';
+  signal packed_pair : std_logic := '0';
   -- Keep one ADC frame in every (analog_decimation + 1) (REG_FLAGS 31:24).
   signal analog_decimation : natural range 0 to 255 := 0;
   signal adc_dec_cnt : natural range 0 to 255 := 0;
@@ -347,6 +348,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_SDRAM_Top IS
     Analog_Frame_Toggle : IN STD_LOGIC := '0';
     Packed_Mode   : OUT STD_LOGIC := '0';
     Packed_Analog_Only : OUT STD_LOGIC := '0';
+    Packed_Pair : OUT STD_LOGIC := '0';
     Analog_Decimation : OUT NATURAL range 0 to 255 := 0;
     Packed_Data   : IN  STD_LOGIC_VECTOR(15 downto 0) := (others => '0');
     Packed_Valid  : IN  STD_LOGIC := '0';
@@ -884,9 +886,21 @@ BEGIN
   -- ADC profiles selected by REG_FLAGS:
   -- mixed mode: 16 digital + 2 ADC channels, high-speed analog: one selected
   -- mux channel, dual analog-only: AIN3,AIN1.
-  process(analog_enable, analog_only, analog_profile, analog_channel, adc_start, adc_ready, packed_mode)
+  process(analog_enable, analog_only, analog_profile, analog_channel, adc_start, adc_ready, packed_mode,
+          packed_pair)
   begin
     adc0_sel <= 1;  adc1_sel <= 2;  adc2_sel <= 3;  adc3_sel <= 4;
+    -- Two-lane packed sweep (generation 8): the four sweep slots convert
+    -- lanes A, B, A, B, so A and B are each sampled every other conversion,
+    -- evenly, at half the ADC rate. Lane i is mux channel i + 1 (AIN3, AIN1,
+    -- AIN4, AIN6); A is analog_channel bits 1:0, B is bits 3:2. The packer
+    -- still sees four lanes; the host merges lanes 0/2 and 1/3.
+    if packed_mode = '1' and packed_pair = '1' then
+      adc0_sel <= (analog_channel mod 4) + 1;
+      adc1_sel <= ((analog_channel / 4) mod 4) + 1;
+      adc2_sel <= (analog_channel mod 4) + 1;
+      adc3_sel <= ((analog_channel / 4) mod 4) + 1;
+    end if;
     adc0_start <= adc_start and adc_ready;
     adc1_start <= adc_start and adc_ready;
     -- Channels 2/3 only convert in packed mode (they extend the round-robin to
@@ -1136,6 +1150,7 @@ BEGIN
     Analog_Frame_Toggle => adc_frame_toggle,
     Packed_Mode   => packed_mode,
     Packed_Analog_Only => packed_analog_only,
+    Packed_Pair => packed_pair,
     Analog_Decimation => analog_decimation,
     Packed_Data   => packed_data,
     Packed_Valid  => packed_valid,

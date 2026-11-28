@@ -15,7 +15,7 @@ architecture bench of tb_analog_packer is
   constant PERIOD : time := 5 ns;
   signal clk         : std_logic := '0';
   signal rst         : std_logic := '1';
-  signal delta_in    : std_logic_vector(10 downto 0) := (others => '0');
+  signal delta_in    : std_logic_vector(11 downto 0) := (others => '0');
   signal delta_valid : std_logic := '0';
   -- Anchor RAM write port (delta_calc's role) and the block's bank.
   signal anchor_we    : std_logic := '0';
@@ -38,7 +38,7 @@ architecture bench of tb_analog_packer is
     signal clk_i : in std_logic;
     w : integer;
     deltas : in word_array;
-    signal delta_in_o : out std_logic_vector(10 downto 0);
+    signal delta_in_o : out std_logic_vector(11 downto 0);
     signal delta_valid_o : out std_logic;
     signal block_width_o : out std_logic_vector(3 downto 0);
     signal block_done_o : out std_logic;
@@ -47,7 +47,7 @@ architecture bench of tb_analog_packer is
   begin
     for i in deltas'range loop
       wait until rising_edge(clk_i);
-      delta_in_o <= deltas(i)(10 downto 0);
+      delta_in_o <= deltas(i)(11 downto 0);
       delta_valid_o <= '1';
       block_width_o <= std_logic_vector(to_unsigned(w, 4));
       if i = deltas'high then
@@ -65,7 +65,7 @@ begin
   clk <= not clk after PERIOD/2 when not done;
 
   DUT: entity work.analog_packer
-    generic map (BLOCK_SAMPLES => 12, MAX_WIDTH => 11)
+    generic map (BLOCK_SAMPLES => 12, MAX_WIDTH => 12)
     port map (
       clk => clk, rst => rst, clk_en => '1',
       delta_in => delta_in, delta_valid => delta_valid,
