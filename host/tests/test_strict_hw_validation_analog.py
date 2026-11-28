@@ -65,8 +65,46 @@ def test_mixed_analog_frame_shapes(frames):
         (b'b', baseline), (b'b', baseline),
         (b'x' * (len(frames) * 5), frames),
     ]
-    hv.test_mixed_analog_mode(value, debug_on=True)
+    with patch.object(hv, '_get_analog_jumper_pairs', return_value=[(0, 1, 'pin0 -> AIN3/ADC1')]):
+        hv.test_mixed_analog_mode(value, debug_on=True)
     value.set_analog_enable.assert_called_with(False)
+
+
+def _run_mixed_lane_check(pairs, mixed_adc):
+    """Run Test 12c with AIN3/AIN1 baselines of 1343/1479 and given mixed values."""
+    value = dev()
+    value.capture_analog.side_effect = [
+        (b'b', [{'digital': None, 'adc': [1343]} for _ in range(8)]),
+        (b'b', [{'digital': None, 'adc': [1479]} for _ in range(8)]),
+        (b'x' * 40, [{'digital': 0, 'adc': list(mixed_adc)} for _ in range(8)]),
+    ]
+    with patch.object(hv, '_get_analog_jumper_pairs', return_value=pairs), \
+         patch.object(hv, 'skip') as skip:
+        hv.test_mixed_analog_mode(value)
+    return skip
+
+
+def test_mixed_lane_check_skips_floating_inputs(quiet_hardware):
+    """Two floating inputs read alike in the sweep: reported, not judged."""
+    skip = _run_mixed_lane_check([], (1826, 1826))
+    assert skip.call_count == 2
+    assert 'not driven' in skip.call_args_list[0].args[0]
+    assert '1826' in skip.call_args_list[0].args[0]
+    assert not any('mixed lane' in str(c.args[1]) for c in quiet_hardware.call_args_list)
+
+
+def test_mixed_lane_check_judges_driven_inputs(quiet_hardware):
+    """A driven lane that disagrees with its pin still fails."""
+    skip = _run_mixed_lane_check([(0, 1, 'pin0 -> AIN3/ADC1')], (1826, 1479))
+    assert skip.call_count == 1                       # AIN1 floats
+    quiet_hardware.assert_any_call(
+        False, 'ADC1/AIN3 mixed lane mixed median 1826 disagrees with baseline '
+               '1343 (delta 483, tolerance 470)')
+
+
+def test_mixed_lane_check_handles_no_discovery_result(quiet_hardware):
+    skip = _run_mixed_lane_check(None, (1343, 1479))
+    assert skip.call_count == 2
 
 
 def test_mixed_lane_comparison_rejects_stale_rail_value():

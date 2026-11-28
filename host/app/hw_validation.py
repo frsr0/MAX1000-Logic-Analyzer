@@ -1316,6 +1316,15 @@ def test_mixed_analog_mode(dev, debug_on=False):
     # single-channel profile. This is a hardware-aware identity check: the
     # mixed stream must agree with the same pin, rather than merely producing
     # values that happen to fit in 12 bits.
+    #
+    # The comparison only means something on a driven input. A floating input
+    # holds the charge of whichever conversion came before it, so in the mixed
+    # sweep (AIN3, AIN1 back to back) two floating inputs read the same value
+    # while alone they read differently, which looks exactly like the
+    # duplicated lane this check exists to catch. Only lanes with a discovered
+    # analog jumper (Test 12g's cached discovery) are judged; the rest are
+    # reported as skipped with both medians.
+    driven = {adc for _tx, adc, _label in (_get_analog_jumper_pairs(dev) or [])}
     fast_baselines = {}
     for adc, label in _MIXED_ANALOG_LANES:
         dev.set_analog_config(MODE_ANALOG_FAST, adc_channel=adc)
@@ -1346,7 +1355,13 @@ def test_mixed_analog_mode(dev, debug_on=False):
             log("  [INFO] All ADC values are zero (no analog input driven)")
         comparison = compare_mixed_analog_lanes(frames, fast_baselines)
         for lane in comparison["lanes"]:
-            check(lane["ok"], f"{lane['label']} mixed lane {lane['reason']}")
+            if lane["adc"] in driven:
+                check(lane["ok"], f"{lane['label']} mixed lane {lane['reason']}")
+            else:
+                skip(f"{lane['label']} mixed lane identity: input not driven on "
+                     f"this bench (mixed median {lane['mixed_median']}, "
+                     f"one-channel {lane['baseline_median']}); a floating input "
+                     "cannot tell a duplicated lane from a real one")
     else:
         check(False, "mixed lane identity check has no mixed frames")
     check(nf > 0, f"Received {nf} analog frames (need > 0)")
