@@ -15,8 +15,9 @@ seconds, and fails the mode if
 
 The modes the backend streams through the SDRAM ring (rolling,
 digital_narrow and its packed 2/4/8-channel variants narrow_2, narrow_4 and
-narrow_8, analog_continuous, mixed_continuous, and analog_all_continuous on
-an image that reports ``packed_analog_stream``) must be gap-free, so for
+narrow_8, analog_continuous, mixed_continuous, analog_all_continuous on
+an image that reports ``packed_analog_stream`` and analog_pair_continuous on
+one that reports ``packed_pair``) must be gap-free, so for
 them ``capture_health.gaps`` may not grow and ``observed_fraction`` must stay
 at or above 0.999 (only after ``--warmup`` seconds) by default. The backend
 measures streamed coverage from the ring cursor (samples kept / samples the
@@ -105,6 +106,20 @@ MODES = {
         "enabled_digital": list(range(16)), "auto_rearm": True,
         "readback_compression": "raw",
     },
+    # Two inputs at half the ADC rate each (generation 8): AIN4 and AIN6,
+    # the bench's DAC and D0 jumper inputs.
+    "analog_pair_continuous": {
+        "sample_rate": 496_040, "num_samples": 1024,
+        "mode": "analog_pair_continuous", "analog_enabled": True,
+        "enabled_digital": [], "auto_rearm": True, "analog_pair": [3, 4],
+        "readback_compression": "raw",
+    },
+}
+# Ring modes that need an image feature; main() skips them, and drops them
+# from LOSSLESS_MODES, on an image without it.
+MODE_FEATURES = {
+    "analog_all_continuous": "packed_analog_stream",
+    "analog_pair_continuous": "packed_pair",
 }
 # Modes the backend streams through the SDRAM ring: they must keep every
 # sample, so gaps may not grow and observed_fraction is checked by default.
@@ -112,7 +127,7 @@ MODES = {
 # packed_analog_stream (generation 6); main() drops it otherwise.
 LOSSLESS_MODES = ("rolling", "digital_narrow", "narrow_2", "narrow_4",
                   "narrow_8", "analog_continuous", "mixed_continuous",
-                  "analog_all_continuous")
+                  "analog_all_continuous", "analog_pair_continuous")
 LOSSLESS_MIN_OBSERVED = 0.999
 
 
@@ -224,11 +239,20 @@ def _lossless(args):
 
 
 def lossless_modes_for(capabilities):
-    """LOSSLESS_MODES for a device: four-channel analog only when it streams."""
+    """LOSSLESS_MODES for a device: four-channel analog only when it streams,
+    two-channel analog only when the image has the pair sweep."""
     features = (capabilities or {}).get("image_features") or {}
-    if features.get("packed_analog_stream"):
-        return LOSSLESS_MODES
-    return tuple(m for m in LOSSLESS_MODES if m != "analog_all_continuous")
+    return tuple(m for m in LOSSLESS_MODES
+                 if m not in MODE_FEATURES or features.get(MODE_FEATURES[m]))
+
+
+def runnable_modes(modes, capabilities):
+    """*modes* without the pair mode on an image that lacks the pair sweep
+    (it would only fail); four-channel analog still runs, gapped, on an
+    image that cannot stream it."""
+    features = (capabilities or {}).get("image_features") or {}
+    return [m for m in modes
+            if m != "analog_pair_continuous" or features.get("packed_pair")]
 
 
 def soak_mode(api, name, args, clock=time.monotonic, sleep=time.sleep,
@@ -478,9 +502,12 @@ def main(argv=None, api=None, clock=time.monotonic, sleep=time.sleep,
         if not status.get("device_connected"):
             api.call("POST", "/api/connect", {"device_id": "hardware"})
             connected = True
-        args.lossless_modes = lossless_modes_for(
-            api.call("GET", "/api/device/capabilities"))
-        for index, name in enumerate(args.modes):
+        capabilities = api.call("GET", "/api/device/capabilities")
+        args.lossless_modes = lossless_modes_for(capabilities)
+        skipped = [m for m in args.modes if m not in runnable_modes(args.modes, capabilities)]
+        if skipped:
+            print(f"skipping {', '.join(skipped)}: not on this image")
+        for index, name in enumerate(runnable_modes(args.modes, capabilities)):
             if index:
                 sleep(args.pause)
             print(f"== {name}: {args.duration:g} s")

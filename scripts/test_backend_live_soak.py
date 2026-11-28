@@ -42,8 +42,9 @@ def healthy_status(t, progress=None, **health):
 class FakeApi:
     def __init__(self, t, status_fn=None, connected=True, acquired=True,
                  errors=None, stop_state="cancelled", session="s1",
-                 metadata=None):
+                 metadata=None, capabilities=None):
         self.t = t
+        self.capabilities = capabilities or {}
         self.status_fn = status_fn or (lambda t, n: healthy_status(t))
         self.connected = connected
         self.acquired = acquired
@@ -84,6 +85,8 @@ class FakeApi:
                     "last_session_id": self.session}
         if path.startswith("/api/sessions/"):
             return self.metadata
+        if path == "/api/device/capabilities":
+            return self.capabilities
         return {}
 
 
@@ -105,7 +108,11 @@ def test_four_channel_analog_is_lossless_only_on_an_image_that_streams_it():
     assert "analog_all_continuous" not in bls.lossless_modes_for({})
     assert "analog_all_continuous" not in bls.lossless_modes_for(None)
     assert bls.lossless_modes_for({}) == tuple(
-        m for m in bls.LOSSLESS_MODES if m != "analog_all_continuous")
+        m for m in bls.LOSSLESS_MODES
+        if m not in ("analog_all_continuous", "analog_pair_continuous"))
+    pair = {"image_features": {"packed_pair": True}}
+    assert "analog_pair_continuous" in bls.lossless_modes_for(pair)
+    assert "analog_pair_continuous" not in bls.lossless_modes_for(streams)
     # with no main() narrowing, every ring mode is checked
     t = Time()
     api = FakeApi(t, status_fn=lambda t, n: healthy_status(t, observed_fraction=0.5))
@@ -127,7 +134,8 @@ def test_defaults_match_the_documented_values():
     assert args.max_gap_growth is None and args.stall == 20.0
     assert args.modes == ["rolling", "digital_narrow", "narrow_2", "narrow_4",
                           "narrow_8", "analog_continuous",
-                          "analog_all_continuous", "mixed_continuous"]
+                          "analog_all_continuous", "mixed_continuous",
+                          "analog_pair_continuous"]
     assert args.pid is None and args.force is False
 
 
@@ -158,7 +166,10 @@ def test_bad_arguments_are_rejected(argv, capsys):
 def test_mode_settings_match_the_web_live_modes():
     assert set(bls.MODES) == {"rolling", "digital_narrow", "narrow_2",
                               "narrow_4", "narrow_8", "analog_continuous",
-                              "analog_all_continuous", "mixed_continuous"}
+                              "analog_all_continuous", "mixed_continuous",
+                              "analog_pair_continuous"}
+    assert bls.MODES["analog_pair_continuous"]["analog_pair"] == [3, 4]
+    assert bls.MODES["analog_pair_continuous"]["sample_rate"] == 496_040
     for name, settings in bls.MODES.items():
         packed = name.startswith("narrow_")
         assert settings["mode"] == ("digital_narrow" if packed else name)
@@ -197,12 +208,23 @@ def test_a_healthy_run_passes_and_cleans_up(capsys):
 
 def test_every_mode_runs_in_turn_with_a_pause_between():
     t = Time()
-    api = FakeApi(t)
+    api = FakeApi(t, capabilities={"image_features": {"packed_pair": True}})
     assert run_main(api, t, "--duration", "5", "--interval", "5") == 0
     started = [b["settings"]["mode"] for m, p, b in api.calls
                if p == "/api/capture/start"]
     assert started == [s["mode"] for s in bls.MODES.values()]
     assert t.sleeps.count(2.0) == len(bls.MODES) - 1
+
+
+def test_the_pair_mode_is_skipped_on_an_image_without_the_sweep(capsys):
+    t = Time()
+    api = FakeApi(t)
+    assert run_main(api, t, "--duration", "5", "--interval", "5") == 0
+    started = [b["settings"]["mode"] for m, p, b in api.calls
+               if p == "/api/capture/start"]
+    assert "analog_pair_continuous" not in started
+    assert len(started) == len(bls.MODES) - 1
+    assert "skipping analog_pair_continuous: not on this image" in capsys.readouterr().out
 
 
 def test_a_status_report_that_never_streams_fails_after_the_settle_time():
