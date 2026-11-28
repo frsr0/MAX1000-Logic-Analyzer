@@ -27,6 +27,7 @@ architecture bench of tb_mso_capture_probe is
   signal out_valid  : std_logic;
   signal out_ready  : std_logic := '1';
   signal overflow   : std_logic;
+  signal digital_enable : std_logic := '1';
 
   signal analog_words : natural := 0;
   signal digital_words : natural := 0;
@@ -51,6 +52,7 @@ begin
       out_data      => out_data,
       out_valid     => out_valid,
       out_ready     => out_ready,
+      digital_enable => digital_enable,
       dig_overflow  => overflow
     );
 
@@ -107,6 +109,7 @@ begin
   end process;
 
   stim : process
+    variable a0, d0 : natural;
   begin
     wait for 200 ns;
     rst <= '0';
@@ -117,6 +120,30 @@ begin
       report "expected packed digital words" severity failure;
     report "analog_words=" & integer'image(analog_words)
            & " digital_words=" & integer'image(digital_words);
+
+    -- Analog only (REG_FLAGS bit 23): after the 2-FF enable sync and the
+    -- mux's in-flight word, no digital packet may reach the output and
+    -- analog blocks keep flowing. (The encoder's overflow strobe is not
+    -- checked: this counter stimulus changes every pin every cycle, past the
+    -- encoder's input rate whatever happens to its output.)
+    digital_enable <= '0';
+    wait for 100 ns;
+    a0 := analog_words; d0 := digital_words;
+    wait for 200 us;
+    report "analog only: analog_words +" & integer'image(analog_words - a0)
+           & " digital_words +" & integer'image(digital_words - d0);
+    assert digital_words = d0
+      report "digital packets leaked with digital_enable = '0'" severity failure;
+    assert analog_words > a0
+      report "analog blocks stopped with digital_enable = '0'" severity failure;
+
+    digital_enable <= '1';
+    wait for 100 ns;
+    d0 := digital_words;
+    wait for 50 us;
+    assert digital_words > d0
+      report "digital packets did not resume after re-enable" severity failure;
+    report "tb_mso_capture_probe: ALL PASS";
     std.env.finish;
     wait;
   end process;

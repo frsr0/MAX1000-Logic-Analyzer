@@ -196,10 +196,13 @@ BEGIN
 			clk2_duty_cycle => 50,
 			clk2_multiply_by => 167,
 			clk2_phase_shift => "0",
-			-- 11.93 MHz ADC conversion clock: closest counter-realisable
+			-- 9.92 MHz ADC clock (1002 MHz VCO / 101). The ADC's divide-by-10
+			-- (clkdiv 2 in ADC_Controller) makes a 992 kHz core clock: one
+			-- conversion per period, just under the rated 1 MS/s (10 MHz / 10).
+			-- Before generation 7: 11.93 MHz ADC conversion clock: closest counter-realisable
 			-- frequency to the normal profile's 12 MHz from the shared
 			-- 1002 MHz VCO (1002/84; exactly 12 MHz would need counter 83.5).
-			clk3_divide_by => 168,
+			clk3_divide_by => 202,
 			clk3_duty_cycle => 50,
 			clk3_multiply_by => 167,
 			clk3_phase_shift => "0",

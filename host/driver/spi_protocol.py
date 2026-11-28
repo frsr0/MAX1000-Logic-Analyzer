@@ -135,6 +135,11 @@ MAX_PAYLOAD = 4096
 DIRECT_LIVE_WIRE_CHUNK_BYTES = 4_096
 BLOCK_SIZE  = 1024
 MAX_RAW_STREAM_SAMPLES = 16384
+# Raw stream clocking (precise path): ACK-hunt bytes clocked with the request,
+# and the largest single sample transfer. 32 KB (a whole 16384-sample stream) stays
+# under the FTDI's 64 KB USB buffers, so one write-then-read cannot stall.
+RAW_STREAM_FIRST_HUNT_BYTES = 32
+RAW_STREAM_CLOCK_BYTES = 32768
 
 
 def packed_3bit_wire_bytes(sample_count: int) -> int:
@@ -188,6 +193,8 @@ IMAGE_FEATURE_RLE_FLUSH_FIXED = 0x04     # RLE stream always sends the last run
 IMAGE_FEATURE_CONTINUOUS_NO_HOST_LOSS = 0x08   # host reads do not drop samples
 IMAGE_FEATURE_NARROW_NO_LOSS = 0x10      # narrow 200 MHz loses no samples
 IMAGE_FEATURE_GEN_CAPTURE_UNLIMITED = 0x20   # generator capture has no 50 ms cap
+IMAGE_FEATURE_DELTA_CHAINED = 0x40   # delta readback anchors are chained
+IMAGE_FEATURE_NARROW_LANES = 0x80    # narrow packs 1/2/4/8 channels (gen 5)
 REG_DROPPED_SAMPLES = 0x60               # REG_PUMP_VALID_CYCLES on this image
 
 
@@ -211,16 +218,60 @@ def image_compensations(meta):
     lead = 0 if features & IMAGE_FEATURE_TRUE_READ_DATA else 1
     guard = 0 if features & IMAGE_FEATURE_RLE_FLUSH_FIXED else 1
     return lead, guard
-# The RLE run counter is 10 bits wide in the FPGA compressor, so live RLE
-# requests must stay below the 1024-sample wrap point. Keep one sample of head-
-# room so the host never asks the hardware to encode a run that can overflow
-# the counter on a flat signal.
-MAX_RLE_STREAM_SAMPLES = 1023
+
+
+def rle_stream_max_samples(meta) -> int:
+    """RLE stream request cap (samples) for the image that produced ``meta``.
+
+    An image that reports an image generation has the 16-bit RLE run counter;
+    10-byte metadata (generation 0) may have the legacy 10-bit counter.
+    """
+    generation, _features = image_features_from_metadata(meta)
+    if generation >= 1:
+        return MAX_RAW_STREAM_SAMPLES
+    return LEGACY_RLE_STREAM_SAMPLES
+
+
+# RLE stream request cap, in samples. The cap follows the flashed image: every
+# image that reports an image generation in CMD_GET_METADATA (12-byte metadata,
+# generation >= 1) has a 16-bit RLE run counter, and a request is already
+# bounded by MAX_RAW_STREAM_SAMPLES, so the counter cannot wrap. Only
+# 10-byte-metadata images may have the old 10-bit counter (wrap at 1024); they
+# get LEGACY_RLE_STREAM_SAMPLES. This is the default for a known-new image;
+# OLSDeviceSPI.apply_image_metadata() sets it from rle_stream_max_samples().
+MAX_RLE_STREAM_SAMPLES = 16384
+LEGACY_RLE_STREAM_SAMPLES = 1023
 MAX_RLE_STREAM_BYTES_PER_SAMPLE = 4
 # A broken/unsupported RLE stream must not hold the accelerometer worker while
 # it clocks filler forever.  The live path falls back to bounded raw bursts
 # after this deadline; a healthy 448-sample window completes well inside it.
 RLE_STREAM_TIMEOUT_S = 0.20
+# Chunk size for the held-CS RLE stream read (stream_command_chunks). Compressed
+# RLE windows are usually far shorter than the 4096-byte raw default, so a
+# smaller chunk stops the read sooner and wastes less filler. Measured on
+# hardware (peak live throughput, 10 kHz square wave): chunk 4096 gives
+# 1.74 MS/s with 4096-sample windows and 4.11 MS/s with 16384-sample windows;
+# chunk 1024 gives 2.32 and 4.19 MS/s; chunk 256 gives 2.25 and 3.41 MS/s.
+# 1024 is the best of the three for the RLE stream path.
+RLE_STREAM_CHUNK_BYTES = 1024
+# Upper bound for the chunk of a long RLE stream; see rle_stream_chunk_bytes.
+RLE_STREAM_CHUNK_BYTES_MAX = 8192
+
+
+def rle_stream_chunk_bytes(sample_count):
+    """Chunk size for an RLE stream of ``sample_count`` source samples.
+
+    Each chunk is one USB write-then-read round trip. The 1024-byte chunk was
+    tuned for one 4096-sample window per request; with read-ahead a request
+    is often 16384 samples, and on a busy signal 1024-byte chunks held live rle
+    to ~1.95 MS/s where 8192-byte chunks reach ~4.66 MS/s (10 kHz source:
+    ~4.8 -> ~5.2 MS/s). Short requests, such as the accelerometer's
+    448-sample windows, keep the small chunk so they do not clock kilobytes
+    of filler. Half the sample count, clamped to
+    [RLE_STREAM_CHUNK_BYTES, RLE_STREAM_CHUNK_BYTES_MAX].
+    """
+    return max(RLE_STREAM_CHUNK_BYTES,
+               min(RLE_STREAM_CHUNK_BYTES_MAX, int(sample_count) // 2))
 
 
 # 256-entry lookup table for the reflected 0xA001 polynomial. The old
@@ -313,6 +364,13 @@ class SPIDevice:
         # larger (about 252 B at <=10 MS/s, 610 B at 100.2 MS/s measured) than
         # the 154 B the fixed slot sizes below were tuned for.
         self._block_latency = None
+        # Response slot (bytes) for compressed batches as adapted from the last
+        # clean batch (None = use BATCH_RSP_PAD_COMPRESSED).
+        self._compressed_slot = None
+        # batch_gap_pad when _compressed_slot was learned (None = treat the slot
+        # as learned at the current gap). A response may start inside the gap,
+        # so the slot only means something together with its gap.
+        self._compressed_slot_gap = None
         # Last value this host knows the FPGA register holds (set by a
         # successful write or read through this object, dropped on any failure
         # or by invalidate_registers()). Only used to skip a write/read that
@@ -619,16 +677,44 @@ class SPIDevice:
     # for reliability margin over USB/scheduling jitter.
     BATCH_GAP_PAD = 160
     BATCH_RSP_PAD = 1056
-    # Compressed responses for compressible content are 8 + 384 + 2 = 394
-    # bytes (2.67x), so compressed batches use compact slots for the wire
-    # gain. A block whose (incompressible) response overruns its slot is
-    # simply missing from the scan and gets the per-block raw retry below —
-    # correctness never depends on the slot guess.
+    # Compressed responses are small for most content (measured 4..12 bytes
+    # of payload for rle, so a fixed 430-byte slot wastes most of the wire
+    # time). The slot adapts: it starts at 430, and after a clean batch it
+    # shrinks to the furthest response END relative to its own request's gap
+    # plus COMPRESSED_SLOT_MARGIN (never below COMPRESSED_SLOT_MIN). The FPGA's
+    # request-to-response latency can exceed BATCH_GAP_PAD, so the response
+    # starts past the gap and the slot must cover that part too. Busy signals
+    # make compressed responses larger than 430, so when a batch loses blocks
+    # the slot doubles (from at least 430, capped at MAX_COMPRESSED_SLOT) and
+    # the batch is redone once. A block whose response still overruns its slot
+    # is simply missing from the scan and gets the per-block raw retry below
+    # — correctness never depends on the slot guess.
     BATCH_RSP_PAD_COMPRESSED = 430
+    # Upper bound for a learned or regrown compressed slot (bytes): a raw
+    # block's response is 1032 bytes, plus room for the ~36 bytes of FPGA
+    # latency beyond the gap.
+    MAX_COMPRESSED_SLOT = 1100
+    COMPRESSED_SLOT_MARGIN = 24   # bytes added to the largest response seen
+    COMPRESSED_SLOT_MIN = 48      # never go below this
     # Upper bound for a learned/bumped response latency (bytes).
     MAX_BLOCK_LATENCY = 2000
     # Request-to-response latency (bytes) the fixed slots above handle.
     BLOCK_LATENCY_TOLERATED = 197
+
+    @property
+    def compressed_rsp_pad(self) -> int:
+        """Response slot (bytes) used for compressed batched reads."""
+        if self._compressed_slot is None:
+            return self.BATCH_RSP_PAD_COMPRESSED
+        slot = self._compressed_slot
+        if self._compressed_slot_gap is not None:
+            # Keep the learned response window (gap + slot): when the observed
+            # latency, and with it the gap, has since shrunk, the slot grows
+            # by the same amount instead of losing the responses that used to
+            # start inside the wider gap.
+            slot += self._compressed_slot_gap - self.batch_gap_pad
+        return max(self.COMPRESSED_SLOT_MIN,
+                   min(self.MAX_COMPRESSED_SLOT, slot))
 
     @_serialised
     def read_capture_blocks(self, byte_addrs, stop_evt=None, compressed=False,
@@ -648,8 +734,11 @@ class SPIDevice:
             return [self.read_capture_block(a, compressed=compressed)
                     for a in byte_addrs]
 
-        rsp_pad = (self.BATCH_RSP_PAD_COMPRESSED if compressed
+        rsp_pad = (self.compressed_rsp_pad if compressed
                    else self.BATCH_RSP_PAD)
+        gap = self.batch_gap_pad
+        # each request is 12 bytes; request i starts at offset i * stride
+        stride = 12 + gap + rsp_pad
         payload = bytearray()
         seqs = []
         for addr in byte_addrs:
@@ -657,12 +746,14 @@ class SPIDevice:
             seqs.append(seq)
             payload.extend(build_packet(CMD_READ_CAPTURE, seq,
                                         struct.pack('<I', addr)))
-            payload.extend(b"\xff" * (self.batch_gap_pad + rsp_pad))
+            payload.extend(b"\xff" * (gap + rsp_pad))
+        seq_index = {s: i for i, s in enumerate(seqs)}
         try:
             raw = self.spi.stream_payload(bytes(payload), stop_evt=stop_evt)
 
             blocks = {}
             starved_replies = 0
+            max_need = 0
             self.last_read_starved = False
             idx = raw.find(SYNC_RSP)
             if idx >= 12:
@@ -681,6 +772,11 @@ class SPIDevice:
                 parsed = parse_response(raw[idx:end])
                 if parsed:
                     status, rsp_seq, rsp_payload = parsed
+                    if rsp_seq in seq_index:
+                        # bytes this response needs past its gap (it may
+                        # start after the gap: the latency can exceed it)
+                        need = end - (seq_index[rsp_seq] * stride + 12 + gap)
+                        max_need = max(max_need, need)
                     if status == ST_OK:
                         blocks.setdefault(rsp_seq, rsp_payload)
                     elif status == ST_CAPTURE_IDLE and not rsp_payload:
@@ -696,7 +792,29 @@ class SPIDevice:
                 self.last_read_starved = True
                 return [b''] * len(byte_addrs)
             lost = sum(1 for s in seqs if blocks.get(s) is None)
-            if (self._block_latency is not None
+            slot_regrow = False
+            if compressed:
+                if lost > 0 and rsp_pad < self.MAX_COMPRESSED_SLOT:
+                    # The slot was too small for the responses (not the
+                    # latency): double it, from at least the default, and
+                    # redo the batch once.
+                    self._compressed_slot = min(
+                        self.MAX_COMPRESSED_SLOT,
+                        max(self.BATCH_RSP_PAD_COMPRESSED, 2 * rsp_pad))
+                    self._compressed_slot_gap = gap
+                    slot_regrow = True
+                    if not _retried and (stop_evt is None
+                                         or not stop_evt.is_set()):
+                        return self.read_capture_blocks(
+                            byte_addrs, stop_evt=stop_evt, compressed=True,
+                            _retried=True)
+                elif lost == 0:
+                    self._compressed_slot = max(
+                        self.COMPRESSED_SLOT_MIN,
+                        min(self.MAX_COMPRESSED_SLOT,
+                            max_need + self.COMPRESSED_SLOT_MARGIN))
+                    self._compressed_slot_gap = gap
+            if (not slot_regrow and self._block_latency is not None
                     and lost * 4 >= len(seqs) and lost > 0):
                 # A quarter or more of the batch was lost to a latency the slot
                 # did not cover (it grew since it was learned): widen the next
@@ -1178,12 +1296,17 @@ class SPIDevice:
         """Clock only the bytes needed for a raw stream: enough to parse the
         ack, then exactly ``sample_count * 2`` sample bytes after the ack."""
         n_bytes = sample_count * 2
-        acc = bytearray(self.spi.stream_command_begin(req, stop_evt=stop_evt))
+        # Clock the first ACK-hunt bytes (0x11 idle, as stream_command_clock
+        # sends) in the same transfer as the request: one USB round trip less.
+        acc = bytearray(self.spi.stream_command_begin(
+            req + b"\x11" * RAW_STREAM_FIRST_HUNT_BYTES, stop_evt=stop_evt))
         producer = oldest = None
         data = bytearray()
         try:
             # The ACK should arrive within the request/guard window. Bound the
             # hunt so a disconnected or wedged target cannot hang the caller.
+            # The ACK normally ends about 22 bytes after the request, inside
+            # the bytes clocked with it; later hunt steps are 16 bytes.
             for _ in range(256):
                 found = self._find_stream_ack(acc, seq)
                 if found is not None:
@@ -1194,10 +1317,16 @@ class SPIDevice:
                     break
                 acc.extend(self.spi.stream_command_clock(16, stop_evt=stop_evt))
 
+            # Then clock the rest of the samples in as few transfers as the
+            # FTDI buffers allow. Every stream_command_clock is a full USB
+            # write-then-read round trip (~1-2 ms), so 4 KB pieces held a
+            # 32 KB stream to about 2.2 MB/s against the link's 3.3 MB/s.
+            # Clocking a whole stream at once is safe since the cut-short
+            # cancel (f82e808): a stream that ends early leaves nothing behind.
             while producer is not None and len(data) < n_bytes:
                 if stop_evt is not None and stop_evt.is_set():
                     break
-                need = min(4096, n_bytes - len(data))
+                need = min(RAW_STREAM_CLOCK_BYTES, n_bytes - len(data))
                 data.extend(self.spi.stream_command_clock(need, stop_evt=stop_evt))
         finally:
             self.spi.stream_command_end()
@@ -1311,7 +1440,10 @@ class SPIDevice:
                                timeout=RLE_STREAM_TIMEOUT_S, min_count=None):
         """Preferred path: read variable-length stream until ``sample_count``
         samples decode, then break (which raises CS)."""
-        gen = self.spi.stream_command_chunks(req, ack_pad=pad, stop_evt=stop_evt)
+        gen = self.spi.stream_command_chunks(
+            req, ack_pad=pad, stop_evt=stop_evt,
+            chunk_bytes=rle_stream_chunk_bytes(sample_count),
+            merge_first_chunk=True)
         acc = bytearray()
         producer = oldest = None
         out = bytearray()

@@ -7,7 +7,7 @@ from driver.ols_spi_device import (
     _decode_sparse_rle_live_frames, _decode_tagged_packed_live_frames,
 )
 from driver.spi_protocol import (
-    CMD_START_RAW_STREAM, MAX_RLE_STREAM_SAMPLES, ST_OK, ST_STREAM_ACTIVE,
+    CMD_START_RAW_STREAM, LEGACY_RLE_STREAM_SAMPLES, ST_OK, ST_STREAM_ACTIVE,
     SYNC_REQ, SYNC_RSP, SPIDevice, crc16, parse_response,
 )
 
@@ -768,6 +768,51 @@ class TestSPIPacketProtocol:
         assert fake.n_bytes == 16
         assert fake.request.startswith(SYNC_REQ + bytes([CMD_START_RAW_STREAM]))
 
+    def test_start_raw_stream_read_late_ack_and_capped_transfers(
+            self, monkeypatch):
+        """An ACK past the request transfer is hunted in 16-byte steps (and
+        may arrive split across them); the samples are then clocked in
+        transfers of at most RAW_STREAM_CLOCK_BYTES."""
+        import driver.spi_protocol as sp
+        monkeypatch.setattr(sp, "RAW_STREAM_CLOCK_BYTES", 8)
+
+        class LateAckSPI:
+            def __init__(self):
+                self.clock_calls = []
+                self.body = b""
+                self.pos = 0
+
+            def stream_command_begin(self, request, stop_evt=None):
+                seq = request[3]
+                payload = struct.pack('<II', 7, 3)
+                resp = (SYNC_RSP + bytes([ST_STREAM_ACTIVE, seq])
+                        + struct.pack('<H', len(payload)) + payload)
+                resp += struct.pack('<H', crc16(resp[2:]))
+                # The ACK starts 10 bytes before the end of the request
+                # transfer, so its 8-byte header is there but not all of its
+                # payload.
+                lead = len(request) - 10
+                self.body = b'\xff' * lead + resp + bytes(range(20))
+                self.pos = len(request)
+                return self.body[:len(request)]
+
+            def stream_command_clock(self, n_bytes, stop_evt=None):
+                self.clock_calls.append(n_bytes)
+                out = self.body[self.pos:self.pos + n_bytes]
+                self.pos += n_bytes
+                return out + b'\x00' * (n_bytes - len(out))
+
+            def stream_command_end(self):
+                pass
+
+        fake = LateAckSPI()
+        producer, oldest, data = SPIDevice(fake).start_raw_stream_read(0, 10)
+        assert (producer, oldest) == (7, 3)
+        assert data == bytes(range(20))
+        # one 16-byte hunt step completes the 16-byte ACK (and brings 10 data
+        # bytes), then the other 10 data bytes in transfers capped at 8
+        assert fake.clock_calls == [16, 8, 2]
+
     def test_start_raw_stream_read_precise_path_starts_data_at_ack_end(self):
         class FakeSPI:
             def __init__(self):
@@ -812,8 +857,12 @@ class TestSPIPacketProtocol:
         assert data == bytes(range(16))
         assert fake.request.startswith(SYNC_REQ + bytes([CMD_START_RAW_STREAM]))
         assert fake.closed is True
-        # Ack hunt uses one small probe chunk; the remainder is clocked exactly.
-        assert fake.clock_calls == [16, 2]
+        # The first ACK-hunt bytes ride in the request transfer as 0x11 idle
+        # bytes; this ACK and its data all fit there, so nothing more is
+        # clocked.
+        from driver.spi_protocol import RAW_STREAM_FIRST_HUNT_BYTES
+        assert fake.request.endswith(b"\x11" * RAW_STREAM_FIRST_HUNT_BYTES)
+        assert fake.clock_calls == []
 
     class FakeChunkSPI:
         """Fake transport implementing the chunked RLE stream primitive.
@@ -839,7 +888,7 @@ class TestSPIPacketProtocol:
             self.closed = False
 
         def stream_command_chunks(self, request, ack_pad=96, chunk_bytes=4096,
-                                  stop_evt=None):
+                                  stop_evt=None, merge_first_chunk=False):
             self.request = bytes(request)
             seq = request[3]
             payload = struct.pack('<II', 0x12345678, 0x00000100)
@@ -989,13 +1038,17 @@ class TestSPIPacketProtocol:
         assert oldest == 0x100
         assert data == b'\x34\x12' * 3
 
-    def test_start_rle_stream_read_splits_large_requests_below_rle_counter_limit(self):
+    def test_start_rle_stream_read_splits_large_requests_below_rle_counter_limit(
+            self, monkeypatch):
+        monkeypatch.setattr("driver.spi_protocol.MAX_RLE_STREAM_SAMPLES",
+                            LEGACY_RLE_STREAM_SAMPLES)
         class FakeSPI:
             def __init__(self):
                 self.speed_hz = 30_000_000
                 self.requests = []
 
-            def stream_command_chunks(self, request, ack_pad=96, stop_evt=None):
+            def stream_command_chunks(self, request, ack_pad=96, stop_evt=None,
+                                      chunk_bytes=4096, merge_first_chunk=False):
                 self.requests.append(request)
                 sample_count = struct.unpack('<I', request[10:14])[0]
                 seq = request[3]
@@ -1008,14 +1061,14 @@ class TestSPIPacketProtocol:
 
         fake = FakeSPI()
         pkt = SPIDevice(fake)
-        sample_count = MAX_RLE_STREAM_SAMPLES + 177
+        sample_count = LEGACY_RLE_STREAM_SAMPLES + 177
         producer, oldest, data = pkt.start_rle_stream_read(0x80, sample_count)
         assert producer == 0x12345678
         assert oldest == 0x100
         assert data == b'\x34\x12' * sample_count
         assert len(fake.requests) == 2
         assert [struct.unpack('<I', req[10:14])[0] for req in fake.requests] == [
-            MAX_RLE_STREAM_SAMPLES, 177
+            LEGACY_RLE_STREAM_SAMPLES, 177
         ]
 
     def test_transaction_raw_uses_stream_command_when_available(self):

@@ -134,31 +134,95 @@ def wire_to_payload(data: bytes, mode: int = MODE_DIGITAL) -> bytes:
 # ── narrow (packed) digital ──────────────────────────────────────────
 
 
-def narrow_digital_flags(channel: int) -> int:
-    """REG_FLAGS bit pattern to enable narrow packed mode on *channel*."""
+# REG_FLAGS bits 22:21: log2 of the narrow lane count (image generation 5,
+# IMAGE_FEATURE_NARROW_LANES). 0 = 1 channel, 1 = 2, 2 = 4, 3 = 8 channels.
+NARROW_WIDTH_SHIFT = 21
+NARROW_WIDTH_MASK = 0x3 << NARROW_WIDTH_SHIFT
+# Every REG_FLAGS bit that belongs to narrow mode: enable (13), channel
+# (17:14) and lane width (22:21).
+NARROW_FLAGS_MASK = 0x3E000 | NARROW_WIDTH_MASK
+NARROW_LANE_COUNTS = (1, 2, 4, 8)
+
+
+def narrow_digital_flags(channel: int, lanes: int = 1) -> int:
+    """REG_FLAGS bit pattern to enable narrow packed mode.
+
+    *lanes* adjacent channels (1, 2, 4 or 8) are packed into each word; the
+    FPGA aligns the group to *lanes*, so *channel* selects the group that
+    contains it (channel 5 with 4 lanes captures D4-D7).
+    """
+    if lanes not in NARROW_LANE_COUNTS:
+        raise ValueError(f"narrow lanes must be one of {NARROW_LANE_COUNTS}")
     ch = max(0, min(15, int(channel)))
-    return MODE_NARROW_DIGITAL | (ch << 14)
+    width = NARROW_LANE_COUNTS.index(lanes)
+    return MODE_NARROW_DIGITAL | (ch << 14) | (width << NARROW_WIDTH_SHIFT)
+
+
+def narrow_lanes_from_flags(flags: int) -> int:
+    """Lane count (1, 2, 4 or 8) encoded in a narrow REG_FLAGS value."""
+    return 1 << ((int(flags) & NARROW_WIDTH_MASK) >> NARROW_WIDTH_SHIFT)
+
+
+def narrow_samples_per_word(flags: int) -> int:
+    """Samples per SDRAM word in narrow mode (16 / lanes)."""
+    return 16 // narrow_lanes_from_flags(flags)
+
+
+def narrow_group(channels) -> tuple[int, int]:
+    """(base, lanes) of the smallest aligned narrow group holding *channels*.
+
+    Raises ValueError when the channels do not fit one aligned group of at
+    most 8 lanes (D0-D7 or D8-D15).
+    """
+    chans = sorted({int(c) for c in channels})
+    if not chans:
+        return 0, 1
+    if chans[0] < 0 or chans[-1] > 15:
+        raise ValueError("narrow channels must be within D0-D15")
+    for lanes in NARROW_LANE_COUNTS:
+        base = chans[0] - chans[0] % lanes
+        if chans[-1] < base + lanes:
+            return base, lanes
+    raise ValueError("narrow mode packs at most 8 channels from one half "
+                     "(D0-D7 or D8-D15)")
 
 
 def unpack_narrow_digital_words(data: bytes, channel: int = 0,
-                                sample_count: Optional[int] = None) -> np.ndarray:
-    """Expand packed 1-bit high-speed digital words to normal 16-bit samples.
+                                sample_count: Optional[int] = None,
+                                lanes: int = 1) -> np.ndarray:
+    """Expand packed high-speed digital words to normal 16-bit samples.
 
-    Each FPGA word contains 16 consecutive samples for one selected channel;
-    bit 0 is earliest. Returns uint16 array with only *channel* populated.
+    Each FPGA word holds 16 / *lanes* consecutive samples of *lanes* adjacent
+    channels starting at the aligned group base that contains *channel*.
+    Sample k occupies bits k*lanes .. k*lanes+lanes-1, lane j (channel
+    base+j) at bit k*lanes+j, so bit 0 is the earliest sample of the lowest
+    channel. Returns a uint16 array with only the group's channels populated.
     """
-    words = np.frombuffer(data[:len(data) - (len(data) % 2)], dtype="<u2")
-    total = len(words) * 16 if sample_count is None else int(sample_count)
+    if lanes not in NARROW_LANE_COUNTS:
+        raise ValueError(f"narrow lanes must be one of {NARROW_LANE_COUNTS}")
+    # Vectorised: the live narrow stream delivers up to 20 M samples/s, far
+    # beyond a per-bit Python loop. Little-endian words with bit 0 earliest
+    # are exactly the little-endian bit order of their bytes, so the packed
+    # stream is one little-endian bit string of (sample, lane) pairs.
+    raw = np.frombuffer(data[:len(data) - (len(data) % 2)], dtype=np.uint8)
+    available = (len(raw) * 8) // lanes
+    total = available if sample_count is None else int(sample_count)
     out = np.zeros(total, dtype=np.uint16)
-    mask = np.uint16(1 << max(0, min(15, int(channel))))
-    idx = 0
-    for word in words:
-        for bit in range(16):
-            if idx >= total:
-                return out
-            if int(word) & (1 << bit):
-                out[idx] = mask
-            idx += 1
+    used = min(total, available)
+    ch = max(0, min(15, int(channel)))
+    base = ch - ch % lanes
+    if lanes == 1:
+        bits = np.unpackbits(raw, bitorder="little")[:used]
+        out[:used] = bits.astype(np.uint16) << np.uint16(base)
+        return out
+    # A byte holds 8 / lanes whole samples, earliest in its low bits.
+    per_byte = 8 // lanes
+    nbytes = -(-used // per_byte)
+    src = raw[:nbytes]
+    fields = np.empty((nbytes, per_byte), dtype=np.uint8)
+    for k in range(per_byte):
+        fields[:, k] = (src >> (k * lanes)) & ((1 << lanes) - 1)
+    out[:used] = fields.reshape(-1)[:used].astype(np.uint16) << np.uint16(base)
     return out
 
 
@@ -283,16 +347,17 @@ def decode_analog_frames(data: bytes, mode: int) -> List[dict]:
 # ── delta / RLE decompression ────────────────────────────────────────
 
 
-def decompress_delta_block(data: bytes) -> bytes:
-    """Decompress a delta-packed block (6 words -> 16 samples)."""
-    words = struct.unpack('<6H', data)
+def _decode_delta_group(words, anchor: int):
+    """Decode one 6-word group whose absolute anchor is given.
+
+    Returns ``(samples_bytes, last_prev)``. ``last_prev`` is the running value
+    after the group: the carry into the next group of a chained stream.
+    """
     out = bytearray(32)
-    prev = words[0]
+    prev = anchor
     struct.pack_into('<H', out, 0, prev)
-    wi, si = 1, 1
-    for _ in range(5):
-        w = words[wi]
-        wi += 1
+    si = 1
+    for w in words[1:]:
         if w & 0x8000:
             prev = w & 0x7FFF
             struct.pack_into('<H', out, si * 2, prev)
@@ -305,7 +370,13 @@ def decompress_delta_block(data: bytes) -> bytes:
             prev = (prev + d) & 0xFFFF
             struct.pack_into('<H', out, si * 2, prev)
             si += 1
-    return bytes(out)
+    return bytes(out), prev
+
+
+def decompress_delta_block(data: bytes) -> bytes:
+    """Decompress a delta-packed block (6 words -> 16 samples)."""
+    words = struct.unpack('<6H', data)
+    return _decode_delta_group(words, words[0])[0]
 
 
 def _sign_extend_5(values):
@@ -335,10 +406,49 @@ def _decompress_delta_blocks_fast(blocks: np.ndarray) -> np.ndarray:
     return out
 
 
-def decompress_delta_stream(data: bytes) -> bytes:
+def _decompress_delta_chained_fast(blocks: np.ndarray) -> np.ndarray:
+    """Vectorized chained-anchor decoder for blocks without keyframes.
+
+    Every word0 is an increment: group 0's is the absolute start sample and
+    group g's is the wrapping difference from group g-1's last sample. One
+    cumulative sum over the flattened sample sequence therefore yields the
+    absolute samples.
+    """
+    n = blocks.shape[0]
+    inc = np.empty((n, 16), dtype=np.int64)
+    inc[:, 0] = blocks[:, 0]
+    w = blocks[:, 1:].astype(np.int64)
+    deltas = np.stack(
+        (_sign_extend_5(w), _sign_extend_5(w >> 5), _sign_extend_5(w >> 10)),
+        axis=2,
+    )
+    inc[:, 1:] = deltas.reshape(n, 15)
+    absolute = np.cumsum(inc.reshape(-1)) & 0xFFFF
+    return absolute.astype('<u2').reshape(n, 16)
+
+
+def _decompress_delta_chained_slow(blocks: np.ndarray) -> np.ndarray:
+    """Group-by-group chained decoder; handles keyframe words (bit 15 set).
+
+    The carry starts at 0, so group 0's anchor is its word0 unchanged.
+    """
+    n = blocks.shape[0]
+    out = np.empty((n, 16), dtype='<u2')
+    prev = 0
+    for g in range(n):
+        words = tuple(int(x) for x in blocks[g])
+        anchor = (prev + words[0]) & 0xFFFF
+        samples, prev = _decode_delta_group(words, anchor)
+        out[g] = np.frombuffer(samples, dtype='<u2', count=16)
+    return out
+
+
+def decompress_delta_stream(data: bytes, chained: bool = False) -> bytes:
     """Decompress a stream of packed 12-byte delta blocks.
 
-    Vectorized with numpy for the common keyframe-free case.
+    Vectorized with numpy for the common keyframe-free case. With ``chained``
+    (FPGA image generation 5+) only group 0's word0 is a verbatim sample; the
+    anchors of later groups are wrapping differences from the previous group.
     """
     BLOCK_SAMPLES = 16
     BLOCK_BYTES = 12
@@ -348,6 +458,13 @@ def decompress_delta_stream(data: bytes) -> bytes:
     payload = data[:n_full * BLOCK_BYTES]
     blocks = np.frombuffer(payload, dtype='<u2').reshape(-1, 6)
     key_mask = np.any(blocks[:, 1:] & 0x8000, axis=1)
+    if chained:
+        tail = data[n_full * BLOCK_BYTES:]
+        if key_mask.any():
+            out = _decompress_delta_chained_slow(blocks)
+        else:
+            out = _decompress_delta_chained_fast(blocks)
+        return out.tobytes() + tail
     if not key_mask.any():
         out = _decompress_delta_blocks_fast(blocks)
         tail = data[n_full * BLOCK_BYTES:]
@@ -381,9 +498,94 @@ def decompress_rle_stream(data: bytes) -> bytes:
     return np.repeat(values, counts).tobytes()
 
 
-def decompress_block_readback_stream(data: bytes, *, codec: str = 'rle') -> bytes:
+def decompress_block_readback_stream(data: bytes, *, codec: str = 'rle',
+                                     chained: bool = False) -> bytes:
     """Decompress one compressed CMD_READ_CAPTURE block."""
     decoded = decompress_rle_stream(data)
     if codec in ('delta', 'delta_rle'):
-        return decompress_delta_stream(decoded)
+        return decompress_delta_stream(decoded, chained=chained)
     return decoded
+
+
+_DELTA_GROUP_BYTES = 12
+
+
+def _decompress_delta_chained_blocks(words: np.ndarray,
+                                     group_counts: np.ndarray) -> np.ndarray:
+    """Chained fast decode of several blocks in one pass (no keyframes).
+
+    ``words`` is (sum(group_counts), 6): each block's groups back to back.
+    The running sum restarts at every block, so anchors chain within a block
+    and never across blocks, exactly as one ``decompress_delta_stream`` call
+    per block would produce.
+    """
+    n = words.shape[0]
+    inc = np.empty((n, 16), dtype=np.int64)
+    inc[:, 0] = words[:, 0]
+    w = words[:, 1:].astype(np.int64)
+    inc[:, 1:] = np.stack(
+        (_sign_extend_5(w), _sign_extend_5(w >> 5), _sign_extend_5(w >> 10)),
+        axis=2,
+    ).reshape(n, 15)
+    running = np.cumsum(inc.reshape(-1))
+    samples = group_counts * 16
+    first = np.concatenate(([0], np.cumsum(samples)[:-1]))
+    # Carry = running sum just before each block's first sample (0 for block 0).
+    carry = np.where(first > 0, running[np.maximum(first - 1, 0)], 0)
+    running -= np.repeat(carry, samples)
+    return (running & 0xFFFF).astype('<u2').reshape(n, 16)
+
+
+def decompress_block_readback_streams(blocks, *, codec: str = 'rle',
+                                      chained: bool = False) -> list:
+    """Batch form of ``decompress_block_readback_stream`` over many blocks.
+
+    Returns one ``bytes`` per input block, byte-identical to calling
+    ``decompress_block_readback_stream`` on each block. For the delta codecs
+    the RLE stage still runs per block (it is cheap), but the delta stage runs
+    once over every block whose RLE output is a whole number of 12-byte groups
+    and has no keyframe word. Those groups are decoded in one vectorised pass.
+    Any other block (keyframe, misaligned or empty output) takes the per-block
+    path unchanged, so its output length, and the raw-retry logic that keys on
+    it, is exactly what it was.
+    """
+    blocks = list(blocks)
+    if codec not in ('delta', 'delta_rle'):
+        return [decompress_block_readback_stream(b, codec=codec, chained=chained)
+                for b in blocks]
+    out = [None] * len(blocks)
+    decoded = [decompress_rle_stream(b) for b in blocks]
+    fast = []
+    for i, d in enumerate(decoded):
+        if d and len(d) % _DELTA_GROUP_BYTES == 0:
+            fast.append(i)
+        else:
+            out[i] = decompress_delta_stream(d, chained=chained)
+    if not fast:
+        return out
+    group_counts = np.array(
+        [len(decoded[i]) // _DELTA_GROUP_BYTES for i in fast], dtype=np.int64)
+    words = np.frombuffer(
+        b''.join(decoded[i] for i in fast), dtype='<u2').reshape(-1, 6)
+    first_group = np.concatenate(([0], np.cumsum(group_counts)[:-1]))
+    has_key_group = np.any(words[:, 1:] & 0x8000, axis=1)
+    keyed = np.logical_or.reduceat(has_key_group, first_group)
+    for k in np.flatnonzero(keyed):
+        i = fast[k]
+        out[i] = decompress_delta_stream(decoded[i], chained=chained)
+    clean = np.flatnonzero(~keyed)
+    if clean.size == 0:
+        return out
+    sel = words[np.repeat(~keyed, group_counts)]
+    sel_counts = group_counts[clean]
+    if chained:
+        res = _decompress_delta_chained_blocks(sel, sel_counts)
+    else:
+        res = _decompress_delta_blocks_fast(sel)
+    buf = res.astype('<u2').tobytes()
+    pos = 0
+    for k in clean:
+        nbytes = int(group_counts[k]) * 32  # 16 samples of 2 bytes per group
+        out[fast[k]] = buf[pos:pos + nbytes]
+        pos += nbytes
+    return out

@@ -316,7 +316,7 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
   ~12–18 MHz (completion waited on an exact write-count the producer never quite
   reached). Open-page policy + producer-done completion fix both: single-shot
   deep capture now completes and reads back clean at every rate up to the full
-  200 MHz sample clock (covered by the current 403/403 hardware regression, 0 isolated dropped samples,
+  200 MHz sample clock (covered by the hardware regression, 449/449 on the current 2026-11-26 seed-6 image; 0 isolated dropped samples,
   18–200 MHz, full 4,194,304-word depth).
 - `CMD_GEN_CAPTURE` UART, RS-485, and SPI loopback routes are covered by the
   smoke/API tests; I²C is additionally validated against the on-board LIS3DH
@@ -326,21 +326,31 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
   pattern/bus_value — REG_TRIGGER_MASK level matcher), and the UART-byte
   protocol trigger. All other trigger types are clearly labelled
   *post-capture* and run as software searches.
-- No analogue front-end beyond the MAX10 ADC (about 1 MSPS single-channel,
-  about 24 kS/s per lane for the four-input physical scan, 3.3 V internal
-  reference). Mixed mode carries 16 digital bits plus the reduced two-result
-  ADC frame (`a0`/`a1`) at about 125 kframes/s. High-speed analog uses one
+- No analogue front-end beyond the MAX10 ADC (992.08 kS/s
+  single-channel on FPGA image generation 7, 99.4 kS/s on older images; lower
+  rates are the full rate / K by frame decimation; 248.02 kS/s per lane
+  for the four-input physical scan, whose Live view streams without gaps on image
+  generation 6 and later; 496.04 kS/s per channel for the two-channel analog
+  source on generation 8, Live too; 3.3 V internal reference). Mixed mode
+  carries 16 digital bits plus the reduced two-result ADC frame (`a0`/`a1`) at
+  496.04 kframes/s on generation 7 (49.7 kframes/s before), with Live up to
+  248.02 kHz. High-speed analog uses one
   selected ADC mux channel; maximum analog uses the validated packed physical
-  profile ADC1,2,3,4 -> AIN3, AIN1, AIN4, AIN6. AC coupling,
+  profile ADC1,2,3,4 -> AIN3, AIN1, AIN4, AIN6; "Analog - two channels" converts
+  any two different inputs of those four. In any multi-channel sweep AIN4 reads
+  about 10 codes lower while AIN6 is high (analog coupling between inputs). AC coupling,
   probe relays, per-channel gain
   are **marked unavailable** — never faked. Mock analog exists only in mock mode.
-- The four capture modes are full digital, mixed, high-speed single-analog,
-  and maximum physical-analog; see `docs/ANALOG_MODE_PLAN.md` for the RTL
+- The capture modes are full digital, mixed, high-speed single-analog,
+  two-channel analog (generation 8) and maximum physical-analog; see `docs/ANALOG_MODE_PLAN.md` for the RTL
   profile bits and validation status.
-- The extra 200 MHz narrow rolling option is digital-only: it packs one
-  selected digital channel into 16-sample words so the FPGA can produce a
-  200 MHz rolling stream with much lower memory/readback pressure than
-  16-channel full-width digital.
+- The extra 200 MHz narrow rolling option ("High-speed few channels") is
+  digital-only: it packs 1, 2, 4 or 8 adjacent channels (an aligned group chosen
+  with the "Packed channels" select) into 16-bit words, 16 / L samples per word,
+  so the FPGA can produce a 200 MHz rolling stream with much lower
+  memory/readback pressure than 16-channel full-width digital. Live is gap-free
+  up to 20, 10, 5 or 2.5 MHz for 1, 2, 4 or 8 channels (16 channels: 1.25 MHz).
+  More than one channel needs FPGA image generation 5.
 - Generator protocols on hardware: UART, RS-485, I2C, SPI (send + capture
   only — loops MOSI/SCLK into the capture stream with optional GPIO CS/MISO), SWD transaction
   capture (send + capture through the existing SWCLK/SWDIO Bit Banger route),
@@ -348,11 +358,13 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
   includes per-route outputs and features for optional CS/MISO and separate DE
   routes. PWM (debug
   CH0), pattern, counter, and PRBS remain mock-only. Raw Bit Banger playback is
-  bounded by the 1024-symbol generator FIFO.
+  bounded by the 256-byte (1,024 two-bit symbol) generator FIFO.
 - Segmented/burst capture modes and hardware sequence triggers are not in the
   current core; the capture-mode model has fields reserved for them.
 - Rolling capture on real hardware is bounded by SDRAM write bandwidth, FIFO
-  burst cushion, retained ring depth, and SPI readback (~30 MB/s). At high
+  burst cushion, retained ring depth, and SPI readback (the link runs at 30 MHz
+  SCK, about 3.75 MB/s raw on the wire; on the current image rle readback is
+  about 5.06-5.33 MS/s and raw readback about 1.18 MS/s). At high
   rates, especially 200 MHz digital capture, the contract is newest-retained
   samples plus explicit overrun reporting, not arbitrary-length lossless
   storage.
@@ -365,8 +377,9 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
 - Mixed/analog/digital recovery is validated by back-to-back hardware tests;
   each capture setup writes the complete mode state.
 - Continuous `Rate_Div=1` startup is covered by HDL and hardware validation.
-- FPGA utilization on the current image is 7,713/8,064 LEs (96%), with 4,802
-  registers and 63 pins. Planned: trim duplicate
+- FPGA utilization on the current image (fitter seed 4, 2026-11-28) is
+  7,769/8,064 LEs (96%). Worst slow 1200 mV 85 C setup slack
+  is +0.174 ns on fast_clk (sys_clk +0.600 ns, sdram_core_clk +0.360 ns). Planned: trim duplicate
   debug/test mux logic guided by synthesis reports; do not block feature fixes
   on logic cleanup unless compile fails.
 

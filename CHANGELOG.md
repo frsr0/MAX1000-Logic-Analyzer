@@ -1,5 +1,736 @@
 # Changelog
 
+## 2026-11-28 - Level trigger compares one real sample (generation 9)
+
+- Bug fixed: the level trigger (`REG_TRIGGER_MASK` mode 00, the backend's
+  `high`, `low`, `pattern` and `bus_value` triggers) compared the pins in
+  sys_clk on `internal_data_r`, whose 16 bits each crossed from the 200 MHz
+  capture clock through their own two-flop synchroniser. Bits that changed
+  together could land in different sys_clk cycles, so the compare could see
+  half the old word and half the new one and start a capture on a state that
+  never existed on the pins (for example two channels swapping 01 -> 10 seen as
+  11). The architecture review had listed it as a design limitation.
+- Fix: new `hdl/rtl/level_match_cdc.vhd` does the masked compare in fast_clk on
+  the coherent capture word (`capture_data_fast`, each word one real sample)
+  and sends only the one-bit result across, held for three fast_clk cycles
+  (15 ns, longer than one 9.98 ns sys_clk period) so a match that lasts a
+  single 5 ns sample is still seen. `OLS_Interface` takes the word through a
+  new `Inputs_Fast` port and uses it when the new `FAST_LEVEL_MATCH` generic is
+  set (the core passes `FAST_SPEED`; other builds keep the sys_clk compare).
+  Edge triggers and the serial pattern trigger are unchanged: they look at
+  each channel on its own, which per-bit synchronisation keeps exact. A level
+  trigger now also catches a state that lasts one 5 ns sample (the old 100 MHz
+  compare could miss it).
+- New GHDL bench `tb_level_match_cdc`: two channels swap 01 <-> 10 400 times
+  while the other 14 change at random; a model of the old path (one bit 6 ns
+  late, as uneven routing can make it) fires on 11, `level_match_cdc` never
+  does, with sys_clk on the fast_clk edges and 3 ns off them; a one-sample 11
+  is caught from either fast edge phase. GHDL suite 80 passed.
+- New board test 14b2 (`test_level_trigger`): with a 1 kHz square on CH0, CH0
+  high and CH0 low triggers start every capture in that state, a two-channel
+  pattern that exists fires, and one that cannot stays idle. The first stored
+  sample comes about 5 sample periods after the trigger fires on every image,
+  so the square is slow enough that the level cannot change in between (with a
+  100 kHz square at 1 MS/s about one capture in four started in the other
+  state, on generation 8 as well). Unit tests cover the new test (host 1,646
+  tests, 100% coverage).
+- Board (2026-11-28): codec 46/46 three times; full suite first 453/454, then 450/450 with 4 skips after the Test 12c change below; the failure is Test 12c's AIN3 lane-agreement check on a floating input, which failed 3 of 5 reruns on the generation 8 image too (in the mixed sweep the two undriven inputs read the same value). Browser `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2` and `PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5 (matrix 48/48 cases, now including two-channel analog single and Live); `hardware.spec.ts` 35/35 live, 33 passed + 2 skipped mock.
+- Test 12c (da7a40a) judges each mixed lane against its one-channel capture only when a discovered analog jumper drives the input. A floating input holds the charge of the conversion before it, so in the mixed sweep AIN3 and AIN1 read the same value (1826/1826) while alone they read 1343 and 1479, which looks just like a duplicated lane; undriven lanes are now reported as skips with both medians. Full suite 450/450, 4 skipped.
+- Image: generation 9 (`IMAGE_GENERATION` x"09"), seed 5, 7,668 LEs (95%), worst setup slack +0.108 ns (`sys_clk`), POF SHA-256 `D9E8F53AE7ED09FDCB9ABD5B216F02CE9982B6FCC31E09DDFA3D5B2A0F68A54D`, Programmer checksum `0x01D476F2`; 2 of 15 seeds closed timing.
+- Hardware matrix gains "Analog — two channels" (single and Live at
+  496,040 S/s) and the live screenshots gain `live-analog-pair-waveform.png`.
+  `scripts/render_screenshot_matrix.py` regenerates
+  `docs/wiki/hardware-screenshot-matrix.md` from the matrix manifest.
+- Backend (789fa2b): the Hardware page's capabilities note said four-channel
+  analog runs at ~24 kS/s per lane and mixed at ~49.7 kframes/s (generation-6
+  figures); it now takes the rates from `adc_rates` for the connected image
+  (248,020 S/s and 496,040 frames/s on generation 7 and later).
+- Screenshots regenerated on generation 9 and placed in the wiki and README
+  (capture controls, pages, decoder UI, machine-in-loop, waveform viewer); 36
+  screenshots of modes and rates the app no longer offers were removed (they
+  stay in git history), and two links to a screenshot deleted in 57c19c3 now
+  point to its history. The README's current-image paragraph carries only the
+  current image; the history is in `docs/fpga-images.md`.
+
+## 2026-11-28 - Two-channel analog and exact packed steps (generation 8)
+
+- Bug fixed (image c6b79ac): the packed four-channel analog path (`mso_capture`:
+  `delta_calc` -> `analog_packer`) stored each sample as a delta from the previous
+  sample of the same lane, saturated to signed 11 bits (-1024..+1023). Any step
+  over 1023 codes between two samples of one lane decoded wrong until the next
+  block's anchor, up to three samples later (a block is 4 anchors + 12 deltas = 4
+  samples per lane). A new bench probe found it: a full-scale D0 square wave into
+  AIN6 during a four-channel capture read 3071 (4095 - 1024) for up to three
+  samples after each falling edge, and edges showed only at block boundaries
+  (half periods 80, 80, 80, 80, 80, 76 samples instead of an even 79/80). The bug
+  predates generation 7, but generation 7's ten-times-faster sampling made it much
+  easier to hit (lane samples 4 us apart instead of 40 us).
+- Fix: deltas are now (sample - prev) mod 4096 read as a signed 12-bit value, and
+  the block width W can be 0..12 (was 0..11; the 4-bit header field holds it), so
+  every step decodes exactly with the host's 12-bit masked running sum. A
+  full-scale step 4095 -> 3 is now the tiny delta +4. Worst case a block is 1
+  header + 4 anchors + 10 payload words = 15 words per 16 samples. The host
+  decoders (`host/driver/mso_packed.py`, `backend/app/hardware/packed_decoder.py`)
+  accept W=12 headers (aa8fd00, 3ee13ec); they already summed modulo 4096. On the
+  board the four-channel a4 square wave high level is 4094.9 (sd 0.64), where it
+  was 4065 (sd 321); edges settle within one sample and half periods are 79..80
+  samples (mean 79.36 = 320.0 us, matching 248,020 S/s).
+- Two-channel analog mode (image c6b79ac, driver aa8fd00, backend 3ee13ec,
+  frontend b129dfd): `REG_FLAGS` bit 7 (Packed_Pair) makes the packed sweep
+  convert lanes A, B, A, B instead of the four inputs. In that mode bits 9:8 name
+  lane A and bits 11:10 lane B (the otherwise unused analog-channel field); lane i
+  is ADC mux channel i+1 (lane 0 = AIN3 `a1`, 1 = AIN1 `a2`, 2 = AIN4 `a3`,
+  3 = AIN6 `a4`). Each of the two inputs is converted every other ADC slot, evenly
+  spaced, at half the ADC rate: 496,040 S/s per channel (992,080 / 2). The packer
+  is unchanged; the host merges packed lanes 0+2 into A and 1+3 into B (driver
+  `merge_pair_lanes`, `packed_pair_flags`; `OLSDeviceSPI.packed_pair` is true for
+  generation >= 8).
+- Backend: modes `analog_pair` (single capture) and `analog_pair_continuous`
+  (Live; streams the packed ring with the digital packets dropped through
+  `REG_FLAGS` bit 23, like four-channel Live). New `CaptureSettings` field
+  `analog_pair: [int, int]` (two different analog channel numbers 1..4, default
+  [1, 2]); new strategy `backend/app/hardware/strategies/analog_pair.py` (a
+  subclass of the four-channel strategy). `adc_rates` gains
+  `PACKED_PAIR_MIN_GENERATION = 8`, `packed_pair(dev)` and `pair_rate_hz(dev)`;
+  capabilities `image_features` gain `packed_pair`, and `analog_rate_note`
+  mentions the two-channel rate on generation 8. Images older than 8 get the
+  validation error "Two-channel analog needs FPGA image generation 8 or later".
+- Frontend: new capture source tile "Analog — two channels" (only on images
+  reporting `packed_pair`, or when already selected), one rate of 496.04 kHz, two
+  selects "First analog input" and "Second analog input" (picking the other slot's
+  input swaps them), and a Live coverage note "per channel". The Device page lists
+  "Two-channel analog". On the board an AIN6 square wave in pair mode at
+  496.04 kS/s has half periods of 158..159 samples (mean 158.75 = 320.0 us) and
+  clean edges within one 2 us sample.
+- Image: `CMD_GET_METADATA` bytes 10/11 are `BF 08`. Quartus Prime Lite 25.1, full
+  mixed-signal profile. Of seeds 8, 9 and 4, only seed 4 closed timing: slow 85 C
+  setup slack `sys_clk` +0.600 ns, `fast_clk` +0.174 ns, `sdram_core_clk`
+  +0.360 ns (seeds 8 at -0.165 ns and 9 at -0.561 ns missed on `fast_clk`).
+  7,769 of 8,064 logic elements (96%). POF SHA-256
+  `8860B553AACFF6D56F842687E7FAB13F67ED2FD44F8B33748390214F78FAB996`, Programmer
+  checksum `0x01DA86D2`. `compile.ps1` now defaults to seed 4 (was 8). Built and
+  flashed 2026-11-28; flash with `.\flash_and_verify.ps1 -ExpectedChecksum
+  0x01DA86D2`.
+- Analog accuracy check (519f03f, new `backend/probes/probe_adc_fast_quality.py`;
+  bench: MCP4725 DAC on SDA D3 / SCL D4 driving AIN4, D0 -> AIN6 jumper):
+  one-channel AIN4 reads the same at 992 kS/s and at 99.2 kS/s (means within 1.2
+  codes at DAC codes 200..3900); a DAC 0.16 -> 3.14 V step rises 10-90% in 5.0 us,
+  which is the MCP4725's own slew; a D0 edge into AIN6 settles within one sample
+  (1 us) at 992 kS/s, high 4094.2 / low 3.6 codes. Limitation: in any
+  multi-channel sweep (four-channel or pair) AIN4 reads about 10 codes (8 mV,
+  about 0.25% of full scale) lower while AIN6 is high. That is analog coupling
+  between inputs, not a data error; the four-channel AIN4 reading is 1..11 codes
+  below the one-channel reading. Analog input bandwidth beyond these steps is not
+  characterised.
+- Driver fix (01791ac): a `delta_rle` read whose sample count is not whole blocks
+  ends with a block that runs past the range, and its tail is stale SDRAM from an
+  earlier capture. When that stale data was busy (packed analog left by a Live
+  soak) it overflowed delta and, in a short read whose final batch had two blocks,
+  counted as 50% busy and switched the whole session to `rle` (the hardware
+  compression-sweep e2e then found no `delta_rle` timing at 1 MHz). That partial
+  last block is now left out of the busy count (it is still re-read raw if bad).
+- Soak script (519f03f): `scripts/backend_live_soak.py` gains mode
+  `analog_pair_continuous` (AIN4 + AIN6 at 496,040 Hz), lossless-checked and run
+  only on an image reporting `packed_pair` (`MODE_FEATURES`, `runnable_modes`); on
+  other images it prints "skipping analog_pair_continuous: not on this image".
+- Board evidence (2026-11-28): `flash_and_verify` cut-short probe pass, codec suite
+  46/46 three times; backend soak over HTTP, 300 s each, `analog_pair_continuous`
+  at 496,040 Hz per channel and `analog_all_continuous` at 248,020 Hz per lane,
+  PASS, 0 gaps, 0 dropped, observed 1.000; a 30 s soak of all nine Live modes all
+  PASS, observed 1.000, 0 gaps. Browser: `hardware.spec.ts` 35/35;
+  `hardware-features.spec.ts` (`PLAYWRIGHT_HARDWARE_MATRIX=1`,
+  `PLAYWRIGHT_JUMPER_TX_PIN=2`, `PLAYWRIGHT_JUMPER_RX_CHANNEL=1`) 5/5. Full board
+  suite: 449/449 passed, 0 skipped.
+- Live with the app open (b7e5a8b): with the web app open on a Live session,
+  Live lost samples (digital rolling 84-95% observed, several gaps), not for
+  lack of CPU (1.3 of 16 cores busy): the page refetched the status, the whole session list and the session JSON for every Live chunk (about 50 requests a second), and that work delayed the host-paced USB reader enough for the SDRAM ring to overrun. Fixed in b7e5a8b: those refreshes are throttled to once a second (leading + trailing) and `/api/status` counts sessions without sorting them; with the page open all nine Live modes kept 100% (30 s each; rolling, digital_narrow and analog_pair_continuous 180 s each).
+- Software gates: GHDL 79 passed (new `tb_analog_wrap`: 256 samples with a
+  full-scale square, a wrapping +1500 ramp and random codes round-trip exactly at
+  widths 3..12; `tb_analog_packer` is now 12-bit; `tb_spi_rsp_bytes` expects
+  `BF 08`), backend 977 passed (100% coverage), host 1,639 passed (100%), frontend
+  542 unit tests, soak script tests 50.
+
+## 2026-11-27 - Analog sampling at 992 kS/s (generation 7)
+
+- Why it was slow (1713559): the ADC was clocked at 11.93 MHz with the modular
+  ADC IP's divide-by-40 setting (clkdiv 4, meant for a 40 MHz input), a 298 kHz
+  core clock; and `ADC_Controller` issued one command and waited for its result
+  before the next. The IP takes the next command while a conversion runs and
+  acknowledges it (`cmd_ready`) as the conversion ends, returning each result one
+  conversion late; with no command waiting it flushes the result and waits two
+  more conversion periods (WAIT_PEND, then PRE_CONV), so only one period in three
+  converted (99,400 conversions/s).
+- FPGA (1713559): PLL c3 is 9.92 MHz (12 MHz x 167 / 202; counter 101 of the
+  1002 MHz VCO) with the IP's divide-by-10 (clkdiv 2): a 992.08 kHz core clock,
+  just under the 1 MS/s rating (992,080 conversions/s). The controller keeps
+  `cmd_valid` high, puts the next channel on the bus the cycle after each
+  acceptance and matches results to channels through an in-order queue. SDC
+  `adc_clk` updated. New `REG_FLAGS` bits 31:24: analog frame decimation, keep
+  one ADC frame in every (value + 1), counted in real ADC frames, so a lower rate
+  is exactly the full rate / K; it applies to the frame path (one-channel and
+  mixed), not packed four-channel. Image generation 7 (`CMD_GET_METADATA` bytes
+  10/11 `BF 07`).
+- Simulation: the modular-ADC model (`altera_modular_adc_control_model.vhd`) now
+  follows the IP handshake; `sim_pkg` has `adc_model_tagged` for channel-tagged
+  data. `tb_adc_controller` Test 4 checks 400 conversions in 400 slots with every
+  result on its channel and none lost (the old controller lost one against this
+  model). GHDL suite 78 passed.
+- Bitstream: Quartus seed 8 (`compile.ps1` default, was 4): 3 seeds tried, 2
+  closed (8 and 9; seed 4 missed at -0.185 ns). Slow 85 C setup slack `sys_clk`
+  +0.418 ns, `fast_clk` +0.350 ns, `sdram_core_clk` +0.148 ns; 7,699 of 8,064
+  logic elements (95%). POF SHA-256
+  `DF798F3B98BD0E5CDC96111042C97D4EDF982F5CB21C1B515484E1C4CCBAB1F1`,
+  Programmer checksum `0x01D7AB13`. Built and flashed 2026-11-27.
+- Backend (15e8e29): new `backend/app/hardware/adc_rates.py` holds the connected
+  image's ADC rate (992,080 Hz on generation 7, 99,400 before); mixed is half
+  (496,040 frames/s), packed four-channel a quarter per lane (248,020).
+  One-channel and mixed captures map the requested rate to a decimation K and
+  stamp full / K. Live one-channel analog fits the link at the full rate (992 k
+  words/s); Live mixed is three words per frame, limited to 1.25 M words/s / 3 =
+  416.7 kHz, so the full 496 kHz scan needs K >= 2 (Live mixed maximum 248.02
+  kHz). Live ceilings compare the rate a request actually runs at. Single-shot
+  analog and mixed use the vectorised decoders. Capabilities report
+  `image_features.fast_adc` and an `analog_rate_note` with the image's rates.
+- Frontend, soak, e2e (a350345, f24d615): with `fast_adc`, one-channel analog
+  offers 99.208, 248.02, 496.04 and 992.08 kHz; mixed 49.604, 124.01, 248.02 and
+  496.04 kHz (Live up to 248.02 kHz); four-channel analog 248.02 kHz per lane; the
+  fastest is the default. Older images keep 99.4 / 49.7 / 24.85 kHz.
+  `scripts/backend_live_soak.py` runs `analog_continuous` at 992,080,
+  `mixed_continuous` at 248,020 and `analog_all_continuous` at 248,020. The
+  e2e matrix and capture-controls specs use these rates; the screenshot matrix
+  now clicks One capture for single-shot cases (a source tile keeps the previous
+  acquisition).
+- Board evidence (D1-D2 jumper bench): ring-producer probe, 5 s each, one channel
+  992,183 frames/s (the 5 s status-read timing has about +-200 ppm jitter, so the
+  clock-derived 992,080 is used), keep 1/2 496,038, keep 1/10 99,207; mixed
+  496,030 frames/s (1,488,090 words/s), keep 1/2 248,015; packed four-channel
+  631 k words/s, lanes balanced; ADC codes steady, about 1 LSB standard deviation
+  on a still input. Backend soak over HTTP, 300 s each: `analog_continuous` at
+  992,080 Hz, `mixed_continuous` at 248,020 Hz, `analog_all_continuous` at
+  248,020 Hz per lane, PASS, 0 gaps, 0 dropped, observed 1.000; 60 s of all
+  eight Live modes PASS, observed 1.000; a soak session was recorded at
+  sample_rate 992080. Full board suite
+  (`HW_VALIDATION_JUMPER_PRESENT=1 python -m app.hw_validation --allow-skips`)
+  449/449, 0 skipped; codec 46/46 three times. Browser
+  `hardware-features.spec.ts` (`PLAYWRIGHT_HARDWARE_MATRIX=1`,
+  `PLAYWRIGHT_JUMPER_TX_PIN=2`, `PLAYWRIGHT_JUMPER_RX_CHANNEL=1`) 5/5;
+  `hardware.spec.ts` 35/35.
+- Software gates: backend 964 passed (100% coverage), host 1,630 passed (100%,
+  unchanged), frontend 539 unit tests (100%), soak script tests 49, source
+  hygiene 0 problems, GHDL 78 passed.
+
+## 2026-11-27 - Four-channel analog Live is gap-free (generation 6)
+
+- Why it could not stream (12bcf89): the packed MSO capture interleaves analog
+  blocks with digital RLE packets, and every digital slice emits a packet at
+  least every 512 fast clocks. Idle pins alone produced 1,626,627 words/s
+  (96% of the packed ring), more than the FTDI link carries (about 1.41 M
+  words/s), so four-channel analog Live repeated short captures and recorded
+  about 1.4% of real time.
+- FPGA (12bcf89): `REG_FLAGS` bit 23 "packed analog only" makes `mso_capture`
+  accept and discard the digital RLE packets (the encoder keeps running); the
+  stream carries analog blocks only, 60,925 words/s measured for four lanes.
+  New port `mso_capture.digital_enable` (2-FF synchronised), plumbed
+  `OLS_Interface` (`Packed_Analog_Only`) -> core -> top. Image generation 6
+  (`CMD_GET_METADATA` bytes 10/11 `BF 06`; the feature byte is full, so the
+  host checks generation >= 6). `tb_mso_capture_probe` covers disabled,
+  analog-still-flowing and resumed; GHDL 78 passed. Quartus seed 4
+  (`compile.ps1` default, was 8): 4 seeds tried, 2 closed (4 and 9); slow 85 C
+  setup slack `sys_clk` +0.159 ns, `fast_clk` +0.098 ns, `sdram_core_clk`
+  +0.307 ns; 7,629 of 8,064 logic elements. POF SHA-256
+  `9386EEC263A706EEF538A6619067898452781B3456409D52A81C1F2770267111`,
+  Programmer checksum `0x01D469FE`.
+- Driver (5537528): `PackedAnalogStream` in `driver/mso_packed.py` decodes the
+  packed analog sub-stream incrementally, carries a block split across chunks,
+  resynchronises at start and after a gap on a v2 header plus four valid anchor
+  words, and ignores digital packets; about 1.76 M samples/s. New constants
+  `REG_FLAGS_PACKED_ANALOG_ONLY_MASK` and `PACKED_ANALOG_ONLY_MIN_GENERATION`,
+  and the `OLSDeviceSPI.packed_analog_only` property.
+- Backend (afe4342): `analog_all_continuous` streams the ring on a generation-6
+  image (decoded into lanes a1-a4); older images keep repeated captures.
+  Coverage is decoded time plus skipped words at the observed seconds per word.
+  Capabilities `image_features` gains `packed_analog_stream`. The packed lane
+  rate is now the one-channel ADC rate / 4 = 24,850 Hz (it was 24,000 Hz, so
+  four-channel analog time axes, single captures too, were 3.5% off); measured
+  24,852 samples/s per lane with all four lanes in step.
+- Frontend and scripts (2460413): four-channel analog offers 24.85 kHz. With
+  `packed_analog_stream` the capture panel says Live keeps every ADC frame at
+  the measured frame rate and the summary says it streams all four lanes
+  without gaps; older images keep the gap warning. The device page lists
+  "Four-channel analog Live". `scripts/backend_live_soak.py` reads
+  `/api/device/capabilities` and checks `analog_all_continuous` gap-free when
+  the image reports `packed_analog_stream`; its sample rate is 24,850.
+- Board (generation 6, D1-D2 jumper): packed stream probe 20 s, 60,925 words/s,
+  0 gaps, 0 overruns, dropped 0, no resyncs, 24,852 samples/s per lane.
+  Backend soak `analog_all_continuous` 300 s: 0 dropped, 0 gaps, observed 1.000.
+  60 s soak of all eight streamed modes: observed 1.000, 0 gaps, 0 dropped.
+  Full suite 449/449 with 0 skipped; codec 46/46 three times; browser
+  `hardware-features.spec.ts` 5/5 (42 captures) and `hardware.spec.ts` 35/35.
+  Software: backend 956 passed, host 1,630 passed, frontend 537 unit tests
+  (all at 100% coverage), soak script tests 49, GHDL 78.
+
+## 2026-11-27 - Live coverage reads 100%; hardware e2e race fixed
+
+- Live health (defb1d5, ff5fcf7): streamed Live chunks report the real time
+  they cover from the ring cursor, and `observed_fraction` is samples kept
+  divided by samples spanned, so a gap-free stream reads exactly 1.000 (it
+  read 0.992-0.999 because device setup and read latency counted as missing
+  time). Repeated finite captures measure wall-clock time from their first
+  sample. Measured against the producer index, the sample clock is within
+  5 ppm of 200.4 MHz. The backend soak's lossless threshold is now 0.999.
+  Board, 60 s each through the backend: every streamed mode 1.000 with 0
+  gaps and 0 dropped; analog_all_continuous 0.014 (gapped by design).
+- Control lock (defb1d5): `connect()` replacing an already connected device
+  no longer releases the control lock (an explicit disconnect still does).
+  A second connect racing the web app's startup auto-connect dropped the
+  caller's control, which failed the hardware e2e "device page" test.
+- Single-shot rate (ea09476): single-shot digital and narrow captures stamped
+  the requested rate although the FPGA samples at 200.4 MHz / (divider + 1),
+  so their time axis was about 0.2% off at most rates and 2.2% at 14 MHz.
+  They now report the divider rate, as Live already did. The 14 MHz option is
+  removed (no divider reaches it within 2%).
+- Hardware e2e (7553dc4): the compression sweep waits for the new capture's
+  own session instead of a `done` state left by the previous capture; the
+  live-session screenshots find the hardware-matrix sessions by name under the
+  measured analog rates; the matrix adds packed 2, 4 and 8 channel cases (42
+  captures). On the board with the D1-D2 jumper: `hardware.spec.ts` 35/35 and
+  `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1
+  PLAYWRIGHT_JUMPER_TX_PIN=2 PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5.
+
+## 2026-11-27 - Multi-channel narrow mode, seed 8 image (generation 5)
+
+- FPGA (32ddf7f, tests in hdl/tb/tb_narrow_width.vhd): narrow mode packs
+  16 / L samples of L = 1, 2, 4 or 8 adjacent channels per 16-bit word.
+  `REG_FLAGS` bits 22:21 are log2 of the lane count. The group is aligned to L
+  and taken from the narrow channel field (bits 17:14), so an unaligned channel
+  selects the group that contains it (channel 5 with 4 lanes is D4-D7). Sample
+  `k` occupies bits `k*L` to `k*L+L-1`, lane `j` at bit `k*L+j`; one lane is
+  unchanged. `CMD_GET_METADATA` bytes 10/11 are now `BF 05`: feature bit 7
+  (0x80) is multi-channel narrow, image generation 5. Bit 6 (0x40) stays
+  reserved for the host's chained-delta readback flag and is clear. The lane
+  selector is shallow (lane `j` reads one of `16>>j` inputs). New testbench
+  covers 1/2/4/8 lanes, aligned and unaligned groups, up to 200 MS/s with every
+  tick packed once, in order, no drops. GHDL suite: 78 passed.
+- Bitstream: Quartus seed 8 (`compile.ps1` default was 6). 14 seeds swept, 3
+  closed (8, 9, 4), all fit. Seed 8 slow-85C setup slack: `sys_clk` +0.152 ns,
+  `fast_clk` +0.189 ns, `sdram_core_clk` +0.312 ns; 7,640 of 8,064 logic
+  elements (95%), 4,593 registers, 111,455 of 387,072 memory bits. POF SHA-256
+  `0EF63792...19168D`, Programmer checksum `0x01D3A01A`. Flashed; verify-only
+  matched. Details in `docs/fpga-images.md`.
+- Host driver (8b4968a, `host/driver/wire_format.py`):
+  `narrow_digital_flags(channel, lanes=1)`, `narrow_group(channels)` (smallest
+  aligned group; `ValueError` beyond 8 channels or across D0-D7 and D8-D15),
+  `unpack_narrow_digital_words(..., lanes=1)`, `narrow_lanes_from_flags`,
+  `narrow_samples_per_word`, `NARROW_FLAGS_MASK`. `OLSDeviceSPI.narrow_lanes`
+  (feature bit 7) and `ring_words_per_second(rate)` (rate x lanes / 16 in
+  narrow mode).
+- Backend (2210372): `digital_narrow` captures the smallest aligned group that
+  holds `settings.enabled_digital` and masks channels that are not enabled.
+  Gap-free Live ceiling is 20 MHz / lanes: 20, 10, 5 and 2.5 MHz for 1, 2, 4 and
+  8 channels (16-channel Live stays 1.25 MHz). Packed depth is 4,194,304 words
+  x 16 / lanes samples. Validation errors: channels spanning both halves, and
+  more than one lane on an image without `narrow_lanes` ("needs FPGA image
+  generation 5"). Capabilities `image_features` gains `narrow_lanes`; the mode
+  note reads e.g. "Packed 4-channel narrow digital mode on d8-d11". Fixed a
+  stale capabilities note: mixed mode is about 49.7 kframes/s (it said about
+  125).
+- Front end (ea13e7e): the source tile "High-speed single channel" is now
+  "High-speed few channels". A "Packed channels" select lists every aligned
+  group (16 single channels, 8 pairs, 4 quads, 2 octets) with labels such as
+  "4 channels, live up to 5 MHz". Rate options are only the gap-free ones for
+  the chosen group; switching groups keeps the rate when it still fits, else
+  takes the group maximum; a selection that fits no group falls back to D0.
+  2.5 MHz added to the digital rate list. The Live notice now reads "Live keeps
+  every sample: 16 channels up to 1.25 MHz; 8, 4, 2 or 1 packed channels up to
+  2.5, 5, 10 or 20 MHz." The device page shows the "Narrow 2/4/8 channels" image
+  feature. New screenshot `capture-packed-4-channels.png`.
+- `scripts/backend_live_soak.py` (973324e): new modes `narrow_2`, `narrow_4`
+  and `narrow_8` (D0 upwards at 10, 5 and 2.5 MHz), checked gap-free like the
+  other ring modes.
+- `hdl/proj/flash_and_verify.ps1` (159568d) judges steps by exit code. With
+  output redirected, PowerShell 5.1 turned the cut-short probe's deliberate
+  overflow stderr line into an error that failed a passing step.
+- Board evidence (this image): packed lane probe through the host driver (raw
+  block reads, 20 s each, CH0 100 kHz square wave) ran 1 lane at 20.04 MS/s, 2
+  at 10.02, 4 at 5.01 and 8 at 2.505 MS/s, each 1.25 M words/s with 0 gaps, 0
+  overruns, dropped counter 0 and about 4.0 million CH0 half-periods with 0
+  outside tolerance. Backend soak: `narrow_2`, `narrow_4` and `narrow_8` 300 s
+  each PASS, 0 dropped, 0 gaps, observed 0.993, 0.993, 0.992. 60 s of all
+  modes: rolling 0.992, digital_narrow 0.995, narrow_2 0.993, narrow_4 0.995,
+  narrow_8 0.996, analog_continuous 0.998, mixed_continuous 0.998 (all 0 gaps, 0
+  dropped); analog_all_continuous 0.013 (gapped by design).
+  `live_rle_cut_short_probe` 12 iterations, 0 differ; `hw_validation codec`
+  46/46 three times, full suite 449/449 with 0 skipped (D1-D2 jumper,
+  `HW_VALIDATION_JUMPER_PRESENT=1`).
+- Software gates: backend 944 passed (100% coverage), host 1,615 passed (100%),
+  frontend 536 unit tests (100%), typecheck and build clean, scripts 48, source
+  hygiene 0 problems. Mock e2e `hardware.spec.ts`: 33 of 35; the two failures
+  ("hardware-aligned device page" and "compression sweep shows raw and
+  delta_rle throughput differences", live hardware only) also fail on the commit
+  before this work.
+
+## 2026-11-27 - Gap-free Live streaming (backend and front end)
+
+- Live (auto-rearm) capture streams the SDRAM ring through
+  `ExistingHostAdapter.stream_capture` (raw readback, numpy decode) for
+  16-channel digital, one-channel narrow, one-channel analog and mixed
+  (6085e36, c73b2ca, 21ddc5e, 6731941). Before, all but narrow were repeated
+  finite captures that missed the time spent reading each chunk back.
+  Four-channel analog Live still repeats finite captures and is labelled as
+  gapped.
+- (Superseded the same day for narrow mode by the multi-channel entry above:
+  the narrow ceiling is now 20 MHz / lanes.) Live ceilings:
+  `LIVE_DIGITAL_MAX_RATE_HZ` 1.25 MHz and
+  `LIVE_NARROW_MAX_RATE_HZ` 20 MHz, from the measured USB readback limit
+  (about 1.41 M words/s raw). The UI offers only rates up to these and the
+  backend rejects a Live start above them. Live always reads back uncompressed.
+- Analog time base: frames are ADC-paced, so `ADC_FAST_FRAME_RATE_HZ` is 99,400
+  and `ADC_SCAN_FRAME_RATE_HZ` is 49,700 (were the requested rate and 125,000).
+  The UI offers only 99.4 kHz (one-channel analog) and 49.7 kHz (mixed).
+- Backend fixes found by the soak: the narrow unpack is vectorised (8ed161c,
+  about 5.5 MS/s before) and the narrow mode note is attached to the first chunk
+  only (4210d63); the Live window cap is 65,536 samples (7fab65c).
+- `scripts/backend_live_soak.py` checks gaps and observed_fraction >= 0.95 by
+  default for the four ring-streamed modes (c5fd17a). Seed-6 evidence: 600 s at
+  16-channel 1.25 MHz and narrow 20 MHz, 0 gaps and 0 dropped; 60 s of all five
+  modes gap-free except four-channel analog. See
+  `docs/wiki/hardware-validation.md`.
+
+## 2026-11-26 - Seed 6 image: block-RAM pass
+
+- FPGA (d83086e, 7e9416c, 3389102): third area pass, moving small register
+  arrays into block RAM; no host-visible protocol change and no host or backend
+  code changed. `delta_calc` keeps `prev[]` in a 4 x 12 M9K (the write is delayed
+  one cycle and the same entry is never read and written together), and the
+  anchors are no longer registers in `delta_calc` plus a copy in `analog_packer`:
+  `delta_calc` writes each anchor into a two-bank 8 x 12 M9K in the packer, the
+  bank toggling per frame (d83086e). `capture_compressor` keeps its packed
+  deltas in a 5 x 15 M9K; two deltas wait in a 10-bit partial register and the
+  flush reads 2 cycles per word (7e9416c). One more register follows both 200 MHz
+  RAM outputs (`delta_calc` stage S1b, packer `anc_q2`) (3389102); without it a
+  30-seed sweep closed none (fast_clk -0.87 ns or worse at every seed).
+- Tried and reverted: "rsp_buf built at feed time" (a60838f, reverted by
+  2200df7). It passed GHDL 77/77, but synthesis showed -122 registers and +83
+  LUTs, a net +60 LEs, so the review's estimate did not hold.
+- Synthesis (quartus_map) estimate 9,168 -> 8,873 LEs (295 fewer) before the
+  timing fix. GHDL suite 77/77.
+- Long live-mode soaks (6e896b2, 8f4b9c2): `HW_VALIDATION_SOAK_S`, a rollover
+  soak (`HW_VALIDATION_ROLLOVER_RATE`) and `scripts/backend_live_soak.py`. They
+  found a 50 MS/s rle lapping bug: the host reader reads windows 3.68-3.90 M
+  samples behind the producer, the writer laps them during the roughly 7 ms
+  read, and about 0.1% of runs are affected (raw transport is clean). Not fixed
+  yet; it is a known failure in `docs/wiki/hardware-validation.md`.
+- Build: the seed sweep results folder is keyed on the `compile.ps1` settings
+  too (7748a85).
+- Seed sweep: seeds 1-40 on the new RTL. 21 of 40 close timing, 0 fail to fit.
+  Best is seed 6 at +0.395 ns worst setup, then seed 29 (+0.348) and seed 27
+  (+0.345). (Seed-24 RTL f09e67d: 19 of 55 closed, best +0.300 ns.)
+- Tier 0 experiments on this RTL: physical-synthesis combinational logic OFF
+  closed 5 of 20 seeds (best +0.095 ns) for about 45 LEs, so it stays ON;
+  `OPTIMIZATION_TECHNIQUE AREA` instead of `SPEED` on `Fast_Logic_Analyzer_SDRAM`
+  gave fits identical to SPEED on every seed (no effect).
+- The current image is seed 6, built 2026-11-26 with Quartus Prime Lite 25.1,
+  full mixed-signal profile, from RTL commit 3389102 (image commit 661df24). POF
+  SHA-256 `017AA139...884333`, programmer checksum `0x01D61500`, assembler
+  checksum `0x00508F67`. A clean local build reproduces the sweep POF byte for
+  byte; `compile.ps1` and the QSF now default to seed 6. 7,676/8,064 logic
+  elements (95%), 4,573 registers, 111,455/387,072 memory bits (29%).
+- Timing: slow 1200 mV 85 °C setup slack sys_clk +0.631 ns, fast_clk +0.395 ns,
+  sdram_core_clk +0.464 ns (worst +0.395 ns, fast_clk); fast 1200 mV 0 °C worst
+  hold sys_clk +0.091 ns (fast_clk +0.104 ns, sdram_core_clk +0.151 ns); all 66
+  checks pass. Design worst-case MTBF about 1,180 s (seed 24 was about 2,810 s).
+- Board (D1-D2 digital jumper and MCP4725 DAC on SDA D3 / SCL D4 / VOUT AIN4
+  fitted): `flash_and_verify.ps1 -ExpectedChecksum 0x01D61500` with
+  `HW_VALIDATION_JUMPER_PRESENT=1` passed every step: cut-short probe, codec
+  46/46 three times, full suite 449/449 with 0 skipped. New 126/126, analog 3/3,
+  accel 6/6, soak mode 15/16: the 60 s 3.34 MS/s live rle soak and every
+  rollover 2**32 wrap check pass; the known 50 MS/s rle lapping CH0 check fails
+  (2,289 bad of 1,042,965 runs; also present on seeds 24 and 55). Backend live
+  soak (`scripts/backend_live_soak.py`, 30 s per mode): all five Live modes
+  streaming, no stall, no dropped samples. MCP4725 six-point tests all
+  acknowledged within 3.6 mV; 1 Hz sine at 1.0003 Hz, max error 8 mV.
+
+## 2026-11-26 - Seed 24 image: second area pass (superseded 2026-11-26)
+
+- FPGA (2c7daa4, 96c2f30, f09e67d): second area recovery pass, no host-visible
+  change and no host or backend code changed. `OLS_Interface` `block_buf` is now
+  512 x 16 (was 256 x 32) addressed by the byte counter; the pack register, the
+  odd-count pad step and the word and byte counters are gone, and the wire format
+  is unchanged (2c7daa4, -108 LEs at synthesis). The SDRAM controller's own
+  20,000-cycle power-up wait counter is removed: `SDRAM_Interface`'s 5 ms reset
+  hold already covers the SDRAM 100 us power-up wait (96c2f30, -33). The stream
+  remaining-count registers are sized by a new `Max_Blk_Count` generic (the core
+  passes 16384; 23 -> 15 bits), the response FIFO takes the SDRAM read-data
+  register directly (the `rdfifo_wdata` copy is gone), and the 200 MHz sample
+  divider reloads from one pclk register `cfg_rate_reload` (`fast_rate_reload_r`
+  removed) (f09e67d, -58 combined). The ring-end compare was already compiled out
+  earlier.
+- Not done: removing the pclk single-shot budget. The review assumed the
+  FAST_CLK budget already caps the producers, but in raw single-shot the 200 MHz
+  producer keeps writing after its budget is spent; the pclk budget is what
+  truncates to the exact sample count, and removing it would need new gating on
+  the fast_clk path.
+- Synthesis (quartus_map) estimate 9,371 -> 9,168 LEs (203 fewer). GHDL suite
+  77/77.
+- Seed sweep: seeds 1-55 on the new RTL (f09e67d). 19 seeds close timing, 0 fail
+  to fit. Best is seed 24 at +0.300 ns worst setup, then seed 3 (+0.278) and seed
+  10 (+0.221). (Previous RTL 6eb736c: 21 of 55 closed, best seed 55 at +0.335.)
+- The image (superseded by seed 6 on 2026-11-26) was seed 24, built 2026-11-26 with Quartus Prime Lite 25.1,
+  full mixed-signal profile, from RTL commit f09e67d (image commit 3d0c75c). POF
+  SHA-256 `86FD498A...A08E43`, programmer checksum `0x01D933E1`, assembler
+  checksum `0x0052A087`. A clean local build (`compile.ps1 -Seed 24`) reproduces
+  the sweep POF byte for byte; `compile.ps1` and the QSF now default to seed 24.
+  7,772/8,064 logic elements (96%), 4,758 registers (4,738 dedicated logic
+  registers), 111,236/387,072 memory bits (29%).
+- Timing: slow 1200 mV 85 °C setup slack sys_clk +0.300 ns, fast_clk +0.307 ns,
+  sdram_core_clk +0.313 ns, SDRAM_CHIP_CLK_OUT +1.098 ns, SPI_SCK_EXT +11.645 ns;
+  worst slow-corner hold fast_clk +0.285 ns; fast 1200 mV 0 °C worst hold
+  fast_clk +0.103 ns; all 66 checks positive. Design worst-case MTBF about
+  2,810 s (seed 55 was about 4,000 s, seed 7 1,210 s).
+- Board (2026-11-26, D1-D2 digital jumper and MCP4725 DAC on SDA D3 / SCL D4 /
+  VOUT AIN4 fitted): `flash_and_verify.ps1 -ExpectedChecksum 0x01D933E1` with
+  `HW_VALIDATION_JUMPER_PRESENT=1` passed every step: cut-short probe, codec
+  46/46 three times, full suite 449/449 with 0 skipped. New 126/126, analog 3/3,
+  accel 6/6, soak 4/4. MCP4725 six-point tests all acknowledged and within
+  6.8 mV; 1 Hz sine at 1.0003 Hz, max error 3.1 mV.
+
+## 2026-11-26 - Seed 55 image: area recovery (superseded 2026-11-26)
+
+- FPGA (c85153a, e60b1de, ea5eb4d, 6eb736c): area recovery, no host-visible
+  change. `ADC_Controller` holds `cmd_channel` bit 4 at 0 (only channels 0-8 are
+  used; temperature sensor 17 and recalibrate 31 are unreachable), so synthesis
+  drops the Altera ADC FSM's averaging and recalibration logic. `Bit_Engine`
+  sets `no_rw_check` on the generator TX RAM (no read-during-write bypass).
+  `spi_packet_rx` uses one CRC update cone (received CRC low byte folded into the
+  running CRC; no `crc_rx` register). `rle_compressor` loses `pend_val` (always
+  equal to `prev`). `Generic_Pattern_Trigger`: the previous clock/start bits are
+  one-cycle delays of the selected bits (one 16:1 mux per lane instead of two),
+  and the bit timer counts down to 1 with reload (no Baud_Div-1 / Baud_Div/2-1
+  adders or 16-bit compares), timing unchanged. New testbench
+  `hdl/tb/tb_pattern_trigger_equiv.vhd` runs the previous implementation beside
+  the new one over 400 random configurations: 6,512 triggers, 0 mismatches.
+  `Fast_Logic_Analyzer_SDRAM` loses the dead `FAST_SPEED` pre-trigger BRAM
+  branch; power-of-two rings wrap the stream address by masking; row-aligned
+  rings drop the pump's `Max_Samples - waddr` subtractor; only the live producer
+  count and a filled flag are kept, and Oldest/Newest/Overrun are derived from the
+  held snapshot (oldest = producer - ring once filled, newest = producer - 1).
+  `tb_pump_integrity` gained a 1,024-word ring case and a newest check.
+  `OLS_Interface` compares the `ACK_CAPTURE_DONE` sequence straight from the
+  received header (no 32-bit `disp_ack_seq` copy) and reads the raw-stream base
+  as `block_rd_issue_addr / 2` (no separate 22-bit copy); `tb_ols_capture_contract`
+  now checks stale and current-sequence ACKs.
+- Synthesis (quartus_map) estimate 9,836 -> 9,371 LEs (465 fewer). GHDL suite
+  77/77.
+- Seed sweep: seeds 1-55 on the new RTL (6eb736c). 21 seeds close timing, 34 have
+  negative slack, 0 fail to fit (the seed-7 RTL: 3 closed, 22 did not fit). Best
+  is seed 55 at +0.335 ns worst setup, then seed 48 (+0.300) and seed 43 (+0.274).
+- The image (superseded by seed 24, then seed 6 on 2026-11-26) was seed 55, built 2026-11-26 with Quartus Prime Lite 25.1,
+  full mixed-signal profile. POF SHA-256 `AFF621F5...ECBAF2`, programmer
+  checksum `0x01DC7F73`, assembler checksum `0x0053E503`. A clean local build
+  (`compile.ps1 -Seed 55`) reproduces the sweep POF byte for byte; `compile.ps1`
+  and the QSF now default to seed 55. 7,933/8,064 logic elements (98%), 4,887
+  registers, 504/504 LABs (average 15.74 LEs per LAB, was 15.88), 111,236/387,072
+  memory bits (29%), 78/130 pins.
+- Timing: slow 1200 mV 85 °C setup slack sys_clk +0.549 ns, fast_clk +0.335 ns,
+  sdram_core_clk +0.428 ns, SDRAM_CHIP_CLK_OUT +1.098 ns, SPI_SCK_EXT +11.600 ns;
+  all 66 checks positive. Design worst-case MTBF about 4,000 s (seed 7 was
+  1,210 s); typical silicon about 10^9 years.
+- Board (2026-11-26, D1-D2 digital jumper and MCP4725 DAC fitted):
+  `flash_and_verify.ps1 -ExpectedChecksum 0x01DC7F73` with
+  `HW_VALIDATION_JUMPER_PRESENT=1` passed every step: codec 46/46 three times,
+  full suite 449/449 with 0 skipped (jumper 2 -> 1). New 126/126, analog 3/3,
+  accel 6/6, soak 4/4. MCP4725 through the backend API: codes 0/2048/4095 and
+  400/3600/2048 all acknowledged, AIN4 within 9 mV (2048 -> 1.6512 V, 3600 ->
+  2.9011 V); 1 Hz 16-step sine passed (actual 1.0003 Hz, 0.2007-3.1078 V, max
+  error 7.6 mV).
+
+## 2026-11-25 - Seed 7 image: Index_Hold, clock-crossing and packed-mode fixes (superseded 2026-11-26)
+
+- FPGA (ee664b8): four bugs fixed. (1) The core never connected the FLA's
+  `Index_Hold` input, so the ring-index snapshot hold added in 1dfb694 never
+  applied and status reads could tear the 32-bit producer/oldest/newest indices
+  across clock domains; it is now wired. (2) `live_fifo_overflow` (fast_clk) was
+  read without its synchroniser in two sys_clk dispatcher branches; it now uses
+  the synchronised copy. (3) The `mso_capture` reset was `not armed_i`, a sys_clk
+  level used unsynchronised as a fast_clk reset and released at arm. With a
+  hardware trigger the FLA held `Packed_Ready` low until Run, so the analog
+  packer stalled on its first block and dropped deltas, and the first frames
+  after the trigger carried data from arm time. It now follows the FLA's
+  fast_clk Run (new `Packed_Run_F` port). (4) `READ_REG REG_FLAGS` now returns
+  bit 20 (packed mode). New testbench `hdl/tb/tb_top_wiring.vhd` checks these
+  through the real top level and fails on the old RTL; GHDL suite 76/76.
+- Host (cbd2e4c): uncached `REG_FLAGS` read-modify-writes restore bit 20 from
+  the host's `MODE_PACKED_MSO` shadow, so older images that do not read bit 20
+  back no longer get packed mode switched off. The host suite is now 1,551 tests.
+- Seed sweep: seeds 1-55 on the new RTL. Seeds 7, 11 and 1 close timing (+0.114,
+  +0.089, +0.075 ns worst setup); 22 seeds need 505 of the 504 LABs (no fit); the
+  rest have negative slack. The old RTL fitted on all 55 and closed on 2 (1 and
+  52).
+- The image (superseded by seed 55, seed 24, then seed 6 on 2026-11-26) was seed 7, built 2026-11-25 with Quartus Prime Lite 25.1,
+  full mixed-signal profile. POF SHA-256 `8D8A23AD...89FF05`, programmer
+  checksum `0x01DDE292`, assembler checksum `0x005888C6`. A clean local build
+  (`compile.ps1 -Seed 7`) reproduces the sweep POF byte for byte; `compile.ps1`
+  and the QSF now default to seed 7. 8,013/8,064 logic elements (99%), 5,188
+  registers, 504/504 LABs.
+- Timing: slow 1200 mV 85 °C setup slack sys_clk +0.526 ns, fast_clk +0.204 ns,
+  sdram_core_clk +0.114 ns; all 66 checks positive. Design worst-case MTBF
+  1,210 s (seed 52 was 608 s); typical silicon about 10^9 years.
+- Board (2026-11-25/26, D1-D2 digital jumper and MCP4725 DAC fitted):
+  `flash_and_verify.ps1 -ExpectedChecksum 0x01DDE292` with
+  `HW_VALIDATION_JUMPER_PRESENT=1` passed every step: codec 46/46 three times,
+  full suite 449/449 with 0 skipped. New 126/126, analog 3/3, accel 6/6, soak
+  4/4. MCP4725 through the backend API: every tested code acknowledged and AIN4
+  within 6 mV of expected; 1 Hz 16-step sine passed (max error 6.8 mV).
+- Hardware validation: an unattended run without `HW_VALIDATION_JUMPER_PRESENT`
+  does not look for the jumper, so a fitted adjacent D1-D2 jumper makes Test 15b
+  (crosstalk) report CH2->CH1 at 100% and fail (430/431 observed). Set
+  `HW_VALIDATION_JUMPER_PRESENT=1` when the jumper is fitted.
+
+## 2026-11-25 - CI hygiene and hardware-matrix wiring
+
+- CI: a new `source-hygiene` job runs `scripts/check_source_hygiene.py` (control
+  bytes in any tracked text file; joined backslash continuations in Python) and
+  compiles every tracked Python file on Python 3.10, the oldest supported. It
+  flags all 15 damaged lines that 5cea93d repaired.
+- Fixed two scripts that never compiled: `host/debug/debug_i2c_direct.py` (an
+  unmatched parenthesis) and `backend/hw_api_sweep.py` (nested same-quote
+  f-strings, valid only from Python 3.12).
+- CI: the Hardware Matrix workflow takes `jumper_tx_pin` / `jumper_rx_channel`
+  manual inputs, else the `PLAYWRIGHT_JUMPER_TX_PIN` / `_RX_CHANNEL` repository
+  variables, so a bench without the jumper can pass `none`. An empty value now
+  means the default (pin 22, CH13); before, it silently selected pool pin 0.
+- Backend: requires mcp 1.30, which clears the FastMCP settings warning.
+
+## 2026-11-24 - Seed 52 image, faster raw readback
+
+- FPGA: the image (superseded by seed 7 on 2026-11-25, then seed 55, seed 24 and seed 6 on 2026-11-26) was seed 52, same RTL as the 2026-11-23 seed-1 image
+  (e853e9d), built from a clean Quartus database. Slow 85 °C setup slack
+  sys_clk +0.232 ns, fast_clk +0.094 ns, sdram_core_clk +0.098 ns (worst
+  +0.094 ns, seed 1 was +0.047 ns); 8,003 of 8,064 logic elements. POF SHA-256
+  `87771D0A...02967C`, programmer checksum `0x01DE87CA`. A sweep of seeds 1-55
+  closed timing only at seeds 1 and 52.
+- FPGA: metastability (report_metastability, worst-case silicon, slow 85 °C):
+  design MTBF 608 s on seed 52 (seed 1 1,930 s, seed 42 313 s); typical
+  silicon about 10^9 years on all. Seed 52 was chosen for timing margin: a
+  setup miss corrupts data, while the worst MTBF chains are Gray-coded dcfifo
+  pointers, where a late resolution only delays a full/empty flag by a cycle.
+- Host: raw capture readback uses held-CS raw streams (755240a), about 1.15 ->
+  1.5 MS/s (+29%). The FT2232H MPSSE link carries 3.3 MB/s at 30 MHz SCK;
+  throughput is set by the number of USB round trips (about 1-2 ms each), not
+  the wire.
+- Host: the live rle stream chunk scales with the request (half the samples,
+  1,024-8,192 B); live rle on a busy source is 2.4x faster.
+- Host: batched compressed reads learned their reply slot relative to the
+  request gap, so a stale block latency made the first rle readback after a raw
+  stream redo a batch. The slot now keeps its window when the gap changes
+  (first rle readback after a raw stream 4.0-4.25 -> 4.75-4.9 MS/s).
+- Build: compile.ps1 always starts from a clean Quartus database (a stale
+  database made a local seed-1 build close at +0.026 ns instead of the sweep's
+  +0.047 ns); a local build now reproduces the sweep POF byte for byte
+  (verified for seeds 10 and 52). Its default seed is 52.
+- Build: seed_sweep_parallel.ps1 no longer hangs after a seed reaches the
+  target slack.
+- Tests: hardware Test 39 requires rle >= 2.5x raw (raw got faster; the ratio
+  is about 3.2x on the first read, about 4x after) and times two rle reads,
+  keeping the faster; Test 40 forces its small chunk through
+  rle_stream_chunk_bytes. The opt-in `uart` mode lists real serial ports
+  (it used glob('COM*'), which finds none on Windows) and finds the FT2232H VCP
+  (COM4). When no port answers, it asks the same channel for metadata over
+  SPI and, if the image answers, skips: this image has no UART (that channel
+  is driven as SPI).
+- Tests: the 37-capture Playwright hardware matrix accepts
+  PLAYWRIGHT_JUMPER_TX_PIN=none on a bench with no jumper; only the
+  single-shot jumper observation is skipped (it was failing all 14 single-shot
+  cases there and hiding the mixed-mode analog checks).
+- Host: repaired source mangled by shell heredocs (lost backslash line
+  continuations, raw 0x11 bytes in string literals); no behaviour change.
+- Tests: the GHDL runner (hdl/tb/run_all_tbs.sh) analyses a snapshot of the
+  sources, so editing RTL mid-run no longer breaks it; 75/75 testbenches pass.
+- Validated on the board (flash_and_verify.ps1, all steps passed): cut-short
+  probe, codec suite 46/46 three times, full suite 431/431 (8 skips for the
+  missing jumper fixture). Other modes: new 126/126, analog 3/3, accel 6/6,
+  soak 4/4 (60 s live rle at 3.34 MS/s, lossless); jumper skipped (no jumper
+  fitted). Live rle sustained 3.335-3.368 MS/s. Live browser hardware e2e
+  (Playwright against the board): 39 passed, 1 skipped, including all 5
+  hardware feature tests; the opt-in 37-capture matrix passes 37/37 with
+  PLAYWRIGHT_JUMPER_TX_PIN=none. The opt-in live checks also pass: backend
+  ring backlog watch (MAX1000_LIVE_BACKLOG_TEST=1) and the frontend live
+  LIS3DH binary decoder (LIVE_HW_TEST=1, 11/11).
+- Measured: a frozen ring reports producer - oldest = N, occasionally N+1
+  (more often while capture runs); not a data bug, readers start at
+  max(oldest, producer - n).
+- Rejected: capture FIFO afifo rdsync/wrsync_delaypipe 4/4 -> 5/5. Of seeds
+  1-15, 12 did not fit (505-506 of 504 LABs); seed 10 closed at +0.070 ns with
+  8,046/8,064 LEs (100%), but the worst-case MTBF was only 3,930 s because the
+  worst chain moved to rdfifo.
+- Repo: five stale worktree-agent branches deleted.
+
+## 2026-11-23 - LIS3DH isolation, cut-short stream cleanup, live-stream fixes
+
+- FPGA: the onboard LIS3DH bus is driven only for accelerometer bursts
+  (REG_GEN_DATA bit 4), so other generator tests no longer leave it holding
+  SDA low and the intermittent first-read NACK is gone. Test 8's Bit_Engine RX
+  echo check is informational on this board.
+- FPGA: a CS rise that ends a raw or rle stream early cancels the SDRAM
+  readout, and the residual drain runs until the next command. The next read
+  used to start 247 (rle) or 297 (raw) samples late; it now matches a block
+  read exactly.
+- FPGA: SPI MOSI is sampled one fast_clk stage earlier (late margin about
+  1.5-2.5 ns -> about 7 ns at 30 MHz), and live_fifo's write-side pointer
+  synchroniser has a third register (its worst-case MTBF 0.0 -> 227 years;
+  design 313 s -> 1,930 s, typical silicon over 10^9 years).
+- FPGA: the image was seed 1 (slow 85 °C setup slack fast_clk
+  +0.026 ns, sys_clk +0.043 ns, sdram_core_clk +0.044 ns; 8,035 of 8,064
+  logic elements), after seed 2 and seed 42 earlier the same day;
+  superseded by seed 52 on 2026-11-24.
+- Host: the live-stream capability is probed per capture instead of being
+  latched off for the whole process after one failure.
+- Host: accelerometer I2C reads and writes retry once after a bus clear.
+- Host: live rle reads several windows per request again (4,096-sample
+  windows 2.1 -> 4.0-4.4 MS/s; 4 MS/s is now lossless).
+- Host: fixed a live-stream livelock at 16 MS/s. A full ring reads
+  producer - oldest = count + 1, which the resync treated as a bad status and
+  answered by restarting on the cell about to be overwritten (7 of 120 cases
+  stalled for 6 s before, 0 after).
+- Tests: hardware Test 40 checks the cut-short contract on the board;
+  `--allow-skips` lets a run with only missing-fixture skips exit 0;
+  `hdl/proj/flash_and_verify.ps1` is the release gate.
+- Tests: tb_core_stream cuts two raw streams short and checks the next block
+  reads start at their own address.
+- Repo: the stale Quartus project at the repo root is gone and compile.ps1
+  always runs from hdl/proj; docs now describe the current image; ADR 003
+  records the cut-short stream contract.
+
+## 2026-11-18 - FPGA timing and readback throughput
+
+- FPGA: three narrow compares are taken out of the worst timing paths (the
+  read loop's "one sample left" check, the analog packer's DRAIN step and the
+  compressed-stream sample count), and the dispatcher timeouts run off one
+  shared tick. Closed at seed 7, then seed 16.
+- FPGA: MISO is launched on the SCK rising edge, the edge the FT2232H samples
+  on, and the SDC constrains the SPI link at its real 30 MHz instead of 15 MHz.
+  MISO setup goes from -3.2 ns to +13.4 ns at slow 85 °C.
+- FPGA: the continuous-read cool-down after each 16-read burst is cut from 80
+  to 16 cycles. The live `rle` ceiling rises from about 3.7 to about 4.5 MS/s,
+  with 0 dropped samples at 100 MS/s.
+- FPGA: the current image is seed 16 (slow 85 °C setup slack sys_clk +0.043 ns,
+  fast_clk +0.047 ns, sdram_core_clk +0.311 ns; 8,014 of 8,064 logic
+  elements). Earlier images are listed in `docs/fpga-images.md`.
+- Host: the batched compressed readback slot is sized from observed responses.
+  rle readback takes 0.74 s per 4M samples (was 1.6 s); busy signals take 1.9 s
+  (was 3.35 s).
+- Host: `delta_rle` falls back to `rle` on overflow.
+- Host: live `rle` requests up to 16384 samples on images with a generation
+  (0.25 -> 1+ MS/s at 4096-sample windows). Live read chunks are 1 KB, and the
+  request and first chunk share one USB round trip.
+- Host: the chained-delta decoder is in place, gated on feature bit 6, which
+  the current image does not set.
+- Tests: hardware tests 36-39 cover dropped samples, live bit-exact capture,
+  sustained rate and readback speed.
+- Rejected: a response-kind rsp_buf rework (larger than the gain), chained
+  delta anchors in RTL (did not fit), and seed-16 cone fixes (0 of 12 seeds
+  closed timing).
+
 ## Unreleased
 
 - Hardware validation Test 12g no longer hardcodes jumper wiring: the

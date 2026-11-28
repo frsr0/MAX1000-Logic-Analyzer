@@ -14,7 +14,7 @@ Packs delta-encoded analog samples into the 16-bit word stream format. Produces 
 
 ```
 bits[15]   = 0        (analog route flag)
-bits[14:11] = width   (4-bit signed bit-width W, 0..11)
+bits[14:11] = width   (4-bit signed bit-width W, 0..12; 0..11 before generation 8)
 bits[10:0]  = reserved
 ```
 
@@ -22,7 +22,7 @@ bits[10:0]  = reserved
 
 ```
 bits[15]   = 0        (analog route flag)
-bits[14:11] = width   (4-bit signed bit-width W, 0..11)
+bits[14:11] = width   (4-bit signed bit-width W, 0..12; 0..11 before generation 8)
 bits[10]   = 1        (inline anchors present flag)
 bits[9:0]   = reserved
 ```
@@ -46,6 +46,17 @@ Each anchor is a 12-bit verbatim sample packed into the low 12 bits of the word 
 word[15:12] = 0
 word[11:0]  = 12-bit ADC code
 ```
+
+### Delta range (generation 8)
+
+Deltas are (sample - prev) mod 4096 read as a signed 12-bit value, and the host
+rebuilds each sample with a 12-bit masked running sum, so every step decodes
+exactly; a full-scale step 4095 -> 3 is the delta +4. Worst case a block is 1
+header + 4 anchors + 10 payload words = 15 words per 16 samples. Before generation
+8 deltas were saturated to signed 11 bits (-1024..+1023), and a step over 1023
+codes between two samples of one lane decoded wrong until the next block's anchor
+(up to three samples). The testbench `tb_analog_wrap` round-trips a full-scale
+square, a wrapping +1500 ramp and random codes at widths 3..12.
 
 ## Known Limitations
 

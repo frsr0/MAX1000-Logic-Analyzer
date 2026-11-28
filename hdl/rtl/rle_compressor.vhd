@@ -53,7 +53,8 @@ architecture rtl of rle_compressor is
   -- 4,096-sample run to zero, which is reserved as the wire idle-filler word.
   signal cnt      : unsigned(15 downto 0) := (others => '0');
   signal have     : std_logic := '0';  -- a run is in progress
-  signal pend_val : std_logic_vector(15 downto 0) := (others => '0');
+  -- No separate emitted-value register: prev is the run value and is not
+  -- changed until EMIT_VAL has sent it, so EMIT_VAL reads prev directly.
   signal pend_new : std_logic_vector(15 downto 0) := (others => '0');
   signal pend_flush : std_logic := '0';  -- emit is a flush (no new run after)
   -- A one-cycle flush pulse can arrive while the compressor is emitting the
@@ -107,7 +108,6 @@ begin
           when RUN =>
             if (flush = '1' or flush_req = '1') and have = '1' then
               -- Block end: emit the final (count, value).
-              pend_val <= prev;
               pend_flush <= '1';
               flush_req <= '0';
               state <= EMIT_CNT;
@@ -129,7 +129,6 @@ begin
               else
                 -- Run ends: emit (cnt, prev); the new sample starts the next
                 -- run. Hold it until the two emit cycles finish.
-                pend_val   <= prev;
                 pend_new   <= sample_in;
                 pend_flush <= '0';
                 state <= EMIT_CNT;
@@ -142,7 +141,7 @@ begin
             state <= EMIT_VAL;
 
           when EMIT_VAL =>
-            comp_data  <= pend_val;
+            comp_data  <= prev;
             comp_valid <= '1';
             if pend_flush = '1' then
               have <= '0';

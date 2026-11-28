@@ -49,6 +49,12 @@ class SessionStore:
             return sorted(self._sessions.values(),
                           key=lambda s: s.created_at, reverse=True)
 
+    def count(self) -> int:
+        """Number of sessions, without building and sorting the list (the
+        status endpoint asks on every poll; a store can hold thousands)."""
+        with self._lock:
+            return len(self._sessions)
+
     def get(self, session_id: str) -> Optional[Session]:
         with self._lock:
             return self._sessions.get(session_id)

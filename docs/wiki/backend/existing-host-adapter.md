@@ -14,12 +14,14 @@ feature additions must update the shared driver contract as well as the adapter.
 
 | Constant | Value | Description |
 |---|---|---|
-| `ADC_SCAN_FRAME_RATE_HZ` | 125,000.0 | Mixed-mode frame rate; maximum-analog mode uses packed samples at about 24 kS/s per lane |
-| `ADC_FAST_FRAME_RATE_HZ` | 1,000,000.0 | High-speed single-analog frame rate |
-| `DIGITAL_LIVE_SAMPLE_RATE_HZ` | 50,000,000.0 | Tested ceiling for live rolling UI |
+| `adc_rates.ADC_LEGACY_FRAME_RATE_HZ` | 99,400.0 | One-channel ADC frame rate before generation 7 (11.93 MHz / 120); mixed is half (49,700) and packed four-channel a quarter per lane (24,850) |
+| `adc_rates.ADC_FAST_FRAME_RATE_HZ` | 992,080.0 | One-channel ADC frame rate on generation 7 (9.92 MHz clock, ADC IP divide-by-10); `adc_frame_rate_hz`, `scan_frame_rate_hz` and `packed_lane_rate_hz` pick the connected image's rates (mixed 496,040, four-channel 248,020 per lane) |
+| `LIVE_DIGITAL_MAX_RATE_HZ` | 1,250,000.0 | Gap-free Live ceiling for 16-channel digital; a Live start above it is rejected |
+| `LIVE_NARROW_MAX_RATE_HZ` | 20,000,000.0 | Gap-free Live ceiling for one-channel narrow digital; with L packed channels the ceiling is this value / L (20, 10, 5, 2.5 MHz for 1, 2, 4, 8) |
+| `LIVE_WINDOW_MIN` / `LIVE_WINDOW_MAX` / `LIVE_WINDOW_SECONDS` | 1,024 / 65,536 / 0.05 | Live window size bounds in samples and target window length (about 50 ms) |
 | `DIGITAL_FAST_BRAM_SAMPLES` | 1,024 | BRAM fast capture depth |
 | `DIGITAL_SDRAM_WORDS` | 4,194,304 | Full SDRAM depth (hardware-validated) |
-| `DIGITAL_NARROW_LOGICAL_SAMPLES` | 67,108,864 | Narrow digital: words × 16 |
+| `DIGITAL_NARROW_LOGICAL_SAMPLES` | 67,108,864 | Narrow digital with one lane: words × 16 (packed depth is 4,194,304 words × 16 / lanes) |
 
 ## Architecture
 
@@ -56,6 +58,35 @@ Strategy dispatch is a simple `if/elif` chain mapping mode strings to strategy i
 | `"analog_fast"` | `AnalogCaptureStrategy` | `strategies/analog.py` |
 | `"analog_all"` | `AnalogAllCaptureStrategy` | `strategies/analog_all.py` |
 | `"digital_narrow"` | `NarrowDigitalCaptureStrategy` | `strategies/narrow_digital.py` |
+
+### `stream_capture(settings, stop_evt)`
+
+Live (auto-rearm) path. Streams the SDRAM ring with raw readback and numpy
+decode instead of repeating finite captures, so no time is lost reading each
+chunk back. Modes: 16-channel digital (`rolling`/`continuous`), packed narrow
+digital for 1, 2, 4 or 8 channels (`digital_narrow`), one-channel analog (`analog_continuous`) and mixed
+(`mixed_continuous`). Rates above `LIVE_DIGITAL_MAX_RATE_HZ` or
+`LIVE_NARROW_MAX_RATE_HZ` / lanes are rejected; readback is always uncompressed (RLE
+throughput is data dependent). Four-channel analog (`analog_all_continuous`)
+streams the ring on a generation-6 image: it sets the packed and packed-analog-only
+flags (`REG_FLAGS` bit 23, so the digital RLE packets are dropped in the FPGA)
+and decodes the analog blocks with `PackedAnalogStream` into lanes a1-a4. The
+stream's `observed_fraction` is the decoded time plus the skipped words at the
+observed seconds per word. Older images keep repeated finite captures and the
+UI labels them as gapped; capabilities `image_features` lists
+`packed_analog_stream` when the image can stream. See "Live throughput limits"
+in `../hardware-validation.md`.
+
+`digital_narrow` captures the smallest aligned group that holds
+`settings.enabled_digital` (an aligned group of 1, 2, 4 or 8 channels) and masks
+channels that are not enabled. Validation errors: enabled channels that span both
+halves (D0-D7 and D8-D15) or exceed 8 channels, and more than one lane on an
+image without `narrow_lanes` ("needs FPGA image generation 5"; capabilities
+`image_features` lists `narrow_lanes` when feature bit 7 is set). The mode note
+reads e.g. "Packed 4-channel narrow digital mode on d8-d11". The mixed-mode
+capabilities note says about 49.7 kframes/s on older images (it said about 125); on a generation-7 image capabilities report `image_features.fast_adc` and an `analog_rate_note` with that image's rates.
+
+`backend/app/hardware/adc_rates.py` holds the connected image's ADC rate: 992,080 Hz on generation 7 (99,400 before), mixed half of it (496,040 frames/s) and packed four-channel a quarter per lane (248,020). On generation 8 it also has `PACKED_PAIR_MIN_GENERATION = 8`, `packed_pair(dev)` and `pair_rate_hz(dev)` (496,040 Hz per channel for the two-channel analog modes `analog_pair` and `analog_pair_continuous`; capabilities `image_features.packed_pair`; older images get "Two-channel analog needs FPGA image generation 8 or later"). One-channel and mixed captures map the requested rate to a frame decimation K (written to `REG_FLAGS` bits 31:24: keep one ADC frame in K) and stamp the full rate / K. Single-shot analog and mixed use the vectorised decoders.
 
 ### `self_test()`
 

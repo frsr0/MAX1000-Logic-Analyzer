@@ -76,6 +76,12 @@ begin
     armed <= '1'; run <= '1';
 
     wait until to_integer(unsigned(producer_index)) >= TEST_WORDS for 500 us;
+
+    -- Oldest/Newest are derived from the producer snapshot one
+
+    -- delta later; hardware samples them on a clock edge.
+
+    wait for 1 ns;
     check(to_integer(unsigned(producer_index)) >= TEST_WORDS,
           "Producer index should reach requested continuous capture length");
     check(to_integer(unsigned(oldest_index)) = 0,

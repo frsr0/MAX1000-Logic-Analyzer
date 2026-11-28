@@ -1,4 +1,4 @@
-"""Narrow digital capture strategy (1-channel packed 16:1)."""
+"""Narrow digital capture strategy (1, 2, 4 or 8 packed channels)."""
 from __future__ import annotations
 
 import threading
@@ -11,15 +11,26 @@ from ..base import CaptureResult, HardwareError, ProgressCb
 from .base import CaptureDevice, CaptureStrategy
 
 from driver.wire_format import (
+    NARROW_FLAGS_MASK,
     narrow_digital_flags,
+    narrow_group,
     unpack_narrow_digital_words,
 )
 
 
-class NarrowDigitalCaptureStrategy(CaptureStrategy):
-    """Packed 1-channel high-speed digital capture.
+def narrow_mode_note(base: int, lanes: int) -> str:
+    """Diagnostic note naming the packed narrow group."""
+    if lanes == 1:
+        return f"Packed 1-channel narrow digital mode on d{base}"
+    return (f"Packed {lanes}-channel narrow digital mode on "
+            f"d{base}-d{base + lanes - 1}")
 
-    Each FPGA word contains 16 consecutive samples for one selected channel.
+
+class NarrowDigitalCaptureStrategy(CaptureStrategy):
+    """Packed high-speed digital capture of 1, 2, 4 or 8 adjacent channels.
+
+    Each FPGA word holds 16 / lanes consecutive samples of the smallest
+    aligned channel group that contains every enabled channel.
     """
 
     modes = {"digital_narrow"}
@@ -36,11 +47,17 @@ class NarrowDigitalCaptureStrategy(CaptureStrategy):
         stop_evt: Optional[threading.Event] = None,
     ) -> CaptureResult:
         nsamp = int(settings.num_samples)
-        channel = settings.enabled_digital[0] if settings.enabled_digital else 0
-        word_count = max(1, (nsamp + 15) // 16)
+        enabled = settings.enabled_digital or [0]
+        try:
+            base, lanes = narrow_group(enabled)
+        except ValueError as exc:
+            raise HardwareError(str(exc)) from exc
+        per_word = 16 // lanes
+        word_count = max(1, (nsamp + per_word - 1) // per_word)
 
         old_flags = dev.raw_flags
-        dev.raw_flags = (old_flags & ~0x3E000) | narrow_digital_flags(channel)
+        dev.raw_flags = ((old_flags & ~NARROW_FLAGS_MASK)
+                         | narrow_digital_flags(base, lanes))
         try:
             data = dev.capture(
                 rate_hz=float(settings.sample_rate),
@@ -57,12 +74,19 @@ class NarrowDigitalCaptureStrategy(CaptureStrategy):
         if not data:
             raise HardwareError("Narrow capture returned 0 bytes — FPGA not responding")
 
-        digital = unpack_narrow_digital_words(data, channel=channel, sample_count=nsamp)
+        digital = unpack_narrow_digital_words(
+            data, channel=base, sample_count=nsamp, lanes=lanes)
+        if lanes > 1:
+            mask = 0
+            for ch in enabled:
+                mask |= 1 << int(ch)
+            digital &= np.uint16(mask)
         capture_divider = max(0, round(dev.sample_clk / float(settings.sample_rate)) - 1)
 
         return CaptureResult(
-            sample_rate=float(settings.sample_rate),
+            # The rate the hardware samples at, as in the digital strategy.
+            sample_rate=float(dev.sample_clk) / (capture_divider + 1),
             digital=digital,
-            warnings=[f"Packed 1-channel narrow digital mode on d{channel}"],
+            warnings=[narrow_mode_note(base, lanes)],
             divider=capture_divider,
         )

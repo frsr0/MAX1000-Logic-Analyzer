@@ -1,5 +1,82 @@
 # Timing Report Summary
-## Current status (2026-07-29)
+## Current status (2026-11-26)
+
+The flashed image is built with fitter seed 6 on 2026-11-26 (QSF `SEED 6`,
+`compile.ps1` default) from the block-RAM pass (d83086e, 7e9416c, 3389102; no
+host-visible change; see docs/fpga-images.md). It is timing-clean at every
+corner: all 66 setup/hold/recovery/removal/pulse checks pass.
+
+```text
+Total logic elements : 7,676 / 8,064 (  95 % )
+Total registers      : 4,573
+Total memory bits    : 111,455 / 387,072 ( 29 % )
+```
+
+| Slow 1200 mV 85 C | Setup |
+| --- | --- |
+| `fast_clk` (200.4 MHz) | +0.395 ns |
+| `sdram_core_clk` (167.0 MHz) | +0.464 ns |
+| `sys_clk` (100.2 MHz) | +0.631 ns |
+
+Fast 0 C worst hold is `sys_clk` +0.091 ns (`fast_clk` +0.104 ns,
+`sdram_core_clk` +0.151 ns). All 66 checks are positive; the worst setup overall
+is `fast_clk` +0.395 ns.
+
+The superseded seed-24 image (2026-11-26, RTL f09e67d) was +0.300 ns
+(`sys_clk`), +0.307 ns (`fast_clk`) and +0.313 ns (`sdram_core_clk`) at 7,772
+logic elements (slow hold worst +0.285 ns `fast_clk`; fast 0 C hold worst
+`fast_clk` +0.103 ns). The superseded seed-55 image (2026-11-26, RTL 6eb736c) was +0.549 ns
+(`sys_clk`), +0.335 ns (`fast_clk`) and +0.428 ns (`sdram_core_clk`) at 7,933
+logic elements and 504/504 LABs (slow hold worst +0.282 ns `sys_clk`; fast 0 C
+hold `fast_clk` +0.095 ns, `sys_clk` +0.101 ns, `sdram_core_clk` +0.110 ns).
+The superseded seed-7 image (2026-11-25) was +0.526 ns (`sys_clk`), +0.204 ns
+(`fast_clk`) and +0.114 ns (`sdram_core_clk`) at 8,013 logic elements. The
+superseded seed-52 image (2026-11-24, old RTL) was +0.232 ns (`sys_clk`),
++0.094 ns (`fast_clk`) and +0.098 ns (`sdram_core_clk`); the seed-1 image
+(2026-11-23) was +0.047 ns worst (sys_clk +0.047, sdram_core_clk +0.096,
+fast_clk +0.103 from a clean build).
+
+Since 2026-11-18 the SDC constrains the SPI link at the 30 MHz the host runs
+(it was 15 MHz) and MISO launches on the SCK rising edge, the edge the
+FT2232H samples on. The 2026-11-23 images add the LIS3DH bus gating, the
+cut-short stream cancel and (seed 1 and seed 52, same RTL, kept in seeds 7, 55, 24 and 6) the MOSI second stage and a third
+live_fifo synchroniser register (see docs/fpga-images.md).
+
+Synchroniser MTBF (Quartus `report_metastability`, worst-case silicon at the
+slow corner): about 1,180 s for the design on seed 6 (about 2,810 s on seed 24, 4,000 s on seed 55, 1,210 s on seed 7, 608 s on the old-RTL seed 52, 1,930 s on seed 1,
+313 s on seed 42); typical silicon about 10^9 years. Seeds are chosen for timing
+margin: a setup miss corrupts data, while the worst MTBF chains are Gray-coded
+dcfifo pointers, where a late resolution only delays a full/empty flag by a cycle. The weakest chains are the capture
+FIFO's (afifo) gray-pointer synchronisers; adding a third register there as
+well closed on none of 40 seeds. A sweep of seeds 1-40 on the current (block-RAM pass, 3389102) RTL closed timing at 21 seeds (best 6 +0.395 ns, then 29 +0.348 and 27 +0.345) and none failed to fit; the second-area-pass RTL (f09e67d) closed at 19 of 55 (best 24 +0.300 ns, then 3 +0.278 and 10 +0.221); the earlier area-reduced RTL (6eb736c) closed at 21 seeds (best 55 +0.335 ns, then 48 +0.300 and 43 +0.274); the seed-7 RTL closed only at seeds 7, 11 and 1 (22 seeds did not fit), and the old RTL only at seeds 1 and 52. The design uses every LAB, so the slack mix is dominated by the
+fitter seed: re-sweep (`hdl/proj/seed_sweep_parallel.ps1`) after any RTL, SDC or pin
+change. Narrow cone fixes did not help at this fill (see
+`TIMING_OPTIMIZATION_EXPERIMENT_LOG.md`, 2026-11-18). The image record with
+POF hash and board results is in the README.
+
+### SPI MOSI sampling margin (analysis, 2026-11-18)
+
+MOSI is a false path in the SDC because SPI_Slave2 oversamples SCK and MOSI on
+`fast_clk` (200.4 MHz, 4.99 ns) instead of clocking MOSI with SCK, so STA does
+not check it. From the RTL: SCK passes a two-FF synchroniser (`sck_meta`,
+`sck_sync`); `sck_rise` is registered at e0+10 ns, where e0 is the first
+`fast_clk` edge after SCK rises; at e0+15 `rx_shift` takes `mosi_d`, which holds
+MOSI as sampled at e0+10. MOSI is therefore sampled about 10-15 ns after SCK
+rises at the pins (about +-1 ns of SCK/MOSI pin-to-register skew, and 5 ns
+later if the synchroniser resolves a cycle late).
+
+The FT2232H drives MOSI 1-7.15 ns after SCK falls (datasheet table 4.3). At
+30 MHz a bit is valid from 9.5 ns before to 17.67 ns after the rising edge, so
+the sample point has about 20 ns of early margin but only about 1.5-2.5 ns
+late margin against the datasheet minimum output delay (more in practice: the
+link has passed every hardware run). Taking MOSI from a second delay stage
+(`mosi_d2`, sampled at e0+5, about 5-10 ns after SCK rises) would centre the
+sample with roughly 7 ns of late margin for one extra register; it is a
+placement-changing RTL edit, so it needs a seed sweep.
+
+Tried on 2026-11-18: it closed timing at seed 30 (+0.049 ns) but the image failed the codec suite's live-stream checks, so it was not adopted (see TIMING_OPTIMIZATION_EXPERIMENT_LOG.md). That failure was later traced to the host capability latch (e239d20), not the RTL. Shipped on 2026-11-23 in the seed-1 and seed-52 images, which sample MOSI from `mosi_d2` and pass the codec suite 46/46 three times and the full suite 431/431.
+
+## Earlier status (2026-07-29)
 
 A focused recompile on fitter seed 29 is timing-clean and is the best current
 local build in this neighborhood. The exact post-fit excerpts are:

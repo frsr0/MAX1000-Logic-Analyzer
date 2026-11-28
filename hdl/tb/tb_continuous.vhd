@@ -94,6 +94,12 @@ begin
     armed <= '1'; run <= '1';
 
     wait until to_integer(unsigned(producer_index)) >= TEST_WORDS for 500 us;
+
+    -- Oldest/Newest are derived from the producer snapshot one
+
+    -- delta later; hardware samples them on a clock edge.
+
+    wait for 1 ns;
     check(to_integer(unsigned(producer_index)) >= TEST_WORDS,
           "Producer index should reach the first buffer's worth of samples");
     check(to_integer(unsigned(oldest_index)) = 0,
@@ -112,6 +118,9 @@ begin
     -- needs proportionally longer, so this bound is 1ms (comfortable margin
     -- over the ~650us actually needed for the remaining 2x TEST_WORDS).
     wait until to_integer(unsigned(producer_index)) >= TEST_WORDS * 3 for 1 ms;
+    -- Oldest/Newest are derived from the producer snapshot one
+    -- delta later; hardware samples them on a clock edge.
+    wait for 1 ns;
     check(to_integer(unsigned(producer_index)) >= TEST_WORDS * 3,
           "Producer index should keep advancing across multiple buffer fills");
     check(to_integer(unsigned(overrun_count)) = 0,
@@ -130,6 +139,12 @@ begin
     run <= '1';
 
     wait until to_integer(unsigned(producer_index)) >= TEST_WORDS for 500 us;
+
+    -- Oldest/Newest are derived from the producer snapshot one
+
+    -- delta later; hardware samples them on a clock edge.
+
+    wait for 1 ns;
     check(to_integer(unsigned(producer_index)) >= TEST_WORDS,
           "Producer index should reach the target again after a restart");
     check(to_integer(unsigned(oldest_index)) = 0,

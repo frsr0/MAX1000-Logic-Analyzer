@@ -17,21 +17,38 @@ type Acquisition = 'single' | 'live';
 
 | Source | Modes | Max Rate | Notes |
 |---|---|---|---|
-| Digital (16ch) | single, live | 200 MHz / 50 MHz live | Full 16-channel |
-| Mixed (16+analog) | single, live | 125 kframes/s | 16 digital + two physical ADC lanes (`a1`/`a2`: AIN3/AIN1) |
-| Digital Narrow | live only | 200.4 MHz | One line, up to 16× SDRAM logical depth |
-| Analog Fast | single, live | 1 MHz | `AIN3`, one ADC lane |
-| Maximum Analog | single, live | 24 kS/s/lane | Four physical lanes: `AIN3`, `AIN1`, `AIN4`, `AIN6` |
+| Digital (16ch) | single, live | 200 MHz / 1.25 MHz live | Full 16-channel; Live is a gap-free ring stream |
+| Mixed (16+analog) | single, live | 496.04 kframes/s (49.7 before generation 7); Live up to 248.02 kHz | 16 digital + two physical ADC lanes (`a1`/`a2`: AIN3/AIN1); ADC-paced; Live is a gap-free ring stream |
+| Digital Narrow (tile "High-speed few channels", detail "1, 2, 4 or 8 adjacent lines packed for faster gap-free live capture") | live only | 200.4 MHz / 20, 10, 5, 2.5 MHz live for 1, 2, 4, 8 channels | 1, 2, 4 or 8 adjacent channels, up to 16× / lanes the SDRAM logical depth; Live is a gap-free ring stream |
+| Analog Fast | single, live | 992.08 kS/s (99.4 before generation 7) | `AIN3`, one ADC lane; ADC-paced; Live is a gap-free ring stream |
+| Analog - two channels | single, live | 496.04 kS/s per channel (generation 8) | Tile shown only on images reporting `packed_pair` (or when already selected); two selects, "First analog input" and "Second analog input" (picking the other slot's input swaps them); Live coverage note says "per channel" |
+| Maximum Analog | single, live | 248.02 kS/s/lane (24.85 before generation 7) | Four physical lanes: `AIN3`, `AIN1`, `AIN4`, `AIN6`; on a generation-6 image (`packed_analog_stream`) the panel says "Live keeps every ADC frame at the measured frame rate (the lane rate: 248.02 kHz on generation 7, 24.85 kHz before)" and the summary "Live view streams all four lanes without gaps."; older images repeat finite captures and keep the "Live view has gaps" warning |
 
 ## Rate Options
 
 | Mode | Available Rates |
 |---|---|
 | Digital | 10k–200 MHz (14 steps) |
-| Live Rolling | 10k–50 MHz (filtered) |
-| Mixed | 125 kHz only |
-| Analog Fast | 100k–1 MHz (4 steps) |
-| Maximum Analog | 24 kHz only |
+| Live Rolling | 10k–1.25 MHz (filtered; the backend rejects a Live start above it) |
+| Live Narrow | only the gap-free rates for the chosen group: up to 20 MHz (1 channel), 10 MHz (2), 5 MHz (4) or 2.5 MHz (8); the backend rejects a Live start above it |
+| Mixed | `fast_adc` image (generation 7): 49.604, 124.01, 248.02, 496.04 kHz (Live: up to 248.02 kHz); older images 49.7 kHz only |
+| Analog Fast | `fast_adc` image: 99.208, 248.02, 496.04, 992.08 kHz (fastest is the default); older images 99.4 kHz only |
+| Analog - two channels | `packed_pair` image (generation 8): 496.04 kHz per channel only |
+| Maximum Analog | `fast_adc` image: 248.02 kHz per lane only; older images 24.85 kHz only (24 kHz before 2026-11-27) |
+
+The lower analog rates are exactly the full rate / K, made by the FPGA's frame decimation (`REG_FLAGS` bits 31:24); the backend stamps the capture with that rate.
+
+## Packed channels
+
+For the narrow source, a "Packed channels" select lists every aligned group:
+16 single channels, 8 pairs, 4 quads and 2 octets, with optgroup labels such as
+"4 channels, live up to 5 MHz". The rate options are only the gap-free ones for
+the chosen group. Switching groups keeps the rate when it still fits, else takes
+the group maximum. A selection that fits no group falls back to D0. 2.5 MHz is in
+the digital rate list for the octets. The Live notice reads "Live keeps every
+sample: 16 channels up to 1.25 MHz; 8, 4, 2 or 1 packed channels up to 2.5, 5, 10
+or 20 MHz." The device page shows the "Narrow 2/4/8 channels" image feature when
+the image reports it.
 
 ## Depth Options
 
@@ -50,7 +67,20 @@ logical depth.
 ## Compression
 
 Digital modes: raw, direct `rle`, or packed-delta-plus-RLE `delta_rle`.
-`delta` remains a spelling for `delta_rle`. Mixed/analog: raw only.
+`delta` remains a spelling for `delta_rle`. Mixed/analog: raw only. Live
+readback is always uncompressed, whatever is selected, because RLE throughput
+depends on the signal.
+
+The live browser suite's compression sweep captures the same waveform raw and
+with `delta_rle` at 1 MHz and 10 MHz and records each stage's timing in
+[compression-sweep-results.md](../../../frontend/test-results/screenshots/compression-sweep-results.md)
+(2026-11-28, generation 9: `delta_rle` read back in about 25 ms where raw took
+about 35 ms). The sessions it made are shown here:
+
+| Rate | Raw | Delta + RLE |
+|---|---|---|
+| 1 MHz | [PNG](../../../frontend/test-results/screenshots/compression-sweep-1000000-raw.png) | [PNG](../../../frontend/test-results/screenshots/compression-sweep-1000000-delta_rle.png) |
+| 10 MHz | [PNG](../../../frontend/test-results/screenshots/compression-sweep-10000000-raw.png) | [PNG](../../../frontend/test-results/screenshots/compression-sweep-10000000-delta_rle.png) |
 
 ## State
 
@@ -60,7 +90,7 @@ Connected to `useApp().captureSettings` with `setCaptureSettings()` partial upda
 
 ![Capture modes and compression](../../../frontend/test-results/screenshots/capture-controls.png)
 
-![Live ring capture](../../../frontend/test-results/screenshots/capture-live-50mhz-latest.png)
+![Live ring capture](../../../frontend/test-results/screenshots/capture-live-1-25mhz-lossless.png)
 
 ![Analog-fast mode](../../../frontend/test-results/screenshots/capture-analog-fast.png)
 
@@ -69,3 +99,17 @@ Connected to `useApp().captureSettings` with `setCaptureSettings()` partial upda
 ![Channel layout](../../../frontend/test-results/screenshots/channel-layout.png)
 
 ![Raw sample inspector](../../../frontend/test-results/screenshots/raw-inspector.png)
+
+![Capture controls on the live board: source tiles, timing, rate and depth](../../../frontend/test-results/screenshots/live-capture-controls.png)
+
+![Two-channel analog session (AIN3 and AIN1 at 496.04 kS/s each; both float on the bench)](../../../frontend/test-results/screenshots/live-analog-pair-waveform.png)
+
+![High-speed few channels with a packed group of four (D0-D3)](../../../frontend/test-results/screenshots/capture-packed-4-channels.png)
+
+![Readback compression set to Delta + RLE under Advanced transfer options](../../../frontend/test-results/screenshots/capture-compression-delta-rle.png)
+
+![Pre-trigger at 25%: the hint shows the pre- and post-trigger sample split](../../../frontend/test-results/screenshots/hardware-pretrigger-controls.png)
+
+![A capture queued with Run in background, finished as a real MAX1000 session](../../../frontend/test-results/screenshots/hardware-capture-job.png)
+
+![Capture queue: a submitted job polled to its resulting session](../../../frontend/test-results/screenshots/capture-job-queue.png)

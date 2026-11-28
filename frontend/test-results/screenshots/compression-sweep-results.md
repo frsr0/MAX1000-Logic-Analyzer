@@ -2,9 +2,9 @@
 
 | rate Hz | codec | elapsed ms | throughput Msps | capture ms | wait ms | readback ms | blocks ms | decode ms | retry ms | session |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| 1,000,000 | raw | 422 | 0.118 | 230.9 | 3.3 | 44.9 | 44.6 | 0.0 | 0.0 | ses_9bb9dd537e |
-| 1,000,000 | delta_rle | 247 | 0.202 | 2763.6 | 1.5 | 36.2 | 26.2 | 9.8 | 0.0 | ses_9bb9dd537e |
-| 10,000,000 | raw | 247 | 0.202 | 1762.4 | 1.6 | 45.3 | 45.0 | 0.0 | 0.0 | ses_2439492b50 |
-| 10,000,000 | delta_rle | 3168 | 0.016 | 2721.7 | 2.6 | 28.9 | 20.4 | 8.4 | 0.0 | ses_d2133e21d2 |
+| 1,000,000 | raw | 188 | 0.266 | 91.1 | 1.0 | 35.0 | 35.0 | 0.0 | 0.0 | ses_6fd76d75b1 |
+| 1,000,000 | delta_rle | 385 | 0.13 | 81.2 | 0.9 | 25.4 | 22.5 | 2.7 | 0.0 | ses_8ca7c64554 |
+| 10,000,000 | raw | 380 | 0.132 | 46.7 | 1.2 | 34.7 | 34.7 | 0.0 | 0.0 | ses_a35169543b |
+| 10,000,000 | delta_rle | 361 | 0.139 | 35.9 | 1.1 | 24.8 | 22.0 | 2.6 | 0.0 | ses_3c64a9fd71 |
 
 Higher throughput means the hardware returned the capture faster for the same waveform window.

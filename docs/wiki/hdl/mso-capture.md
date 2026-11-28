@@ -42,6 +42,7 @@ Digital pins (async)                │
 | `adc_ch0..3` | 12 | IN | adc_clk | ADC conversion results |
 | `adc_ch0..3_valid` | 1 | IN | adc_clk | Per-channel valid strobes |
 | `digital_in` | 16 | IN | async | Raw digital input pins |
+| `digital_enable` | 1 | IN | async | 2-FF synchronised to fast_clk. When 0 (`REG_FLAGS` bit 23, "packed analog only", set), the module accepts and discards the digital RLE packets so the stream carries analog blocks only; the digital encoder keeps running so it cannot back up. Plumbed from `OLS_Interface` (`Packed_Analog_Only`) through the core and top |
 | `out_data` | 16 | OUT | fast_clk | Unified output to write FIFO |
 | `out_valid` | 1 | OUT | fast_clk | Output valid strobe |
 | `out_ready` | 1 | IN | fast_clk | FIFO backpressure |
@@ -126,7 +127,7 @@ one (near-zero samples reported despite a correctly armed new capture); see
 [capture-engine.md](capture-engine.md#continuoussingle-shot-packed-transition-race-fixed-2026-07-10)
 for the mechanism and fix (2026-07-10).
 
-**Current board validation (2026-09-09, SOF `0x0050492F`):** the seed-10 image
+**Board validation (2026-09-09, seed-10 SOF `0x0050492F`; superseded by the 2026-11-26 seed-6 image):** the seed-10 image
 passed maximum-analog, high-speed analogue, mixed back-to-back recovery,
 lossless mixed-codec round-trip, and both installed physical analogue jumper
 paths in the 421-check full suite. Historical live characterization measured approximately

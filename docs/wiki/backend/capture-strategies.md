@@ -83,7 +83,9 @@ class CaptureStrategy(ABC):
 ### `DigitalCaptureStrategy` (digital.py)
 
 - Configures: `MODE_DIGITAL`, set divider, sample count, trigger
-- Handles: single-shot and rolling (repeated finite captures)
+- Handles: single-shot captures; Live (rolling/continuous with auto-rearm)
+  streams the SDRAM ring through `ExistingHostAdapter.stream_capture` (raw
+  readback, up to 1.25 MHz) rather than repeating finite captures
 - Readback: `raw`, direct `rle`, or packed-delta-plus-RLE `delta_rle`
 - BRAM fast path for ≤1024 samples
 
@@ -94,29 +96,82 @@ after RLE; `rle` expands full words directly. Mixed/analog readback remains raw.
 
 - Configures: `MODE_MIXED`, ADC scan profile
 - Captures: 16 digital channels + two physical ADC results (`a1` = ADC1/AIN3 and `a2` = ADC2/AIN1)
-- Frame rate: 125 kframes/s (ADC-limited)
+- Frame rate: half the ADC rate from `adc_rates.py`: 496,040 frames/s on a
+  generation-7 image (49,700 before; `scan_frame_rate_hz`). The requested rate
+  is mapped to a decimation K (`REG_FLAGS` bits 31:24) and the capture is stamped
+  full / K
+- Live streams the ring through `stream_capture`. A mixed frame is three words, so
+  the link (1.25 M words/s) limits Live to 416.7 kHz; the full 496 kHz scan needs
+  K >= 2, and the Live mixed maximum is 248.02 kHz
 - Readback: raw (no compression on analog frames)
 
 ### `AnalogCaptureStrategy` (analog.py)
 
 - Configures: `MODE_ANALOG_FAST`, one ADC lane
-- Captures: single analog channel at 1 MSPS
+- Captures: single analog channel, one frame per conversion at the image's ADC
+  rate from `adc_rates.py`: 992,080 Hz on generation 7, 99,400 Hz before
+  (`adc_frame_rate_hz`; the generation-7 constant is `ADC_FAST_FRAME_RATE_HZ` in
+  `adc_rates.py`). The requested rate is mapped to a decimation K and
+  the capture is stamped full / K (so 99,208 Hz is K = 10)
+- Single-shot analog and mixed use the vectorised decoders
+- Live streams the ring through `stream_capture`; one-channel analog fits the
+  link at the full rate (992 k words/s)
 - Readback: raw
 
 ### `AnalogAllCaptureStrategy` (analog_all.py)
 
 - Configures: packed MSO mode rather than the legacy raw `MODE_ANALOG_ALL` frame
-- Captures: four genuinely distinct physical ADC lanes (ADC1-ADC4) at about
-  24 kS/s per lane
+- Captures: four genuinely distinct physical ADC lanes (ADC1-ADC4) at a quarter of
+  the ADC rate per lane: 248,020 Hz on generation 7 (24,850 Hz on generation 6;
+  24,000 before that, which put the time axis 3.5% off). The decimation does not
+  apply to the packed path
+- Live streams the ring gap-free on a generation-6 image (capabilities
+  `image_features` has `packed_analog_stream`): the packed-analog-only flag
+  (`REG_FLAGS` bit 23) drops the digital RLE packets, leaving about 61 k
+  words/s, and `PackedAnalogStream` decodes the analog blocks into lanes a1-a4.
+  Coverage (`observed_fraction`) is the decoded time plus the skipped words at
+  the observed seconds per word. Older images repeat finite captures and are
+  gapped
 - Derives a packed-word budget from the requested per-lane window, capped by
   4,194,304 SDRAM words
+- Packed deltas wrap modulo 4096 on generation 8 (block width 0..12), so a step
+  over 1023 codes between two samples of one lane decodes exactly; before that
+  such a step decoded wrong until the next block's anchor (up to three samples)
 - Readback: raw
+
+### `AnalogPairCaptureStrategy` (analog_pair.py)
+
+- A subclass of the four-channel strategy; modes `analog_pair` (single capture) and
+  `analog_pair_continuous` (Live)
+- Configures: the packed MSO mode with `REG_FLAGS` bit 7 (Packed_Pair), so the
+  sweep converts lanes A, B, A, B; bits 9:8 name lane A and bits 11:10 lane B
+  (lane i is ADC mux channel i+1: 0 = AIN3 `a1`, 1 = AIN1 `a2`, 2 = AIN4 `a3`,
+  3 = AIN6 `a4`)
+- Settings: `CaptureSettings.analog_pair` is `[int, int]`, two different analog
+  channel numbers 1..4 (default `[1, 2]`)
+- Captures: each input is converted every other ADC slot, evenly spaced, at half
+  the ADC rate: 496,040 Hz per channel on generation 8 (`adc_rates.pair_rate_hz`).
+  The host merges packed lanes 0+2 into A and 1+3 into B (driver
+  `merge_pair_lanes`, `packed_pair_flags`)
+- Live streams the packed ring with the digital packets dropped through
+  `REG_FLAGS` bit 23, like four-channel Live
+- Validation: `adc_rates` has `PACKED_PAIR_MIN_GENERATION = 8` and
+  `packed_pair(dev)`; capabilities `image_features` has `packed_pair`; an older
+  image gets "Two-channel analog needs FPGA image generation 8 or later"
+- Readback: raw packed blocks; the decoder accepts block width up to 12
 
 ### `NarrowDigitalCaptureStrategy` (narrow_digital.py)
 
-- Configures: `MODE_NARROW_DIGITAL`, channel select
-- Captures: packed 1-channel high-speed at 200 MHz
-- Depth: 67 million logical samples
+- Configures: `MODE_NARROW_DIGITAL`, channel select and lane count
+  (`narrow_group`: the smallest aligned group of 1, 2, 4 or 8 channels that
+  holds `settings.enabled_digital`; channels that are not enabled are masked)
+- Captures: packed high-speed digital at 200 MHz
+- Depth: 4,194,304 words × 16 / lanes logical samples (67 million for one lane)
+- Validation: channels spanning both halves are rejected, and so is more than
+  one lane on an image without `narrow_lanes` ("needs FPGA image generation 5")
+- Live streams the ring through `stream_capture` (raw readback, numpy decode),
+  gap-free up to `LIVE_NARROW_MAX_RATE_HZ` / lanes: 20, 10, 5 and 2.5 MHz for 1,
+  2, 4 and 8 channels
 - Readback: raw
 
 ## Retry / Recovery
@@ -156,6 +211,7 @@ def _strategy_for(self, settings: CaptureSettings) -> CaptureStrategy:
 | `mixed.py` | Mixed capture strategy |
 | `analog.py` | Analog-fast capture strategy |
 | `analog_all.py` | Maximum analog capture strategy |
+| `analog_pair.py` | Two-channel analog capture strategy (subclass of the four-channel strategy) |
 | `narrow_digital.py` | Narrow packed digital capture strategy |
 | `__init__.py` | Re-exports all strategy classes |
 

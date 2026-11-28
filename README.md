@@ -27,15 +27,23 @@ This repository is currently verified for:
   prefix of about `15,000` samples and reports the overflow (the SDRAM write
   pump runs at 167 MHz and cannot sustain 200.4 M words/s)
 - Deep SDRAM single-shot capture up to `4,194,304` 16-bit words
-- Packed narrow digital capture at 200 MHz for one selected channel
+- Packed narrow digital capture at 200 MHz for 1, 2, 4 or 8 adjacent channels
 - Continuous (live) capture that keeps storing every sample while the host
-  reads, up to 100.2 MS/s on 16 channels and 200 MHz on one channel, with a
+  reads, up to 100.2 MS/s on 16 channels and 200 MHz on 1, 2, 4 or 8 packed channels, with a
   dropped-sample counter the host can read. The USB link delivers about
-  1 MS/s to the host, so faster live streams are sampled, with the skipped
-  stretches flagged
+  1.4 M 16-bit words/s to the host, so faster live streams are sampled, with
+  the skipped stretches flagged. The web Live view is capped at 1.25 MHz
+  (16 channels) and, for 1, 2, 4 or 8 packed channels, 20, 10, 5 or 2.5 MHz so
+  it stays gap-free
 - Mixed capture with 16 digital bits plus the reduced two-result ADC frame
-- Analog-fast capture of 1 ADC lane
-- Maximum-analog capture of 4 physical analog inputs
+- Analog-fast capture of 1 ADC lane at up to 992.08 kS/s (generation 7; 99.4 kS/s
+  on older images); Live runs at the full rate
+- Mixed analog capture at 496.04 kframes/s (Live up to 248.02 kHz)
+- Maximum-analog capture of 4 physical analog inputs, at 248.02 kS/s per lane;
+  four-channel Live streams the ring without gaps on image generation 6 and
+  later (older images repeat short captures)
+- Two-channel analog capture of any two of the four inputs at 496.04 kS/s per
+  channel (generation 8), single or Live
 - UART, RS-485, I2C, SPI, SWD transaction capture, and raw two-output Bit Banger generation
 - Browser UI, backend API, and classic host-driver workflow
 - MCP4725 voltage checks and 0.25–2 Hz stepped waveforms with selectable I²C pins and analogue input
@@ -45,14 +53,16 @@ MCP4725 work has separate, focused physical evidence from 2026-09-28; the
 earlier full-device counts do not establish a full regression on that later
 pin-map change.
 
-Latest full-device validation baseline (2026-09-09):
+Latest full-device validation baseline (fitter seed 6 image, built 2026-11-26, unless marked; the software counts and the GHDL count are from 2026-11-27, and the seed-4 generation-8 board checks are in [docs/fpga-images.md](docs/fpga-images.md)):
 
-- `backend/app/tests`: `542/542` passed at 100% statement/branch coverage
-- `host/tests/` + `host/driver/tests/`: `1,010/1,010` passed at 100% statement/branch coverage
-- `frontend`: `292/292` passed at 100% statement/branch/function/line coverage; production build passed
-- Cold-power-cycle connected-fixture hardware regression: **436/436 passed, 0 failed, 0 skipped**
-- Native GHDL regression: **57/57 passed**, with zero XFAIL/XPASS/exclusions
-- Real-browser hardware validation: **5/5 feature tests** (including all 37 advertised mode/rate combinations) and **34/34 hardware-aligned UI tests**
+- `backend/app/tests`: `977` passed at 100% statement/branch coverage
+- Host unit tests: `1,639` passed with the 100% branch-coverage gate
+- `frontend`: `542` unit tests passed at 100% statement/branch/function/line coverage; production build passed
+- Connected-fixture hardware regression (`python -m app.hw_validation`, run from `host/`): **449/449 passed, 0 failed, 0 skipped** (2026-11-28 on the seed-4 generation-8 image, as on generation 7; D1-D2 jumper fitted, run with `HW_VALIDATION_JUMPER_PRESENT=1`; without the variable a fitted jumper makes Test 15b fail, and on a bench without the jumper the jumper-dependent checks skip, where `--allow-skips` makes the run exit 0)
+- Codec suite (`python -m app.hw_validation codec`): **46/46**, three consecutive runs
+- Release gate: `hdl\proj\flash_and_verify.ps1` flashes the POF, checks the programmer checksum, then runs the cut-short probe, the codec suite three times and the full suite
+- Native GHDL regression: **79/79 passed**, with zero XFAIL/XPASS/exclusions
+- Real-browser hardware validation (2026-11-28, seed-4 generation-8 image, D1-D2 jumper): **5/5 feature tests** (all 42 advertised mode/rate combinations, including packed 2, 4 and 8 channel groups) and **35/35 hardware-aligned UI tests**
 
 ## What The Current Bitstream Actually Does
 
@@ -62,7 +72,7 @@ Latest full-device validation baseline (2026-09-09):
 - 200.4 MHz sample clock in the validated FAST build
 - 1024-word BRAM fast path for small captures
 - 64 Mbit SDRAM deep capture path for large single-shot and bounded live workflows
-- Narrow packed mode stores 16 time samples for one selected channel in each 16-bit word
+- Narrow packed mode stores 16/L samples of L = 1, 2, 4 or 8 adjacent channels (an aligned group) in each 16-bit word; packed depth is 4,194,304 words x 16 / L samples
 
 ### Analog and Mixed
 
@@ -70,7 +80,30 @@ The current hardware exposes two analog capture profiles plus the mixed scan.
 
 - `analog_fast`: 1 ADC lane, currently `ADC1 -> AIN3`
 - `analog_all` / "Maximum analog": `ADC1,2,3,4 -> AIN3, AIN1, AIN4, AIN6`
+- `analog_pair` / "Analog - two channels" (generation 8): any two different inputs of those four, at 496.04 kS/s each
 - `mixed`: 16 digital bits plus physical ADC1/ADC2 results (`a1`/`a2`, AIN3/AIN1) in one time-correlated frame
+
+On the generation-7 image the ADC converts back to back at 992,080
+conversions/s. One-channel analog runs at 992.08 kS/s (the UI offers 99.208,
+248.02, 496.04 and 992.08 kHz), mixed at 496.04 kframes/s (the full scan or a
+lower rate) and four-channel analog at 248.02 kS/s per lane. Older images keep
+99.4 kS/s, 49.7 kframes/s and 24.85 kS/s per lane. A lower rate keeps one ADC
+frame in every K (`REG_FLAGS` bits 31:24), so it is exactly the full rate / K.
+Live one-channel analog fits the USB link at the full rate; Live mixed is
+limited to 248.02 kHz.
+
+On the generation-8 image `REG_FLAGS` bit 7 (Packed_Pair) makes the packed sweep
+convert two inputs, A, B, A, B, instead of four: each is converted every other
+ADC slot at half the ADC rate, 496,040 S/s per channel, and the host merges the
+packed lanes into the two channels. Bits 9:8 name input A and bits 11:10 input B
+(lane i is ADC mux channel i+1: AIN3, AIN1, AIN4, AIN6). The same image fixed a
+packed-path bug: the four-channel delta coding saturated at 11 bits, so a step of
+more than 1023 codes between two samples of one lane decoded wrong for up to three
+samples; deltas now wrap modulo 4096 and every step decodes exactly. Accuracy
+checks (2026-11-28): a one-channel input reads the same at 992 and 99.2 kS/s, and a
+full-scale edge settles within one sample. In any multi-channel sweep AIN4 reads
+about 10 codes (about 0.25% of full scale) lower while AIN6 is high (analog
+coupling between inputs); input bandwidth beyond these steps is not characterised.
 
 On MAX1000, the current mixed wire format is the reduced two-result path. The
 maximum-analog profile is the separate four-input physical scan over `AIN3`,
@@ -83,10 +116,37 @@ Digital readback supports:
 - `raw`
 - `delta_rle` packed-delta-plus-RLE and direct `rle` in the host/UI surface
 
-For the currently validated hardware block-read path, compressed capture blocks
-decode from exact RLE block payloads with zero raw-retry fallback on the tested
-board. On a recent hardware check with a compressible digital waveform, the
-compressed block-read path delivered about `1.81x` faster readback than raw.
+Reading back a 4,194,304-sample digital capture on the attached board
+(2026-11-17, all results bit-exact against raw):
+
+| Signal | `raw` | `rle` | `delta_rle` |
+| --- | --- | --- | --- |
+| Idle, 10 kHz or 100 kHz PWM at 100 MS/s | 3.6 s | 0.74-0.77 s | 2.0 s |
+| 1 MHz square wave at 10 MS/s | 3.7 s | 1.9 s | 3.5 s |
+
+Use `rle` for logic signals. `delta_rle` stores each 16-sample group as an
+anchor plus 5-bit deltas, so it never gets below about 256 bytes per
+512-sample block, and a change wider than ±15 between samples (any toggle on
+CH4 or above) makes the block fall back; when a quarter of a batch falls back
+the driver switches that session to `rle`. It only beats `rle` on numeric
+buses that change in small steps, such as counters. The host sizes each
+batched block's response slot from the responses it has seen (48 to 1100
+bytes), which is what makes compressed readback faster than raw on both quiet
+and busy signals.
+
+Live `rle` streaming sends each window as one held-CS stream request of up to
+16,384 samples on images that report a generation (older 10-byte-metadata
+images keep 1,023). On the attached board a 10 kHz square wave keeps pace
+with the source up to about 4.5 MS/s with 16,384-sample windows and about
+2 MS/s with 4,096-sample windows, against 1 MS/s for raw; the accelerometer's
+live trace keeps 1,023-sample windows. Below that ceiling the delivered rate
+is the source rate and the decoded data is identical run to run. Above it the
+reader runs at whatever pace USB timing on Windows allows (at 5.01 MS/s it
+delivers 4.6-4.9 MS/s, varying run to run) and slowly falls behind: the
+4M-sample ring hides that for tens of seconds before it overruns. Each window
+costs about 0.7-0.9 ms of host and USB overhead (one round trip opens the
+stream and returns its first 1 KB) plus the time the FPGA takes to read the
+samples from SDRAM during continuous capture, which is what sets the ceiling.
 
 Analog and mixed captures use raw readback.
 
@@ -109,11 +169,16 @@ Main storage paths:
 
 ## UI Screenshots
 
-The general capture screenshots below were regenerated on 2026-09-16 from the
-attached MAX1000 and the then-persistent seed-10 image. The MCP4725 screenshot
-was recorded separately on 2026-09-28. The browser tests require the named
-session to be active and its waveform payload to finish loading before writing
-each PNG.
+The capture screenshots below were regenerated on 2026-11-28 from the attached
+MAX1000 running the generation-9 image (seed 5), by the hardware matrix
+(`hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, 48/48 cases)
+and the live `hardware.spec.ts` suite (35/35). The MCP4725 screenshot was
+recorded separately on 2026-09-28. The browser tests require the named session
+to be active and its waveform payload to finish loading before writing each
+PNG. Every matrix case has its own screenshot in the
+[hardware screenshot matrix](docs/wiki/hardware-screenshot-matrix.md). On this
+bench only AIN4 (the MCP4725 DAC) and AIN6 (a jumper from D0) are wired; AIN3
+and AIN1 float, so their traces are flat or drift.
 
 ### Device Overview
 
@@ -142,16 +207,25 @@ waveform remain legible when the README image is shown at its normal size.
 
 ![Analog fast hardware waveform](frontend/test-results/screenshots/live-analog-fast-waveform.png)
 
-*Current one-lane analog-fast acquisition on AIN3 (J1/5) at a measured
-1.002 MS/s. The trace is the actual attached-board input, not synthetic data.*
+*One-channel analog on AIN3 (J1/5) at the full 992.08 kS/s ADC rate. AIN3 is
+not wired on this bench, so the trace is the floating input (1.21-1.29 V), read
+from the board, not synthetic data.*
 
 ### Maximum Analog Hardware Waveform (4 ADC lanes)
 
 ![Maximum analog hardware waveform](frontend/test-results/screenshots/live-maximum-analog-waveform.png)
 
-*AIN3, AIN1, AIN4, and AIN6 captured together at 24 kS/s per lane. The four
-distinct traces include the attached fixture response and floating-input
-activity present during the validation run.*
+*AIN3, AIN1, AIN4 and AIN6 captured together at 248.02 kS/s per lane. AIN4
+carries the MCP4725 DAC output (about 1.6 V) and AIN6 follows the D0 jumper;
+AIN3 and AIN1 float.*
+
+### Two-Channel Analog (generation 8 and later)
+
+![Two-channel analog hardware waveform](frontend/test-results/screenshots/live-analog-pair-waveform.png)
+
+*Two inputs, each at 496.04 kS/s (half the ADC rate), here the default pair AIN3
+and AIN1. Neither is wired on this bench, so both traces sit flat near 1.28 V;
+pick AIN4 or AIN6 under Analog inputs to see a driven signal.*
 
 ### MCP4725 DAC in the MIL tab
 
@@ -282,55 +356,18 @@ python -m app.hw_validation
 ```
 
 ## Rebuilding The FPGA Image
-The 2026-09-28 final build used Quartus seed `7`. The compile, timing gate, and
-flash programming completed successfully; verify-only at 17:46:54 confirmed
-that the image matched MAX 10 configuration flash before the physical retests.
-The POF SHA-256 is
-`C65DDA0E8042156024F1170EF967316D072CBF9BADFA67A735EC51BE7FFEC18C` and its
-Programmer checksum is `0x01DE1DE1`. Slow 85 °C post-fit setup slack is
-`fast_clk` +0.046 ns, `sys_clk` +0.183 ns, and SDRAM +0.396 ns. See the
-[current-status wiki](docs/wiki/current-status.md) and [final image evidence](docs/evidence/mcp4725-fast-timing-clean/README.md).
+
+The current image is seed `5`, generation 9, built and flashed on 2026-11-28. Its RTL makes the level trigger (`REG_TRIGGER_MASK` mode 00: the `high`, `low`, `pattern` and `bus_value` triggers) compare one real sample: the masked compare now runs on the coherent 200 MHz capture word (`level_match_cdc`) and only the result crosses into the 100 MHz system clock. Before, the 16 pins crossed one by one, so two channels changing together could be seen half old, half new and start a capture on a state that never existed. `CMD_GET_METADATA` bytes 10/11 are now `BF 09`. Slow 85 °C post-fit setup slack is `sys_clk` +0.108 ns, `fast_clk` +0.169 ns and `sdram_core_clk` +0.147 ns. It uses 7,668 of 8,064 logic elements (95%). Its POF SHA-256 is `D9E8F53AE7ED09FDCB9ABD5B216F02CE9982B6FCC31E09DDFA3D5B2A0F68A54D` (Programmer checksum `0x01D476F2`). Of 15 seeds swept, 2 closed timing (5 and 7); `compile.ps1` now defaults to seed 5 (it was 4). Generation 8 added two-channel analog (`REG_FLAGS` bit 7) and made packed analog deltas wrap modulo 4096 so every step decodes exactly; generation 7 runs the ADC at 992,080 conversions/s.
 
 ```powershell
 cd hdl\proj
-.\compile.ps1 -Seed 7
+.\compile.ps1          # default seed 5
+.\flash_and_verify.ps1 -ExpectedChecksum 0x01D476F2
 ```
 
-The current image (generation 4, 2026-11-16) is built with seed `17`, which is
-what the project file selects. On top of the 2026-11-13 read-timing fix (the
-controller latches DQ inside the chip's CL3 data window,
-`RD_WAIT_EXTRA_CYCLES = 3` in `hdl/rtl/SDRAM_Controller_Custom.vhd`) it keeps
-the SDRAM write pump running between bursts of host reads in continuous mode,
-fixes the 1-in-17 word loss in narrow 200 MHz capture, adds a dropped-sample
-counter (register `0x60`, bits 15:0), makes the RLE stream always send its
-last run, and removes the fixed 50 ms limit on a generator-synchronised
-capture: a burst now ends when `Gen_Busy` falls or the capture fills, with a
-2 s watchdog instead of a 50 ms cut, so a legitimate burst of any length is
-mirrored and captured whole. `CMD_GET_METADATA` returns 12 bytes ending
-`3F 04`: byte 10 holds feature flags (bit 5 = no fixed generator-capture
-limit) and byte 11 the image generation, and the host driver selects its read
-compensations from them, so it also works with older images.
+With the digital D1-D2 jumper fitted, set `HW_VALIDATION_JUMPER_PRESENT=1` before an unattended run; otherwise the suite does not look for the jumper and Test 15b (crosstalk) fails.
 
-The image uses 8,022 of 8,064 logic elements and 19 of 42 M9K blocks. Its POF
-SHA-256 is
-`59DBC40464DD95A4AD1869EBBD952D2B89ECC1CD0D4F2FF3E20326831FC168C0`, and slow
-85 °C post-fit setup slack is `sdram_core_clk` +0.038 ns, `fast_clk` +0.073 ns,
-and `sys_clk` +0.109 ns (the `sdram_dq[*]` to `sdram_s_readdata[*]` path keeps
-+2.417 ns setup and +7.595 ns hold at slow 85 °C, and +6.200 ns setup and
-+4.713 ns hold at fast 0 °C). Timing is seed-sensitive: seeds 1, 2, 3, 5, 7, 9,
-11 and 13 failed the timing gate for this RTL (seed 3 by 4 ps) and seed 17 is
-the first that passed, so re-sweep seeds after any RTL change. On the attached
-board (2026-11-16) the image passed the hardware validation suite (433/433,
-with the bench jumper not decoding so three checks did not run), the
-74-testbench GHDL regression, a 20 s live 16-channel stream at 100.2 MS/s
-(producer slope within 0.001 % of the request, dropped-sample counter at zero),
-and ten full-depth 4,194,304-sample captures at 100.2 MS/s with uniform run
-lengths and no dropped samples.
-
-```powershell
-cd hdl\proj
-.\compile.ps1 -Seed 17
-```
+Every image, with its timing, hashes, seed sweep and validation results, is in [docs/fpga-images.md](docs/fpga-images.md).
 
 For more detail, see:
 

@@ -126,6 +126,36 @@ def i2c_symbols(frame):
     return syms
 
 
+# ── I2C bus clear (recovery from a stuck SDA) ───────────────────────
+# A burst that ends while a slave is driving SDA low leaves that slave
+# holding the line: the next START cannot form and the transaction NACKs.
+# The standard I2C bus clear releases SDA and pulses SCL nine times (enough
+# clocks for a slave to finish whatever byte it is shifting out), then issues
+# a STOP to return both lines to the idle state.  Four symbols per clock, the
+# same style as i2c_read_symbols; SDA stays released (high) throughout the
+# nine pulses.
+
+def i2c_bus_clear_symbols():
+    """Symbols that release a stuck slave: 9 SDA-released clocks, then STOP.
+
+    Layout: two idle symbols, nine clock pulses (SCL low then high, twice each,
+    SDA released), a STOP (SDA low->high while SCL high), two idle symbols.
+    """
+    syms = [_IDLE, _IDLE]       # bus idle (both high)
+    for _ in range(9):
+        syms.append(0b01)       # SCL low, SDA released
+        syms.append(0b01)       # SCL low (second slot)
+        syms.append(0b11)       # SCL high, SDA released
+        syms.append(0b11)       # SCL high (sampled mid-plateau)
+    # STOP: SDA low while SCL low, SCL up, then SDA rises while SCL high
+    syms.append(0b01)           # SCL low, SDA released
+    syms.append(0b00)           # SDA low while SCL low
+    syms.append(0b10)           # SCL high, SDA low
+    syms.append(0b11)           # SDA rises while SCL high = STOP
+    syms.extend([_IDLE, _IDLE])  # back to idle
+    return syms
+
+
 # ── I2C master-write-then-read (for sensor register reads) ───────────
 # Generates: START | write_frame bytes | repeated START | dev_r |
 #            read_len bytes (master releases SDA, slave drives) |

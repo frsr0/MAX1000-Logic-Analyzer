@@ -304,7 +304,10 @@ def test_discovery_records_every_decoding_route_and_logs_wire_count():
             return [MagicMock(value=b) for b in b"PinProbe!"]
         return []
 
-    with patch.object(hv, "samples_to_channels", return_value=(rows, 128)),          patch.object(hv, "_channel_transitions", return_value=transitions),          patch.object(hv, "decode_uart_safe", side_effect=decoded),          patch.object(hv, "log") as log:
+    with patch.object(hv, "samples_to_channels", return_value=(rows, 128)), \
+         patch.object(hv, "_channel_transitions", return_value=transitions), \
+         patch.object(hv, "decode_uart_safe", side_effect=decoded), \
+         patch.object(hv, "log") as log:
         assert hv._discover_jumper_pair(value, deadline_s=60) == (2, 1)
     assert hv._JUMPER_ROUTES == [(2, 1), (1, 2), (16, 15)]
     lines = [call.args[0] for call in log.call_args_list]
@@ -324,7 +327,8 @@ def test_analog_discovery_tries_every_pin_on_streamed_channels_before_deadline()
         return {"samples": 200, "amplitude": 100, "edges": 0}
 
     # Deadline already expired: only the unbounded streamed-channel pass runs.
-    with patch.object(hv.time, "time", return_value=0),          patch.object(hv, "_capture_physical_analog_activity", side_effect=probe):
+    with patch.object(hv.time, "time", return_value=0), \
+         patch.object(hv, "_capture_physical_analog_activity", side_effect=probe):
         pairs = hv._discover_analog_jumper_pairs(value, deadline_s=-1)
     assert pairs == [(0, 4, "pin0 -> AIN6/ADC4")]
     assert {tx for tx, _ in tried} == set(range(23))

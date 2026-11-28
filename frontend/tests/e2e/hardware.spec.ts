@@ -246,10 +246,13 @@ async function waitForGeneratorProtocolOptions(page: any, timeoutMs = 15_000) {
   return count;
 }
 
-async function listLiveSessions(page: any) {
+// The session list is newest first and paged, so a fixed session from an
+// earlier hardware-matrix run is found by name rather than by being recent.
+async function listLiveSessions(page: any, search = '') {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15_000);
-  const data = await fetch('http://127.0.0.1:8000/api/sessions', {
+  const query = new URLSearchParams({ search, limit: '500' });
+  const data = await fetch(`http://127.0.0.1:8000/api/sessions?${query}`, {
     headers: {
       'X-Client-Id': liveClientId,
     },
@@ -260,13 +263,14 @@ async function listLiveSessions(page: any) {
 }
 
 async function openLiveSession(page: any, query: string, requireDecoder = true) {
-  const sessions = await listLiveSessions(page);
+  const sessions = await listLiveSessions(page, query);
   const pick = sessions.find((s: any) => String(s.name) === query)
     ?? sessions.find((s: any) => String(s.name).includes(query));
   expect(pick, `expected a live session matching ${query}`).toBeTruthy();
 
   await page.getByRole('button', { name: 'Sessions', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Sessions' })).toBeVisible();
+  await page.getByLabel('Search sessions').fill(pick.name);
   const nameBox = page.locator(`input.ch-name[value="${pick.name}"]`).first();
   await expect(nameBox).toBeVisible({ timeout: 15_000 });
   const row = nameBox.locator('xpath=ancestor::tr');
@@ -351,39 +355,50 @@ test('capture controls reflect MAX1000 modes', async ({ page }) => {
   await expect(page.getByText('Advanced transfer options')).toBeVisible();
   await expect(page.locator('.mode-tile', { hasText: 'Digital capture' }).first()).toBeVisible();
   await expect(page.locator('.mode-tile', { hasText: 'Digital + analog' }).first()).toBeVisible();
-  await expect(page.locator('.mode-tile', { hasText: 'High-speed single channel' }).first()).toBeVisible();
+  await expect(page.locator('.mode-tile', { hasText: 'High-speed few channels' }).first()).toBeVisible();
   await expect(page.locator('.mode-tile', { hasText: 'Analog — one channel' }).first()).toBeVisible();
   await expect(page.locator('.mode-tile', { hasText: 'Analog — four channels' }).first()).toBeVisible();
   await expect(page.getByRole('option', { name: '200 MHz' })).toBeAttached();
 
   await page.locator('.mode-tile', { hasText: 'Digital capture' }).click();
   await page.getByText('Advanced transfer options').click();
-  await page.getByRole('button', { name: 'Compressed', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Compressed', exact: true })).toHaveClass(/active/);
+  await page.getByRole('button', { name: 'Delta + RLE', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Delta + RLE', exact: true })).toHaveClass(/active/);
   await takeScreenshot(page, 'capture-compression-delta-rle.png', { fullPage: true });
 
   await page.getByRole('button', { name: 'Continuous view' }).click();
-  await expect(page.getByRole('option', { name: '50 MHz' })).toBeAttached();
-  await expect(page.getByText('Live compression buffer: ready')).toBeVisible();
-  await takeScreenshot(page, 'capture-live-50mhz-latest.png', { fullPage: true });
+  await expect(page.getByRole('option', { name: '1.25 MHz' })).toBeAttached();
+  await expect(page.getByRole('option', { name: '2 MHz' })).toHaveCount(0);
+  await expect(page.getByText('Live view always reads back uncompressed')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Digital readback compression' })).toHaveCount(0);
+  await expect(page.getByText('Live keeps every sample: 16 channels up to 1.25 MHz; 8, 4, 2 or 1 packed channels up to 2.5, 5, 10 or 20 MHz.')).toBeVisible();
+  await takeScreenshot(page, 'capture-live-1-25mhz-lossless.png', { fullPage: true });
 
   await page.locator('.mode-tile', { hasText: 'Analog — one channel' }).click();
   await expect(page.getByText('High-speed analog captures one analog input (AIN3) at the best ADC rate.')).toBeVisible();
-  await expect(page.getByRole('option', { name: '1 MHz' })).toBeAttached();
+  await expect(page.getByRole('option', { name: '992.08 kHz' })).toBeAttached();
   await expect(page.getByText('Analog and mixed captures transfer without compression.')).toBeVisible();
   await takeScreenshot(page, 'capture-analog-fast.png', { fullPage: true });
 
   await page.locator('.mode-tile', { hasText: 'Analog — four channels' }).click();
   await expect(page.getByText('Maximum analog captures the physical MAX1000 analog profile: AIN3, AIN1, AIN4, and AIN6.')).toBeVisible();
-  await expect(page.getByRole('option', { name: '24 kHz' })).toBeAttached();
+  await expect(page.getByRole('option', { name: '248.02 kHz' })).toBeAttached();
 
   await page.locator('.mode-tile', { hasText: 'Digital + analog' }).click();
   await expect(page.getByText('Mixed mode captures 16 digital bits plus ADC1/AIN3 and ADC2/AIN1, sampled together at a shared scan frame rate.')).toBeVisible();
   await expect(page.getByText('Analog and mixed captures transfer without compression.')).toBeVisible();
-  await expect(page.getByRole('option', { name: '125 kHz' })).toBeAttached();
+  // Still in Continuous view: a mixed frame is three words, so Live stops at
+  // 248.02 kHz and the full 496.04 kHz scan is single-shot only.
+  await expect(page.getByRole('option', { name: '248.02 kHz', exact: true })).toBeAttached();
+  await expect(page.getByRole('option', { name: '496.04 kHz', exact: true })).toHaveCount(0);
 
-  await page.locator('.mode-tile', { hasText: 'High-speed single channel' }).click();
-  await expect(page.getByText('High-speed single-channel capture runs continuously (packed narrow hardware path).')).toBeVisible();
+  await page.locator('.mode-tile', { hasText: 'High-speed few channels' }).click();
+  await expect(page.getByText('High-speed packed capture runs continuously (packed narrow hardware path).')).toBeVisible();
+  await page.getByLabel('Packed channels').selectOption('0:4');
+  await expect(page.getByRole('option', { name: '5 MHz', exact: true })).toBeAttached();
+  await expect(page.getByRole('option', { name: '10 MHz', exact: true })).toHaveCount(0);
+  await takeScreenshot(page, 'capture-packed-4-channels.png', { fullPage: true });
+  await page.getByLabel('Packed channels').selectOption('0:1');
   await takeScreenshot(page, 'capture-controls.png', { fullPage: true });
 });
 
@@ -495,14 +510,19 @@ test('compression sweep shows raw and delta_rle throughput differences', async (
     await expect(page.getByLabel('Sample rate')).toHaveValue(String(rate));
     for (const codec of codecs) {
       await compressionGroup.getByRole('button', {
-        name: codec === 'raw' ? 'Uncompressed' : 'Compressed',
+        name: codec === 'raw' ? 'Uncompressed'
+          : codec === 'rle' ? 'RLE' : 'Delta + RLE',
         exact: true,
       }).click();
+      // The previous capture left the state at 'done', so wait for this
+      // capture's own session before reading its timings.
+      const previousSession = (await captureState(page)).last_session_id ?? null;
       const startedAt = Date.now();
       await page.locator('.panel-body button.primary.big').click();
-      await expect.poll(async () => (await captureState(page)).state, {
-        timeout: 90_000,
-      }).toBe('done');
+      await expect.poll(async () => {
+        const current = await captureState(page);
+        return current.state === 'done' && (current.last_session_id ?? null) !== previousSession;
+      }, { timeout: 90_000 }).toBe(true);
       await expect(page.locator('canvas.waveform-canvas')).toBeVisible({ timeout: 30_000 });
       const elapsedMs = Date.now() - startedAt;
       const throughputMsps = (sampleCount / (elapsedMs / 1000)) / 1_000_000;
@@ -897,16 +917,21 @@ test('live hardware sessions show waveform screenshots across digital and analog
   await openLiveSession(page, 'LIS3DH WHO_AM_I live');
   await takeScreenshot(page, 'live-accelerometer-session-waveform.png', { fullPage: true });
 
-  const sessions = await listLiveSessions(page);
+  const matrixSession = 'HW validated Analog — one channel single 992080';
   const picks = [
     { query: 'Generator self-test (uart)', shot: 'live-generator-session-waveform.png', decoder: true },
     { query: 'MIL transaction - Modbus RTU demo', shot: 'live-mil-session-waveform.png', decoder: true },
     { query: 'LIS3DH WHO_AM_I live', shot: 'live-accelerometer-session-waveform.png', decoder: true },
-    { query: 'HW validated Analog — one channel single 1000000', shot: 'live-analog-fast-waveform.png', decoder: false },
-    { query: 'HW validated Analog — four channels single 24000', shot: 'live-maximum-analog-waveform.png', decoder: false },
-    { query: 'HW validated Digital + analog single 125000', shot: 'live-mixed-analog-waveform.png', decoder: false },
+    // The analog rates are the ADC frame rates of the generation 7 image
+    // (992.08 kHz one channel, 496.04 kHz mixed, 248.02 kHz per packed
+    // lane), so the matrix names its sessions after them.
+    { query: matrixSession, shot: 'live-analog-fast-waveform.png', decoder: false },
+    { query: 'HW validated Analog — four channels single 248020', shot: 'live-maximum-analog-waveform.png', decoder: false },
+    // generation 8: two lanes at 496.04 kHz each
+    { query: 'HW validated Analog — two channels single 496040', shot: 'live-analog-pair-waveform.png', decoder: false },
+    { query: 'HW validated Digital + analog single 496040', shot: 'live-mixed-analog-waveform.png', decoder: false },
   ];
-  expect(sessions.some((s: any) => String(s.name).includes('HW validated Analog — one channel single 1000000')),
+  expect((await listLiveSessions(page, matrixSession)).length > 0,
     'run hardware-features.spec.ts with PLAYWRIGHT_HARDWARE_MATRIX=1 before refreshing live screenshots').toBeTruthy();
 
   const failures: string[] = [];

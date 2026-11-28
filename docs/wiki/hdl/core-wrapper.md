@@ -29,7 +29,7 @@ All ports are direct pass-throughs from the three sub-components:
 - SDRAM: `sdram_addr/ba/dq/dqm/cas_n/ras_n/we_n/cke/cs_n/clk`
 - Generator: `Gen_Load_Byte/We/Start/Baud_Div/Busy/Fifo_Count/Proto/TX_Pin/SCL_Pin/Clear/RX_Data/RX_Used/RX_Re`, plus protocol flags
 - Analog: `Analog_Frame_Data/Len/Stream_Mode/Toggle`, `Packed_Mode/Data/Valid/Ready`
-- Control: `Armed`, `Fast_Mode`, `Narrow_Enable/Channel`, `Analog_Enable/Only/Profile/Channel`, `Continuous_Mode`, `Status`, `Buffer_Full/Ack`
+- Control: `Armed`, `Fast_Mode`, `Narrow_Enable/Channel/Width`, `Analog_Enable/Only/Profile/Channel`, `Continuous_Mode`, `Status`, `Buffer_Full/Ack`
 - Pin mapping: `Pin_Map_Write/Channel/Pin`
 - Hardware test waveforms: generated through the Bit Engine two-output path
 - Generator capture: `Gen_Start_Ack/Reject`, `Gen_Done_Pulse`, `Gen_Capture_Active`
@@ -93,7 +93,7 @@ The core multiplexes between component data sources based on mode signals:
 - `Analog_Enable`, `Analog_Only`, `Analog_Profile` → analog capture routing
 - `Continuous_Mode` → enables triple-buffer handshake (Buffer_Full/Ack)
 - `Packed_Mode` → mso_capture path drives FIFO
-- `Narrow_Enable` → narrow packed mode
+- `Narrow_Enable` → narrow packed mode (`Narrow_Width` = log2 of 1/2/4/8 lanes)
 
 ## Dependencies
 

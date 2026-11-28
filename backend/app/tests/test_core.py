@@ -120,8 +120,10 @@ def test_session_save_load_roundtrip(tmp_path):
     assert np.array_equal(wf2.digital, wf.digital)
     dup = store2.duplicate(s.id)
     assert dup.id != s.id
+    assert store2.count() == 2 == len(store2.list_sessions())
     assert np.array_equal(store2.load_waveform(dup.id).digital, wf.digital)
     assert store2.delete(dup.id)
+    assert store2.count() == 1
 
 
 # ── mock device ──────────────────────────────────────────────────────

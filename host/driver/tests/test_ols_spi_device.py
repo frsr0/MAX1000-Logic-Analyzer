@@ -4,6 +4,8 @@ from unittest.mock import MagicMock, patch, call, ANY
 
 import pytest
 
+import driver.ols_spi_device as _ols_dev
+
 from driver.spi_protocol import (
     CMD_ACK_CAPTURE_DONE,
     CMD_ABORT_CAPTURE,
@@ -368,9 +370,13 @@ class TestOLSDeviceSPI:
         device_spi.spi.flush = MagicMock()
         device_spi.pkt = MagicMock()
         device_spi._ensure_open = MagicMock()
+        device_spi._compressed_block_reads_supported = {'delta_rle': False,
+                                                        'rle': False}
         device_spi.reset()
         device_spi._ensure_open.assert_called_once()
         device_spi.spi.flush.assert_called_once()
+        assert device_spi._compressed_block_reads_supported == {
+            'delta_rle': None, 'rle': None}
         device_spi.pkt.transaction.assert_any_call(CMD_ABORT_CAPTURE)
         writes = [call.args for call in
                   device_spi.pkt.write_register.call_args_list]
@@ -647,10 +653,14 @@ class TestOLSDeviceSPI:
         assert len(first) == 1040
         assert len(second) == 1040
         calls = device_spi.pkt.read_capture_blocks.call_args_list
+        # Both blocks overflow delta, so the batch is re-fetched with rle; rle
+        # also fails, and the session then reads raw.
         assert calls[0].kwargs["compressed"] is True
-        assert calls[1].kwargs["compressed"] is False
+        assert calls[1].kwargs["compressed"] is True
         assert calls[2].kwargs["compressed"] is False
-        assert device_spi._compressed_block_reads_supported["delta_rle"] is False
+        assert calls[3].kwargs["compressed"] is False
+        assert device_spi._delta_fallback_rle is True
+        assert device_spi._compressed_block_reads_supported["rle"] is False
 
     def test_read_capture_range_marks_clean_delta_compression_supported(self, device_spi):
         device_spi.pkt = MagicMock()
@@ -660,7 +670,9 @@ class TestOLSDeviceSPI:
         device_spi.pkt.read_register.return_value = 0
 
         with patch('driver.ols_spi_device.decompress_block_readback_stream',
-                   side_effect=[b'\x00' * 1024, b'\x00' * 1024]):
+                   side_effect=[b'\x00' * 1024, b'\x00' * 1024]), \
+                patch('driver.ols_spi_device.decompress_block_readback_streams',
+                      side_effect=_per_block_batch):
             device_spi.pkt.read_capture_blocks.side_effect = lambda addrs, compressed=False: [
                 b'compressed' for _addr in addrs
             ]
@@ -676,11 +688,13 @@ class TestOLSDeviceSPI:
         device_spi._compressed_block_reads_supported = {'delta_rle': None, 'rle': None}
         device_spi.pkt.read_register.return_value = 0
 
-        def fake_decompress(data, codec='rle'):
+        def fake_decompress(data, codec='rle', chained=False):
             return b'' if data == b'bad' else b'\x00' * 1024
 
         with patch('driver.ols_spi_device.decompress_block_readback_stream',
-                   side_effect=fake_decompress):
+                   side_effect=fake_decompress), \
+                patch('driver.ols_spi_device.decompress_block_readback_streams',
+                      side_effect=_per_block_batch):
             device_spi.pkt.read_capture_blocks.side_effect = lambda addrs, compressed=False: [
                 b'bad' if i == 1 else b'good' for i, _addr in enumerate(addrs)
             ]
@@ -689,7 +703,10 @@ class TestOLSDeviceSPI:
         assert len(data) == 4096
         assert device_spi.pkt.read_capture_blocks.call_args_list[0].kwargs["compressed"] is True
         assert len(device_spi.pkt.read_capture_blocks.call_args_list[0].args[0]) > 1
-        assert device_spi._compressed_block_reads_supported["delta_rle"] is True
+        # One of four blocks overflowed delta (a quarter of the batch), so the
+        # batch is re-fetched with rle instead of marking delta supported.
+        assert device_spi._delta_fallback_rle is True
+        assert device_spi._compressed_block_reads_supported["rle"] is True
 
     def test_read_capture_range_skips_compressed_batch_once_delta_is_known_bad(self, device_spi):
         raw_block = b'\x00' * 1024
@@ -1888,7 +1905,8 @@ class TestOLSDeviceSPIRolling:
              'overrun_count': max(0, 4 * n - 64)}
             for n in range(1, 40)
         ]
-        with patch('driver.ols_spi_device.RING_SAMPLE_COUNT', 64),                 patch('driver.ols_spi_device.RING_SAMPLE_HALF', 32):
+        with patch('driver.ols_spi_device.RING_SAMPLE_COUNT', 64), \
+                patch('driver.ols_spi_device.RING_SAMPLE_HALF', 32):
             results = self._wrapped_ring_stream(device_spi, statuses)
         starts = [c.args[0] for c in device_spi.read_capture_range.call_args_list]
         assert len(starts) >= 18                       # past the wrap (64)
@@ -1908,7 +1926,8 @@ class TestOLSDeviceSPIRolling:
              'overrun_count': 136 + 4 * n}
             for n in range(1, 30)
         ]
-        with patch('driver.ols_spi_device.RING_SAMPLE_COUNT', 64),                 patch('driver.ols_spi_device.RING_SAMPLE_HALF', 32):
+        with patch('driver.ols_spi_device.RING_SAMPLE_COUNT', 64), \
+                patch('driver.ols_spi_device.RING_SAMPLE_HALF', 32):
             results = self._wrapped_ring_stream(device_spi, statuses)
         starts = [c.args[0] for c in device_spi.read_capture_range.call_args_list]
         assert starts[0] == 0
@@ -1921,6 +1940,28 @@ class TestOLSDeviceSPIRolling:
         assert [item[3] for item in results] == (
             [0] + [1] * (len(results) - 1))
         assert device_spi.consume_stream_gap() is True
+
+    def test_stream_ring_capture_full_ring_backlog_plus_one_resyncs_ahead(
+            self, device_spi):
+        """A full ring reads producer - oldest = count + 1; that is not a bad
+        status read, so the lapped reader must still skip a quarter ring ahead
+        of Oldest instead of restarting on the cell the writer hits next."""
+        statuses = [
+            {'producer_index': 4, 'oldest_index': 0, 'overrun_count': 0},
+            # lapped, and the full-ring distance is 65 = count + 1
+            {'producer_index': 200, 'oldest_index': 135, 'overrun_count': 135},
+        ] + [
+            {'producer_index': 200 + 4 * n, 'oldest_index': 135 + 4 * n,
+             'overrun_count': 135 + 4 * n}
+            for n in range(1, 30)
+        ]
+        with patch('driver.ols_spi_device.RING_SAMPLE_COUNT', 64), \
+                patch('driver.ols_spi_device.RING_SAMPLE_HALF', 32):
+            self._wrapped_ring_stream(device_spi, statuses)
+        starts = [c.args[0] for c in device_spi.read_capture_range.call_args_list]
+        assert starts[0] == 0
+        assert starts[1] == 184          # producer 200 - quarter ring (16)
+        assert starts[1:] == [184 + 4 * i for i in range(len(starts) - 1)]
 
     @pytest.mark.parametrize("mode,support,expect_probe", [
         ("delta_rle", None, True),    # support unknown: must probe/decode
@@ -3515,7 +3556,9 @@ class TestAccelerometerFifo:
 
         assert device_spi.accel_write_i2c(0x0F, 0xAA, dev_addr=0x19) is expected
         if rx:
-            device_spi._i2c_rx_decode.assert_called_once()
+            # A NACK retries once after a bus clear, so it decodes twice.
+            expected_decodes = 1 if expected else 2
+            assert device_spi._i2c_rx_decode.call_count == expected_decodes
         else:
             device_spi._i2c_rx_decode.assert_not_called()
 
@@ -4256,8 +4299,11 @@ class TestDirectLiveCapture:
         assert items == []
         assert stop_evt.wait.call_count == 2
 
-    def test_stream_ring_uses_block_reader_after_rle_probe_failure(
+    def test_stream_ring_reprobes_rle_after_a_previous_negative_verdict(
             self, device_spi):
+        # A negative verdict from an earlier call describes that call's ring
+        # rate/cursor, not the image. One over-driven window in hw_validation
+        # Test 35 must not pin every later live read to the block fallback.
         device_spi.pkt = MagicMock()
         device_spi.readback_compression_mode = 'rle'
         device_spi.compress_readback_enabled = True
@@ -4269,16 +4315,49 @@ class TestDirectLiveCapture:
         device_spi.pkt.get_status.return_value = {
             'producer_index': 4, 'oldest_index': 0, 'overrun_count': 0,
         }
-        device_spi.read_capture_range = MagicMock(return_value=b'\x03\x00' * 4)
+        device_spi.pkt.start_rle_stream_read.return_value = (
+            4, 0, b'\x01\x00' * 4)
         stop_evt = MagicMock()
         stop_evt.is_set.side_effect = [False, False, True]
 
         items = list(device_spi.stream_ring_capture(1_000_000, 4, stop_evt))
 
         assert len(items) == 1
-        device_spi.pkt.start_rle_stream_read.assert_not_called()
-        device_spi.read_capture_range.assert_called_once_with(
-            0, 4, probe_compression=True)
+        device_spi.pkt.start_rle_stream_read.assert_called_once_with(
+            0, 4, stop_evt=stop_evt)
+        assert device_spi._rle_stream_supported is True
+
+    def test_stream_ring_failure_in_one_call_does_not_pin_the_next(
+            self, device_spi):
+        device_spi.pkt = MagicMock()
+        device_spi.readback_compression_mode = 'rle'
+        device_spi.compress_readback_enabled = True
+        device_spi._write_capture_config = MagicMock()
+        device_spi.spi.flush = MagicMock()
+        device_spi.pkt.write_register.return_value = True
+        device_spi.pkt.arm_capture.return_value = ST_OK
+        device_spi.pkt.get_status.return_value = {
+            'producer_index': 4, 'oldest_index': 0, 'overrun_count': 0,
+        }
+        device_spi.pkt.start_rle_stream_read.side_effect = [
+            RuntimeError('live stream made no progress after 16 resyncs'),
+            (4, 0, b'\x01\x00' * 4),
+        ]
+        device_spi.read_capture_range = MagicMock(return_value=b'\x05\x00' * 4)
+
+        stop_evt = MagicMock()
+        stop_evt.is_set.side_effect = [False] * 5 + [True]
+        list(device_spi.stream_ring_capture(1_000_000, 4, stop_evt))
+        assert device_spi._rle_stream_supported is False
+
+        stop_evt = MagicMock()
+        stop_evt.is_set.side_effect = [False, False, True]
+        items = list(device_spi.stream_ring_capture(1_000_000, 4, stop_evt))
+
+        assert len(items) == 1
+        assert items[0][0] == b'\x01\x00' * 4
+        assert device_spi.pkt.start_rle_stream_read.call_count == 2
+        assert device_spi._rle_stream_supported is True
 
     def test_stream_ring_falls_back_to_block_reads_after_rle_error(
             self, device_spi):
@@ -4705,3 +4784,11 @@ class TestSpiExplicitSymbols:
         # has_gen is true from spi_symbols alone, so the capture is not
         # skipped even though no MOSI data was supplied.
         assert result != b''
+
+
+def _per_block_batch(blocks, codec='rle', chained=False):
+    """Batch entry point that decodes each block through the per-block
+    decoder the test patched (resolved at call time)."""
+    return [_ols_dev.decompress_block_readback_stream(
+        b, codec=codec, chained=chained) if b else b''
+        for b in blocks]

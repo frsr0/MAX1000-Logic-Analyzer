@@ -110,8 +110,12 @@ export interface CaptureSettings {
   num_samples: number;
   mode: 'single' | 'continuous' | 'rolling' | 'digital_narrow' | 'triggered' | 'analog' | 'mixed'
     | 'analog_fast' | 'analog_all' | 'analog_continuous'
-    | 'analog_all_continuous' | 'mixed_continuous';
+    | 'analog_all_continuous' | 'mixed_continuous'
+    | 'analog_pair' | 'analog_pair_continuous';
   analog_enabled: boolean;
+  // Two-channel analog inputs by analog channel number (1..4 = AIN3, AIN1,
+  // AIN4, AIN6); the backend defaults to [1, 2].
+  analog_pair?: number[];
   enabled_digital: number[];
   trigger: TriggerConfig;
   auto_rearm: boolean;
@@ -594,7 +598,7 @@ export const defaultCaptureSettings = (): CaptureSettings => ({
   auto_rearm: false,
   repeat_count: 1,
   auto_save: false,
-  readback_compression: 'raw',
+  readback_compression: 'rle',
   packed_mode: false,
   mock_scenario: 'demo_mixed',
 });

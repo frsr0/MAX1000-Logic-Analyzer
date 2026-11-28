@@ -25,7 +25,13 @@ entity Fast_Logic_Analyzer_SDRAM is
     Page_Latency  : natural := 3;
     -- Compile-time diagnostic instrumentation. Kept off in production builds
     -- because the five wide counters cost timing/area; benches may enable it.
-    Enable_Pump_Metrics : boolean := false
+    Enable_Pump_Metrics : boolean := false;
+    -- Largest Blk_Rd_Count the requester ever issues. Sizes the stream
+    -- remaining-count registers; the core passes the OLS_Interface maximum
+    -- (16384, 15 bits); FLA-direct benches keep the 2**22 default, which
+    -- covers every ring they build. (A generic default cannot name
+    -- Max_Samples in VHDL-93.)
+    Max_Blk_Count : natural := 4194304
   );
 port (
   CLK          : in  std_logic;
@@ -55,6 +61,9 @@ port (
     FAST_CLK     : in  std_logic := '0';
     Narrow_Enable : in std_logic := '0';
     Narrow_Channel : in natural range 0 to 15 := 0;
+    -- log2 of the narrow lane count: 0 = 1 channel (16 samples per word),
+    -- 1 = 2 channels (8), 2 = 4 channels (4), 3 = 8 channels (2).
+    Narrow_Width   : in natural range 0 to 3 := 0;
     -- Double-buffer control
     Continuous_Mode : in std_logic := '0';
     -- CLK-domain level: freeze the Producer/Oldest/Newest/Overrun/Overflow output
@@ -74,6 +83,10 @@ port (
     Packed_Data  : in  std_logic_vector(15 downto 0) := (others => '0');
     Packed_Valid : in  std_logic := '0';
     Packed_Ready : out std_logic := '0';
+    -- Run in the FAST_CLK domain (run_f_level). The top holds mso_capture in
+    -- reset until it rises, so the packer and digital RLE start at the
+    -- trigger instead of at arm and never stall with blocks from before it.
+    Packed_Run_F : out std_logic := '0';
     -- Registered tap of the accepted capture words. OLS_Interface uses this
     -- for CMD_START_LIVE_STREAM; the SDRAM writer remains an independent
     -- consumer of the same capture stream.
@@ -85,6 +98,7 @@ port (
     -- pclk readout domain and the CLK domain, replacing the old fixed-latency
     -- Address/Outputs latch that corrupted the first sample(s) of each block.
     Blk_Rd_Req_Tog : in  std_logic := '0';   -- toggle edge starts a stream
+    Blk_Rd_Cancel_Tog : in std_logic := '0'; -- toggle edge stops a stream
     Blk_Rd_Base    : in  natural range 0 to Max_Samples := 0;  -- base sample idx
     Blk_Rd_Count   : in  natural range 0 to Max_Samples := 0;  -- samples to stream
     Auto_Renew     : in  std_logic := '0';  -- auto-renew stream (no deassert on block end)
@@ -135,6 +149,31 @@ architecture rtl of Fast_Logic_Analyzer_SDRAM is
   -- streams a completed buffer verbatim. Single-shot still uses samples/6.
   constant CONT_BUF    : natural := 512;
   constant CONT_RING_WORDS : natural := Max_Samples;
+  -- For a power-of-two ring the stream address wraps by masking the +1 with
+  -- RING-1 instead of a registered 22-bit ring-end compare. The shipped ring
+  -- is 2**22 words, where the mask is all ones and costs nothing; benches
+  -- with a small power-of-two ring take the same path, others keep the
+  -- explicit compare.
+  function is_pow2(n : natural) return boolean is
+    variable p : natural := 1;
+  begin
+    while p < n loop p := p * 2; end loop;
+    return p = n;
+  end function;
+  constant RING_IS_POW2 : boolean := is_pow2(CONT_RING_WORDS) and CONT_RING_WORDS <= 2**22;
+  function ring_mask return unsigned is
+  begin
+    if RING_IS_POW2 then
+      return to_unsigned((CONT_RING_WORDS - 1) mod 2**22, 22);
+    end if;
+    return to_unsigned(2**22 - 1, 22);
+  end function;
+  constant RING_ADDR_MASK : unsigned(21 downto 0) := ring_mask;
+  -- With the ring a whole number of 256-word rows, a burst that stops at the
+  -- next row boundary can never pass the ring end
+  -- (Max_Samples - waddr >= 256 - waddr mod 256), so the continuous burst
+  -- length is just the row remainder and the pump needs no ring subtractor.
+  constant RING_ROW_ALIGNED : boolean := Max_Samples mod 256 = 0;
 
   signal buf_rem_single : natural range 0 to Max_Samples := 0;
   signal single_count_load_q : std_logic := '0';
@@ -156,6 +195,11 @@ architecture rtl of Fast_Logic_Analyzer_SDRAM is
 
   -- Config handshake: CLK -> FAST_CLK
   signal cfg_rate_div  : natural range 1 to MAX_RATE_DIV := 12;
+  -- FAST_SPEED divider reload (Rate_Div - 1, clamped to 16 bits), latched
+  -- with cfg_rate_div. Direct waveform transport runs at 2 MS/s, so the
+  -- 200 MHz divider fits in a timing-clean 16-bit counter.
+  constant FAST_MAX_RATE_DIV : natural := 65535;
+  signal cfg_rate_reload : natural range 0 to FAST_MAX_RATE_DIV := 11;
   signal cfg_samples   : natural range 1 to Max_Samples := Max_Samples;
   signal cfg_valid_toggle : std_logic := '0';
   -- Config handshake: FAST_CLK domain
@@ -235,11 +279,14 @@ architecture rtl of Fast_Logic_Analyzer_SDRAM is
   signal run_stop_overflow : std_logic := '0';
   signal status_overflow   : std_logic := '0';
   signal overflow_readout_q : std_logic := '0';
+  -- Only the producer count is kept live. Oldest/Newest/Overrun are derived
+  -- from its held snapshot (see the output assignments): waddr restarts at 0
+  -- on the same run edge that clears producer_index_u, and every accept
+  -- writes one word, so the ring fills exactly when producer reaches
+  -- CONT_RING_WORDS. From then on oldest = producer - CONT_RING_WORDS (it was
+  -- a separate counter incremented on each later continuous accept), and
+  -- newest is always producer - 1 (0 before the first accept).
   signal producer_index_u  : unsigned(31 downto 0) := (others => '0');
-  -- oldest_index_u also drives Overrun_Count: the two were always reset and
-  -- incremented together, so they held identical values.
-  signal oldest_index_u    : unsigned(31 downto 0) := (others => '0');
-  signal newest_index_u    : unsigned(31 downto 0) := (others => '0');
   -- Write-pump utilisation counters (host regs 0x60..0x64). Diagnostic only
   -- (read by host/debug/_deep_rate_sweep.py); compiled out by default to
   -- reclaim five 32-bit counters (~200 LEs) from the congested 167 MHz cone
@@ -260,9 +307,10 @@ architecture rtl of Fast_Logic_Analyzer_SDRAM is
   signal index_hold_s1    : std_logic := '0';
   signal index_hold_p     : std_logic := '0';
   signal producer_snap_r  : unsigned(31 downto 0) := (others => '0');
-  signal oldest_snap_r    : unsigned(31 downto 0) := (others => '0');
-  signal newest_snap_r    : unsigned(31 downto 0) := (others => '0');
+  signal filled_snap_r    : std_logic := '0';
   signal overflow_snap_r  : unsigned(7 downto 0) := (others => '0');
+  signal oldest_from_snap : unsigned(31 downto 0);
+  signal newest_from_snap : unsigned(31 downto 0);
   -- pclk-domain 2FF copy of the CLK-domain Continuous_Mode level.
   signal continuous_p_s1  : std_logic := '0';
   signal continuous_p     : std_logic := '0';
@@ -280,7 +328,6 @@ architecture rtl of Fast_Logic_Analyzer_SDRAM is
   signal pump_stall_q  : boolean := false;
   signal pump_nodata_q : boolean := false;
   signal producer_accept_q : boolean := false;
-  signal cont_accept_q : boolean := false;
   signal cont_meta_reset_q : std_logic := '0';
   -- Sticky "ring has filled once since run start" flag, set by ring_wrap_q
   -- (a continuous burst ending exactly at the ring end was committed).
@@ -418,7 +465,6 @@ architecture rtl of Fast_Logic_Analyzer_SDRAM is
   -- drains). Depth >= one block so a whole block streams without backpressure.
   constant RDFIFO_DEPTH  : natural := 1024;
   constant RDFIFO_WIDTHU : natural := 10;
-  signal rdfifo_wdata  : std_logic_vector(15 downto 0) := (others => '0');
   signal rdfifo_wr     : std_logic := '0';
   signal rdfifo_wrfull : std_logic := '0';
   signal rdfifo_wrusedw : std_logic_vector(RDFIFO_WIDTHU - 1 downto 0) := (others => '0');
@@ -436,7 +482,13 @@ architecture rtl of Fast_Logic_Analyzer_SDRAM is
   -- follow it (refresh and the pump get the bus; a burst of 16 reads is ~320
   -- pclk cycles, far inside the capture FIFO's fill time at 100.2 MS/s).
   constant RD_BURST_N : natural := 16;
-  constant RD_COOL_N  : natural := 80;
+  -- 16 (was 80): the capture FIFO is protected by cap_low_r, which lets a
+  -- burst start only while that FIFO holds under 512 of its 4096 words; a
+  -- 16-read burst adds at most ~190 words at 100.2 MS/s, and if the pump
+  -- falls behind cap_low_r stops further bursts. The cool-down only has to
+  -- let a pending write burst or refresh take the bus. 80 idle cycles cost
+  -- ~20% of the continuous-mode readback rate that live streaming gets.
+  constant RD_COOL_N  : natural := 16;
   signal rdfifo_room_r  : std_logic := '0';
   -- Capture FIFO read-side fill below 512 words (of AFIFO_DEPTH): a continuous
   -- read burst only starts while the capture FIFO has plenty of room, so the
@@ -461,12 +513,27 @@ architecture rtl of Fast_Logic_Analyzer_SDRAM is
   -- Registered pre-decrement of stream_rem. Read completions are spaced by at
   -- least CAS latency plus the rd_gap bubble, so this 1-cycle look-ahead is
   -- always settled before any consumer needs it.
-  signal stream_rem_dec_r   : natural range 0 to Max_Samples := 0;
+  signal stream_rem_dec_r   : natural range 0 to Max_Blk_Count := 0;
+  -- Registered "at most one sample left" predicate for the completion branch.
+  -- It is computed from the same pre-decrement snapshot (stream_rem_cur) as
+  -- stream_rem_dec_r, for the same spacing argument: read completions are
+  -- spaced by at least CAS latency plus the rd_gap bubble, and stream_rem only
+  -- changes on a completion or a stream start, so the flag is settled at least
+  -- two pclk cycles before a completion can consume it (the first completion
+  -- after a start/load is >= 3 cycles later). Replacing the inline 23-bit
+  -- compare (stream_rem spans 0..Max_Samples) with this one-bit register takes
+  -- that reduce out of the s_rvalid completion cone and gives it a full cycle
+  -- from register to register.
+  signal stream_rem_le1_r   : std_logic := '0';
 
   -- 2FF synchroniser for the block-read request toggle (CLK -> pclk)
   signal blk_req_s1    : std_logic := '0';
   signal blk_req_s2    : std_logic := '0';
   signal blk_req_edge_r : std_logic := '0';
+  -- Cancel toggle from OLS_Interface (CS rise ended a raw stream early).
+  signal blk_cancel_s1     : std_logic := '0';
+  signal blk_cancel_s2     : std_logic := '0';
+  signal blk_cancel_edge_r : std_logic := '0';
 
   -- Pre-trigger BRAM (dual-port M9K, FAST_CLK write / CLK read)
   constant BRAM_SIZE : natural := 1024;
@@ -725,8 +792,7 @@ begin
     if rising_edge(pclk) then
       if index_hold_p = '0' then
         producer_snap_r <= producer_index_u;
-        oldest_snap_r   <= oldest_index_u;
-        newest_snap_r   <= newest_index_u;
+        filled_snap_r   <= ring_filled;
         overflow_snap_r <= pump_overflow_count_u;
       end if;
     end if;
@@ -771,6 +837,11 @@ begin
       single_count_load_q <= '0';
       if run_edge_r = '1' and run_start_r = '1' then
         cfg_rate_div  <= Rate_Div;
+        if Rate_Div > FAST_MAX_RATE_DIV then
+          cfg_rate_reload <= FAST_MAX_RATE_DIV;
+        else
+          cfg_rate_reload <= Rate_Div - 1;
+        end if;
         cfg_samples   <= Samples;
         cfg_valid_toggle <= not cfg_valid_toggle;
         single_count_load_q <= '1';
@@ -885,17 +956,11 @@ begin
   -- Speed mode (200 MHz): 3-stage pipeline, no divider, no flush
   -- ============================================================
   gen_fast_speed : if FAST_SPEED generate
-    -- Direct waveform transport runs at 2 MS/s, so its divider fits in the
-    -- timing-clean 16-bit fast counter. The normal/ring path retains the
-    -- wider divider implementation in its non-fast clock domain.
-    constant FAST_MAX_RATE_DIV : natural := 65535;
+    -- The divider reloads from cfg_rate_reload (see its declaration). The
+    -- normal/ring path retains the wider divider in its non-fast domain.
     signal sample_word_r  : std_logic_vector(Channels-1 downto 0) := (others => '0');
     signal capture_en_r   : std_logic := '0';
-    signal pretrig_en_r   : std_logic := '0';
-    signal bram_wp_r      : natural range 0 to BRAM_SIZE-1 := 0;
-    signal bram_cnt_r     : natural range 0 to BRAM_SIZE := 0;
     signal sample_div_cnt_r : natural range 0 to FAST_MAX_RATE_DIV := 0;
-    signal fast_rate_reload_r : natural range 0 to FAST_MAX_RATE_DIV := 0;
     signal sample_due_r : std_logic := '0';
     signal fast_sample_tick_r  : std_logic := '0';
     signal sample_rem_nonzero_r : std_logic := '0';
@@ -912,10 +977,6 @@ begin
       magnitude := to_unsigned(n mod (2**BUDGET_WIDTH), BUDGET_WIDTH);
       return (not magnitude) + 1;
     end function;
-    -- Pre-trigger counter: limits BRAM pre-trigger to 8 ticks, then switches to FIFO.
-    -- Without this, the CDC settling window for run_f_level (Armed→Run) can cause up to
-    -- 1024 pre-trigger BRAM writes before switching to FIFO, delaying gen capture data.
-    signal pretrig_tick_cnt : natural range 0 to 15 := 0;
     -- Analog stream capture: when Analog_Stream_Mode is set, the ADC controller
     -- owns frame cadence. Each completed 8-channel ADC scan toggles
     -- Analog_Frame_Toggle; this writer snapshots that coherent frame and bursts
@@ -949,7 +1010,15 @@ begin
      signal narrow_bit_count_r : natural range 0 to 15 := 0;
      signal narrow_word_pending_r : std_logic := '0';
      signal narrow_word_data_r : std_logic_vector(15 downto 0) := (others => '0');
-     signal narrow_sample_bit_r : std_logic := '0';
+     -- Multi-channel narrow: up to 8 lanes (Narrow_Width 3) queued per tick.
+     -- The lane group is aligned to its width, so lane j only ever reads one
+     -- of 16 >> j input bits (lane 0: 16:1, lane 1: 8:1, lanes 2-3: 4:1,
+     -- lanes 4-7: 2:1) and the selector stays as shallow as the old 16:1.
+     signal narrow_width_s1 : natural range 0 to 3 := 0;
+     signal narrow_width_f  : natural range 0 to 3 := 0;
+     signal narrow_base_f   : unsigned(3 downto 0) := (others => '0');
+     signal narrow_last_idx_f : natural range 0 to 15 := 15;
+     signal narrow_sample_bit_r : std_logic_vector(7 downto 0) := (others => '0');
      signal narrow_sample_valid_r : std_logic := '0';
      signal narrow_sample_last_r : std_logic := '0';
   begin
@@ -1003,6 +1072,24 @@ begin
         narrow_enable_f <= narrow_enable_s1;
         narrow_channel_s1 <= Narrow_Channel;
         narrow_channel_f <= narrow_channel_s1;
+        narrow_width_s1 <= Narrow_Width;
+        narrow_width_f <= narrow_width_s1;
+        -- Quasi-static per run (written before arm): the aligned group base
+        -- and the index of the last sample in a word (16 / lanes - 1).
+        case narrow_width_f is
+          when 0 =>
+            narrow_base_f <= to_unsigned(narrow_channel_f, 4);
+            narrow_last_idx_f <= 15;
+          when 1 =>
+            narrow_base_f <= to_unsigned(narrow_channel_f, 4) and "1110";
+            narrow_last_idx_f <= 7;
+          when 2 =>
+            narrow_base_f <= to_unsigned(narrow_channel_f, 4) and "1100";
+            narrow_last_idx_f <= 3;
+          when others =>
+            narrow_base_f <= to_unsigned(narrow_channel_f, 4) and "1000";
+            narrow_last_idx_f <= 1;
+        end case;
       end if;
     end process;
 
@@ -1016,7 +1103,6 @@ begin
         -- the same gate to ordinary digital/analog producers prevents the new
         -- run from being discarded and overflowing with zero commits.
         capture_en_r <= run_f_level and pump_live_f;
-        pretrig_en_r <= Armed_f and not run_f_level;
       end if;
     end process;
 
@@ -1032,16 +1118,18 @@ begin
         if cfg_valid_edge = '1' then
           sample_div_cnt_r <= 0;
           sample_due_r <= '0';
-          if cfg_rate_div > FAST_MAX_RATE_DIV then
-            fast_rate_reload_r <= FAST_MAX_RATE_DIV;
-          elsif cfg_rate_div > 1 then
-            fast_rate_reload_r <= cfg_rate_div - 1;
-          else
-            fast_rate_reload_r <= 0;
-          end if;
         elsif run_f_level = '1' and sample_rem_nonzero_r = '1' then
           if sample_div_cnt_r = 0 then
-            sample_div_cnt_r <= fast_rate_reload_r;
+            -- cfg_rate_reload is a pclk register read here without a
+            -- synchroniser (the clock groups leave the path untimed). It only
+            -- changes on a run-start edge, in the same pclk cycle that flips
+            -- cfg_valid_toggle, and the resulting cfg_valid_edge clears this
+            -- counter two or three FAST_CLK cycles later. A reload that
+            -- catches it mid-change can only mis-time ticks inside that
+            -- window, which still belongs to the previous configuration (the
+            -- old divider ran there before too); from cfg_valid_edge on the
+            -- value is static for the whole run.
+            sample_div_cnt_r <= cfg_rate_reload;
             sample_due_r <= '1';
           else
             sample_div_cnt_r <= sample_div_cnt_r - 1;
@@ -1098,25 +1186,15 @@ begin
     -- Packed producer halt: budget exhausted (registered level, same domain).
     packed_stop_f <= not sample_rem_nonzero_r;
 
-    -- Pre-trigger tick counter: limits BRAM pre-trigger to 8 ticks, then switches to FIFO.
-    -- Prevents CDC settling window from causing 1024 pre-trigger writes that delay gen data.
-    process(FAST_CLK)
-    begin
-      if rising_edge(FAST_CLK) then
-        if cfg_valid_edge = '1' then
-          pretrig_tick_cnt <= 0;
-        elsif pretrig_en_r = '1' and fast_sample_tick_r = '1' and pretrig_tick_cnt < 15 then
-          pretrig_tick_cnt <= pretrig_tick_cnt + 1;
-        end if;
-      end if;
-    end process;
-
     -- Stage 2d: BRAM/FIFO write (uses pipelined flags, only 1-bit compares)
     process(FAST_CLK)
       variable narrow_count_v : natural range 0 to 15;
       variable narrow_valid_v : std_logic;
-      variable narrow_bit_v   : std_logic;
+      variable narrow_bit_v   : std_logic_vector(7 downto 0);
       variable narrow_last_v  : std_logic;
+      variable narrow_in_v    : std_logic_vector(15 downto 0);
+      variable narrow_next_v  : std_logic_vector(15 downto 0);
+      variable narrow_b_v     : natural range 0 to 15;
       variable budget_consume_v : boolean;
       variable budget_sum_v : unsigned(BUDGET_WIDTH downto 0);
     begin
@@ -1177,20 +1255,18 @@ begin
           budget_count_r <= budget_seed(cfg_samples);
         fifo_overflow_f <= '0';
         ovf_keep_f <= '0';
-        bram_wp_r <= 0;
-        bram_cnt_r <= 0;
         aword_idx <= 0;
         analog_burst_active <= '0';
         narrow_shift_r <= (others => '0');
         narrow_bit_count_r <= 0;
           narrow_word_pending_r <= '0';
-        narrow_sample_bit_r <= '0';
+        narrow_sample_bit_r <= (others => '0');
         narrow_sample_valid_r <= '0';
         narrow_sample_last_r <= '0';
         aframe_load_pending_r <= '0';
         narrow_count_v := 0;
         narrow_valid_v := '0';
-        narrow_bit_v := '0';
+        narrow_bit_v := (others => '0');
         narrow_last_v := '0';
         end if;
 
@@ -1235,21 +1311,10 @@ begin
             -- see the Stage 2c comment above for the bug this caused.
             budget_consume_v := (sample_rem_nonzero_r = '1');
           -- (narrow word write: see the independent block above)
-          -- Pre-trigger BRAM is digital-only; skip it entirely in analog stream
-          -- mode so only ADC frame words enter the FIFO.
-          elsif pretrig_en_r = '1' and pretrig_tick_cnt < 8 and astream_f = '0' then
-            bram_waddr <= bram_wp_r;
-            bram_wdata <= sample_word_r;
-            bram_wren  <= '1';
-            if bram_wp_r = BRAM_SIZE-1 then
-              bram_wp_r <= 0;
-            else
-              bram_wp_r <= bram_wp_r + 1;
-            end if;
-            if bram_cnt_r < BRAM_SIZE then
-              bram_cnt_r <= bram_cnt_r + 1;
-            end if;
-
+          -- No pre-trigger BRAM branch in FAST_SPEED: the BRAM has no read
+          -- port in this build, and the branch was exclusive with every
+          -- capture_en_r branch below (pretrig_en_r = Armed and not Run), so
+          -- it only lengthened this 200 MHz priority chain.
           elsif capture_en_r = '1' and astream_f = '1' then
             -- Only start a new frame burst while the word budget is unspent.
             -- Without this the writer keeps bursting a frame every ADC scan
@@ -1292,34 +1357,56 @@ begin
             end if;
 
           elsif capture_en_r = '1' and fast_sample_tick_r = '1' and narrow_enable_f = '1' then
-            -- Narrow high-speed rolling packs 16 consecutive samples of one
-            -- selected digital channel into one SDRAM word. Bit 0 is earliest.
-            -- Queue the selected bit first, then consume the previously queued
-            -- bit on this edge. That keeps the muxed input off the same cone as
-            -- the shift-register update.
+            -- Narrow high-speed rolling packs 16 / L consecutive samples of L
+            -- adjacent channels (L = 1, 2, 4 or 8, group aligned to L) into
+            -- one SDRAM word. Sample k occupies bits k*L+L-1 .. k*L, lane j
+            -- (channel base+j) at bit k*L+j, so bit 0 is the earliest sample
+            -- of the lowest channel. Samples enter at the top and shift down
+            -- by L; after 16 / L shifts the first sample sits at the bottom
+            -- and every bit has been overwritten, so the shifter needs no
+            -- clear. Queue the selected lanes first, then consume the lanes
+            -- queued on the previous tick. That keeps the muxed input off the
+            -- same cone as the shift-register update.
             if narrow_valid_v = '1' then
+              case narrow_width_f is
+                when 0 =>
+                  narrow_next_v := narrow_bit_v(0) & narrow_shift_r(15 downto 1);
+                when 1 =>
+                  narrow_next_v := narrow_bit_v(1 downto 0) & narrow_shift_r(15 downto 2);
+                when 2 =>
+                  narrow_next_v := narrow_bit_v(3 downto 0) & narrow_shift_r(15 downto 4);
+                when others =>
+                  narrow_next_v := narrow_bit_v(7 downto 0) & narrow_shift_r(15 downto 8);
+              end case;
+              narrow_shift_r <= narrow_next_v;
               if narrow_last_v = '1' then
                 -- A finished word still pending (FIFO not accepting) is lost.
                 if narrow_word_pending_r = '1' and afull_r = '1' and continuous_f = '1' then
                   drop_ev_r <= '1';
                 end if;
-                narrow_word_data_r(14 downto 0) <= narrow_shift_r(14 downto 0);
-                narrow_word_data_r(15) <= narrow_bit_v;
+                narrow_word_data_r <= narrow_next_v;
                 narrow_word_pending_r <= '1';
-                narrow_shift_r <= (others => '0');
                 narrow_count_v := 0;
               else
-                narrow_shift_r(narrow_count_v) <= narrow_bit_v;
                 narrow_count_v := narrow_count_v + 1;
               end if;
             end if;
 
-            if narrow_channel_f < Channels then
-              narrow_bit_v := sample_word_r(narrow_channel_f);
-            else
-              narrow_bit_v := '0';
-            end if;
-            if narrow_count_v = 15 then
+            -- Lane j reads input base+j; base is aligned to the lane count,
+            -- so only the base bits above log2(j+1) select (see the signal
+            -- declarations). Inputs beyond Channels read as 0.
+            narrow_in_v := (others => '0');
+            narrow_in_v(Channels-1 downto 0) := sample_word_r;
+            narrow_b_v := to_integer(narrow_base_f);
+            narrow_bit_v(0) := narrow_in_v(narrow_b_v);
+            narrow_bit_v(1) := narrow_in_v(to_integer(narrow_base_f(3 downto 1) & '1'));
+            narrow_bit_v(2) := narrow_in_v(to_integer(narrow_base_f(3 downto 2) & "10"));
+            narrow_bit_v(3) := narrow_in_v(to_integer(narrow_base_f(3 downto 2) & "11"));
+            narrow_bit_v(4) := narrow_in_v(to_integer(narrow_base_f(3 downto 3) & "100"));
+            narrow_bit_v(5) := narrow_in_v(to_integer(narrow_base_f(3 downto 3) & "101"));
+            narrow_bit_v(6) := narrow_in_v(to_integer(narrow_base_f(3 downto 3) & "110"));
+            narrow_bit_v(7) := narrow_in_v(to_integer(narrow_base_f(3 downto 3) & "111"));
+            if narrow_count_v = narrow_last_idx_f then
               narrow_last_v := '1';
             else
               narrow_last_v := '0';
@@ -1702,6 +1789,7 @@ begin
     );
 
   Packed_Ready <= Packed_Ready_r;
+  Packed_Run_F <= run_f_level;
 
   -- Non-packed FAST_CLK skid buffer: registers fifo_wdata and fifo_wr from the
   -- producer processes so the dcfifo write port sees clean registered signals.
@@ -1797,7 +1885,11 @@ begin
     )
     port map (
       aclr     => rdfifo_aclr,
-      data     => rdfifo_wdata,
+      -- Straight from the controller's read-data register: it only changes
+      -- in ST_RD_DATA, and completions are at least five pclk cycles apart,
+      -- so it still holds the word on the edge after s_rvalid, when
+      -- rdfifo_wr (registered off s_rvalid) writes it.
+      data     => s_rdata,
       wrreq    => rdfifo_wr,
       wrclk    => pclk,
       rdreq    => Rd_Fifo_RdReq,
@@ -1847,7 +1939,7 @@ begin
     variable stream_active : boolean := false;
     variable stream_addr_u : unsigned(21 downto 0) := (others => '0');
     variable stream_addr_inc_pending : boolean := false;
-    variable stream_rem    : natural range 0 to Max_Samples := 0;
+    variable stream_rem    : natural range 0 to Max_Blk_Count := 0;
     variable rd_pend2      : std_logic := '0';
     -- The read latch samples inside the chip's CL3 data window now, so the
     -- throwaway prime reads that used to absorb the stale first read of a block
@@ -1884,7 +1976,7 @@ begin
     -- Snapshot the persistent readout state at the start of each pclk tick so
     -- current-cycle updates do not feed back into the same cycle's mux tree.
     variable rd_mode_cur       : boolean := false;
-    variable stream_rem_cur    : natural range 0 to Max_Samples := 0;
+    variable stream_rem_cur    : natural range 0 to Max_Blk_Count := 0;
     variable stream_active_cur : boolean := false;
     variable rd_pend2_cur      : std_logic := '0';
     variable rd_gap_cur        : std_logic := '0';
@@ -1912,10 +2004,6 @@ begin
       ring_wrap_v := false;
       s_wr <= '0';
       rdfifo_wr <= '0';
-      -- Response-FIFO data is loaded every cycle (it is only consumed when
-      -- rdfifo_wr is set, in the same cycle the old code loaded it), which keeps
-      -- rd_mode / s_rvalid out of the 16-bit data enable cone (167 MHz path).
-      rdfifo_wdata <= s_rdata;
       fifo_rdempty_r <= fifo_rdempty;
       -- wrusedw wraps to 0 at full on dcfifo, so OR in wrfull; both cones
       -- terminate in this FF instead of fanning out to the issue logic.
@@ -1974,13 +2062,21 @@ begin
         end if;
       end if;
       if stream_addr_inc_pending then
-        if continuous_p = '1' and stream_at_ring_end = '1' then
+        if continuous_p = '1' and RING_IS_POW2 then
+          -- Power-of-two ring: the mask wraps it (all ones for 2**22).
+          stream_addr_u := stream_addr_nxt_r and RING_ADDR_MASK;
+        elsif continuous_p = '1' and stream_at_ring_end = '1' then
           stream_addr_u := (others => '0');
         else
           -- Registered pre-increment: no adder in this mux (see declaration)
           stream_addr_u := stream_addr_nxt_r;
         end if;
         stream_addr_inc_pending := false;
+      end if;
+      if stream_rem_cur <= 1 then
+        stream_rem_le1_r <= '1';
+      else
+        stream_rem_le1_r <= '0';
       end if;
       if stream_rem_cur /= 0 then
         stream_rem_dec_r <= stream_rem_cur - 1;
@@ -1997,6 +2093,9 @@ begin
       blk_req_s1 <= Blk_Rd_Req_Tog;
       blk_req_s2 <= blk_req_s1;
       blk_req_edge_r <= blk_req_s1 xor blk_req_s2;
+      blk_cancel_s1 <= Blk_Rd_Cancel_Tog;
+      blk_cancel_s2 <= blk_cancel_s1;
+      blk_cancel_edge_r <= blk_cancel_s1 xor blk_cancel_s2;
       -- ----------------------------------------------------------------
       -- SDRAM write pump (pull-based burst). Runs every cycle, including
       -- while the readout owns the bus (it then aborts and drains).
@@ -2063,14 +2162,18 @@ begin
             pst <= P_IDLE;
           else
             row_rem_r  <= 256 - (waddr mod 256);
-            ra_r <= Max_Samples - waddr;
+            if not RING_ROW_ALIGNED then
+              ra_r <= Max_Samples - waddr;
+            end if;
             pst <= P_C2;
           end if;
         when P_C2 =>
           if abort_v then
             pst <= P_IDLE;
           else
-            if continuous_p = '1' then
+            if continuous_p = '1' and RING_ROW_ALIGNED then
+              rb_r <= row_rem_r;
+            elsif continuous_p = '1' then
               rb_r <= ra_r;
             else
               rb_r <= buf_rem_single;
@@ -2347,7 +2450,7 @@ begin
             -- Advance the address on COMPLETION (not issue) so a timed-out
             -- read can be reissued at the same address without skipping.
             stream_addr_inc_pending := true;
-            if stream_rem_cur <= 1 then
+            if stream_rem_le1_r = '1' then
               if Auto_Renew = '1' then
                 -- Auto-renew: reload and keep streaming
                 stream_rem := Blk_Rd_Count;
@@ -2403,6 +2506,18 @@ begin
         end if;
 
       end if; -- end rd_mode
+
+      -- Cancel (a CS rise ended a raw stream early). Applied last so it
+      -- overrides a read the streaming branch issued this cycle; the word it
+      -- would have written is dropped and a late s_rvalid from an outstanding
+      -- read is ignored because the stream is no longer active. The next
+      -- request (blk_req_edge_r) reloads the whole stream state.
+      if blk_cancel_edge_r = '1' then
+        stream_active := false;
+        rd_pend2      := '0';
+        s_rd          <= '0';
+        rdfifo_wr     <= '0';
+      end if;
       end if; -- end run_edge_r else
 
       -- Status
@@ -2441,17 +2556,9 @@ begin
 
       if cont_meta_reset_q = '1' then
         producer_index_u <= (others => '0');
-        oldest_index_u <= (others => '0');
-        newest_index_u <= (others => '0');
         ring_filled <= '0';
       elsif producer_accept_q then
-        newest_index_u <= producer_index_u;
         producer_index_u <= producer_index_u + 1;
-        if cont_accept_q then
-          if ring_filled = '1' then
-            oldest_index_u <= oldest_index_u + 1;
-          end if;
-        end if;
       end if;
       -- ring_filled is set when a continuous burst that ends exactly at the
       -- ring end is committed (ring_wrap_q pulse). Every accept of that burst,
@@ -2464,12 +2571,12 @@ begin
       -- One accept event per written word (cap_wr is the controller's
       -- registered write strobe), possibly on every consecutive clock.
       producer_accept_q <= (cap_wr = '1');
-      cont_accept_q <= (cap_wr = '1') and (continuous_p = '1');
       ring_wrap_q <= ring_wrap_v;
       -- Off the REGISTERED address mirror on purpose — see the declaration
       -- comment for the two-cycle-lag validity argument.
       stream_addr_nxt_r <= unsigned(stream_addr_r) + 1;
-      if unsigned(stream_addr_r) = to_unsigned(CONT_RING_WORDS - 1, 22) then
+      if not RING_IS_POW2
+         and unsigned(stream_addr_r) = to_unsigned(CONT_RING_WORDS - 1, 22) then
         stream_at_ring_end <= '1';
       else
         stream_at_ring_end <= '0';
@@ -2480,9 +2587,16 @@ begin
   Full <= full_i;
   Buffer_Full <= (others => '0');
   Producer_Index <= std_logic_vector(producer_snap_r);
-  Oldest_Index <= std_logic_vector(oldest_snap_r);
-  Newest_Index <= std_logic_vector(newest_snap_r);
-  Overrun_Count <= std_logic_vector(oldest_snap_r);
+  -- Derived from the held snapshot (see producer_index_u). The dispatcher
+  -- reads these only in EXEC of a status packet, while Index_Hold freezes the
+  -- snapshot, so the subtractors settle long before they are sampled.
+  oldest_from_snap <= producer_snap_r - to_unsigned(CONT_RING_WORDS, 32)
+                      when filled_snap_r = '1' else (others => '0');
+  newest_from_snap <= producer_snap_r - 1
+                      when producer_snap_r /= 0 else (others => '0');
+  Oldest_Index <= std_logic_vector(oldest_from_snap);
+  Newest_Index <= std_logic_vector(newest_from_snap);
+  Overrun_Count <= std_logic_vector(oldest_from_snap);
   -- NOTE: the Pump_*_Cycles diagnostics below are NOT snapshot-protected (compiled out in production).
   -- Production images compile the pump metric counters out; register 0x60 then
   -- returns the dropped-sample counter (bits 15:0, saturating).

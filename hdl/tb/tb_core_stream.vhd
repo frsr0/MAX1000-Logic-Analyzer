@@ -262,6 +262,7 @@ begin
     type sample_arr is array(0 to 1023) of std_logic_vector(15 downto 0);
     variable S : sample_arr;
     variable rx_stream : byte_array(0 to 4095);
+    variable rx_cut : byte_array(0 to 199);
     variable ack_base : natural;
     variable ack_found : boolean;
     variable ack_status : std_logic_vector(7 downto 0);
@@ -411,6 +412,44 @@ begin
           & integer'image(to_integer(unsigned(word)))
           & " expected " & integer'image(to_integer(unsigned(V0_blockread))));
     report "Assertion C2: PASS (state clean)";
+
+    -- ── Assertion D: a cut-short raw stream leaves no stale words ──
+    -- Request 4096 samples (four times the response FIFO) and raise CS after
+    -- 200 bytes, so the readout is mid-request when the stream is torn down.
+    -- The next block reads must start exactly at their own base. Before the
+    -- cancel toggle the FLA kept streaming the abandoned request after the
+    -- CS-rise drain had stopped, and the next read started hundreds of
+    -- samples late.
+    for cut in 0 to 1 loop
+      report "Assertion D: cut-short stream " & integer'image(cut) & "...";
+      start_pld := (x"00", x"00", x"00", x"00",
+                    x"00", x"10", x"00", x"00"); -- base 0, 4096 samples
+      stream_command_holdcs(spi_cs, sck, spi_mosi, spi_miso,
+                            CMD_START_RAW_STREAM, start_pld, 8, rx_cut);
+      spi_cs <= '1';
+      wait for 20 us;
+      for blk in 0 to 1 loop
+        addr_pld := (x"00", std_logic_vector(to_unsigned(blk * 4, 8)),
+                     x"00", x"00");  -- byte address blk*1024
+        pkt_send(spi_cs, sck, spi_mosi, spi_miso, CMD_READ_CAPTURE, addr_pld, 4);
+        wait for 30 us;
+        pkt_read_rsp(spi_cs, sck, spi_mosi, spi_miso, 1100, st, pay, pl);
+        check(pl = 1024, "Assertion D: block payload length="
+              & integer'image(pl));
+        word := pay(1) & pay(0);
+        check(unsigned(word) = unsigned(V0_blockread) + blk * 512,
+              "Assertion D FAIL (cut " & integer'image(cut) & ", block "
+              & integer'image(blk) & "): first sample="
+              & integer'image(to_integer(unsigned(word))) & " expected "
+              & integer'image(to_integer(unsigned(V0_blockread)) + blk * 512));
+        word := pay(1023) & pay(1022);
+        check(unsigned(word) = unsigned(V0_blockread) + blk * 512 + 511,
+              "Assertion D FAIL (cut " & integer'image(cut) & ", block "
+              & integer'image(blk) & "): last sample="
+              & integer'image(to_integer(unsigned(word))));
+      end loop;
+    end loop;
+    report "Assertion D: PASS (no stale words after a cut-short stream)";
 
     report "==========================================";
     report "  TB_CORE_STREAM PASS";

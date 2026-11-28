@@ -43,7 +43,6 @@ architecture rtl of spi_packet_rx is
   signal len_vec  : std_logic_vector(15 downto 0) := (others => '0');
   signal cnt      : natural range 0 to MAX_RX_PAYLOAD_BYTES := 0;
   signal plen     : natural range 0 to MAX_RX_PAYLOAD_BYTES := 0;
-  signal crc_rx   : std_logic_vector(15 downto 0) := (others => '0');
   signal packet_ok_int  : std_logic := '0';
   signal packet_err_int : std_logic := '0';
 begin
@@ -133,13 +132,15 @@ begin
                 state <= GET_CRC_L;
               end if;
 
+            -- The received CRC bytes run through the same per-byte update as
+            -- the frame; a correct frame leaves the register at zero. Folding
+            -- the low byte in here (instead of latching it and chaining two
+            -- updates in GET_CRC_H) keeps one CRC cone for every state.
             when GET_CRC_L =>
-              crc_rx(7 downto 0) <= rx_byte;
+              crc_int := crc16_int(to_integer(unsigned(rx_byte)), crc_int);
               state <= GET_CRC_H;
 
             when GET_CRC_H =>
-              crc_rx(15 downto 8) <= rx_byte;
-              crc_int := crc16_int(to_integer(unsigned(crc_rx(7 downto 0))), crc_int);
               crc_int := crc16_int(to_integer(unsigned(rx_byte)), crc_int);
               if crc_int = 0 then
                 cmd_active <= cmd_reg;

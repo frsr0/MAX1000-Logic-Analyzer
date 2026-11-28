@@ -191,9 +191,15 @@ ARCHITECTURE BEHAVIORAL OF OLS_SDRAM_Top IS
   signal adc_ready : std_logic := '0';
   -- Parallel bit-packing capture (mso_capture) interconnect
   signal packed_mode  : std_logic := '0';
+  signal packed_analog_only : std_logic := '0';
+  signal packed_pair : std_logic := '0';
+  -- Keep one ADC frame in every (analog_decimation + 1) (REG_FLAGS 31:24).
+  signal analog_decimation : natural range 0 to 255 := 0;
+  signal adc_dec_cnt : natural range 0 to 255 := 0;
   signal packed_data  : std_logic_vector(15 downto 0) := (others => '0');
   signal packed_valid : std_logic := '0';
   signal packed_ready : std_logic := '0';
+  signal packed_run_f : std_logic := '0';
   signal adc_frame_toggle : std_logic := '0';
   signal adc_div   : natural range 0 to 255 := 0;
   signal adc_conv_clk   : std_logic := '0';  -- dedicated 12 MHz ADC conversion clock (PLL c3 in both profiles)
@@ -341,9 +347,13 @@ ARCHITECTURE BEHAVIORAL OF OLS_SDRAM_Top IS
     Analog_Stream_Mode : IN STD_LOGIC := '0';
     Analog_Frame_Toggle : IN STD_LOGIC := '0';
     Packed_Mode   : OUT STD_LOGIC := '0';
+    Packed_Analog_Only : OUT STD_LOGIC := '0';
+    Packed_Pair : OUT STD_LOGIC := '0';
+    Analog_Decimation : OUT NATURAL range 0 to 255 := 0;
     Packed_Data   : IN  STD_LOGIC_VECTOR(15 downto 0) := (others => '0');
     Packed_Valid  : IN  STD_LOGIC := '0';
     Packed_Ready  : OUT STD_LOGIC := '0';
+    Packed_Run_F  : OUT STD_LOGIC := '0';
     Pin_Map_Write  : OUT STD_LOGIC := '0';
     Pin_Map_Channel : OUT NATURAL range 0 to 15 := 0;
     Pin_Map_Pin     : OUT NATURAL range 0 to 31 := 0;
@@ -526,15 +536,24 @@ BEGIN
   -- auxiliary CS route moves chip-select to a GPIO instead, while the
   -- auxiliary MISO selector changes the Bit_Engine RX source to a pin-pool
   -- input.  This keeps the fixed sensor route backward compatible.
-  SEN_CS <= '0' when (gen_busy = '1' and gen_spi_test = '1'
-                      and gen_cs_enable = '0') else '1';
+  -- Drive the sensor bus only for bursts aimed at it (Accel_Attach, REG_GEN_DATA
+  -- bit 4, which every accelerometer path in the host driver sets). Before
+  -- 2026-11-18 every generator burst drove SEN_SPC/SEN_SDI, so UART/SPI tests on
+  -- the MKR/PMOD pins also clocked random I2C traffic into the LIS3DH; when a
+  -- burst ended while it drove a data bit it held SDA low and the next real
+  -- read NACKed (host/debug/lis3dh_stuck_bus_probe.py), and stray writes could
+  -- reach its registers.
+  SEN_CS <= '0' when (gen_busy = '1' and gen_accel_attach = '1'
+                      and gen_spi_test = '1' and gen_cs_enable = '0') else '1';
   gen_cs_capture <= '0' when (gen_busy = '1' and gen_spi_test = '1') else '1';
   -- SDI doubles as I2C SDA (bidirectional: the slave drives ACK/read bits),
   -- so drive it OPEN-DRAIN for non-SPI bursts (the QSF weak pull-up supplies
   -- the high level); SPI MOSI stays push-pull.
-  SEN_SDI <= gen_tx when (gen_busy = '1' and gen_spi_test = '1') else
-             '0'    when (gen_busy = '1' and gen_tx = '0') else 'Z';
-  SEN_SPC <= gen_scl when gen_busy = '1' else 'Z';
+  SEN_SDI <= gen_tx when (gen_busy = '1' and gen_accel_attach = '1'
+                         and gen_spi_test = '1') else
+             '0'    when (gen_busy = '1' and gen_accel_attach = '1'
+                         and gen_tx = '0') else 'Z';
+  SEN_SPC <= gen_scl when (gen_busy = '1' and gen_accel_attach = '1') else 'Z';
   -- CDC: synchronize capture_data_fast (fast_clk domain) into sys_clk domain.
   -- The fast capture path has correctly-sampled pin+generator data; this 2-FF
   -- sync replaces the old pin_pool(pin_map(i)) mux which carried ADC scan
@@ -867,9 +886,21 @@ BEGIN
   -- ADC profiles selected by REG_FLAGS:
   -- mixed mode: 16 digital + 2 ADC channels, high-speed analog: one selected
   -- mux channel, dual analog-only: AIN3,AIN1.
-  process(analog_enable, analog_only, analog_profile, analog_channel, adc_start, adc_ready, packed_mode)
+  process(analog_enable, analog_only, analog_profile, analog_channel, adc_start, adc_ready, packed_mode,
+          packed_pair)
   begin
     adc0_sel <= 1;  adc1_sel <= 2;  adc2_sel <= 3;  adc3_sel <= 4;
+    -- Two-lane packed sweep (generation 8): the four sweep slots convert
+    -- lanes A, B, A, B, so A and B are each sampled every other conversion,
+    -- evenly, at half the ADC rate. Lane i is mux channel i + 1 (AIN3, AIN1,
+    -- AIN4, AIN6); A is analog_channel bits 1:0, B is bits 3:2. The packer
+    -- still sees four lanes; the host merges lanes 0/2 and 1/3.
+    if packed_mode = '1' and packed_pair = '1' then
+      adc0_sel <= (analog_channel mod 4) + 1;
+      adc1_sel <= ((analog_channel / 4) mod 4) + 1;
+      adc2_sel <= (analog_channel mod 4) + 1;
+      adc3_sel <= ((analog_channel / 4) mod 4) + 1;
+    end if;
     adc0_start <= adc_start and adc_ready;
     adc1_start <= adc_start and adc_ready;
     -- Channels 2/3 only convert in packed mode (they extend the round-robin to
@@ -907,6 +938,7 @@ BEGIN
         adc_div <= 0;
         adc_start <= '0';
         adc_frame_toggle <= '0';
+        adc_dec_cnt <= 0;
       elsif adc_armed_seen = '0' then
         adc_armed_seen <= '1';
         adc_reset_hold <= 8;
@@ -943,8 +975,18 @@ BEGIN
           adc_div <= adc_div + 1;
           adc_start <= '0';
         end if;
+        -- Frame decimation counts real ADC frames, so a kept frame is still
+        -- on the ADC's own conversion grid: the frame rate is exactly the
+        -- ADC frame rate / (analog_decimation + 1). It applies to the frame
+        -- path (one-channel and mixed); packed four-channel capture takes
+        -- the per-channel strobes directly.
         if adc_frame_valid = '1' then
-          adc_frame_toggle <= not adc_frame_toggle;
+          if adc_dec_cnt = 0 then
+            adc_frame_toggle <= not adc_frame_toggle;
+            adc_dec_cnt <= analog_decimation;
+          else
+            adc_dec_cnt <= adc_dec_cnt - 1;
+          end if;
         end if;
       end if;
 
@@ -1008,6 +1050,14 @@ BEGIN
   -- so mso_capture must latch them in sys_clk, not adc_conv_clk.
   gen_mso_cap : if not FAST_RAW_BUILD generate
   begin
+    -- Reset: mso_capture's rst is a synchronous fast_clk reset on about 600
+    -- registers. It used to be "not armed_i", a sys_clk level used with no
+    -- synchroniser, released at arm. With a hardware trigger the FLA keeps
+    -- Packed_Ready low from arm until Run, so the packer stalled on its first
+    -- block and dropped the deltas arriving meanwhile (delta_calc cannot be
+    -- held off), and the first frames after the trigger carried data from arm
+    -- time. packed_run_f is the FLA's FAST_CLK Run (already synchronised), so
+    -- the pipeline leaves reset on one fast_clk edge, at the trigger.
     MSO_CAP : entity work.mso_capture
       generic map (
         DIGITAL_INPUT_ALREADY_SYNC => true
@@ -1015,7 +1065,7 @@ BEGIN
       port map (
         fast_clk      => fast_clk,
         adc_clk       => sys_clk,
-        rst           => not armed_i,
+        rst           => not packed_run_f,
         adc_ch0       => adc0_result, adc_ch0_valid => adc0_valid,
         adc_ch1       => adc1_result, adc_ch1_valid => adc1_valid,
         adc_ch2       => adc2_result, adc_ch2_valid => adc2_valid,
@@ -1024,6 +1074,7 @@ BEGIN
         out_data      => packed_data,
         out_valid     => packed_valid,
         out_ready     => packed_ready,
+        digital_enable => not packed_analog_only,
         dig_overflow  => open
       );
   end generate;
@@ -1098,9 +1149,13 @@ BEGIN
     Analog_Stream_Mode => analog_stream_mode,
     Analog_Frame_Toggle => adc_frame_toggle,
     Packed_Mode   => packed_mode,
+    Packed_Analog_Only => packed_analog_only,
+    Packed_Pair => packed_pair,
+    Analog_Decimation => analog_decimation,
     Packed_Data   => packed_data,
     Packed_Valid  => packed_valid,
     Packed_Ready  => packed_ready,
+    Packed_Run_F  => packed_run_f,
     Pin_Map_Write  => pin_map_write,
     Pin_Map_Channel => pin_map_channel,
     Pin_Map_Pin     => pin_map_pin,

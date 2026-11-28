@@ -4,18 +4,69 @@ import { useApp } from '../state/appStore';
 
 const DIGITAL_FAST_DEPTH = 1024;
 const DIGITAL_SDRAM_DEPTH = 4_194_304;
-const DIGITAL_NARROW_MAX_SAMPLES = DIGITAL_SDRAM_DEPTH * 16;
-const DIGITAL_RATES = [10e3, 100e3, 500e3, 1e6, 2e6, 5e6, 10e6, 12.5e6, 14e6, 20e6, 50e6, 100e6, 200e6];
-// Live rolling uses repeated finite captures, so keep the selector below the
-// hardware-backed ceiling that still behaves cleanly on the real board.
-const DIGITAL_ROLLING_MAX_RATE = 50e6;
-const DIGITAL_ROLLING_RATES = DIGITAL_RATES.filter((rate) => rate <= DIGITAL_ROLLING_MAX_RATE);
+const DIGITAL_RATES = [10e3, 100e3, 500e3, 1e6, 1.25e6, 2e6, 2.5e6, 5e6, 10e6, 12.5e6, 20e6, 50e6, 100e6, 200e6];
+// Live capture streams the SDRAM ring with uncompressed readback and keeps
+// every sample only while the host link keeps up: about 1.25 M words/s.
+// 16-channel words carry 1.25 MS/s; packed narrow words carry 16 / lanes
+// samples of 1, 2, 4 or 8 adjacent channels, so 20, 10, 5 or 2.5 MS/s.
+const DIGITAL_LIVE_MAX_RATE = 1.25e6;
+const DIGITAL_LIVE_RATES = DIGITAL_RATES.filter((rate) => rate <= DIGITAL_LIVE_MAX_RATE);
+const NARROW_LIVE_MAX_RATE = 20e6;
+const NARROW_LANE_COUNTS = [1, 2, 4, 8];
+
+// Smallest aligned group of 1, 2, 4 or 8 channels holding every channel
+// (the FPGA packs aligned groups), or null when there are none or they span
+// both halves.
+function narrowGroup(channels: number[]): { base: number; lanes: number } | null {
+  if (channels.length === 0) return null;
+  const lo = Math.min(...channels);
+  const hi = Math.max(...channels);
+  for (const lanes of NARROW_LANE_COUNTS) {
+    const base = lo - (lo % lanes);
+    if (hi < base + lanes) return { base, lanes };
+  }
+  return null;
+}
+
+function narrowLanes(channels: number[]) {
+  return narrowGroup(channels)?.lanes ?? 1;
+}
+
+function narrowGroupChannels(base: number, lanes: number) {
+  return Array.from({ length: lanes }, (_, i) => base + i);
+}
+
+function narrowGroupLabel(base: number, lanes: number) {
+  return lanes === 1 ? `D${base}` : `D${base}–D${base + lanes - 1}`;
+}
 const DIGITAL_DEPTHS = [1024, 10_000, 50_000, 100_000, 250_000, 500_000, 1_048_576, 2_097_152, DIGITAL_SDRAM_DEPTH];
-const MIXED_RATES = [125e3];
-const ANALOG_FAST_RATES = [100e3, 200e3, 500e3, 1e6];
-// Maximum analog uses the packed 4-lane MSO path: measured ~24 kS/s per lane
-// (4 ADC channels round-robin a ~96-100 kS/s aggregate conversion rate).
-const ANALOG_ALL_RATES = [24e3];
+// The ADC writes one frame per conversion whatever rate is requested, so the
+// analog time base is the ADC's own rate. Before image generation 7 it was
+// 99.4 kS/s for one channel, half of that for the three-word mixed frame and a
+// quarter per lane for packed four-channel. Generation 7 (image feature
+// fast_adc) converts at 9.92 MHz / 10 = 992.08 kS/s and keeps one frame in N,
+// so the one-channel and mixed rates are exact divisions of that.
+const MIXED_RATES = [49.7e3];
+const ANALOG_FAST_RATES = [99.4e3];
+const ANALOG_ALL_RATES = [24.85e3];
+const FAST_ADC_RATE = 992_080;
+// Ascending, like every rate list here: the last entry is the default.
+const FAST_ANALOG_FAST_RATES = [10, 4, 2, 1].map((n) => FAST_ADC_RATE / n);
+const FAST_MIXED_RATES = [20, 8, 4, 2].map((n) => FAST_ADC_RATE / n);
+// Live mixed carries three words per frame, so the full scan rate (1.49 M
+// words/s) is past the ~1.25 M words/s gap-free link budget.
+const FAST_MIXED_LIVE_RATES = FAST_MIXED_RATES.filter((rate) => rate * 3 <= 1.25e6);
+const FAST_ANALOG_ALL_RATES = [FAST_ADC_RATE / 4];
+// Two-channel analog (generation 8, image feature packed_pair): the packed
+// sweep converts the two inputs alternately, half the ADC rate each.
+const PAIR_RATES = [FAST_ADC_RATE / 2];
+// Packed lanes as named in four-channel mode: a1..a4.
+const PAIR_INPUTS = [
+  { channel: 1, label: 'a1 · AIN3' },
+  { channel: 2, label: 'a2 · AIN1' },
+  { channel: 3, label: 'a3 · AIN4' },
+  { channel: 4, label: 'a4 · AIN6' },
+];
 const ANALOG_DEPTHS = [1024, 10_000, 50_000, 100_000, 250_000];
 const ROLLING_WINDOW_SECONDS = [
   100e-6, 500e-6, 1e-3, 5e-3, 10e-3, 50e-3,
@@ -26,23 +77,33 @@ const NO_DIGITAL: number[] = [];
 
 type CaptureMode = 'single' | 'continuous' | 'rolling' | 'digital_narrow' | 'triggered' | 'analog'
   | 'analog_fast' | 'analog_all' | 'mixed' | 'analog_continuous'
-  | 'analog_all_continuous' | 'mixed_continuous';
-type ReadbackCompression = 'raw' | 'delta_rle' | 'delta' | 'rle';
+  | 'analog_all_continuous' | 'mixed_continuous'
+  | 'analog_pair' | 'analog_pair_continuous';
+const READBACK_CHOICES = [
+  { codec: 'rle', label: 'RLE',
+    title: 'Run-length encoding: fastest for logic signals (recommended)' },
+  { codec: 'delta_rle', label: 'Delta + RLE',
+    title: 'Delta + RLE: only for numeric buses that change in small steps, e.g. counters or parallel ADC data' },
+  { codec: 'raw', label: 'Uncompressed', title: 'No compression' },
+] as const;
 
 const ANALOG_MODES: CaptureMode[] = [
   'analog', 'analog_fast', 'analog_all', 'mixed',
   'analog_continuous', 'analog_all_continuous', 'mixed_continuous',
+  'analog_pair', 'analog_pair_continuous',
 ];
 const ANALOG_ONLY_MODES: CaptureMode[] = [
   'analog', 'analog_fast', 'analog_all',
   'analog_continuous', 'analog_all_continuous',
+  'analog_pair', 'analog_pair_continuous',
 ];
 const ROLLING_MODES: CaptureMode[] = [
   'continuous', 'rolling', 'digital_narrow', 'analog_continuous',
-  'analog_all_continuous', 'mixed_continuous',
+  'analog_all_continuous', 'mixed_continuous', 'analog_pair_continuous',
 ];
 
-type CaptureSource = 'digital' | 'mixed' | 'digital_narrow' | 'analog_fast' | 'analog_all';
+type CaptureSource = 'digital' | 'mixed' | 'digital_narrow' | 'analog_fast' | 'analog_pair'
+  | 'analog_all';
 type Acquisition = 'single' | 'live';
 
 const SOURCES: {
@@ -51,6 +112,8 @@ const SOURCES: {
   detail: string;
   channels: string;
   liveOnly?: boolean;
+  // Image feature the source needs; it is hidden without it.
+  needs?: string;
 }[] = [
   {
     source: 'digital',
@@ -66,9 +129,9 @@ const SOURCES: {
   },
   {
     source: 'digital_narrow',
-    label: 'High-speed single channel',
-    detail: 'One digital line packed into a 16x deeper logical stream',
-    channels: 'one digital line',
+    label: 'High-speed few channels',
+    detail: '1, 2, 4 or 8 adjacent lines packed for faster gap-free live capture',
+    channels: '1-8 adjacent lines',
     liveOnly: true,
   },
   {
@@ -76,6 +139,13 @@ const SOURCES: {
     label: 'Analog — one channel',
     detail: 'One analog input (AIN3) at the highest ADC rate',
     channels: 'AIN3 (1 lane)',
+  },
+  {
+    source: 'analog_pair',
+    label: 'Analog — two channels',
+    detail: 'Two analog inputs sampled alternately at half the ADC rate each, gap-free live',
+    channels: '2 of AIN3, AIN1, AIN4, AIN6',
+    needs: 'packed_pair',
   },
   {
     source: 'analog_all',
@@ -95,6 +165,8 @@ function modeForSource(source: CaptureSource, acq: Acquisition): CaptureMode {
       return acq === 'live' ? 'mixed_continuous' : 'mixed';
     case 'analog_fast':
       return acq === 'live' ? 'analog_continuous' : 'analog_fast';
+    case 'analog_pair':
+      return acq === 'live' ? 'analog_pair_continuous' : 'analog_pair';
     case 'analog_all':
       return acq === 'live' ? 'analog_all_continuous' : 'analog_all';
   }
@@ -105,6 +177,7 @@ function sourceForMode(mode: CaptureMode): CaptureSource {
   if (mode === 'mixed' || mode === 'mixed_continuous') return 'mixed';
   if (mode === 'analog_fast' || mode === 'analog' || mode === 'analog_continuous') return 'analog_fast';
   if (mode === 'analog_all' || mode === 'analog_all_continuous') return 'analog_all';
+  if (mode === 'analog_pair' || mode === 'analog_pair_continuous') return 'analog_pair';
   return 'digital';
 }
 
@@ -113,7 +186,7 @@ function acquisitionForMode(mode: CaptureMode): Acquisition {
 }
 
 function formatRate(rate: number) {
-  return rate >= 1e6 ? `${rate / 1e6} MHz` : `${rate / 1e3} kHz`;
+  return rate >= 1e6 ? `${+(rate / 1e6).toFixed(3)} MHz` : `${+(rate / 1e3).toFixed(3)} kHz`;
 }
 
 function formatWindow(seconds: number) {
@@ -134,33 +207,42 @@ function formatDroppedSamples(value: number | null) {
   return value >= 0xFFFF ? '65535+' : value.toLocaleString();
 }
 
-function maxWindowSamplesForMode(mode: CaptureMode) {
-  if (mode === 'digital_narrow') return DIGITAL_NARROW_MAX_SAMPLES;
+// `lanes` is the packed narrow lane count (1, 2, 4 or 8); other modes ignore it.
+function maxWindowSamplesForMode(mode: CaptureMode, lanes = 1) {
+  if (mode === 'digital_narrow') return DIGITAL_SDRAM_DEPTH * (16 / lanes);
   return DIGITAL_SDRAM_DEPTH;
 }
 
-function windowOptionsForMode(mode: CaptureMode, sampleRate: number) {
-  const maxSamples = maxWindowSamplesForMode(mode);
+function windowOptionsForMode(mode: CaptureMode, sampleRate: number, lanes = 1) {
+  const maxSamples = maxWindowSamplesForMode(mode, lanes);
   return ROLLING_WINDOW_SECONDS.filter((seconds) => samplesForWindow(sampleRate, seconds) <= maxSamples);
 }
 
-function nearestWindowSeconds(samples: number, sampleRate: number, mode: CaptureMode) {
-  return nearestWindowSecondsForDuration(samples / Math.max(1, sampleRate), sampleRate, mode);
+function nearestWindowSeconds(samples: number, sampleRate: number, mode: CaptureMode, lanes = 1) {
+  return nearestWindowSecondsForDuration(samples / Math.max(1, sampleRate), sampleRate, mode, lanes);
 }
 
-function nearestWindowSecondsForDuration(durationSeconds: number, sampleRate: number, mode: CaptureMode) {
-  const options = windowOptionsForMode(mode, sampleRate);
+function nearestWindowSecondsForDuration(durationSeconds: number, sampleRate: number, mode: CaptureMode,
+  lanes = 1) {
+  const options = windowOptionsForMode(mode, sampleRate, lanes);
   return options.reduce((best, value) => (
     Math.abs(value - durationSeconds) < Math.abs(best - durationSeconds) ? value : best
   ), options[0]);
 }
 
-function rateOptionsForMode(mode: CaptureMode) {
-  if (mode === 'analog_fast' || mode === 'analog' || mode === 'analog_continuous') return ANALOG_FAST_RATES;
-  if (mode === 'analog_all' || mode === 'analog_all_continuous') return ANALOG_ALL_RATES;
-  if (mode === 'mixed' || mode === 'mixed_continuous') return MIXED_RATES;
-  if (mode === 'digital_narrow') return [200e6];
-  if (ROLLING_MODES.includes(mode)) return DIGITAL_ROLLING_RATES;
+// `fastAdc`: the image converts at 992 kS/s and decimates (generation 7).
+function rateOptionsForMode(mode: CaptureMode, lanes = 1, fastAdc = false) {
+  if (mode === 'analog_fast' || mode === 'analog' || mode === 'analog_continuous') {
+    return fastAdc ? FAST_ANALOG_FAST_RATES : ANALOG_FAST_RATES;
+  }
+  if (mode === 'analog_all' || mode === 'analog_all_continuous') {
+    return fastAdc ? FAST_ANALOG_ALL_RATES : ANALOG_ALL_RATES;
+  }
+  if (mode === 'analog_pair' || mode === 'analog_pair_continuous') return PAIR_RATES;
+  if (mode === 'mixed') return fastAdc ? FAST_MIXED_RATES : MIXED_RATES;
+  if (mode === 'mixed_continuous') return fastAdc ? FAST_MIXED_LIVE_RATES : MIXED_RATES;
+  if (mode === 'digital_narrow') return DIGITAL_RATES.filter((rate) => rate <= NARROW_LIVE_MAX_RATE / lanes);
+  if (ROLLING_MODES.includes(mode)) return DIGITAL_LIVE_RATES;
   return DIGITAL_RATES;
 }
 
@@ -182,14 +264,17 @@ function labelForMode(mode: CaptureMode) {
   return acquisitionForMode(mode) === 'live' ? `${src.label} (live)` : src.label;
 }
 
-function hardwareSummary(mode: CaptureMode) {
+// `packedStream`: the image can stream four-channel analog Live gap-free
+// (generation 6); older images repeat short captures.
+function hardwareSummary(mode: CaptureMode, packedStream = false) {
   switch (mode) {
     case 'single':
       return 'Deep digital capture uses the full 16-channel probe pool and SDRAM readback.';
     case 'rolling':
-      return 'Live digital capture uses the SDRAM ring. Above the readback ceiling, newest samples are retained.';
+    case 'continuous':
+      return 'Live digital capture streams the SDRAM ring uncompressed and keeps every sample, up to 1.25 MHz on 16 channels.';
     case 'digital_narrow':
-      return 'Packed narrow mode keeps one line at 200 MHz and stretches it to a much longer logical stream.';
+      return 'Packed narrow mode streams 1, 2, 4 or 8 adjacent lines live without gaps, up to 20, 10, 5 or 2.5 MHz.';
     case 'mixed':
     case 'mixed_continuous':
       return 'Mixed mode captures 16 digital bits plus ADC1/AIN3 and ADC2/AIN1, sampled together at a shared scan frame rate.';
@@ -198,15 +283,26 @@ function hardwareSummary(mode: CaptureMode) {
     case 'analog_continuous':
       return 'High-speed analog captures one analog input (AIN3) at the best ADC rate.';
     case 'analog_all':
-    case 'analog_all_continuous':
       return 'Maximum analog captures the physical MAX1000 analog profile: AIN3, AIN1, AIN4, and AIN6.';
+    case 'analog_pair':
+    case 'analog_pair_continuous':
+      return 'Two-channel analog converts the two chosen inputs alternately, each at half the ADC rate, '
+        + 'evenly spaced; live view streams both without gaps.';
+    case 'analog_all_continuous':
+      return 'Maximum analog captures the physical MAX1000 analog profile: AIN3, AIN1, AIN4, and AIN6. '
+        + (packedStream
+          ? 'Live view streams all four lanes without gaps.'
+          : 'Live view repeats short captures and misses the time between them.');
     default:
       return 'This mode is selected by the MAX1000 hardware profile.';
   }
 }
 
 export function CaptureControls() {
-  const { status, captureSettings, setCaptureSettings, toast, controlMode } = useApp();
+  const { status, captureSettings, setCaptureSettings, toast, controlMode, capabilities } = useApp();
+  const packedStream = Boolean(capabilities?.image_features?.packed_analog_stream);
+  const fastAdc = Boolean(capabilities?.image_features?.fast_adc);
+  const imageFeatures = capabilities?.image_features ?? {};
   const [scenarios, setScenarios] = useState<{ id: string; name: string }[]>([]);
   const [findings, setFindings] = useState<{ level: string; message: string }[]>([]);
   const [milRunning, setMilRunning] = useState(false);
@@ -231,32 +327,32 @@ export function CaptureControls() {
   const analogMode = ANALOG_MODES.includes(captureSettings.mode as CaptureMode);
   const analogOnlyMode = ANALOG_ONLY_MODES.includes(captureSettings.mode as CaptureMode);
   const rollingMode = ROLLING_MODES.includes(captureSettings.mode as CaptureMode);
-  const rateOptions = rateOptionsForMode(captureSettings.mode as CaptureMode);
+  const narrowMode = captureSettings.mode === 'digital_narrow';
+  const narrowSelection = narrowMode ? narrowGroup(captureSettings.enabled_digital) : null;
+  const lanes = narrowMode ? narrowLanes(captureSettings.enabled_digital) : 1;
+  const rateOptions = useMemo(
+    () => rateOptionsForMode(captureSettings.mode as CaptureMode, lanes, fastAdc),
+    [captureSettings.mode, lanes, fastAdc],
+  );
   const depthOptions = depthOptionsForMode(captureSettings.mode as CaptureMode);
   const windowOptions = useMemo(
-    () => windowOptionsForMode(captureSettings.mode as CaptureMode, captureSettings.sample_rate),
-    [captureSettings.mode, captureSettings.sample_rate],
+    () => windowOptionsForMode(captureSettings.mode as CaptureMode, captureSettings.sample_rate, lanes),
+    [captureSettings.mode, captureSettings.sample_rate, lanes],
   );
   const activeModeLabel = labelForMode(captureSettings.mode as CaptureMode);
   const activeWindowSeconds = captureSettings.num_samples / Math.max(1, captureSettings.sample_rate);
   const digitalCompressionMode = !analogMode
     && captureSettings.mode !== 'mixed'
     && captureSettings.mode !== 'mixed_continuous';
-  const liveCompressionActive = rollingMode
-    && digitalCompressionMode
-    && captureSettings.readback_compression !== 'raw';
-  const liveCompressionStatus = liveCompressionActive
-    ? (() => {
-        const progress = status?.capture_progress;
-        if (capturing && progress?.samples_total) {
-          const pct = Math.max(0, Math.min(100,
-            Math.round((progress.samples_read / Math.max(1, progress.samples_total)) * 100)));
-          return `Live compression buffer: ${pct}% full (${progress.message})`;
-        }
-        if (capturing) return 'Live compression buffer: filling...';
-        return 'Live compression buffer: ready';
-      })()
-    : '';
+  // Live readback is always uncompressed (RLE throughput depends on the
+  // signal and would drop samples), whatever codec One capture has selected.
+  // The stored choice is kept so switching back to One capture restores it.
+  const effectiveSettings = useMemo(
+    () => (rollingMode && captureSettings.readback_compression !== 'raw'
+      ? { ...captureSettings, readback_compression: 'raw' as const }
+      : captureSettings),
+    [captureSettings, rollingMode],
+  );
   const captureHealth = status?.capture_health;
   const healthAlert = Number(captureHealth?.dropped_samples ?? 0) > 0
     || (captureHealth?.gaps ?? 0) > 0
@@ -306,7 +402,7 @@ export function CaptureControls() {
       return;
     }
     const t = setTimeout(() => {
-      api.validateSettings(captureSettings)
+      api.validateSettings(effectiveSettings)
         .then((r) => {
           if (request === validationRequest.current) setFindings(r.findings);
         })
@@ -315,13 +411,17 @@ export function CaptureControls() {
         });
     }, 300);
     return () => clearTimeout(t);
-  }, [captureSettings, connected]);
+  }, [effectiveSettings, connected]);
 
   useEffect(() => {
-    const digitalSelectionOk = !analogOnlyMode
-      || captureSettings.enabled_digital.length === 0;
+    // Narrow mode needs every enabled channel inside one aligned group of at
+    // most 8 (D0-D7 or D8-D15); anything else falls back to D0.
+    const narrowSelectionOk = !narrowMode
+      || narrowGroup(captureSettings.enabled_digital) !== null;
+    const digitalSelectionOk = (!analogOnlyMode
+      || captureSettings.enabled_digital.length === 0) && narrowSelectionOk;
     const sampleWindowOk = rollingMode
-      ? captureSettings.num_samples <= maxWindowSamplesForMode(captureSettings.mode as CaptureMode)
+      ? captureSettings.num_samples <= maxWindowSamplesForMode(captureSettings.mode as CaptureMode, lanes)
       : depthOptions.includes(captureSettings.num_samples);
     if (rateOptions.includes(captureSettings.sample_rate)
         && sampleWindowOk
@@ -343,14 +443,17 @@ export function CaptureControls() {
               captureSettings.num_samples,
               captureSettings.sample_rate,
               captureSettings.mode as CaptureMode,
+              lanes,
             ),
           )
           : depthOptions[Math.min(depthOptions.length - 1, 1)],
       enabled_digital: analogOnlyMode
         ? NO_DIGITAL
-        : captureSettings.enabled_digital?.length
-          ? captureSettings.enabled_digital
-          : ALL_DIGITAL,
+        : !narrowSelectionOk
+          ? [0]
+          : captureSettings.enabled_digital?.length
+            ? captureSettings.enabled_digital
+            : ALL_DIGITAL,
       readback_compression: (!analogMode
         && captureSettings.mode !== 'mixed'
         && captureSettings.mode !== 'mixed_continuous')
@@ -367,6 +470,8 @@ export function CaptureControls() {
     captureSettings.readback_compression,
     captureSettings.sample_rate,
     depthOptions,
+    lanes,
+    narrowMode,
     rateOptions,
     rollingMode,
     setCaptureSettings,
@@ -377,7 +482,7 @@ export function CaptureControls() {
     const isAnalogOnly = ANALOG_ONLY_MODES.includes(mode);
     const isRolling = ROLLING_MODES.includes(mode);
     const isNarrow = mode === 'digital_narrow';
-    const nextRates = rateOptionsForMode(mode);
+    const nextRates = rateOptionsForMode(mode, 1, fastAdc);
     const maxRate = nextRates[nextRates.length - 1];
     const nextDepths = depthOptionsForMode(mode);
     const nearestWindow = nearestWindowSecondsForDuration(activeWindowSeconds, maxRate, mode);
@@ -410,10 +515,26 @@ export function CaptureControls() {
   const selectAcquisition = (acq: Acquisition) => {
     setMode(modeForSource(currentSource, acq));
   };
+  // Packed narrow group: fewer lanes allow a higher gap-free live rate. Keep
+  // the current rate when the new group still allows it, else take its max.
+  const selectNarrowGroup = (value: string) => {
+    const [base, nextLanes] = value.split(':').map(Number);
+    const nextRates = rateOptionsForMode('digital_narrow', nextLanes);
+    const sample_rate = nextRates.includes(captureSettings.sample_rate)
+      ? captureSettings.sample_rate
+      : nextRates[nextRates.length - 1];
+    const seconds = nearestWindowSecondsForDuration(
+      activeWindowSeconds, sample_rate, 'digital_narrow', nextLanes);
+    setCaptureSettings({
+      enabled_digital: narrowGroupChannels(base, nextLanes),
+      sample_rate,
+      num_samples: samplesForWindow(sample_rate, seconds),
+    });
+  };
 
   const start = async () => {
     try {
-      await api.startCapture(captureSettings, name);
+      await api.startCapture(effectiveSettings, name);
     } catch (e: any) {
       toast('error', e.message);
     }
@@ -428,7 +549,7 @@ export function CaptureControls() {
 
   const queue = async () => {
     try {
-      const created = await api.submitCaptureJob(captureSettings, name || 'Queued capture');
+      const created = await api.submitCaptureJob(effectiveSettings, name || 'Queued capture');
       setJob(created);
       const poll = async () => {
         const current = await api.captureJob(created.id);
@@ -454,7 +575,7 @@ export function CaptureControls() {
       </div>
       <div className="hardware-note">
         <strong>{activeModeLabel}</strong>
-        <span>{hardwareSummary(captureSettings.mode as CaptureMode)}</span>
+        <span>{hardwareSummary(captureSettings.mode as CaptureMode, packedStream)}</span>
       </div>
       {capturing && rollingMode && captureHealth && (
         <div className={`finding ${healthAlert ? 'warning' : 'info'}`} role="status">
@@ -471,12 +592,30 @@ export function CaptureControls() {
           )}
         </div>
       )}
-      {rollingMode && !analogOnlyMode && (
+      {rollingMode && !analogMode && (
         <div className="finding info">
           <strong>Live sample coverage</strong><br />
-          16 channels store every sample up to 100.2 MS/s; one channel stores every
-          sample up to 200 MHz. The host receives about 1 MS/s, so faster live views
-          are a sample of the signal.
+          Live keeps every sample: 16 channels up to 1.25 MHz; 8, 4, 2 or 1 packed channels
+          up to 2.5, 5, 10 or 20 MHz.
+          Use One capture for faster rates.
+        </div>
+      )}
+      {captureSettings.mode === 'analog_all_continuous' && !packedStream && (
+        <div className="finding warning">
+          <strong>Live view has gaps</strong><br />
+          Four-channel analog live repeats short captures and misses the time
+          between them. Use One capture for an uninterrupted record.
+        </div>
+      )}
+      {(captureSettings.mode === 'analog_continuous' || captureSettings.mode === 'mixed_continuous'
+        || captureSettings.mode === 'analog_pair_continuous'
+        || (captureSettings.mode === 'analog_all_continuous' && packedStream)) && (
+        <div className="finding info">
+          <strong>Live sample coverage</strong><br />
+          Live keeps every ADC frame at the measured frame rate
+          ({formatRate(captureSettings.sample_rate)}
+          {captureSettings.mode === 'analog_all_continuous' ? ' per lane' : ''}
+          {captureSettings.mode === 'analog_pair_continuous' ? ' per channel' : ''}).
         </div>
       )}
       {accelerometerRunning && rollingMode && !analogMode ? (
@@ -500,7 +639,8 @@ export function CaptureControls() {
       <div className="field">
         <span>Capture source</span>
         <div className="mode-grid">
-          {SOURCES.map((opt) => (
+          {SOURCES.filter((opt) => !opt.needs || imageFeatures[opt.needs]
+            || opt.source === currentSource).map((opt) => (
             <button
               key={opt.source}
               type="button"
@@ -538,9 +678,55 @@ export function CaptureControls() {
           </button>
         </div>
         {currentSourceLiveOnly && (
-          <span className="mode-detail">High-speed single-channel capture runs continuously (packed narrow hardware path).</span>
+          <span className="mode-detail">High-speed packed capture runs continuously (packed narrow hardware path).</span>
         )}
       </div>
+
+      {narrowMode && (
+        <label className="field">
+          <span>Packed channels</span>
+          <select
+            value={narrowSelection ? `${narrowSelection.base}:${narrowSelection.lanes}` : '0:1'}
+            onChange={(e) => selectNarrowGroup(e.target.value)}
+          >
+            {NARROW_LANE_COUNTS.map((n) => (
+              <optgroup key={n} label={`${n} channel${n > 1 ? 's' : ''}, live up to ${formatRate(NARROW_LIVE_MAX_RATE / n)}`}>
+                {Array.from({ length: 16 / n }, (_, g) => g * n).map((base) => (
+                  <option key={base} value={`${base}:${n}`}>{narrowGroupLabel(base, n)}</option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+      )}
+
+      {currentSource === 'analog_pair' && (
+        <div className="field">
+          <span>Analog inputs</span>
+          {[0, 1].map((slot) => {
+            const pair = captureSettings.analog_pair ?? [1, 2];
+            return (
+              <select
+                key={slot}
+                aria-label={slot === 0 ? 'First analog input' : 'Second analog input'}
+                value={pair[slot]}
+                onChange={(e) => {
+                  const next = [...pair];
+                  const chosen = Number(e.target.value);
+                  // Picking the other slot's input swaps the two.
+                  if (next[1 - slot] === chosen) next[1 - slot] = next[slot];
+                  next[slot] = chosen;
+                  setCaptureSettings({ analog_pair: next });
+                }}
+              >
+                {PAIR_INPUTS.map((input) => (
+                  <option key={input.channel} value={input.channel}>{input.label}</option>
+                ))}
+              </select>
+            );
+          })}
+        </div>
+      )}
 
       <label className="field">
         <span>Sample rate</span>
@@ -553,6 +739,7 @@ export function CaptureControls() {
                 activeWindowSeconds,
                 sample_rate,
                 captureSettings.mode as CaptureMode,
+                lanes,
               );
               patch.num_samples = samplesForWindow(sample_rate, seconds);
             }
@@ -574,6 +761,7 @@ export function CaptureControls() {
             captureSettings.num_samples,
             captureSettings.sample_rate,
             captureSettings.mode as CaptureMode,
+            lanes,
           )}
             onChange={(e) => setCaptureSettings({
               num_samples: samplesForWindow(captureSettings.sample_rate, Number(e.target.value)),
@@ -605,30 +793,28 @@ export function CaptureControls() {
         <div className="advanced-options-body">
           <div className="field">
             <span>Transfer optimization</span>
-            {digitalCompressionMode ? (
+            {rollingMode && digitalCompressionMode ? (
+              <span className="mode-detail">
+                Live view always reads back uncompressed so every sample keeps up
+                with the link. RLE and Delta are available for One capture.
+              </span>
+            ) : digitalCompressionMode ? (
               <div className="seg-toggle" role="group" aria-label="Digital readback compression">
-                {(['raw', 'delta_rle'] as ReadbackCompression[]).map((codec) => (
+                {READBACK_CHOICES.map(({ codec, label, title }) => (
                   <button
                     key={codec}
                     type="button"
                     className={`seg ${captureSettings.readback_compression === codec ? 'active' : ''}`}
                     onClick={() => setCaptureSettings({ readback_compression: codec })}
                     disabled={!controlMode}
-                    title={
-                      codec === 'raw'
-                        ? 'No compression'
-                        : 'Merge transitions and run-length encode them before transfer'
-                    }
+                    title={title}
                   >
-                    {codec === 'raw' ? 'Uncompressed' : 'Compressed'}
+                    {label}
                   </button>
                 ))}
               </div>
             ) : (
               <span className="mode-detail">Analog and mixed captures transfer without compression.</span>
-            )}
-            {liveCompressionActive && (
-              <span className="mode-detail">{liveCompressionStatus}</span>
             )}
           </div>
           <div className="field">
@@ -641,7 +827,7 @@ export function CaptureControls() {
               <span>Use packed rolling transfer</span>
             </label>
             {captureSettings.packed_mode && (
-              <span className="mode-detail">Capture-side packing is active; Rolling ceiling raised to 200 MHz.</span>
+              <span className="mode-detail">Capture-side packing is active; packed Live view repeats short captures and misses the time between them.</span>
             )}
           </div>
         </div>
@@ -656,7 +842,7 @@ export function CaptureControls() {
 
       {(captureSettings.mode === 'single' || captureSettings.mode === 'analog'
         || captureSettings.mode === 'analog_fast' || captureSettings.mode === 'analog_all'
-        || captureSettings.mode === 'mixed') && (
+        || captureSettings.mode === 'analog_pair' || captureSettings.mode === 'mixed') && (
         <label className="field">
           <span>Repeat N</span>
           <input type="number" min={1} max={100} value={captureSettings.repeat_count}

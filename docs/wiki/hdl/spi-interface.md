@@ -79,9 +79,9 @@ The SPI dispatch process decodes `pkt_cmd_active` and routes to sub-handlers:
 - `REG_DIVIDER` (0x00): sample rate divider (field: 24-bit)
 - `REG_SAMPLE_COUNT` (0x01): number of samples
 - `REG_DELAY_COUNT` (0x02): post-trigger delay
-- `REG_TRIGGER_MASK` (0x10): trigger channel mask
-- `REG_TRIGGER_VALUE` (0x11): trigger pattern
-- `REG_FLAGS` (0x20): mode flags (compression, analog, narrow, packed)
+- `REG_TRIGGER_MASK` (0x10): trigger channel mask (bits 15:0); bits 31:30 pick level (00), rising (01) or falling (10)
+- `REG_TRIGGER_VALUE` (0x11): trigger pattern; from image generation 9 the level compare runs on the coherent 200 MHz word (see [protocol-trigger](protocol-trigger.md))
+- `REG_FLAGS` (0x20): mode flags (compression, analog, narrow, packed); bits 22:21 are log2 of the narrow lane count (0 = 1, 1 = 2, 2 = 4, 3 = 8 channels) on image generation 5; bit 23 is "packed analog only" (image generation 6): `mso_capture` discards the digital RLE packets so the packed stream carries analog blocks only; bit 7 is "Packed_Pair" (image generation 8): the packed sweep converts lanes A, B, A, B instead of the four inputs, and then bits 9:8 name lane A and bits 11:10 lane B (the otherwise unused analog-channel field; lane i is ADC mux channel i+1: 0 = AIN3, 1 = AIN1, 2 = AIN4, 3 = AIN6), each input at half the ADC rate (496,040 S/s per channel); bits 31:24 are the analog frame decimation (image generation 7): keep one ADC frame in every (value + 1), counted in real ADC frames, so a lower rate is exactly the full rate / K (frame path only, one-channel and mixed; packed four-channel ignores it)
 - `REG_FAST_MODE` (0x21): fast mode configuration
 - `REG_CONT_MODE` (0x22): continuous mode settings
 - `REG_GEN_PROTO` (0x30): generator protocol
@@ -153,6 +153,14 @@ The current metadata payload has a tenth byte (index 9). Bit 0 advertises the
 24-bit generator divider, bit 1 the direct live FIFO, bit 2 the held-CS framed
 live stream, and bit 3 the packed framed variant. Hosts that receive a shorter
 payload or clear bits retain the corresponding legacy path.
+
+On image generation 8, `CMD_GET_METADATA` bytes 10 and 11 are `BF 08` (generation 7
+reported `BF 07`, generation 6 `BF 06`, generation 5 `BF 05`). The feature byte is full, so a host checks the generation
+(byte 11 >= 6) for packed analog only >= 7 for the 992 kS/s analog rates and >= 8 for two-channel analog (`REG_FLAGS` bit 7). In the
+feature byte (byte 10), bit 7 (0x80) means multi-channel narrow mode (1, 2, 4
+or 8 lanes); byte 11 = 5 is the image generation. Bit 6 (0x40) stays reserved
+for the host's chained-delta readback flag and is clear on this image. Earlier
+generation-4 images ended `3F 04`.
 
 ## Key Constants
 

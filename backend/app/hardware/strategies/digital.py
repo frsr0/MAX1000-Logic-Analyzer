@@ -10,6 +10,8 @@ from ...capture.session import CaptureSettings
 from ..base import CaptureResult, HardwareError, ProgressCb
 from .base import CaptureDevice, CaptureStrategy
 
+from driver.wire_format import NARROW_FLAGS_MASK
+
 
 class DigitalCaptureStrategy(CaptureStrategy):
     """Single-shot and rolling general-purpose digital capture."""
@@ -18,7 +20,7 @@ class DigitalCaptureStrategy(CaptureStrategy):
 
     def _pre_capture(self, dev: CaptureDevice, settings: CaptureSettings) -> None:
         dev.set_analog_config(0)
-        dev.raw_flags &= ~0x3E000  # clear narrow-digital flags
+        dev.raw_flags &= ~NARROW_FLAGS_MASK  # clear narrow-digital flags
         # Use BRAM (fast mode) for small single-shot captures
         nsamp = int(settings.num_samples)
         dev.fast_mode_enabled = settings.mode == "single" and nsamp <= 1024
@@ -53,9 +55,12 @@ class DigitalCaptureStrategy(CaptureStrategy):
 
         capture_divider = max(0, round(dev.sample_clk / rate) - 1)
         # A short read is reported by the adapter, which knows the requested
-        # count and whether the FPGA truncated the capture.
+        # count and whether the FPGA truncated the capture. The hardware
+        # samples at sample_clk / (divider + 1), so the time axis uses that
+        # rate, not the request (200.4 MHz / 14 for a 14 MHz request is
+        # 14.31 MHz).
         return CaptureResult(
-            sample_rate=rate,
+            sample_rate=float(dev.sample_clk) / (capture_divider + 1),
             digital=digital,
             trigger_sample=min(pre, len(digital)) if pre else None,
             divider=capture_divider,

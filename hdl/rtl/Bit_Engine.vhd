@@ -36,7 +36,11 @@ architecture rtl of Bit_Engine is
   type tx_ram_t is array(0 to FIFO_DEPTH-1) of std_logic_vector(7 downto 0);
   signal tx_ram : tx_ram_t := (others => (others => '0'));
   attribute ramstyle : string;
-  attribute ramstyle of tx_ram : signal is "M9K";
+  -- no_rw_check: LOAD reads only while tx_count > 0 and writes stop when full,
+  -- so read and write never share an address in one cycle outside repeat
+  -- mode, and a host writing during a repeat burst races the reader anyway.
+  -- Without it Quartus adds about 33 read-during-write bypass registers.
+  attribute ramstyle of tx_ram : signal is "M9K, no_rw_check";
 
   type rx_ram_t is array(0 to FIFO_DEPTH-1) of std_logic_vector(7 downto 0);
   signal rx_ram : rx_ram_t := (others => (others => '0'));

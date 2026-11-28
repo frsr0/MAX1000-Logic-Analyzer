@@ -8,6 +8,10 @@ Automated Machine-In-Loop subsystem for running predefined test scenarios. Confi
 
 ![Machine-in-loop transaction](../../../frontend/test-results/screenshots/mil-transaction.png)
 
+![Recorded Modbus RTU MIL transaction opened as a session, with decode](../../../frontend/test-results/screenshots/live-mil-session-waveform.png)
+
+![MAX6675 thermocouple datalogger plotting channel 1](../../../frontend/test-results/screenshots/mil-max6675.png)
+
 ## Files
 
 | File | Purpose |

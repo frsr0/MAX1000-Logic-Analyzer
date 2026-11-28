@@ -14,6 +14,7 @@ import numpy as np
 
 LOG = logging.getLogger("ols_spi_device")
 
+from . import mso_packed as _mso_packed
 from .wire_format import (
     MODE_DIGITAL, MODE_MIXED, MODE_ANALOG_ONLY,
     MODE_ANALOG_FAST, MODE_ANALOG_ALL, MODE_ANALOG,
@@ -23,12 +24,14 @@ from .wire_format import (
     align_mixed_wire,
     payload_to_wire, wire_to_payload,
     narrow_digital_flags, unpack_narrow_digital_words,
+    narrow_samples_per_word,
     apply_glitch_filter,
     _decode_adc, _pack_adc_pair, _pack_adc_lane_raw12, _unpack_adc_lane_raw12,
     decode_analog_frames,
     decompress_delta_block, decompress_delta_stream,
     decompress_rle_stream,
     decompress_block_readback_stream,
+    decompress_block_readback_streams,
 )
 from driver.ols_spi import OLS as OLS_SPI
 from driver.spi_protocol import (
@@ -48,7 +51,7 @@ from driver.spi_protocol import (
     REG_GEN_CAPTURE_TX_CHAN, REG_GEN_CAPTURE_SCL_CHAN,
     REG_IFACE_MODE,
     ST_OK, ST_CAPTURE_ARMED, ST_CAPTURE_DONE, ST_CAPTURE_IDLE,
-    MAX_RLE_STREAM_SAMPLES, SDRAM_READ_LEAD_WORDS,
+    SDRAM_READ_LEAD_WORDS,
     GEN_FLAG_SPI_TEST, GEN_FLAG_REPEAT, GEN_FLAG_RS485_PAIR,
     GEN_FLAG_ACCEL_ATTACH,
 )
@@ -404,20 +407,41 @@ MAX_RESYNCS_WITHOUT_DATA = 16
 # The SDRAM ring is a fixed 4 Mi-sample physical window. Keep this domain
 # separate from the 32-bit wire address used by the held-CS stream command.
 RING_SAMPLE_COUNT = 4_194_304
+# Raw readback switches from block reads to held-CS raw streams from this many
+# samples (smaller reads gain little and keep the simple block path).
+RAW_STREAM_READBACK_MIN_SAMPLES = 2048
 RING_SAMPLE_MASK = RING_SAMPLE_COUNT - 1
 RING_SAMPLE_HALF = RING_SAMPLE_COUNT // 2
+# A held-CS RLE request is checked against Oldest only when it is acknowledged,
+# but the writer keeps overwriting the ring while the reply streams out. A
+# reader slower than the producer (live RLE at 50 MS/s) drifts back until a
+# request starts just ahead of Oldest, passes that check, and is overwritten
+# part-way through: seen on hardware as ~54 silently wrong samples in about 1
+# window in 40, at backlogs of 3.68-3.90 Mi samples. Skip ahead (flagged as a
+# gap) before the backlog leaves less than this headroom: an eighth of the
+# ring plus RLE_LAP_GUARD_S of writer progress, with the producer reading
+# aged by the time since it was taken.
+RLE_LAP_HEADROOM_SAMPLES = RING_SAMPLE_COUNT // 8
+RLE_LAP_GUARD_S = 0.010
+# Live RLE window for the accelerometer repeating I2C ring path. That trace was
+# tuned with 1023-sample RLE windows; larger windows add latency there, so this
+# caller keeps 1023 while other live RLE captures use the image's cap.
+ACCEL_LIVE_RLE_WINDOW = 1023
 
 
-def set_image_compensations(lead_words, tail_guard):
+def set_image_compensations(lead_words, tail_guard, rle_max_samples=None):
     """Make the host read compensations follow the flashed image.
 
-    The two values live as module constants (defaults for a known-new image)
-    in spi_protocol and, for the block planner, in this module; rebind both.
+    The values live as module constants (defaults for a known-new image) in
+    spi_protocol and, for the block planner, in this module; rebind both. The
+    RLE request cap is rebound only when ``rle_max_samples`` is given.
     """
     global SDRAM_READ_LEAD_WORDS
     SDRAM_READ_LEAD_WORDS = int(lead_words)
     _proto.SDRAM_READ_LEAD_WORDS = int(lead_words)
     _proto.RLE_STREAM_TAIL_GUARD = int(tail_guard)
+    if rle_max_samples is not None:
+        _proto.MAX_RLE_STREAM_SAMPLES = int(rle_max_samples)
 
 
 def plan_range_block(sample: int, remaining: int, block_samples: int = 512):
@@ -637,6 +661,9 @@ class OLSDeviceSPI:
         # FIFO is still reloaded for each read because one-shot generation
         # consumes its symbols.
         self._accel_i2c_setup = None
+        # Number of I2C bus clears issued to free a sensor holding SDA low
+        # (see accel_i2c_bus_clear).  Diagnostics and tests read this.
+        self.accel_i2c_recoveries = 0
         # Last LIS3DH FIFO transactions are retained for diagnostics.  The
         # application can inspect these without issuing an extra sensor read,
         # which is important while measuring the bus throughput.
@@ -669,14 +696,22 @@ class OLSDeviceSPI:
         # return decodable compressed blocks. This avoids paying the failed
         # compression tax on every chunk of a long-running capture.
         self._compressed_block_reads_supported = {'delta_rle': None, 'rle': None}
+        # Set when a delta_rle batch is mostly undecodable (sample deltas wider
+        # than the 5-bit field); readback then uses rle until the mode changes.
+        self._delta_fallback_rle = False
         self._rle_stream_supported = None
         # Image identity from CMD_GET_METADATA bytes 10/11 (0/0 for an image
         # that predates the version field). See _detect_image_features().
         self.image_generation = 0
         self.image_features = 0
         self._dropped_samples = None
-        self._dropped_polled_at = 0.0
+        # never polled: -inf, not 0.0. time.monotonic() counts from boot on
+        # Linux, so on a machine up for less than min_interval a 0.0 start
+        # made the first poll look too recent and return no count at all.
+        self._dropped_polled_at = float("-inf")
         self._readback_hardware_is_raw = True
+        # Raw readback through held-CS raw streams (see read_capture_range).
+        self.raw_stream_readback = True
         # Software digital glitch / hysteresis filter (applied to captured
         # digital samples on the host; the FPGA captures raw pins).
         self.glitch_enable = False
@@ -707,12 +742,14 @@ class OLSDeviceSPI:
         if mode not in ('raw', 'delta', 'rle', 'delta_rle'):
             raise ValueError(f"unsupported readback compression mode: {mode}")
         mode_changed = mode != self.readback_compression_mode
+        if mode_changed:
+            self._delta_fallback_rle = False
         self.readback_compression_mode = mode
         self.compress_readback_enabled = mode != 'raw'
         codec = self._readback_codec()
         if (mode != 'raw' and not force_hardware
                 and self._compressed_block_reads_supported.get(codec) is False):
-            cur = self.pkt.read_register(REG_FLAGS)
+            cur = self._read_flags_from_device()
             if cur >= 0 and (cur & REG_FLAGS_COMPRESS_MASK):
                 try:
                     self.pkt.write_register(REG_FLAGS, cur & ~REG_FLAGS_COMPRESS_MASK)
@@ -730,18 +767,23 @@ class OLSDeviceSPI:
                     self.spi.flush()
                 except Exception:
                     pass
+        ok = self._apply_compression_flags()
+        if ok:
+            self._readback_hardware_is_raw = (mode == 'raw')
+        return ok
+
+    def _apply_compression_flags(self):
+        """Write REG_FLAGS compression bits for the effective readback codec."""
         cur = self._read_flags()
         if cur < 0:
             return False
         cur &= ~REG_FLAGS_COMPRESS_MASK
-        if mode in ('delta', 'delta_rle'):
-            cur |= REG_FLAGS_COMPRESS_DELTA
-        elif mode == 'rle':
+        if self.readback_compression_mode in ('delta', 'delta_rle'):
+            cur |= (REG_FLAGS_COMPRESS_RLE if self._delta_fallback_rle
+                    else REG_FLAGS_COMPRESS_DELTA)
+        elif self.readback_compression_mode == 'rle':
             cur |= REG_FLAGS_COMPRESS_RLE
-        ok = self._write_flags(cur)
-        if ok:
-            self._readback_hardware_is_raw = (mode == 'raw')
-        return ok
+        return self._write_flags(cur)
 
     def set_packed_mode(self, enable: bool) -> bool:
         """Enable or disable capture-side MSO bit-packing (REG_FLAGS bit 20).
@@ -772,7 +814,21 @@ class OLSDeviceSPI:
         reader = getattr(self.pkt, 'read_register_cached', None)
         if self.pkt.fast_transactions is True and reader is not None:
             return reader(REG_FLAGS)
-        return self.pkt.read_register(REG_FLAGS)
+        return self._read_flags_from_device()
+
+    def _read_flags_from_device(self):
+        """REG_FLAGS as the FPGA holds it, for read-modify-write.
+
+        Images up to seed 52 do not return bit 20 (packed mode) on READ_REG,
+        although the bit is written and active. Writing a read-back value
+        unchanged would switch packed mode off while this host still decodes
+        packed data, so restore the bit from the host's own mode shadow
+        (MODE_PACKED_MSO is the same bit).
+        """
+        cur = self.pkt.read_register(REG_FLAGS)
+        if cur >= 0 and (self._raw_flags & MODE_PACKED_MSO):
+            cur |= MODE_PACKED_MSO
+        return cur
 
     def _write_flags(self, value):
         if self.pkt.fast_transactions is True:
@@ -786,7 +842,7 @@ class OLSDeviceSPI:
         if not self._can_compress_readback():
             return 'raw'
         if self.readback_compression_mode in ('delta', 'delta_rle'):
-            return 'delta_rle'
+            return 'rle' if self._delta_fallback_rle else 'delta_rle'
         return self.readback_compression_mode
 
     def _use_compressed_live_readback(self, *, use_continuous, payload_stride,
@@ -932,6 +988,11 @@ class OLSDeviceSPI:
             tail=[(CMD_GET_STATUS, b'')] if fast else ())
         self.spi.flush()
         self._ring_seeded = False
+        # reset() writes REG_FLAGS back to raw, so the codec's block-read
+        # transport is unproven again: a cached negative from a torn-down or
+        # overloaded capture must not survive into the next capture.
+        self._compressed_block_reads_supported = {'delta_rle': None,
+                                                  'rle': None}
         if fast:
             # instead of a blind sleep: the abort has taken effect once the FPGA
             # reports idle (the reply to the status read in the same frame)
@@ -1008,16 +1069,24 @@ class OLSDeviceSPI:
         intermediate builds from that branch (seed 19 and seed 4) have the
         read-timing fix but still report 10 bytes: run them with
         OLS_SDRAM_READ_LEAD_WORDS=0 (and OLS_RLE_STREAM_TAIL_GUARD=1).
+        The RLE request cap follows the image the same way (16384 when a
+        generation is reported, else 1023), and OLS_RLE_STREAM_MAX_SAMPLES
+        pins it.
         """
-        self.image_generation, self.image_features =             _proto.image_features_from_metadata(meta)
+        self.image_generation, self.image_features = \
+            _proto.image_features_from_metadata(meta)
         lead, guard = _proto.image_compensations(meta)
+        rle_max = _proto.rle_stream_max_samples(meta)
         lead_env = os.environ.get("OLS_SDRAM_READ_LEAD_WORDS")
         guard_env = os.environ.get("OLS_RLE_STREAM_TAIL_GUARD")
+        rle_env = os.environ.get("OLS_RLE_STREAM_MAX_SAMPLES")
         if lead_env is not None:
             lead = int(lead_env)
         if guard_env is not None:
             guard = int(guard_env)
-        set_image_compensations(lead, guard)
+        if rle_env is not None:
+            rle_max = int(rle_env)
+        set_image_compensations(lead, guard, rle_max)
         if self.image_features & _proto.IMAGE_FEATURE_CONTINUOUS_NO_HOST_LOSS:
             # This image paces continuous-mode SDRAM reads (bursts + idle), so
             # block responses start ~250 bytes after the request, not ~154.
@@ -1057,10 +1126,44 @@ class OLSDeviceSPI:
         return bool(self.image_features & _proto.IMAGE_FEATURE_NARROW_NO_LOSS)
 
     @property
+    def narrow_lanes(self):
+        """True when narrow mode can pack 2, 4 or 8 channels per word."""
+        return bool(self.image_features & _proto.IMAGE_FEATURE_NARROW_LANES)
+
+    @property
+    def packed_analog_only(self):
+        """True when a packed capture can drop its digital packets (REG_FLAGS
+        bit 23, image generation 6), so four-channel analog can stream."""
+        return (int(self.image_generation)
+                >= _mso_packed.PACKED_ANALOG_ONLY_MIN_GENERATION)
+
+    @property
+    def packed_pair(self):
+        """True when a packed capture can sweep two analog lanes at half the
+        ADC rate each (REG_FLAGS bit 7, image generation 8)."""
+        return (int(self.image_generation)
+                >= _mso_packed.PACKED_PAIR_MIN_GENERATION)
+
+    def ring_words_per_second(self, rate):
+        """Words the SDRAM ring gains per second at sample *rate*.
+
+        One word per sample, except in narrow mode, where each word packs
+        16 / lanes samples.
+        """
+        if self._raw_flags & MODE_NARROW_DIGITAL:
+            return rate / float(narrow_samples_per_word(self._raw_flags))
+        return float(rate)
+
+    @property
     def gen_capture_unlimited(self):
         """True when a generator burst ends on Gen_Busy, not a 50 ms cut."""
         return bool(self.image_features
                     & _proto.IMAGE_FEATURE_GEN_CAPTURE_UNLIMITED)
+
+    @property
+    def delta_anchors_chained(self):
+        """True when delta readback chains anchors across groups (image gen 5)."""
+        return bool(self.image_features & _proto.IMAGE_FEATURE_DELTA_CHAINED)
 
     @property
     def read_compensation_active(self):
@@ -1617,6 +1720,24 @@ class OLSDeviceSPI:
                 return data, acks
         return None, None
 
+    def _accel_i2c_divider(self, speed):
+        """Bit_Div for an accelerometer I2C burst at ``speed`` Hz."""
+        return max(1, int(round(self.sys_clk / (4 * max(1, int(speed))) - 1.25)))
+
+    def accel_i2c_bus_clear(self, speed=100_000):
+        """Release a sensor that is holding SDA low.
+
+        Runs bit_bang.i2c_bus_clear_symbols (nine SDA-released clocks, then a
+        STOP) on the accelerometer bus.  The RX samples are ignored; the clear
+        is judged only by whether the burst ran.  Returns True when the burst
+        produced RX samples, False otherwise.
+        """
+        self.accel_i2c_recoveries += 1
+        syms = bit_bang.i2c_bus_clear_symbols()
+        rx = self._gen_run_and_rx(syms, self._accel_i2c_divider(speed),
+                                  spi_test=False, timeout=0.25)
+        return bool(rx)
+
     def accel_read_i2c(self, reg, dev_addr=0x19, speed=100_000,
                        read_len=1, timeout=0.25):
         """Read LIS3DH register bytes over I2C.
@@ -1625,6 +1746,10 @@ class OLSDeviceSPI:
         Passing ``read_len`` greater than one returns the requested bytes and
         sets the LIS3DH auto-increment bit, which is needed for an atomic XYZ
         sample.
+
+        A NACK or empty burst may mean the sensor is holding SDA low after an
+        earlier burst.  In that case the bus is cleared once and the read is
+        retried once; the retry's result is returned.
 
         Requires the RX-enabled bitstream (Bit_Engine In_0/RX wired,
         SEN_CS held high for non-SPI bursts, SEN_SDI open-drain)."""
@@ -1638,21 +1763,29 @@ class OLSDeviceSPI:
             reg_byte |= 0x80  # LIS3DH register auto-increment
         syms = bit_bang.i2c_read_symbols(
             bytes([dev_w, reg_byte]), read_len, dev_r)
-        div = max(1, int(round(self.sys_clk / (4 * max(1, int(speed))) - 1.25)))
-        rx = self._gen_run_and_rx(syms, div, spi_test=False,
-                                  timeout=max(0.05, float(timeout)),
-                                  reuse_accel_setup=True)
-        if not rx:
-            return None
-        data, acks = self._i2c_rx_decode(
-            syms, rx, expect_echo=[dev_w, reg_byte, dev_r])
-        # Frame layout: dev_w, reg, dev_r, value; slave must ACK (0) the
-        # three addressed bytes or nothing real answered.
-        if (not data or len(data) < 3 + read_len
-                or acks[:3] != [0, 0, 0]):
-            return None
-        result = bytes(data[3:3 + read_len])
-        return result[0] if read_len == 1 else result
+        div = self._accel_i2c_divider(speed)
+
+        def attempt():
+            rx = self._gen_run_and_rx(syms, div, spi_test=False,
+                                      timeout=max(0.05, float(timeout)),
+                                      reuse_accel_setup=True)
+            if not rx:
+                return None
+            data, acks = self._i2c_rx_decode(
+                syms, rx, expect_echo=[dev_w, reg_byte, dev_r])
+            # Frame layout: dev_w, reg, dev_r, value; slave must ACK (0) the
+            # three addressed bytes or nothing real answered.
+            if (not data or len(data) < 3 + read_len
+                    or acks[:3] != [0, 0, 0]):
+                return None
+            result = bytes(data[3:3 + read_len])
+            return result[0] if read_len == 1 else result
+
+        value = attempt()
+        if value is None:
+            self.accel_i2c_bus_clear(speed)
+            value = attempt()
+        return value
 
     def accel_fifo_configure(self, enabled=True, dev_addr=0x19,
                              mode="stream", threshold=31,
@@ -1818,19 +1951,28 @@ class OLSDeviceSPI:
         """Write one LIS3DH register over I2C.
 
         A write is considered successful when the generator completed the
-        dialogue.  The read path remains responsible for validating the
-        device identity and observing the configured values.
+        dialogue with every addressed byte ACKed.  A failed attempt (empty
+        burst or NACK) triggers one bus clear and one retry; the retry's
+        result is returned.  The read path remains responsible for validating
+        the device identity and observing the configured values.
         """
         dev_w = (dev_addr << 1) & 0xFE
-        syms = bit_bang.i2c_symbols(
-            bytes([dev_w, reg & 0xFF, int(value) & 0xFF]))
-        div = max(1, int(round(self.sys_clk / (4 * max(1, int(speed))) - 1.25)))
-        rx = self._gen_run_and_rx(syms, div, spi_test=False)
-        if not rx:
-            return False
-        data, acks = self._i2c_rx_decode(
-            syms, rx, expect_echo=[dev_w, reg & 0xFF, int(value) & 0xFF])
-        return bool(data and len(data) >= 3 and acks[:3] == [0, 0, 0])
+        expect = [dev_w, reg & 0xFF, int(value) & 0xFF]
+        syms = bit_bang.i2c_symbols(bytes(expect))
+        div = self._accel_i2c_divider(speed)
+
+        def attempt():
+            rx = self._gen_run_and_rx(syms, div, spi_test=False)
+            if not rx:
+                return False
+            data, acks = self._i2c_rx_decode(syms, rx, expect_echo=expect)
+            return bool(data and len(data) >= 3 and acks[:3] == [0, 0, 0])
+
+        ok = attempt()
+        if not ok:
+            self.accel_i2c_bus_clear(speed)
+            ok = attempt()
+        return ok
 
     def external_i2c_prepare(self, sda_pin, scl_pin, speed=100_000):
         """Route the Bit Engine and RX sampler to an external I2C bus.
@@ -2217,7 +2359,8 @@ class OLSDeviceSPI:
         mode_flags = (flags | self.analog_mode) & 0xFFFFFFFF
         mode_flags &= ~REG_FLAGS_COMPRESS_MASK
         if self.readback_compression_mode in ('delta', 'delta_rle'):
-            mode_flags |= REG_FLAGS_COMPRESS_DELTA
+            mode_flags |= (REG_FLAGS_COMPRESS_RLE if self._delta_fallback_rle
+                           else REG_FLAGS_COMPRESS_DELTA)
         elif self.readback_compression_mode == 'rle':
             mode_flags |= REG_FLAGS_COMPRESS_RLE
         if mode_flags & MODE_ANALOG_ONLY:
@@ -2350,6 +2493,28 @@ class OLSDeviceSPI:
         # awkward block can be a bad representative for live PWM / bursty
         # traffic, and we only want to fall back permanently once the probe
         # has a fair chance to see a compressible window.
+        # Raw readback of a larger range goes through held-CS raw streams: one
+        # request per 16384 samples pays the response latency once, where
+        # block reads pay it in every 1,228-byte slot. 1.46 vs ~1.0 MS/s on
+        # the board (2026-11-23), byte-identical. Any failure or a short or
+        # odd reply falls back to block reads for this call only.
+        raw_stream = getattr(self.pkt, 'start_raw_stream_read', None)
+        if (self.raw_stream_readback and codec == 'raw'
+                and self._readback_hardware_is_raw
+                and remaining >= RAW_STREAM_READBACK_MIN_SAMPLES
+                and callable(raw_stream)):
+            t_stream = time.perf_counter()
+            try:
+                reply = raw_stream(start_sample, remaining)
+            except (RuntimeError, OSError):
+                reply = None
+            if (isinstance(reply, tuple) and len(reply) == 3
+                    and isinstance(reply[2], (bytes, bytearray))
+                    and len(reply[2]) == remaining * 2):
+                elapsed = time.perf_counter() - t_stream
+                self._timings['last_readback_blocks_s_raw'] = elapsed
+                self._timings['last_readback_total_s_raw'] = elapsed
+                return bytes(reply[2])
         batch_blocks = 8 if probe_compress else (256 if use_compress else 128)
         batched_compressed = use_compress
         force_raw_blocks = (codec != 'raw'
@@ -2426,9 +2591,45 @@ class OLSDeviceSPI:
                     # Decompress each block; any short/invalid decode is re-read
                     # raw with the FPGA compression flags cleared.
                     t_decode = time.perf_counter()
-                    decoded = [decompress_block_readback_stream(
-                        b, codec=decode_codec) if b else b'' for b in blocks]
+                    if decode_codec in ('delta', 'delta_rle'):
+                        # Batched: the delta stage runs once over every block
+                        # of this read (per-block numpy calls cost ~0.2 s per
+                        # million samples). Each block's output is byte-
+                        # identical to the per-block decoder below.
+                        decoded = decompress_block_readback_streams(
+                            [b if b else b'' for b in blocks],
+                            codec=decode_codec,
+                            chained=self.delta_anchors_chained)
+                    else:
+                        decoded = [decompress_block_readback_stream(
+                            b, codec=decode_codec,
+                            chained=self.delta_anchors_chained) if b else b''
+                            for b in blocks]
                     need_raw = [j for j, d in enumerate(decoded) if len(d) != 1024]
+                    # A delta_rle batch where a quarter or more of the blocks
+                    # overflow the 5-bit delta field is a signal that is too
+                    # busy for delta. Per-block raw retries are ~2.3x slower
+                    # than raw there, so switch the session to rle and re-fetch
+                    # this same batch (sample/remaining not advanced yet;
+                    # pending is always None here since pipeline needs not use_compress).
+                    # The read's last block can run past the requested range
+                    # (50,000 samples is not whole blocks). Its tail is stale
+                    # SDRAM from an earlier capture, discarded after the read;
+                    # busy stale data there (say, packed analog) overflowed
+                    # delta and switched short reads to rle. It is left out of
+                    # the busy count, and is still re-read raw below if bad.
+                    judged = len(decoded)
+                    if (next_remaining <= 0 and judged
+                            and drops[-1] + (remaining - next_remaining)
+                            - (judged - 1) * (512 - drops[0]) < 512):
+                        judged -= 1
+                    busy = [j for j in need_raw if j < judged]
+                    if (decode_codec == 'delta_rle' and busy
+                            and len(busy) * 4 >= judged):
+                        self._delta_fallback_rle = True
+                        self._apply_compression_flags()
+                        codec = self._readback_codec()
+                        continue
                     if (not need_raw and codec in self._compressed_block_reads_supported
                             and self._compressed_block_reads_supported.get(codec) is None):
                         self._compressed_block_reads_supported[codec] = True
@@ -2446,7 +2647,8 @@ class OLSDeviceSPI:
                                 if rb:
                                     try:
                                         decoded_rb = decompress_block_readback_stream(
-                                            rb, codec=decode_codec)
+                                            rb, codec=decode_codec,
+                                            chained=self.delta_anchors_chained)
                                     except Exception:
                                         decoded_rb = b''
                                     if len(decoded_rb) == 1024:
@@ -2521,7 +2723,7 @@ class OLSDeviceSPI:
         byte_addrs = list(byte_addrs)
         if not byte_addrs:
             return []
-        cur = self.pkt.read_register(REG_FLAGS)
+        cur = self._read_flags_from_device()
         restore = cur >= 0 and (cur & REG_FLAGS_COMPRESS_MASK)
         if restore:
             self.pkt.write_register(REG_FLAGS, cur & ~REG_FLAGS_COMPRESS_MASK)
@@ -2718,6 +2920,14 @@ class OLSDeviceSPI:
         window_samples, overrun_count) per iteration.
         """
         self._ensure_open()
+        # Over-capacity resyncs and transport timeouts describe the ring rate
+        # and this call's cursor, not the image's capability. A negative verdict
+        # must not outlive the call that produced it: one over-driven window in
+        # a sweep would otherwise pin every later live read in the process to
+        # the slow block fallback (hw_validation Test 35 -> Tests 37-39, and a
+        # block-read probe failure would outlive reset() too).
+        if self._rle_stream_supported is False:
+            self._rle_stream_supported = None
         window_samples = max(1, int(window_samples))
         fetch_multiplier = max(1, int(fetch_multiplier))
         div = max(0, int(self.sample_clk / rate_hz) - 1)
@@ -2780,6 +2990,9 @@ class OLSDeviceSPI:
         overrun_total = 0
         producer_hint = None
         oldest_hint = None
+        # When producer_hint was read from the device (time.time()); used to
+        # age it for the RLE lap guard.
+        hint_at = None
         write_overrun_hint = 0
         self._stream_gap = False
         resync_streak = 0
@@ -2802,13 +3015,12 @@ class OLSDeviceSPI:
         use_rle_stream = self._readback_codec() == 'rle'
         use_raw_stream = use_rle_stream or bool(prefer_raw_stream)
         # A held-CS RLE read can fail transiently after a codec/rate change.
-        # Keep the selected RLE codec, but recover through the established
-        # block reader instead of surfacing a dead live stream to the caller.
-        rle_block_fallback = (
-            use_rle_stream and self._rle_stream_supported is False)
-        if rle_block_fallback:
-            use_rle_stream = False
-            use_raw_stream = False
+        # Within this call, recover through the established block reader
+        # instead of surfacing a dead live stream to the caller. The verdict is
+        # deliberately not remembered (see the call-entry reset above): it
+        # describes this cursor and ring rate, and remembering it pinned every
+        # later live read in the process to the slow block fallback.
+        rle_stream_failed = False
         # The FPGA reports producer/oldest as logical 32-bit sample counters;
         # only the SDRAM address inside the block-read command is physical.
         # Keep the reader cursor in that logical domain so crossing the
@@ -2852,10 +3064,7 @@ class OLSDeviceSPI:
         previous_stream_end = None
         stream_retry_count = 0
 
-        def ring_rate_now(rate):
-            """Samples (words in narrow mode) the ring gains per second."""
-            return (rate / 16.0 if (self._raw_flags & MODE_NARROW_DIGITAL)
-                    else float(rate))
+        ring_rate_now = self.ring_words_per_second
 
         def mark_gap():
             """Count and flag a discontinuity for the consumer."""
@@ -2877,7 +3086,14 @@ class OLSDeviceSPI:
             oldest = int(oldest)
             producer = int(producer)
             backlog = distance(producer, oldest)
-            if backlog > RING_SAMPLE_COUNT:
+            # A full ring reports producer - oldest = RING_SAMPLE_COUNT + 1, not
+            # RING_SAMPLE_COUNT: the FPGA's producer can step on an accept where
+            # oldest does not. Treating that steady full-ring value as an
+            # inconsistent read returned Oldest -- the cell the writer
+            # overwrites next -- so at 16 MS/s every retry was lapped again and
+            # a live case delivered nothing for its whole watchdog (seen on
+            # seed 42: 5,650 resyncs in a row, next == oldest each time).
+            if backlog > RING_SAMPLE_COUNT + 1:
                 # More than the ring holds: an inconsistent status read.
                 # Keep the cursor at Oldest; the caller resamples.
                 return cursor(oldest)
@@ -3012,6 +3228,7 @@ class OLSDeviceSPI:
                         > (RING_INDEX_HALF if use_raw_stream
                            else RING_SAMPLE_HALF)):
                     st = self._get_ring_status()
+                    hint_at = time.time()
                     producer_hint = st.get('producer_index')
                     oldest_hint = st.get('oldest_index')
                     if producer_hint is None or oldest_hint is None:
@@ -3154,15 +3371,51 @@ class OLSDeviceSPI:
                         self._stream_gap = (
                             previous_stream_end is not None
                             and int(next_sample) != int(previous_stream_end))
+                    if use_rle_stream:
+                        # Lap guard (see RLE_LAP_HEADROOM_SAMPLES): estimate
+                        # the backlog now, not when producer_hint was read.
+                        ring_rate = ring_rate_now(rate_hz)
+                        aged = (max(0.0, time.time() - hint_at)
+                                if hint_at is not None else 0.0)
+                        backlog_now = available + int(ring_rate * aged)
+                        backlog_max = (RING_SAMPLE_COUNT
+                                       - RLE_LAP_HEADROOM_SAMPLES
+                                       - int(ring_rate * RLE_LAP_GUARD_S))
+                        if backlog_now > backlog_max:
+                            # Restart a quarter ring behind the producer and
+                            # flag the skipped region. Refresh the hints first:
+                            # an old reading would keep failing this check.
+                            mark_gap()
+                            discard_pending()
+                            next_sample = cursor(
+                                int(producer_hint) - RING_SAMPLE_COUNT // 4)
+                            producer_hint = None
+                            oldest_hint = None
+                            continue
                     producer_at_read = producer_hint
                     oldest_at_read = oldest_hint
                     read_started_at = time.time()
+                    # Live RLE read-ahead. Each held-CS request costs a fixed
+                    # ~0.7-0.9 ms of host/USB overhead, so when the ring already
+                    # holds at least two windows, request k windows in ONE call.
+                    # k never exceeds the backlog (we never read past
+                    # ``available``) nor the image's per-request RLE limit.
+                    # Below two windows the request is one window, as before.
+                    rle_windows = 1
+                    if use_rle_stream and available >= 2 * window_samples:
+                        rle_windows = max(1, min(
+                            available // window_samples,
+                            max(1, _proto.MAX_RLE_STREAM_SAMPLES
+                                // window_samples)))
                     if use_rle_stream:
                         try:
                             producer_hint, oldest_hint, data = \
                                 self.pkt.start_rle_stream_read(
-                                    next_sample, window_samples,
+                                    next_sample, rle_windows * window_samples,
                                     stop_evt=stop_evt)
+                            # The ACK hints predate the reply; date them from
+                            # the request (the conservative end).
+                            hint_at = read_started_at
                             self._rle_stream_supported = True
                         except (RuntimeError, OSError):
                             # RLE uses its oldest-cursor policy, so it cannot
@@ -3174,7 +3427,7 @@ class OLSDeviceSPI:
                             self._rle_stream_supported = False
                             use_rle_stream = False
                             use_raw_stream = False
-                            rle_block_fallback = True
+                            rle_stream_failed = True
                             producer_hint = None
                             oldest_hint = None
                             # The failed stream read delivered nothing, so the
@@ -3242,7 +3495,7 @@ class OLSDeviceSPI:
                             self._rle_stream_supported = False
                             use_rle_stream = False
                             use_raw_stream = False
-                            rle_block_fallback = True
+                            rle_stream_failed = True
                             discard_pending()
                             next_sample = safe_resync_cursor(
                                 oldest_hint, producer_hint)
@@ -3275,30 +3528,41 @@ class OLSDeviceSPI:
                                 break
                             continue
                         break
-                    valid_samples = len(data) // 2
-                    chunk_start = next_sample
+                    # A batched RLE read holds k consecutive windows fetched
+                    # by one ACK; emit them as k windows, advancing the cursor
+                    # and totals exactly as k separate reads would. The raw
+                    # stream is always one piece, unchanged.
+                    if use_rle_stream:
+                        pieces = [data[off:off + window_samples * 2]
+                                  for off in range(0, len(data),
+                                                   window_samples * 2)]
+                    else:
+                        pieces = [data]
                     stream_retry_count = 0
-                    previous_stream_end = cursor(
-                        int(next_sample) + valid_samples)
-                    next_sample = cursor(next_sample + valid_samples)
-                    total += valid_samples
-                    if progress_cb:
-                        progress_cb(data, total, window_samples)
-                    if full_out is not None:
-                        full_out.extend(data)
                     resync_streak = 0
-                    self._ring_trace(
-                        f"iter={iteration} yield rle: total={total} "
-                        f"data_bytes={len(data)} next={next_sample} "
-                        f"producer={producer_hint} oldest={oldest_hint} "
-                        f"overrun={overrun_total} rx_buf={len(getattr(self.pkt, '_rx_buf', b''))}")
-                    yield make_stream_item(
-                        data, total, window_samples, overrun_total,
-                        chunk_start,
-                        make_ring_timing(
-                            chunk_start, producer_at_read, oldest_at_read,
-                            read_started_at, read_completed_at,
-                            cursor(chunk_start + valid_samples)))
+                    for piece in pieces:
+                        valid_samples = len(piece) // 2
+                        chunk_start = next_sample
+                        previous_stream_end = cursor(
+                            int(next_sample) + valid_samples)
+                        next_sample = cursor(next_sample + valid_samples)
+                        total += valid_samples
+                        if progress_cb:
+                            progress_cb(piece, total, window_samples)
+                        if full_out is not None:
+                            full_out.extend(piece)
+                        self._ring_trace(
+                            f"iter={iteration} yield rle: total={total} "
+                            f"data_bytes={len(piece)} next={next_sample} "
+                            f"producer={producer_hint} oldest={oldest_hint} "
+                            f"overrun={overrun_total} rx_buf={len(getattr(self.pkt, '_rx_buf', b''))}")
+                        yield make_stream_item(
+                            piece, total, window_samples, overrun_total,
+                            chunk_start,
+                            make_ring_timing(
+                                chunk_start, producer_at_read, oldest_at_read,
+                                read_started_at, read_completed_at,
+                                cursor(chunk_start + valid_samples)))
                 else:
                     fetch_nsamp = min(
                         available,
@@ -3310,9 +3574,7 @@ class OLSDeviceSPI:
                     # backlog + i * (ring_rate / read_rate - 1) >= ring size.
                     # Cap the read so that cannot happen (a 131 k-sample read
                     # at 100 MS/s takes ~120 ms, three ring laps).
-                    ring_rate = (rate_hz / 16.0
-                                 if (self._raw_flags & MODE_NARROW_DIGITAL)
-                                 else float(rate_hz))
+                    ring_rate = ring_rate_now(rate_hz)
                     if read_rate_est and ring_rate / read_rate_est > 1.5:
                         ratio = ring_rate / read_rate_est
                         backlog_est = min(int(available), RING_SAMPLE_COUNT)
@@ -3332,7 +3594,7 @@ class OLSDeviceSPI:
                     # reads raw); with probe off it would hand the consumer
                     # undecoded compressed words as if they were samples.
                     block_codec = self._readback_codec()
-                    probe_blocks = rle_block_fallback or (
+                    probe_blocks = rle_stream_failed or (
                         block_codec != 'raw'
                         and self._compressed_block_reads_supported.get(
                             block_codec) is None)
@@ -3483,7 +3745,7 @@ class OLSDeviceSPI:
             full_out=None, fetch_multiplier=32, raw_capture=None,
             require_raw_mode=True, generator_capture=False,
             manage_debug_source=True, fallback_to_raw=True,
-            include_cursor=False):
+            include_cursor=False, rle_window_cap=None):
         """Stream a ring with the guarded RLE path and a raw fallback.
 
         RLE streaming is a transport capability rather than a user-visible
@@ -3516,12 +3778,13 @@ class OLSDeviceSPI:
                 stream_failed = True
 
             if not stream_failed:
-                # The FPGA's RLE run counter is 10 bits wide.  The lower-level
-                # packet reader can stitch larger requests, but keeping each
-                # live request below the wrap point avoids a needless second
-                # command and makes this path safe for flat signals.
-                live_window = max(
-                    1, min(window_samples, MAX_RLE_STREAM_SAMPLES))
+                # One live request per window, capped at the image's RLE
+                # request cap (16384 on 16-bit-counter images, 1023 on legacy
+                # images), read at call time, unless the caller gives its own
+                # rle_window_cap.
+                cap = (_proto.MAX_RLE_STREAM_SAMPLES
+                       if rle_window_cap is None else rle_window_cap)
+                live_window = max(1, min(window_samples, cap))
                 try:
                     stream_iter = iter(self.stream_ring_capture(
                         rate_hz=rate_hz,
@@ -3604,7 +3867,7 @@ class OLSDeviceSPI:
             symbol_div, tx_pin, scl_pin, generator_flags=0,
             progress_cb=None, full_out=None, use_rle=False,
             prefer_raw_stream=False, follow_tail=False, fetch_multiplier=1,
-            include_cursor=False):
+            include_cursor=False, rle_window_cap=None):
         """Run one repeating Bit_Engine source through the common ring path.
 
         Protocol encoders only provide packed symbols and their pin-routing
@@ -3635,7 +3898,8 @@ class OLSDeviceSPI:
                     progress_cb=progress_cb, full_out=full_out,
                     fetch_multiplier=fetch_multiplier, require_raw_mode=False,
                     generator_capture=True, manage_debug_source=False,
-                    fallback_to_raw=False, include_cursor=include_cursor)
+                    fallback_to_raw=False, include_cursor=include_cursor,
+                    rle_window_cap=rle_window_cap)
             else:
                 if prefer_raw_stream or restore_mode != 'raw':
                     self.set_readback_compression(
@@ -4081,7 +4345,8 @@ class OLSDeviceSPI:
             progress_cb=progress_cb, full_out=full_out, use_rle=use_rle,
             prefer_raw_stream=prefer_raw_stream, follow_tail=follow_tail,
             fetch_multiplier=4 if use_rle else fetch_multiplier,
-            include_cursor=include_cursor)
+            include_cursor=include_cursor,
+            rle_window_cap=ACCEL_LIVE_RLE_WINDOW)
 
     def fast_mode(self, enable=True):
         self.pkt.write_register(REG_FAST_MODE, 1 if enable else 0)

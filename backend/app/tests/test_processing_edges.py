@@ -3189,10 +3189,6 @@ def test_last_hardware_and_fallback_lines(monkeypatch):
     assert decode_analog([(1 << 11) | 0x400, 1, 2, 3, 4])
 
     adapter = ExistingHostAdapter.__new__(ExistingHostAdapter)
-    assert adapter._requires_unavailable_high_rate_deep_path(
-        CaptureSettings(mode="triggered"), None) is False
-    assert adapter._requires_unavailable_high_rate_deep_path(
-        CaptureSettings(mode="single"), (1, 2)) is False
 
     mock = MockDevice()
     mock._build_scenario("analog_demo", 32, 1000, True)

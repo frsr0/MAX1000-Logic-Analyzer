@@ -68,6 +68,7 @@ class FakeHostDevice:
         self.configure_pattern_trigger = Mock()
         self.dropped_samples = None
         self.read_dropped_samples = Mock(return_value=7)
+        self.consume_stream_gap = Mock(return_value=False)
 
     @property
     def raw_flags(self):
@@ -169,43 +170,73 @@ def test_200mhz_single_shot_deep_digital_capture_uses_finite_sdram_path():
     assert len(result.digital) == 2048
 
 
-def test_rolling_digital_rejects_untrustworthy_high_rate_path():
+@pytest.mark.parametrize("mode", ["rolling", "continuous"])
+def test_live_digital_rejects_rates_above_the_one_megahertz_ceiling(mode):
     adapter = ExistingHostAdapter()
     adapter._dev = FakeHostDevice()
     settings = CaptureSettings(
-        mode="rolling",
-        sample_rate=200_000_000,
-        num_samples=1024,
-        enabled_digital=list(range(16)),
-    )
+        mode=mode, auto_rearm=True, sample_rate=2_000_000, num_samples=1024,
+        enabled_digital=list(range(16)))
 
-    findings = adapter.validate_settings(settings)
-    try:
-        adapter.capture(settings)
-    except HardwareError as exc:
-        assert "tested ceiling" in str(exc)
-    else:
-        raise AssertionError("200 MHz rolling capture should be rejected")
-
-    assert any(f["level"] == "warning" and "tested ceiling" in f["message"]
-               for f in findings)
-    adapter._dev.capture.assert_not_called()
+    errors = [f for f in adapter.validate_settings(settings)
+              if f["level"] == "error"]
+    assert len(errors) == 1
+    assert "exceeds the 1.25 MHz limit" in errors[0]["message"]
+    assert "16-channel digital" in errors[0]["message"]
+    assert "single-shot" in errors[0]["message"]
 
 
-def test_rolling_digital_allows_50mhz_live_path():
+@pytest.mark.parametrize("rate", [10_000, 500_000, 1_000_000, 1_250_000])
+def test_live_digital_accepts_rates_up_to_the_ceiling(rate):
     adapter = ExistingHostAdapter()
     adapter._dev = FakeHostDevice()
     settings = CaptureSettings(
-        mode="rolling",
-        sample_rate=50_000_000,
-        num_samples=1024,
-        enabled_digital=list(range(16)),
-    )
+        mode="rolling", auto_rearm=True, sample_rate=rate, num_samples=1024)
+    assert not [f for f in adapter.validate_settings(settings)
+                if f["level"] == "error"]
 
-    findings = adapter.validate_settings(settings)
+
+def test_live_narrow_ceiling_is_twenty_megahertz():
+    adapter = ExistingHostAdapter()
+    adapter._dev = FakeHostDevice()
+    ok = CaptureSettings(mode="digital_narrow", sample_rate=20_000_000,
+                         num_samples=1024, enabled_digital=[0])
+    assert not [f for f in adapter.validate_settings(ok)
+                if f["level"] == "error"]
+    bad = ok.model_copy(update={"sample_rate": 25_000_000})
+    errors = [f for f in adapter.validate_settings(bad)
+              if f["level"] == "error"]
+    assert len(errors) == 1
+    assert "exceeds the 20 MHz limit" in errors[0]["message"]
+    assert "one-channel narrow digital" in errors[0]["message"]
+
+
+@pytest.mark.parametrize("settings", [
+    # single-shot stays clean to the full sample clock
+    CaptureSettings(mode="single", sample_rate=200_000_000, num_samples=1024),
+    # a bounded (non-auto-rearm) rolling capture is not a Live stream
+    CaptureSettings(mode="rolling", sample_rate=50_000_000, num_samples=1024),
+    # packed MSO runs through repeated captures
+    CaptureSettings(mode="continuous", auto_rearm=True, packed_mode=True,
+                    sample_rate=100_000_000, num_samples=1024),
+])
+def test_rate_ceiling_does_not_apply_outside_live_digital(settings):
+    adapter = ExistingHostAdapter()
+    adapter._dev = FakeHostDevice()
+    assert adapter._live_rate_ceiling(settings) is None
+    assert not [f for f in adapter.validate_settings(settings)
+                if f["level"] == "error"]
+
+
+def test_bounded_rolling_capture_at_high_rate_still_works():
+    adapter = ExistingHostAdapter()
+    adapter._dev = FakeHostDevice()
+    settings = CaptureSettings(
+        mode="rolling", sample_rate=50_000_000, num_samples=1024,
+        enabled_digital=list(range(16)))
+
     result = adapter.capture(settings)
 
-    assert not [f for f in findings if f["level"] == "error"]
     adapter._dev.capture.assert_called_once()
     adapter._dev.read_capture_range.assert_not_called()
     assert result.divider == 3
@@ -248,6 +279,8 @@ def test_real_hardware_capabilities_advertise_200mhz_digital_sampling():
     dev.rle_flush_fixed = True
     dev.continuous_no_host_loss = True
     dev.narrow_no_loss = True
+    dev.narrow_lanes = True
+    dev.packed_analog_only = True
     dev.gen_capture_unlimited = True
     dev.read_compensation_active = True
     adapter._dev = dev
@@ -265,9 +298,20 @@ def test_real_hardware_capabilities_advertise_200mhz_digital_sampling():
         "rle_flush_fixed": True,
         "continuous_no_host_loss": True,
         "narrow_no_loss": True,
+        "narrow_lanes": True,
+        "packed_analog_stream": True,
+        "fast_adc": False,
+        "packed_pair": False,
         "gen_capture_unlimited": True,
     }
     assert any("64 Mbit SDRAM" in note for note in caps.notes)
+    # the analog note follows the image: this one predates the generation-7 ADC
+    assert any("24,850 S/s per lane" in note and "49,700 frames/s" in note
+               for note in caps.notes)
+    adapter._dev.image_generation = 9
+    notes = adapter.get_capabilities().notes
+    assert any("248,020 S/s per lane" in note and "496,040 frames/s" in note
+               for note in notes)
     assert caps.generator_protocols == ["uart", "rs485", "i2c", "spi", "swd", "bitbang"]
 
 
@@ -281,6 +325,10 @@ def test_adapter_capabilities_report_unknown_image_without_a_device():
         "rle_flush_fixed": False,
         "continuous_no_host_loss": False,
         "narrow_no_loss": False,
+        "narrow_lanes": False,
+        "packed_analog_stream": False,
+        "fast_adc": False,
+        "packed_pair": False,
         "gen_capture_unlimited": False,
     }
 
@@ -693,9 +741,6 @@ def test_adapter_remaining_capture_and_recovery_branches(monkeypatch):
         adapter._rolling_single_shot_capture(dev, rate=1e6, nsamp=8,
                                              progress=None, stop_evt=None)
     monkeypatch.undo()
-    settings = CaptureSettings(mode="continuous", sample_rate=100_000_000,
-                               packed_mode=True)
-    assert adapter._requires_unavailable_high_rate_deep_path(settings, None) is False
     odd = np.array([0x1234, 0x1235, 0x1234], dtype="<u2").tobytes() + b"x"
     fixed, repaired = adapter._repair_rolling_boundary_glitches(odd, 255)
     assert repaired == 1 and fixed.endswith(b"x")
@@ -812,12 +857,6 @@ def test_adapter_remaining_error_and_diagnostic_branches(monkeypatch):
 def test_adapter_strategy_and_disconnect_exception_branches():
     adapter = ExistingHostAdapter()
     assert adapter._strategy_for(type("Settings", (), {"mode": "unknown"})()) is None
-    assert adapter._requires_unavailable_high_rate_deep_path(
-        CaptureSettings(mode="analog", sample_rate=200_000_000), None) is False
-    assert adapter._requires_unavailable_high_rate_deep_path(
-        CaptureSettings(mode="digital_narrow", sample_rate=200_000_000), None) is False
-    assert adapter._requires_unavailable_high_rate_deep_path(
-        CaptureSettings(mode="continuous", sample_rate=200_000_000), None) is True
     adapter._dev = FakeHostDevice()
     adapter._dev.close.side_effect = RuntimeError("close failed")
     adapter.disconnect()
@@ -1234,13 +1273,13 @@ def test_narrow_digital_validation_uses_packed_logical_depth():
 
     ok = adapter.validate_settings(CaptureSettings(
         mode="digital_narrow",
-        sample_rate=200_000_000,
+        sample_rate=14_000_000,
         num_samples=DIGITAL_NARROW_LOGICAL_SAMPLES,
         enabled_digital=[0],
     ))
     too_deep = adapter.validate_settings(CaptureSettings(
         mode="digital_narrow",
-        sample_rate=200_000_000,
+        sample_rate=14_000_000,
         num_samples=DIGITAL_NARROW_LOGICAL_SAMPLES + 1,
         enabled_digital=[0],
     ))
@@ -1351,8 +1390,20 @@ def test_analog_only_capture_uses_adc_only_hardware_stream():
     dev.set_analog_config.assert_any_call(0x18, adc_channel=1)
     assert result.digital is None
     assert list(result.analog) == ["a1"]
-    assert result.sample_rate == pytest.approx(100_000)
-    assert dev.capture.call_args.kwargs["rate_hz"] == pytest.approx(100_000)
+    # Frames are ADC-paced: the time base is the measured frame rate, not the
+    # requested 100 kHz.
+    assert result.sample_rate == 99_400.0
+    assert dev.capture.call_args.kwargs["rate_hz"] == pytest.approx(99_400)
+
+
+@pytest.mark.parametrize("requested", [10_000, 100_000, 1_000_000])
+def test_analog_fast_sample_rate_ignores_the_requested_rate(requested):
+    adapter = ExistingHostAdapter()
+    adapter._dev = FakeHostDevice()
+    result = adapter.capture(CaptureSettings(
+        sample_rate=requested, num_samples=128, analog_enabled=True,
+        mode="analog", enabled_digital=[]))
+    assert result.sample_rate == 99_400.0
 
 
 def test_maximum_analog_capture_uses_packed_four_lane_path():
@@ -1381,7 +1432,7 @@ def test_maximum_analog_capture_uses_packed_four_lane_path():
     assert result.digital is None
     assert len(result.analog) == 4
     assert list(result.analog) == ["a1", "a2", "a3", "a4"]
-    assert result.sample_rate == pytest.approx(24_000)
+    assert result.sample_rate == pytest.approx(99_400 / 4)
 
 
 def test_mixed_capture_uses_single_packed_pass():
@@ -1406,7 +1457,10 @@ def test_mixed_capture_uses_single_packed_pass():
     # ADC1 -> a1 (AIN3), ADC2 -> a2 (AIN1).  Generic synthetic fixtures may
     # still use a0, but a MAX1000 mixed capture must not shift physical lanes.
     assert sorted(result.analog) == ["a1", "a2"]
-    assert np.isclose(result.sample_rate, 200_000_000 / 533 / 3)
+    # ADC-paced frames: measured 49.7 kHz regardless of the requested rate,
+    # and the request word rate is the frame rate times three.
+    assert result.sample_rate == 49_700.0
+    assert dev.capture.call_args.kwargs["rate_hz"] == pytest.approx(49_700 * 3)
 
 
 def test_mixed_continuous_packs_and_skips_recovery_reset():
@@ -1868,3 +1922,15 @@ def test_max6675_cleanup_failure_does_not_mask_the_decoded_result():
 
     assert adapter.max6675_read(4, 5, 6) == {"raw": 0x0123, "clocks": 16}
     dev._set_gen_capture_aux.assert_not_called()
+
+
+def test_digital_readback_defaults_to_rle_and_analog_or_packed_paths_force_raw():
+    adapter = ExistingHostAdapter()
+    assert CaptureSettings().readback_compression == "rle"
+    assert adapter._digital_readback_compression(CaptureSettings()) == "rle"
+    assert adapter._digital_readback_compression(
+        CaptureSettings(mode="rolling", readback_compression="delta_rle")) == "delta_rle"
+    assert adapter._digital_readback_compression(
+        CaptureSettings(mode="single", packed_mode=True)) == "raw"
+    assert adapter._digital_readback_compression(CaptureSettings(mode="mixed")) == "raw"
+    assert adapter._digital_readback_compression(CaptureSettings(mode="analog_fast")) == "raw"

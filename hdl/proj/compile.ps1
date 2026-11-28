@@ -6,13 +6,54 @@ param(
     [switch]$RawOnly,
     # Keep the old direct PLL c4 forward instead of the DDIO clock forward.
     [switch]$LegacyClkForward,
-    # Verified full mixed-signal seed under Quartus 25.1: 7 (slow 85C min
-    # setup slack +0.046 ns; 8,021/8,064 LEs and 5,005 registers). All 66
-    # setup/hold/recovery/removal/pulse checks passed. This is a dense,
-    # fitter-seed-sensitive build; recheck timing after RTL or pin changes.
-    # Re-sweep (seed_sweep.ps1) after RTL or pin changes.
-    [int]$Seed = 7
+    # Verified full mixed-signal seed under Quartus 25.1: 5 (image generation
+    # 9, 2026-11-28: the level trigger compares the coherent fast_clk word in
+    # level_match_cdc). 2 of 15 seeds swept closed (5 +0.108, 7 +0.037);
+    # seed 5 slow-85C setup slack sys_clk +0.108, fast_clk +0.169,
+    # sdram_core_clk +0.147, 7,668 LEs (95%). Seeds 8 (-0.05) and 2 (-0.046)
+    # were next; most misses were on sdram_core_clk.
+    # Before that, generation 8 used seed 4 (image generation
+    # 8, 2026-11-28: packed analog deltas wrap modulo 4096 and REG_FLAGS bit 7
+    # sweeps two packed lanes). 1 of 3 seeds swept closed; seed 4 slow-85C
+    # setup slack sys_clk +0.600, fast_clk +0.174, sdram_core_clk +0.360,
+    # 7,769 LEs (96%). Seeds 8 (-0.165) and 9 (-0.561) missed on fast_clk.
+    # Before that, generation 7 used seed 8 (image generation
+    # 7, 2026-11-27: the ADC converts back to back at 992 kS/s and REG_FLAGS
+    # bits 31:24 decimate analog frames). 2 of 3 seeds swept closed (8, 9);
+    # seed 8 slow-85C setup slack sys_clk +0.418, fast_clk +0.350,
+    # sdram_core_clk +0.148; seed 9 +0.057. Seed 4 missed (-0.185).
+    # Before that, generation 6 used seed 4 (image generation
+    # 6, 2026-11-27: REG_FLAGS bit 23 drops the packed digital packets so
+    # four-channel analog Live streams). 2 of 4 seeds swept closed (4, 9);
+    # seed 4 slow-85C setup slack sys_clk +0.159, fast_clk +0.098,
+    # sdram_core_clk +0.307; seed 9 +0.031. Seeds 8 and 2 missed.
+    # Before that, generation 5 used seed 8 (image generation
+    # 5, 2026-11-27: narrow mode packs 1/2/4/8 channels). Best of 14 seeds
+    # swept with seed_sweep_parallel.ps1 (stopped at target); 3 closed (8, 9,
+    # 4) and every seed fit at 95% LEs. Slow-85C setup slack sys_clk +0.152,
+    # fast_clk +0.189, sdram_core_clk +0.312; next best seed 9 +0.133. The
+    # failing seeds missed on the analog packer and live FIFO, not the new
+    # narrow lane selector (+0.097 on seed 6).
+    # Before that, generation 4 used seed 6 (best of seeds
+    # 1-40 swept with seed_sweep_parallel.ps1 after the 2026-11-26 block-RAM
+    # pass; 21 of 40 closed and every seed fit. Sweep slow-85C setup slack
+    # sys_clk +0.631, fast_clk +0.395, sdram_core_clk +0.464; next best seed
+    # 29 +0.348, seed 27 +0.345). The second area pass closed 19 of 55
+    # (seed 24, +0.300), the first 21 of 55 (seed 55, +0.335); before them
+    # only 3 of 55 closed (seed 7, +0.114) and 22 needed 505 LABs.
+    # Physical synthesis combo OFF closed 5 of 20 (best +0.095) for ~45 LEs,
+    # and OPTIMIZATION_TECHNIQUE AREA on the FLA changed nothing.
+    # This is a dense, fitter-seed-sensitive build: at 99% occupancy every seed
+    # gives a different slack mix, and some RTL changes need 505 of the 504
+    # LABs, so re-sweep (seed_sweep_parallel.ps1) after any RTL or pin change.
+    [int]$Seed = 5
 )
+
+# Every path below is relative to this script's folder (the wrapper and QSF are
+# written into the cwd). Run from anywhere else, it used to compile a stale
+# project at the repo root, so pin the cwd here. seed_sweep_parallel.ps1 runs a
+# copy of this script from its own temp project folder, which this also covers.
+Set-Location $PSScriptRoot
 
 $FastRawBuild = if ($RawOnly) { 'true' } else { 'false' }
 $UseDdioClkForward = if ($LegacyClkForward) { 'false' } else { 'true' }
@@ -236,9 +277,10 @@ $qsfLines = @(
     'set_global_assignment -name OPTIMIZATION_TECHNIQUE AREA -entity Bit_Engine',
     'set_global_assignment -name OPTIMIZATION_TECHNIQUE AREA -entity LED_Controller',
     'set_global_assignment -name OPTIMIZATION_TECHNIQUE AREA -entity ADC_Controller',
-    'set_global_assignment -name OPTIMIZATION_TECHNIQUE AREA -entity Signal_Gen',
+    '# Signal_Gen is instantiated only by the testbenches, never by the design,',
+    '# so Quartus ignored its per-entity and per-instance OPTIMIZATION_TECHNIQUE',
+    '# assignments (Warning 20014) on every compile. Dead lines removed.',
     'set_instance_assignment -name OPTIMIZATION_TECHNIQUE SPEED -to "|OLS_SDRAM_Top:core|OLS_Logic_Analyzer:SDRAM_Analyzer|Fast_Logic_Analyzer_SDRAM:Fast_Logic_Analyzer_SDRAM1"',
-    'set_instance_assignment -name OPTIMIZATION_TECHNIQUE AREA -to "|OLS_SDRAM_Top:core|Signal_Gen:GEN"',
     '# Extra placement effort: at 99% LE the last ~20 ps of clk[2] slack is',
     '# placement noise; a 4x placement budget reliably buys it back.',
     'set_global_assignment -name PLACEMENT_EFFORT_MULTIPLIER 4',
@@ -259,6 +301,7 @@ $qsfLines = @(
     'set_global_assignment -name VHDL_FILE ../rtl/capture_compressor.vhd',
     'set_global_assignment -name VHDL_FILE ../rtl/delta_rle_compressor.vhd',
     'set_global_assignment -name VHDL_FILE ../rtl/delta_calc.vhd',
+    'set_global_assignment -name VHDL_FILE ../rtl/level_match_cdc.vhd',
     'set_global_assignment -name VHDL_FILE ../rtl/analog_packer.vhd',
     'set_global_assignment -name VHDL_FILE ../rtl/digital_rle.vhd',
     'set_global_assignment -name VHDL_FILE ../rtl/mso_stream_mux.vhd',
@@ -312,6 +355,16 @@ if (-not (Test-Path $QUARTUS)) {
     Write-Host "ERROR: Quartus not found at $QUARTUS"
     Write-Host "Set QUARTUS_ROOT_DIR or install Quartus 18.1"
     exit 1
+}
+
+# Always compile from a clean database. Quartus reuses db/ and incremental_db/
+# from earlier compiles, and at 99% fill that changes placement: on 2026-11-23
+# seed 1 built here on top of old databases closed at +0.026 ns, while the same
+# seed from a clean copy (what seed_sweep_parallel.ps1 builds) closed at
+# +0.047 ns with a byte-identical POF on every clean rebuild. Cleaning makes a
+# sweep result exactly what this script ships.
+foreach ($stale in @("db", "incremental_db")) {
+    if (Test-Path $stale) { Remove-Item -Recurse -Force $stale }
 }
 
 # Compile using QSF assignments (physical synthesis enabled in QSF)

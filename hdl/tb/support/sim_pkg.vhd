@@ -4,6 +4,11 @@ use IEEE.numeric_std.all;
 
 package sim_pkg is
 
+  -- Modular-ADC model data mode: false (default) returns 0xAAA for every
+  -- channel; true returns channel(3:0) & sequence(7:0) so a TB can check
+  -- which channel each result belongs to and that none is lost.
+  signal adc_model_tagged : boolean := false;
+
   -- Clock generation: toggles a std_logic signal at half-period
   procedure gen_clk(signal clk : inout std_logic; constant half_period : in time);
 

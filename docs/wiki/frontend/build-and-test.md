@@ -81,7 +81,7 @@ exclusive.
 | `PLAYWRIGHT_USE_MOCK=0` | Starts/reuses Vite and the real backend, then runs against hardware |
 | unset | Specs may probe the backend and choose their supported path |
 | `PLAYWRIGHT_HARDWARE_MATRIX=1` | Enables the strict 37-capture physical matrix |
-| `PLAYWRIGHT_JUMPER_TX_PIN` | Generator pool pin driving the matrix jumper (default `22`) |
+| `PLAYWRIGHT_JUMPER_TX_PIN` | Generator pool pin driving the matrix jumper (default `22`, also when empty; `none` on a bench with no jumper skips only the jumper observation). The Hardware Matrix workflow takes it from its `jumper_tx_pin` manual input, else the `PLAYWRIGHT_JUMPER_TX_PIN` repository variable (`jumper_rx_channel` / `PLAYWRIGHT_JUMPER_RX_CHANNEL` likewise) |
 | `PLAYWRIGHT_JUMPER_RX_CHANNEL` | Capture channel 0-15 that must see that jumper (default `13`) |
 
 ```powershell
@@ -94,9 +94,14 @@ $env:PLAYWRIGHT_HARDWARE_MATRIX='1'
 npm run test:e2e -- hardware-features.spec.ts
 ```
 
-The 37-case matrix requires `status=passed`, a completed waveform, and an
-effective-rate error below 2% for every advertised combination. Its manifest
-is `frontend/test-results/screenshots/hardware-validated-matrix.json`.
+The matrix (48 cases on 2026-11-28) requires `status=passed`, a completed
+waveform, and an effective-rate error below 2% for every advertised
+combination. Its manifest is
+`frontend/test-results/screenshots/hardware-validated-matrix.json`; after a run,
+`python scripts/render_screenshot_matrix.py --image "<image description>"`
+rewrites [Hardware Screenshot Matrix](../hardware-screenshot-matrix.md) from it.
+Run the matrix before the live `hardware.spec.ts` gallery: the live waveform
+screenshots open sessions the matrix created.
 
 ## CI gates
 
@@ -107,12 +112,16 @@ is `frontend/test-results/screenshots/hardware-validated-matrix.json`.
 - frontend typecheck/build and 100% statement, branch, function, and line
   coverage for all production TypeScript/TSX;
 - Playwright mock E2E on Chromium;
-- all 58 GHDL testbenches with no expected failures or exclusions.
+- all 75 GHDL testbenches with no expected failures or exclusions.
 
 `.github/workflows/hardware-matrix.yml` runs the two live Playwright suites on
 a self-hosted runner labeled `max1000`. The workflow attempts a real connect
-and fails when the board or native D2XX stack is unavailable. It runs manually,
-on relevant pull requests, and weekly.
+and fails when the board or native D2XX stack is unavailable. It runs only when
+started by hand (Actions > Hardware Matrix > Run workflow): GitHub's own runners
+have no board, and with no `max1000` runner registered the pull-request and
+weekly triggers it used to have only queued until GitHub cancelled them. The CI
+workflow (`test.yml`) runs on pushes to `master` and on pull requests, with no
+schedule.
 
 The focused live hardware checks are opt-in because they require an already
 running backend and exclusive board ownership:
@@ -139,19 +148,21 @@ Durable screenshots live in `frontend/test-results/screenshots/`. Key files:
 | Screenshot | Scope |
 |---|---|
 | `capture-controls.png` | Source/acquisition/rate/depth/compression controls |
-| `capture-live-50mhz-latest.png` | Live rolling waveform |
+| `capture-live-1-25mhz-lossless.png` | Live (gap-free) capture settings at the 1.25 MHz ceiling |
 | `capture-start-failure-toast.png` / `capture-ws-error-toast.png` | Error handling |
 | `generator-page-latest.png` | Capability-driven generator routes |
 | `live-generator-session-waveform.png` | Attached-board UART waveform and decode |
 | `live-accelerometer-session-waveform.png` | Attached LIS3DH waveform and decoded response |
 | `live-analog-fast-waveform.png` | One-lane attached-board analog-fast capture |
 | `live-maximum-analog-waveform.png` | Four-lane attached-board analog capture |
+| `live-analog-pair-waveform.png` | Two-channel attached-board analog capture |
 | `live-mixed-analog-waveform.png` | Attached-board digital and analog mixed frame |
 | `bit-banger-preview-sweep.png` | Preset/script preview and sweep |
 | `settings-control-denial.png` | Control-lock denial |
 | `decoder-builder.png` | Decoder creation/run |
 | `exports.png` | HTML, PDF, and PulseView-VCD downloads |
 | `hardware-validated-matrix-*.png` | Real-board capture matrix |
+| `hardware-matrix-*.png` | Setup panel at every advertised source, timing and rate |
 
 The current matrix index is [Hardware Screenshot Matrix](../hardware-screenshot-matrix.md).
 Decoder interaction details remain on [Decoder UI](decoder-ui.md).

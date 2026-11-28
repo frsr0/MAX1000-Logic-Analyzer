@@ -9,12 +9,16 @@ const runHardwareMatrix = process.env.PLAYWRIGHT_HARDWARE_MATRIX === '1';
 // Bench wiring for the single-shot digital cases: a jumper from a generator
 // pool pin (TX) to a capture channel (RX). Defaults are the original
 // pool-pin-22 -> CH13 jumper; override for other benches, e.g.
-// PLAYWRIGHT_JUMPER_TX_PIN=2 PLAYWRIGHT_JUMPER_RX_CHANNEL=1.
-const jumperTxPin = Number(process.env.PLAYWRIGHT_JUMPER_TX_PIN ?? 22);
-const jumperRxChannel = Number(process.env.PLAYWRIGHT_JUMPER_RX_CHANNEL ?? 13);
+// PLAYWRIGHT_JUMPER_TX_PIN=2 PLAYWRIGHT_JUMPER_RX_CHANNEL=1. A bench with no
+// jumper sets PLAYWRIGHT_JUMPER_TX_PIN=none: every other check still runs, the
+// jumper assertion is skipped and recorded as a test annotation. An empty
+// value (as CI passes for an unset input) means the default, not pin 0.
+const jumperInstalled = process.env.PLAYWRIGHT_JUMPER_TX_PIN !== 'none';
+const jumperTxPin = jumperInstalled ? Number(process.env.PLAYWRIGHT_JUMPER_TX_PIN || 22) : 22;
+const jumperRxChannel = Number(process.env.PLAYWRIGHT_JUMPER_RX_CHANNEL || 13);
 if (!Number.isInteger(jumperTxPin) || jumperTxPin < 0
   || !Number.isInteger(jumperRxChannel) || jumperRxChannel < 0 || jumperRxChannel > 15) {
-  throw new Error('PLAYWRIGHT_JUMPER_TX_PIN must be a pool pin >= 0 and PLAYWRIGHT_JUMPER_RX_CHANNEL a capture channel 0-15');
+  throw new Error('PLAYWRIGHT_JUMPER_TX_PIN must be a pool pin >= 0 (or "none") and PLAYWRIGHT_JUMPER_RX_CHANNEL a capture channel 0-15');
 }
 /**
  * Screenshot with retry: Windows Defender briefly locks freshly-written PNGs
@@ -96,7 +100,7 @@ test.beforeEach(async ({ page }) => {
     return;
   }
   if (test.info().title.includes('validates every advertised mode and rate') && !runHardwareMatrix) {
-    test.skip(true, 'set PLAYWRIGHT_HARDWARE_MATRIX=1 to run the 37-capture physical hardware matrix');
+    test.skip(true, 'set PLAYWRIGHT_HARDWARE_MATRIX=1 to run the 45-capture physical hardware matrix');
   }
   // Hardware-presence guard: poll /api/status before force-acquiring the
   // control lock.  Without a MAX1000 attached the suite skips cleanly
@@ -267,7 +271,13 @@ test('hardware capture controls screenshot matrix covers every advertised rate',
   const slug = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const screenshotRates = async (mode: string, acquisition: 'single' | 'live' = 'single') => {
     await page.locator('.mode-tile', { hasText: mode }).click();
-    if (acquisition === 'live') await page.getByRole('button', { name: 'Continuous view' }).click();
+    // Set the acquisition every time: a source tile keeps the previous one,
+    // and Live and One capture offer different rates for some sources.
+    if (acquisition === 'live') {
+      await page.getByRole('button', { name: 'Continuous view' }).click();
+    } else if (await page.getByRole('button', { name: 'One capture' }).isEnabled()) {
+      await page.getByRole('button', { name: 'One capture' }).click();
+    }
     await expect(page.locator('.side-panel')).toContainText('Capture source');
     const options = await rateSelect.locator('option').evaluateAll((items) => items.map((item) => ({
       value: (item as HTMLOptionElement).value,
@@ -286,9 +296,10 @@ test('hardware capture controls screenshot matrix covers every advertised rate',
   const matrix: { mode: string; acquisition?: 'single' | 'live' }[] = [
     { mode: 'Digital capture' },
     { mode: 'Digital capture', acquisition: 'live' },
-    { mode: 'High-speed single channel', acquisition: 'live' },
+    { mode: 'High-speed few channels', acquisition: 'live' },
     { mode: 'Analog — one channel' },
     { mode: 'Analog — four channels' },
+    { mode: 'Analog — two channels' },
     { mode: 'Digital + analog' },
   ];
   const coverage: Record<string, string[]> = {};
@@ -296,11 +307,17 @@ test('hardware capture controls screenshot matrix covers every advertised rate',
     coverage[`${item.mode} / ${item.acquisition ?? 'single'}`] = await screenshotRates(item.mode, item.acquisition ?? 'single');
   }
   expect(coverage['Digital capture / single']).toContain('200 MHz');
-  expect(coverage['Digital capture / live']).toContain('50 MHz');
-  expect(coverage['High-speed single channel / live']).toContain('200 MHz');
-  expect(coverage['Analog — one channel / single']).toContain('1 MHz');
-  expect(coverage['Analog — four channels / single']).toEqual(['24 kHz']);
-  expect(coverage['Digital + analog / single']).toEqual(['125 kHz']);
+  expect(coverage['Digital capture / live']).toEqual(['10 kHz', '100 kHz', '500 kHz', '1 MHz', '1.25 MHz']);
+  expect(coverage['High-speed few channels / live']).toContain('20 MHz');
+  expect(coverage['High-speed few channels / live']).not.toContain('50 MHz');
+  // generation 7: one frame in N of the 992.08 kS/s ADC
+  expect(coverage['Analog — one channel / single']).toEqual(
+    ['99.208 kHz', '248.02 kHz', '496.04 kHz', '992.08 kHz']);
+  expect(coverage['Analog — four channels / single']).toEqual(['248.02 kHz']);
+  // generation 8: two lanes, each at half the 992.08 kS/s ADC
+  expect(coverage['Analog — two channels / single']).toEqual(['496.04 kHz']);
+  expect(coverage['Digital + analog / single']).toEqual(
+    ['49.604 kHz', '124.01 kHz', '248.02 kHz', '496.04 kHz']);
 });
 
 test('hardware capture matrix validates every advertised mode and rate before evidence screenshots', async ({ page }) => {
@@ -313,46 +330,72 @@ test('hardware capture matrix validates every advertised mode and rate before ev
     rates: number[];
     analog: boolean;
     digital: boolean;
+    // Packed narrow group: the "Packed channels" option, its channels, and
+    // the next rate up, which the group must not offer (not gap-free).
+    packed?: { value: string; channels: number[]; absent: number };
   };
 
   const matrix: MatrixCase[] = [
     {
       mode: 'Digital capture', acquisition: 'single', apiMode: 'single',
-      rates: [10e3, 100e3, 500e3, 1e6, 2e6, 5e6, 10e6, 12.5e6, 14e6, 20e6, 50e6, 100e6, 200e6],
+      rates: [10e3, 100e3, 500e3, 1e6, 1.25e6, 2e6, 2.5e6, 5e6, 10e6, 12.5e6, 20e6, 50e6, 100e6, 200e6],
       analog: false, digital: true,
     },
     {
       mode: 'Digital capture', acquisition: 'live', apiMode: 'rolling',
-      rates: [10e3, 100e3, 500e3, 1e6, 2e6, 5e6, 10e6, 12.5e6, 14e6, 20e6, 50e6],
+      rates: [10e3, 100e3, 500e3, 1e6, 1.25e6],
       analog: false, digital: true,
     },
     {
-      mode: 'High-speed single channel', acquisition: 'live', apiMode: 'digital_narrow',
-      rates: [200e6], analog: false, digital: true,
+      mode: 'High-speed few channels', acquisition: 'live', apiMode: 'digital_narrow',
+      rates: [10e3, 100e3, 500e3, 1e6, 1.25e6, 2e6, 2.5e6, 5e6, 10e6, 12.5e6, 20e6], analog: false, digital: true,
+    },
+    {
+      mode: 'High-speed few channels', acquisition: 'live', apiMode: 'digital_narrow',
+      rates: [1e6, 10e6], analog: false, digital: true,
+      packed: { value: '0:2', channels: [0, 1], absent: 12.5e6 },
+    },
+    {
+      mode: 'High-speed few channels', acquisition: 'live', apiMode: 'digital_narrow',
+      rates: [1e6, 5e6], analog: false, digital: true,
+      packed: { value: '4:4', channels: [4, 5, 6, 7], absent: 10e6 },
+    },
+    {
+      mode: 'High-speed few channels', acquisition: 'live', apiMode: 'digital_narrow',
+      rates: [1e6, 2.5e6], analog: false, digital: true,
+      packed: { value: '8:8', channels: [8, 9, 10, 11, 12, 13, 14, 15], absent: 5e6 },
     },
     {
       mode: 'Analog — one channel', acquisition: 'single', apiMode: 'analog_fast',
-      rates: [100e3, 200e3, 500e3, 1e6], analog: true, digital: false,
+      rates: [99_208, 992_080], analog: true, digital: false,
     },
     {
       mode: 'Analog — one channel', acquisition: 'live', apiMode: 'analog_continuous',
-      rates: [100e3, 200e3, 500e3, 1e6], analog: true, digital: false,
+      rates: [99_208, 992_080], analog: true, digital: false,
     },
     {
       mode: 'Analog — four channels', acquisition: 'single', apiMode: 'analog_all',
-      rates: [24e3], analog: true, digital: false,
+      rates: [248_020], analog: true, digital: false,
     },
     {
       mode: 'Analog — four channels', acquisition: 'live', apiMode: 'analog_all_continuous',
-      rates: [24e3], analog: true, digital: false,
+      rates: [248_020], analog: true, digital: false,
+    },
+    {
+      mode: 'Analog — two channels', acquisition: 'single', apiMode: 'analog_pair',
+      rates: [496_040], analog: true, digital: false,
+    },
+    {
+      mode: 'Analog — two channels', acquisition: 'live', apiMode: 'analog_pair_continuous',
+      rates: [496_040], analog: true, digital: false,
     },
     {
       mode: 'Digital + analog', acquisition: 'single', apiMode: 'mixed',
-      rates: [125e3], analog: true, digital: true,
+      rates: [49_604, 496_040], analog: true, digital: true,
     },
     {
       mode: 'Digital + analog', acquisition: 'live', apiMode: 'mixed_continuous',
-      rates: [125e3], analog: true, digital: true,
+      rates: [49_604, 248_020], analog: true, digital: true,
     },
   ];
 
@@ -409,13 +452,20 @@ test('hardware capture matrix validates every advertised mode and rate before ev
     } else {
       await page.getByRole('button', { name: 'One capture' }).click();
     }
+    if (item.packed) {
+      await page.getByLabel('Packed channels').selectOption(item.packed.value);
+      await expect(rateSelect.locator(`option[value="${item.packed.absent}"]`)).toHaveCount(0);
+    } else if (item.apiMode === 'digital_narrow') {
+      await page.getByLabel('Packed channels').selectOption('0:1');
+    }
+    const label = item.packed ? `${item.mode} ${item.packed.value}` : item.mode;
 
     for (const rate of item.rates) {
       await rateSelect.selectOption(String(rate));
       await expect(rateSelect).toHaveValue(String(rate));
 
       const before = await state();
-      const caseLabel = `${item.mode} ${item.acquisition} ${rate}`;
+      const caseLabel = `${label} ${item.acquisition} ${rate}`;
       let finished: Record<string, any> = {};
       let metadata: Record<string, any> = {};
       const settings = {
@@ -424,7 +474,8 @@ test('hardware capture matrix validates every advertised mode and rate before ev
         mode: item.apiMode,
         analog_enabled: item.analog,
         enabled_digital: item.digital
-          ? (item.apiMode === 'digital_narrow' ? [0] : Array.from({ length: 16 }, (_, index) => index))
+          ? (item.apiMode === 'digital_narrow' ? (item.packed?.channels ?? [0])
+            : Array.from({ length: 16 }, (_, index) => index))
           : [],
         readback_compression: 'raw',
       };
@@ -434,7 +485,8 @@ test('hardware capture matrix validates every advertised mode and rate before ev
         // chunk, so an edge is phase-dependent and cannot be required at every
         // advertised rate; rolling still validates a non-empty, well-formed
         // digital payload below.
-        const jumperDriven = item.digital && item.apiMode !== 'digital_narrow' && item.acquisition === 'single';
+        const jumperDriven = jumperInstalled
+          && item.digital && item.apiMode !== 'digital_narrow' && item.acquisition === 'single';
         if (jumperDriven) {
           await stopJumperStimulus().catch(() => {});
           const stimulus = await startJumperStimulus();
@@ -451,7 +503,7 @@ test('hardware capture matrix validates every advertised mode and rate before ev
             method: 'POST', headers, body: JSON.stringify(payload),
           });
           return { ok: res.ok, status: res.status, body: await res.json().catch(() => ({})) };
-        }, { settings, name: `HW validated ${item.mode} ${item.acquisition} ${rate}` });
+        }, { settings, name: `HW validated ${label} ${item.acquisition} ${rate}` });
         expect(started.ok, JSON.stringify(started.body)).toBeTruthy();
 
         if (item.acquisition === 'single') {
@@ -482,8 +534,11 @@ test('hardware capture matrix validates every advertised mode and rate before ev
           // The live transport has a documented 307.2 kHz floor for low-rate
           // requests. Validate that the backend accepted the request and did
           // not undersample it, without treating that transport quantization
-          // as a failed hardware capture.
-          expect(metadata.sample_rate, `${caseLabel} has no effective rate`).toBeGreaterThanOrEqual(rate);
+          // as a failed hardware capture. Sessions carry the rate the
+          // divider produces (200.4 MHz / 401 for 500 kHz), so allow the same
+          // 2% quantization as the other modes below the request.
+          expect(metadata.sample_rate, `${caseLabel} has no effective rate`)
+            .toBeGreaterThanOrEqual(rate * 0.98);
         } else {
           expect(Math.abs(metadata.sample_rate - rate) / rate,
             `${caseLabel} effective rate was ${metadata.sample_rate}`).toBeLessThan(0.02);
@@ -564,7 +619,7 @@ test('hardware capture matrix validates every advertised mode and rate before ev
 
         evidence.push({
           status: 'passed',
-          mode: item.mode,
+          mode: label,
           acquisition: item.acquisition,
           api_mode: item.apiMode,
           requested_rate_hz: rate,
@@ -578,7 +633,7 @@ test('hardware capture matrix validates every advertised mode and rate before ev
       } catch (error) {
         finished = finished.state ? finished : await state().catch(() => ({}));
         failures.push({
-          status: 'failed', mode: item.mode, acquisition: item.acquisition,
+          status: 'failed', mode: label, acquisition: item.acquisition,
           api_mode: item.apiMode, requested_rate_hz: rate,
           state: finished.state, error: finished.last_error || String(error),
           session_id: finished.last_session_id,
@@ -596,7 +651,7 @@ test('hardware capture matrix validates every advertised mode and rate before ev
             });
           }).catch(() => {});
         }
-        await takeScreenshot(page, `hardware-validated-matrix-${slug(item.mode)}-${item.acquisition}-${slug(String(rate))}.png`, { fullPage: true });
+        await takeScreenshot(page, `hardware-validated-matrix-${slug(label)}-${item.acquisition}-${slug(String(rate))}.png`, { fullPage: true });
       }
     }
   }
@@ -606,8 +661,16 @@ test('hardware capture matrix validates every advertised mode and rate before ev
     `${JSON.stringify({ generated_at: new Date().toISOString(), cases: [...evidence, ...failures], passed: evidence.length, failed: failures.length }, null, 2)}\n`,
     { write: (filePath, data) => fs.promises.writeFile(filePath, data).then(() => undefined) },
   );
-  expect([...evidence, ...failures]).toHaveLength(37);
-  const stopped = await stopJumperStimulus();
-  expect(stopped.ok, `pool-pin-${jumperTxPin} jumper stimulus did not stop: ${JSON.stringify(stopped.body)}`).toBeTruthy();
+  expect([...evidence, ...failures])
+    .toHaveLength(matrix.reduce((sum, item) => sum + item.rates.length, 0));
+  if (jumperInstalled) {
+    const stopped = await stopJumperStimulus();
+    expect(stopped.ok, `pool-pin-${jumperTxPin} jumper stimulus did not stop: ${JSON.stringify(stopped.body)}`).toBeTruthy();
+  } else {
+    test.info().annotations.push({
+      type: 'skip',
+      description: 'PLAYWRIGHT_JUMPER_TX_PIN=none: the single-shot jumper observation was not checked',
+    });
+  }
   expect(failures, JSON.stringify(failures, null, 2)).toHaveLength(0);
 });

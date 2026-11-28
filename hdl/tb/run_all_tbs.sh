@@ -79,6 +79,20 @@ rm -rf "$WORK_DIR" "$LOG_DIR"
 mkdir -p "$WORK_DIR" "$LOG_DIR" || exit 1
 cd "$WORK_DIR" || exit 1
 
+# Analyse a snapshot of the sources, taken now. GHDL re-checks every analysed
+# file when a later unit depends on it, so editing RTL while the suite runs
+# used to fail every remaining bench with "file ... has changed and must be
+# reanalysed". The snapshot keeps a run self-consistent with the tree as it
+# was when the run started.
+SNAP_DIR="$WORK_DIR/src"
+mkdir -p "$SNAP_DIR/tb" "$SNAP_DIR/rtl" || exit 1
+cp "$TB_DIR"/*.vhd "$SNAP_DIR/tb/" || exit 1
+cp -r "$SUPPORT_DIR" "$SNAP_DIR/tb/support" || exit 1
+cp "$RTL_DIR"/*.vhd "$SNAP_DIR/rtl/" || exit 1
+TB_DIR="$SNAP_DIR/tb"
+SUPPORT_DIR="$TB_DIR/support"
+RTL_DIR="$SNAP_DIR/rtl"
+
 # ---------------------------------------------------------------------------
 # Shared support/RTL analysis (once). Any failure aborts the suite.
 # ---------------------------------------------------------------------------
@@ -120,6 +134,7 @@ RTL_ORDER=(
   rle_compressor.vhd
   capture_compressor.vhd
   delta_calc.vhd
+  level_match_cdc.vhd
   analog_packer.vhd
   mso_stream_mux.vhd
   fast_capture_budget.vhd
@@ -206,6 +221,7 @@ for tb in "${TBS[@]}"; do
   run_timeout="$RUN_TIMEOUT"
   case "$tb" in
     tb_continuous_wedge)  stop_time="30ms" ;;  # four complete full-block stream scenarios
+    tb_core_stream)       stop_time="20ms" ;;  # full stream, then two cut-short streams with block reads after each
     tb_gen_loopback)      stop_time="30ms" ;;  # real-pin SDRAM model, two capture scenarios
     # The generator-capture truncation scenario MUST exceed the RTL's
     # 5,000,000-clock (50 ms) limit to prove a longer burst survives, so its

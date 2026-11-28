@@ -42,10 +42,17 @@ architecture rtl of SPI_Slave2 is
   -- edge) reads the value driven on the rising edge, before the SCK
   -- falling edge changes MOSI.  Fixes sampling at 30 MHz SCK.
   signal mosi_d : std_logic := '0';
+  signal mosi_d2 : std_logic := '0';
 
-  -- Source-synchronous MISO shifter: clocked by real SCK falling edge so
-  -- MISO changes with zero synchronizer latency.  Byte loads from tx_data_f
-  -- at byte boundaries (sck_tx_cnt = "111").  Required for 30 MHz SCK.
+  -- Source-synchronous MISO shifter, clocked by the real SCK RISING edge -
+  -- the edge on which the FT2232H samples MISO (MPSSE 0x31). The bit the
+  -- host samples at rising edge k was launched at rising edge k-1, a full
+  -- SCK period earlier. At 30 MHz the FT2232H needs 11 ns setup (datasheet
+  -- table 4.3) and the SCK-pin -> MISO-pin path is about 8 ns, which a
+  -- half-period falling-edge launch (16.7 ns) cannot cover; a full period
+  -- covers it with ~13 ns to spare, and the 0 ns host hold time is met by
+  -- the same ~8 ns path delay. The bit sequence on the wire is unchanged.
+  -- Byte loads from tx_data_f at byte boundaries (sck_tx_cnt = "111").
   signal sck_tx_shift : std_logic_vector(7 downto 0) := (others => '0');
   signal sck_tx_cnt   : unsigned(2 downto 0) := (others => '0');
 
@@ -82,10 +89,10 @@ begin
     end if;
   end process;
 
-  -- Source-synchronous MISO shifter: real SCK falling edge, zero latency.
+  -- Source-synchronous MISO shifter: real SCK rising edge (see above).
   miso_sck: process(SCK)
   begin
-    if falling_edge(SCK) then
+    if rising_edge(SCK) then
       if cs_active = '0' then
         sck_tx_shift <= preamble_f;
       elsif sck_tx_cnt = "111" then
@@ -104,7 +111,7 @@ begin
   begin
     if CS_n = '1' then
       sck_tx_cnt <= (others => '0');
-    elsif falling_edge(SCK) then
+    elsif rising_edge(SCK) then
       sck_tx_cnt <= sck_tx_cnt + 1;
     end if;
   end process;
@@ -135,8 +142,13 @@ begin
         rx_valid_f <= '0';
       end if;
 
-      -- Pipeline MOSI so sck_rise samples the correct rising-edge value
-      mosi_d <= MOSI;
+      -- Pipeline MOSI two stages. sck_rise is registered about 10-15 ns after
+      -- SCK rises at the pin (two-FF SCK synchroniser), so mosi_d2 holds MOSI
+      -- as sampled 5-10 ns after the edge. The FT2232H changes MOSI 1-7.15 ns
+      -- after SCK falls (16.7 ns after the rise at 30 MHz), so this centres the
+      -- sample with about 7 ns of late margin instead of 1.5-2.5 ns with mosi_d.
+      mosi_d  <= MOSI;
+      mosi_d2 <= mosi_d;
 
       if reset = '1' then
         bit_cnt <= 0;
@@ -150,9 +162,9 @@ begin
         bit_cnt <= 0;
       elsif cs_active = '1' then
         if sck_rise = '1' then
-          rx_shift <= rx_shift(6 downto 0) & mosi_d;
+          rx_shift <= rx_shift(6 downto 0) & mosi_d2;
           if bit_cnt = 7 then
-            rx_byte_f  <= rx_shift(6 downto 0) & mosi_d;
+            rx_byte_f  <= rx_shift(6 downto 0) & mosi_d2;
             rx_valid_cnt <= 24;
             bit_cnt    <= 0;
           else
@@ -163,7 +175,10 @@ begin
     end if;
   end process;
 
-  -- Source-synchronous MISO output: zero synchronizer latency on SCK falling edge
+  -- Source-synchronous MISO output: zero synchronizer latency on SCK rising edge
+  -- cs_active is registered on fast_clk from the 2-FF CS synchroniser (cs_meta,
+  -- cs_sync). It is used asynchronously in the SCK domain on purpose: it changes
+  -- only while SCK is idle (CS edges), so it never changes inside an SCK cycle.
   MISO <= sck_tx_shift(7) when cs_active = '1' else 'Z';
 
   rx_cdc: process(sys_clk)

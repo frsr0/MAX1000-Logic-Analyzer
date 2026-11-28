@@ -11,7 +11,10 @@ ENTITY OLS_Interface IS
   GENERIC (
       CLK_Frequency   :   INTEGER     := 12000000;    
       SAMPLE_CLK_HZ  :   INTEGER     := 200_000_000;
-    Max_Samples     :   NATURAL     := 25000
+    Max_Samples     :   NATURAL     := 25000;
+    -- Level trigger compares Inputs_Fast in FAST_CLK (level_match_cdc)
+    -- instead of the per-bit-synchronised sys_clk Inputs word.
+    FAST_LEVEL_MATCH :  BOOLEAN     := false
 
   );
 PORT (
@@ -27,7 +30,9 @@ PORT (
   SPI_MOSI     : IN  STD_LOGIC := '0';
   SPI_MISO     : OUT STD_LOGIC := 'Z';
   Interface_Mode : OUT STD_LOGIC := '1';
-  Inputs       : IN  STD_LOGIC_VECTOR(31 downto 0) := (others => '0');  
+  Inputs       : IN  STD_LOGIC_VECTOR(31 downto 0) := (others => '0');
+  -- The same pins as one coherent FAST_CLK word (capture_data_fast).
+  Inputs_Fast  : IN  STD_LOGIC_VECTOR(15 downto 0) := (others => '0');
   Rate_Div     : BUFFER NATURAL range 1 to 500000000 := 12; 
   Samples      : BUFFER NATURAL range 1 to Max_Samples   := Max_Samples;  
   Start_Offset : BUFFER NATURAL range 0 to Max_Samples   := 0;  
@@ -64,6 +69,7 @@ PORT (
       Continuous_Mode : OUT STD_LOGIC := '0';
       Narrow_Enable   : OUT STD_LOGIC := '0';
       Narrow_Channel  : OUT NATURAL range 0 to 15 := 0;
+      Narrow_Width    : OUT NATURAL range 0 to 3 := 0;
       Analog_Enable   : OUT STD_LOGIC := '0';
       Analog_Only     : OUT STD_LOGIC := '0';
       Analog_Profile  : OUT STD_LOGIC_VECTOR(1 downto 0) := (others => '0');
@@ -72,6 +78,14 @@ PORT (
       -- the mso_capture front end drives the SDRAM write FIFO instead of the
       -- 128-bit Analog_Frame path.
       Packed_Mode     : OUT STD_LOGIC := '0';
+      -- REG_FLAGS bit 23: packed capture carries analog blocks only (no
+      -- digital RLE packets), for four-channel analog streaming.
+      Packed_Analog_Only : OUT STD_LOGIC := '0';
+      -- REG_FLAGS bit 7: packed capture sweeps two analog lanes (A, B, A, B)
+      -- instead of four; REG_FLAGS bits 9:8 and 11:10 name lanes A and B.
+      Packed_Pair : OUT STD_LOGIC := '0';
+      -- REG_FLAGS bits 31:24: keep one ADC frame in every (value + 1).
+      Analog_Decimation : OUT NATURAL range 0 to 255 := 0;
        Buffer_Full     : IN  STD_LOGIC_VECTOR(2 downto 0) := (others => '0');
        Buffer_Ack      : OUT STD_LOGIC_VECTOR(2 downto 0) := (others => '0');
         Pin_Map_Write   : OUT STD_LOGIC := '0';
@@ -93,6 +107,9 @@ PORT (
          -- Block readout (CMD_READ_CAPTURE) via the FLA response FIFO. Replaces
          -- the fixed-latency Address/Outputs latch and its prime/drain hack.
          Blk_Rd_Req_Tog : OUT STD_LOGIC := '0';
+         -- Toggles when a CS rise ends a raw SDRAM stream: the FLA stops the
+         -- readout so no words of the abandoned request reach the FIFO later.
+         Blk_Rd_Cancel_Tog : OUT STD_LOGIC := '0';
          Blk_Rd_Base    : OUT NATURAL range 0 to Max_Samples := 0;
          Blk_Rd_Count   : OUT NATURAL range 0 to Max_Samples := 0;
          -- Auto-renew block read (pass-through to FLA, controlled by dispatch)
@@ -127,6 +144,8 @@ ARCHITECTURE BEHAVIORAL OF OLS_Interface IS
   SIGNAL pattern_width   : NATURAL range 1 to 32 := 8;
   SIGNAL pattern_trigger : STD_LOGIC := '0';
   SIGNAL inputs_prev    : STD_LOGIC_VECTOR(31 downto 0) := (others => '0');
+  SIGNAL level_match_fast : STD_LOGIC := '0';  -- sys_clk, from level_match_cdc
+  SIGNAL level_match      : STD_LOGIC := '0';
   SIGNAL Divider : NATURAL range 0 to 16777215 := 0;
   -- Count registers only ever need to represent values up to 2*Max_Samples-1
   -- (larger writes saturate); a constrained range keeps them ~23 bits wide
@@ -139,6 +158,9 @@ ARCHITECTURE BEHAVIORAL OF OLS_Interface IS
   SIGNAL analog_profile_i : STD_LOGIC_VECTOR(1 downto 0) := (others => '0');
   SIGNAL analog_channel_i : NATURAL range 0 to 31 := 1;
   SIGNAL packed_mode_i    : STD_LOGIC := '0';
+  SIGNAL packed_analog_only_i : STD_LOGIC := '0';
+  SIGNAL packed_pair_i : STD_LOGIC := '0';
+  SIGNAL analog_decimation_i : NATURAL range 0 to 255 := 0;
   SIGNAL SPI_RX_Valid     : STD_LOGIC := '0';
   SIGNAL SPI_RX_Data      : STD_LOGIC_VECTOR (8-1 DOWNTO 0) := (others => '0');
   -- SPI mode only: directly use SPI signals (no UART muxing)
@@ -177,6 +199,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_Interface IS
   SIGNAL continuous_mode_i   : STD_LOGIC := '0';
   SIGNAL narrow_enable_i     : STD_LOGIC := '0';
   SIGNAL narrow_channel_i    : NATURAL range 0 to 15 := 0;
+  SIGNAL narrow_width_i      : NATURAL range 0 to 3 := 0;
   SIGNAL spi_preamble        : STD_LOGIC_VECTOR(7 downto 0) := (others => '0');
   SIGNAL spi_preamble_r      : STD_LOGIC_VECTOR(7 downto 0) := (others => '0');
   SIGNAL spi_tx_ready_i      : STD_LOGIC := '0';
@@ -230,10 +253,12 @@ ARCHITECTURE BEHAVIORAL OF OLS_Interface IS
   SIGNAL gen_capture_start   : STD_LOGIC := '0';
   type gen_cap_state_t is (GENCAP_IDLE, GENCAP_LOOPBACK_ON, GENCAP_ARM, GENCAP_GUARD, GENCAP_WAIT_BUSY, GENCAP_RUNNING, GENCAP_RUNNING_REPEAT, GENCAP_WAIT_FULL, GENCAP_DONE, GENCAP_ERROR);
   SIGNAL gen_cap_state : gen_cap_state_t := GENCAP_IDLE;
-  -- Watchdog for a generator that never finishes: 2 s at 100 MHz.  A running
-  -- burst is ended by Gen_Busy falling (or by the capture filling), not by a
-  -- fixed duration, so this only bounds a stuck generator.
-  CONSTANT GEN_CAPTURE_WATCHDOG : NATURAL := 200000000;
+  -- Watchdog for a generator that never finishes: 12,500,000 wd_tick ticks
+  -- (x16 = 200,000,000 CLK cycles = 2 s at 100 MHz). A running burst is ended
+  -- by Gen_Busy falling (or by the capture filling), not by a fixed duration,
+  -- so this only bounds a stuck generator. The phase offset of the shared tick
+  -- bounds the real timeout at 2 s + at most 160 ns.
+  CONSTANT GEN_CAPTURE_WATCHDOG : NATURAL := 12_500_000;
 
   -- Synthesis preserve: prevent Quartus from optimizing away gen start chain
   attribute preserve : boolean;
@@ -302,23 +327,18 @@ ARCHITECTURE BEHAVIORAL OF OLS_Interface IS
   -- FIFO never fills). Without this the dispatch hangs in WAIT_BLOCK forever
   -- and every later command is ignored (the unrecoverable continuous wedge).
   SIGNAL block_rd_kill        : STD_LOGIC := '0';
-  -- Each 1024-byte read block packs 2 samples per 32-bit block_buf entry
-  -- (even sample in bits 15:0, odd in 31:16), so one block carries 512 samples
-  -- on the wire as contiguous 16-bit little-endian words (no wasted high half).
+  -- Each 1024-byte read block holds one sample per 16-bit block_buf entry, so
+  -- one block carries 512 samples on the wire as contiguous 16-bit
+  -- little-endian words.
   CONSTANT BLOCK_SAMPLES      : INTEGER := 512;
   -- Block readout now streams the 512 samples through the FLA response FIFO
   -- (a true CLK<->pclk CDC), so there is no fixed-latency latch to warm and the
   -- old prime/drain read-ahead/read-behind padding has been removed.
   SIGNAL block_rd_j           : INTEGER range 0 to BLOCK_SAMPLES := 0;
-  -- Holds the even sample so the odd cycle can write the full 32-bit block_buf
-  -- entry in one go (partial-width writes don't infer correctly on the RAM).
-  SIGNAL block_pack_lo        : STD_LOGIC_VECTOR(15 downto 0) := (others => '0');
   SIGNAL capture_seq          : STD_LOGIC_VECTOR(31 downto 0) := (others => '0');
   SIGNAL done_latched         : STD_LOGIC := '0';
   SIGNAL done_suppressed      : STD_LOGIC := '0';
   SIGNAL disp_ack_done        : STD_LOGIC := '0';
-  SIGNAL disp_ack_seq         : STD_LOGIC_VECTOR(31 downto 0) := (others => '0');
-  SIGNAL raw_blk_rd_base_cfg  : NATURAL range 0 to Max_Samples := 0;
   SIGNAL raw_blk_rd_count_cfg : NATURAL range 0 to 16384 := 0;
   SIGNAL raw_stream_req_active : STD_LOGIC := '0';
   SIGNAL raw_stream_comp_mode : STD_LOGIC := '0';
@@ -328,8 +348,12 @@ ARCHITECTURE BEHAVIORAL OF OLS_Interface IS
   SIGNAL raw_fifo_drain_active : STD_LOGIC := '0';
   SIGNAL raw_comp_fifo_rdreq  : STD_LOGIC := '0';
   SIGNAL raw_comp_state       : NATURAL range 0 to 6 := 0;
-  SIGNAL raw_comp_samples_read : NATURAL range 0 to 16384 := 0;
-  SIGNAL raw_comp_samples_fed : NATURAL range 0 to 16384 := 0;
+  -- Samples the compressed raw stream still has to feed, down-counted from
+  -- raw_blk_rd_count_cfg, plus the registered "all requested samples fed" flag
+  -- that replaces the old count-up >= compare (15-bit counter and 15-bit
+  -- comparator become a counter and one flop).
+  SIGNAL raw_comp_rem         : NATURAL range 0 to 16384 := 0;
+  SIGNAL raw_comp_all_fed     : STD_LOGIC := '0';
   SIGNAL raw_comp_flush_issued : STD_LOGIC := '0';
   SIGNAL raw_comp_done        : STD_LOGIC := '0';
   SIGNAL comp_sample_in        : STD_LOGIC_VECTOR(15 downto 0) := (others => '0');
@@ -381,11 +405,46 @@ ARCHITECTURE BEHAVIORAL OF OLS_Interface IS
   -- stream flush fix (bit2), continuous capture runs between host reads (bit3),
   -- narrow 200 MHz loses no samples (bit4), generator capture has no fixed
   -- 50 ms limit (bit5: a burst ends on Gen_Busy or Full, 2 s watchdog).
-  CONSTANT IMAGE_FEATURES2 : STD_LOGIC_VECTOR(7 downto 0) := x"3F";
-  CONSTANT IMAGE_GENERATION : STD_LOGIC_VECTOR(7 downto 0) := x"04";
+  -- Generation 9: the level trigger compares the coherent fast_clk word
+  -- (level_match_cdc), so it no longer fires on a torn mix of two states.
+  -- Generation 8: packed analog deltas wrap modulo 4096 (width up to 12) so
+  -- steps over 1023 codes decode exactly (they saturated before), and
+  -- REG_FLAGS bit 7 sweeps two packed lanes (bits 9:8, 11:10) at half the
+  -- ADC rate each.
+  -- Generation 7: the ADC converts back to back at 992 kS/s (pipelined
+  -- commands, 9.92 MHz clock, divide by 10; was 99.4 kS/s), and REG_FLAGS
+  -- bits 31:24 keep one ADC frame in every (value + 1).
+  -- Generation 6: REG_FLAGS bit 23 drops the digital RLE packets from a
+  -- packed capture (four-channel analog streams at ~61 k words/s instead
+  -- of ~1.6 M); the host checks the generation, the flag byte is full.
+  -- Generation 5: narrow mode packs 1, 2, 4 or 8 channels per word
+  -- (bit7, REG_FLAGS bits 22:21). Bit6 is reserved for the host's
+  -- chained-delta readback flag and stays clear on this image.
+  CONSTANT IMAGE_FEATURES2 : STD_LOGIC_VECTOR(7 downto 0) := x"BF";
+  CONSTANT IMAGE_GENERATION : STD_LOGIC_VECTOR(7 downto 0) := x"09";
+  -- Shared watchdog tick: one free-running prescaler in the CLK domain. The
+  -- software timeouts that can tolerate a 16-cycle quantum count these ticks
+  -- instead of CLK cycles, so they need no second (sub)counter and their
+  -- counters are 4 bits narrower. Timeout bounds are unchanged to within one
+  -- tick (<0.05% for the 500 us/20 ms/2 s bounds). Timeouts that need
+  -- cycle resolution stay on their own CLK count (see the comments at
+  -- comp_wait_cnt and gen_capture_guard).
+  CONSTANT WD_TICK_DIV : NATURAL := 16;   -- 160 ns at 100 MHz
+  SIGNAL wd_tick_cnt   : NATURAL range 0 to WD_TICK_DIV - 1 := 0;
+  SIGNAL wd_tick       : STD_LOGIC := '0';
   SIGNAL sig_rd_pend_d1       : STD_LOGIC := '0';
   -- Drives the OUT request toggle so the FSM can read/flip it (port is OUT).
   SIGNAL blk_req_tog_i        : STD_LOGIC := '0';
+  -- Cut-short raw stream teardown. raw_rd_issued: a raw stream has requested
+  -- an SDRAM readout since the last CS rise. On the CS rise that ends it the
+  -- FLA readout is cancelled (blk_cancel_tog_i), and the residual drain (see
+  -- raw_fifo_drain_active) keeps running until the next command has started,
+  -- which covers the cancel's pclk crossing and the last in-flight word.
+  -- Before this the drain stopped on the first empty cycle while the readout
+  -- kept streaming the rest of the request, so the next read started 200-300
+  -- samples late.
+  SIGNAL blk_cancel_tog_i     : STD_LOGIC := '0';
+  SIGNAL raw_rd_issued        : STD_LOGIC := '0';
 -- Max entries per block read: 512 uncompressed, 192 when compression is active in streaming mode
 SIGNAL blk_rd_samples : INTEGER range 0 to 512 := BLOCK_SAMPLES;
 SIGNAL blk_rsp_words : INTEGER range 0 to 512 := BLOCK_SAMPLES;
@@ -393,8 +452,12 @@ SIGNAL blk_rsp_words : INTEGER range 0 to 512 := BLOCK_SAMPLES;
   -- 167 MHz cone). Passthrough when compression is disabled, so all block
   -- reads share one drain/store path.
   SIGNAL drain_in_cnt  : INTEGER range 0 to 512 := 0;
+  -- Compressor flush give-up bound. Deliberately NOT on wd_tick: today it is a
+  -- 64-CLK (640 ns) timeout, and a 16-cycle tick can only land at 33-48 or
+  -- 49-64 CLK depending on the tick phase, i.e. -48%..0% -- outside the +-10%
+  -- the tick conversion must respect. A 6-bit counter is cheaper than a
+  -- 1-clock-resolution tick, so this stays on its own CLK count.
   SIGNAL comp_wait_cnt : INTEGER range 0 to 63 := 0;
-  SIGNAL pad_req       : STD_LOGIC := '0';
   SIGNAL comp_rst_i    : STD_LOGIC := '0';
   SIGNAL comp_feed_i   : STD_LOGIC := '0';
   SIGNAL comp_flush_i  : STD_LOGIC := '0';
@@ -409,7 +472,7 @@ SIGNAL blk_rsp_words : INTEGER range 0 to 512 := BLOCK_SAMPLES;
   SIGNAL codec_out_valid : STD_LOGIC := '0';
   SIGNAL codec_busy      : STD_LOGIC := '0';
   SIGNAL codec_in_ready  : STD_LOGIC := '1';
-  TYPE block_buf_t IS ARRAY(0 TO 255) OF STD_LOGIC_VECTOR(31 DOWNTO 0);
+  TYPE block_buf_t IS ARRAY(0 TO BLOCK_SAMPLES - 1) OF STD_LOGIC_VECTOR(15 DOWNTO 0);
   SIGNAL block_buf            : block_buf_t := (others => (others => '0'));
   -- The block is filled completely before FEED_TX reads it.  There is no
   -- architecturally visible read-during-write case, so avoid Quartus' large
@@ -557,8 +620,15 @@ BEGIN
     -- disabling the megafunction's gate lets the registered producer run at
     -- the capture rate, while the host aborts a stream if the FIFO ever fills.
     overflow_checking => "OFF",
+    -- wrsync_delaypipe 5: three synchroniser registers on the read pointer's
+    -- way into the write (fast_clk) domain. At 4 (two registers) Quartus's
+    -- metastability report gave these chains the design's worst-case MTBF
+    -- (313 s at the slow corner on seed 42; typical silicon over 10^9 years),
+    -- with little settling time left after placement at 99% fill. rdsync
+    -- stays 4, and the capture FIFO (afifo) keeps 4/4: a third stage there
+    -- as well did not close timing on any of 40 seeds.
     rdsync_delaypipe => 4,
-    wrsync_delaypipe => 4,
+    wrsync_delaypipe => 5,
     intended_device_family => "MAX 10"
   )
   PORT MAP (
@@ -574,6 +644,29 @@ BEGIN
     wrusedw => live_fifo_wrusedw,
     rdusedw => live_fifo_rdusedw
   );
+
+  -- Level trigger (REG_TRIGGER_MASK mode "00"). On FAST_SPEED builds the
+  -- masked compare runs on the coherent fast_clk word and only the result
+  -- crosses clocks, so it can no longer match a mix of an old and a new word
+  -- (each bit of Inputs crosses on its own). Edge modes stay on Inputs: they
+  -- look at each bit separately, which per-bit synchronisation keeps exact.
+  gen_level_fast : IF FAST_LEVEL_MATCH GENERATE
+    Level_Match_Inst : entity work.level_match_cdc
+      generic map (WIDTH => 16)
+      port map (
+        Fast_Clk  => FAST_CLK,
+        Sys_Clk   => CLK,
+        Inputs_F  => Inputs_Fast,
+        Mask      => Trigger_Mask(15 downto 0),
+        Value     => Trigger_Values(15 downto 0),
+        Match_Sys => level_match_fast
+      );
+    level_match <= level_match_fast;
+  END GENERATE;
+  gen_level_sys : IF NOT FAST_LEVEL_MATCH GENERATE
+    level_match <= '1' WHEN UNSIGNED((Inputs(15 downto 0) XOR Trigger_Values(15 downto 0))
+                                     AND Trigger_Mask(15 downto 0)) = 0 ELSE '0';
+  END GENERATE;
 
   Generic_Trigger : entity work.Generic_Pattern_Trigger
     port map (
@@ -595,6 +688,22 @@ BEGIN
       Bit_Order         => pattern_ctrl(5),
       Trigger           => pattern_trigger
     );
+
+  -- Free-running watchdog tick (see WD_TICK_DIV). Every tick-consuming
+  -- timeout advances on wd_tick, so the phase offset is at most 15 cycles and
+  -- at most one extra tick of latency.
+  wd_tick_gen : PROCESS (CLK)
+  BEGIN
+    IF RISING_EDGE(CLK) THEN
+      IF wd_tick_cnt = WD_TICK_DIV - 1 THEN
+        wd_tick_cnt <= 0;
+        wd_tick     <= '1';
+      ELSE
+        wd_tick_cnt <= wd_tick_cnt + 1;
+        wd_tick     <= '0';
+      END IF;
+    END IF;
+  END PROCESS;
 
   PROCESS (CLK)
     variable fifo_wr_v : natural range 0 to RAW_COMP_FIFO_LAST;
@@ -629,7 +738,15 @@ BEGIN
       done_latched <= '0';
       done_suppressed <= '1';
     ELSIF disp_ack_done = '1' THEN
-      IF disp_ack_seq = x"00000000" OR disp_ack_seq = capture_seq THEN
+      -- disp_ack_done pulses the cycle after EXEC; the ACK's sequence bytes
+      -- are still in rx_payload_header (it changes only when the next
+      -- packet's payload arrives), so compare them directly instead of
+      -- through a 32-bit copy. No sequence (len < 4) or sequence 0 matches.
+      IF rx_header_len < 4
+         OR (rx_payload_header(3) & rx_payload_header(2) &
+             rx_payload_header(1) & rx_payload_header(0)) = x"00000000"
+         OR (rx_payload_header(3) & rx_payload_header(2) &
+             rx_payload_header(1) & rx_payload_header(0)) = capture_seq THEN
         done_latched <= '0';
       END IF;
     ELSIF full_sync = '1' AND done_suppressed = '0' THEN
@@ -688,6 +805,11 @@ BEGIN
           narrow_channel_i <= TO_INTEGER(UNSIGNED(disp_reg_wdata(17 downto 14)));
           compress_mode_i <= disp_reg_wdata(19 downto 18);
           packed_mode_i <= disp_reg_wdata(20);
+          -- Narrow lane count (log2): 0 = 1, 1 = 2, 2 = 4, 3 = 8 channels.
+          narrow_width_i <= TO_INTEGER(UNSIGNED(disp_reg_wdata(22 downto 21)));
+          packed_analog_only_i <= disp_reg_wdata(23);
+          packed_pair_i <= disp_reg_wdata(7);
+          analog_decimation_i <= TO_INTEGER(UNSIGNED(disp_reg_wdata(31 downto 24)));
         WHEN REG_FAST_MODE =>
           fast_mode_i <= disp_reg_wdata(0);
         WHEN REG_CONT_MODE =>
@@ -795,7 +917,7 @@ BEGIN
           Run <= '1';
         ELSIF (Trigger_Mask(31 downto 30) = "00") THEN
           -- Level trigger: fire when inputs match Trigger_Values on masked bits
-          IF (UNSIGNED((Inputs(15 downto 0) XOR Trigger_Values(15 downto 0)) AND Trigger_Mask(15 downto 0)) = 0) THEN
+          IF level_match = '1' THEN
             Run <= '1';
           END IF;
         ELSIF (Trigger_Mask(31 downto 30) = "01") THEN
@@ -862,14 +984,14 @@ BEGIN
       head_wait_v := '0';
       raw_comp_fifo_we <= '0';
       raw_comp_state <= 0;
-      raw_comp_samples_read <= 0;
-      raw_comp_samples_fed <= 0;
+      raw_comp_rem <= 0;
+      raw_comp_all_fed <= '0';
       raw_comp_flush_issued <= '0';
       raw_comp_done <= '0';
     end if;
 
-    -- Store path: pack compressor output words (raw passthrough or delta
-    -- stream) 2-per-32-bit block_buf entry. Clamped at BLOCK_SAMPLES words:
+    -- Store path: one compressor output word (raw passthrough or delta
+    -- stream) per 16-bit block_buf entry. Clamped at BLOCK_SAMPLES words:
     -- incompressible content can emit MORE words than went in (overflow
     -- keyframes); a truncated payload decompresses short and the host
     -- retries that block uncompressed.
@@ -895,19 +1017,9 @@ BEGIN
           report "raw RLE output FIFO overflow" severity failure;
         end if;
       ELSIF block_rd_j < BLOCK_SAMPLES THEN
-        IF (block_rd_j MOD 2) = 0 THEN
-          block_pack_lo <= comp_out_data;
-        ELSE
-          block_buf(block_rd_j / 2) <= comp_out_data & block_pack_lo;
-        END IF;
+        block_buf(block_rd_j) <= comp_out_data;
         block_rd_j <= block_rd_j + 1;
       END IF;
-    ELSIF pad_req = '1' THEN
-      -- Odd word count: zero-pad the high half of the final entry.
-      IF (block_rd_j MOD 2) = 1 THEN
-        block_buf(block_rd_j / 2) <= x"0000" & block_pack_lo;
-      END IF;
-      pad_req <= '0';
     END IF;
 
     IF block_rd_release = '1' THEN
@@ -928,7 +1040,6 @@ BEGIN
       block_rd_j <= 0;
       drain_in_cnt <= 0;
       blk_rsp_words <= 0;
-      pad_req <= '0';
       comp_rst_i <= '1';   -- fresh anchor per block: each response payload
                            -- must be independently decodable by the host
       block_rd_state <= 1;
@@ -972,19 +1083,16 @@ BEGIN
         -- short payload is caught by the host's uncompressed retry.
         IF (comp_busy_i = '0' AND comp_out_valid = '0')
            OR comp_wait_cnt = 63 THEN
-          pad_req <= '1';   -- executed by the single block_buf write site
           block_rd_state <= 5;
         ELSE
           comp_wait_cnt <= comp_wait_cnt + 1;
         END IF;
       WHEN 5 =>
-        IF pad_req = '0' THEN
-          blk_rsp_words <= block_rd_j;
-          block_rd_ack <= '1';
-          IF block_rd_pending = '0' THEN
-            block_rd_ack <= '0';
-            block_rd_state <= 0;
-          END IF;
+        blk_rsp_words <= block_rd_j;
+        block_rd_ack <= '1';
+        IF block_rd_pending = '0' THEN
+          block_rd_ack <= '0';
+          block_rd_state <= 0;
         END IF;
       WHEN OTHERS =>
         null;
@@ -993,8 +1101,14 @@ BEGIN
     if raw_blk_req_fire = '1' and raw_stream_comp_mode = '1' then
       comp_rst_i <= '1';
       raw_comp_state <= 1;
-      raw_comp_samples_read <= 0;
-      raw_comp_samples_fed <= 0;
+      raw_comp_rem <= raw_blk_rd_count_cfg;
+      -- A zero-length request feeds nothing, so all_fed is already true and
+      -- state 1 flushes immediately (matches the old 0 >= 0 compare).
+      if raw_blk_rd_count_cfg = 0 then
+        raw_comp_all_fed <= '1';
+      else
+        raw_comp_all_fed <= '0';
+      end if;
       raw_comp_flush_issued <= '0';
       raw_comp_done <= '0';
       fifo_wr_v := 0;
@@ -1014,13 +1128,18 @@ BEGIN
         -- cycles (mirror the block-read drain): rdreq here, WAIT (state 2), q
         -- valid in state 3, latched there, then fed in state 5.
         when 1 =>
-          if raw_comp_samples_read >= raw_blk_rd_count_cfg then
+          if raw_comp_all_fed = '1' then
             raw_comp_state <= 4;  -- all samples fed; go flush
           elsif Rd_Fifo_Empty = '0'
                 and comp_in_ready_i = '1'
                 and fifo_count_v <= RAW_COMP_FIFO_DEPTH - 4 then
             raw_comp_fifo_rdreq <= '1';
-            raw_comp_samples_read <= raw_comp_samples_read + 1;
+            raw_comp_rem <= raw_comp_rem - 1;
+            if raw_comp_rem = 1 then
+              raw_comp_all_fed <= '1';
+            else
+              raw_comp_all_fed <= '0';
+            end if;
             raw_comp_state <= 2;
           end if;
 
@@ -1043,7 +1162,6 @@ BEGIN
 
         when 6 =>
           comp_feed_i <= '1';
-          raw_comp_samples_fed <= raw_comp_samples_fed + 1;
           raw_comp_state <= 1;
 
         -- ── STATE 4: FLUSH ───────────────────────────────────────────────
@@ -1141,7 +1259,7 @@ BEGIN
   -- watchdog for a generator that never finishes.
   gen_capture_fsm: PROCESS (CLK)
     VARIABLE guard_var : NATURAL range 0 to 1023 := 0;
-    VARIABLE timeout_var : NATURAL range 0 to 268435455 := 0;
+    VARIABLE timeout_var : NATURAL range 0 to GEN_CAPTURE_WATCHDOG := 0;
     VARIABLE disp_gen_arm_d : STD_LOGIC := '0';
   BEGIN
     IF RISING_EDGE(CLK) THEN
@@ -1163,10 +1281,13 @@ BEGIN
             END IF;
           WHEN GENCAP_GUARD =>
             IF guard_var > 0 THEN
+              -- Fixed settle delay, deliberately NOT on wd_tick: it decides
+              -- when Gen_Start is issued (512 CLK cycles = 5.12 us), and no
+              -- host-visible contract depends on quantising it.
               guard_var := guard_var - 1;
             ELSE
               gen_start_pulse <= '1';
-              timeout_var := 2000;
+              timeout_var := 125;   -- 125 wd_tick ticks = 2000 CLK cycles
               gen_cap_state <= GENCAP_WAIT_BUSY;
             END IF;
           WHEN GENCAP_WAIT_BUSY =>
@@ -1188,7 +1309,7 @@ BEGIN
               END IF;
             ELSIF Gen_Start_Reject = '1' OR timeout_var = 0 THEN
               gen_cap_state <= GENCAP_ERROR;
-            ELSE
+            ELSIF wd_tick = '1' THEN
               timeout_var := timeout_var - 1;
             END IF;
           WHEN GENCAP_RUNNING =>
@@ -1197,7 +1318,7 @@ BEGIN
               gen_cap_state <= GENCAP_WAIT_FULL;
             ELSIF timeout_var = 0 THEN
               gen_cap_state <= GENCAP_ERROR;
-            ELSE
+            ELSIF wd_tick = '1' THEN
               timeout_var := timeout_var - 1;
             END IF;
           WHEN GENCAP_RUNNING_REPEAT =>
@@ -1272,18 +1393,28 @@ BEGIN
   Gen_Accel_Attach <= gen_accel_attach_int;
   Fast_Mode      <= fast_mode_i;
   Blk_Rd_Req_Tog <= blk_req_tog_i;
-  Blk_Rd_Base    <= raw_blk_rd_base_cfg when raw_stream_req_active = '1'
+  Blk_Rd_Cancel_Tog <= blk_cancel_tog_i;
+  -- A raw stream's base is block_rd_issue_addr / 2: START_RAW_STREAM loads
+  -- it, and nothing else writes it while the stream holds CS (the FLA also
+  -- latches the base at its request toggle). Block reads keep their own
+  -- block_rd_addr copy, since a batch can stage the next address early.
+  Blk_Rd_Base    <= TO_INTEGER(UNSIGNED(block_rd_issue_addr(22 downto 1)))
+                    when raw_stream_req_active = '1'
                     else TO_INTEGER(UNSIGNED(block_rd_addr(22 downto 1)));
   Blk_Rd_Count   <= raw_blk_rd_count_cfg when raw_stream_req_active = '1'
                     else blk_rd_samples;
   Continuous_Mode <= continuous_mode_i;
   Narrow_Enable <= narrow_enable_i;
   Narrow_Channel <= narrow_channel_i;
+  Narrow_Width <= narrow_width_i;
   Analog_Enable <= analog_enable_i;
   Analog_Only <= analog_only_i;
   Analog_Profile <= analog_profile_i;
   Analog_Channel <= analog_channel_i;
   Packed_Mode <= packed_mode_i;
+  Packed_Analog_Only <= packed_analog_only_i;
+  Packed_Pair <= packed_pair_i;
+  Analog_Decimation <= analog_decimation_i;
   Buffer_Ack      <= (others => '0');  -- FLA frees its own continuous buffers
   Armed          <= Run_OLS;
   Gen_Capture_Tx_Channel <= gen_capture_tx_channel_i;
@@ -1404,16 +1535,15 @@ BEGIN
     variable rsp_buf_idx : natural range 0 to 24 := 0;
     variable reg_val : std_logic_vector(31 downto 0) := (others => '0');
     -- Block-read streaming state
-    variable blk_wc : natural range 0 to 255 := 0;  -- word counter
-    variable blk_bc : natural range 0 to 3 := 0;    -- byte-within-word counter
     variable blk_bytes_sent : natural range 0 to MAX_TX_PAYLOAD_BYTES := 0;
     -- Flag: true when payload comes from block_buf, not rsp_buf
     variable feeding_block : boolean := false;
     variable feed_wait_ready_low : boolean := false;
     variable block_last_v : boolean := false;
     -- A normal 512-sample block read completes in ~5000 CLK cycles (~50 us at
-    -- 100 MHz); 50000 gives ~10x margin before the watchdog declares a stall.
-    constant BLOCK_WD_MAX : natural := 50000;
+    -- 100 MHz); 3125 wd_tick ticks (x16 = 50000 CLK cycles, 500 us) gives ~10x
+    -- margin before the watchdog declares a stall.
+    constant BLOCK_WD_MAX : natural := 3125;
     -- Watchdog for WAIT_BLOCK. A healthy block read completes in a few thousand
     -- CLK cycles; if block_rd_ack has not arrived well past that the stream has
     -- stalled (read issued during continuous capture), so give up and recover
@@ -1464,22 +1594,11 @@ BEGIN
     -- A full direct compact window is staged before its fixed-length SPI
     -- response is admitted. A missing source must still fail within a
     -- bounded interval, but lower-rate windows need more than one millisecond
-    -- to fill. Keep the timing-critical counter at its original width and
-    -- advance it once per 20 CLK cycles: 100,000 counts represents 20 ms.
-    constant RAW_READY_WD_MAX : natural := 100000;
+    -- to fill. The bound is 20 ms: 125,000 wd_tick ticks (x16 = 2,000,000 CLK
+    -- cycles at 100 MHz). The old 20-cycle sub-counter and its procedure are
+    -- gone -- the shared tick provides the prescale.
+    constant RAW_READY_WD_MAX : natural := 125000;
     variable raw_ready_wd : natural range 0 to RAW_READY_WD_MAX := 0;
-    variable raw_ready_sub : natural range 0 to 19 := 0;
-    procedure advance_ready_watchdog(
-      variable watchdog : inout natural;
-      variable subcycle : inout natural) is
-    begin
-      if subcycle = 19 then
-        subcycle := 0;
-        watchdog := watchdog + 1;
-      else
-        subcycle := subcycle + 1;
-      end if;
-    end procedure;
     -- Compressed-stream byte serializer state: which byte of the current
     -- output word is next, and whether that word is a 0x0000 idle filler
     -- (FIFO was empty at the word boundary) rather than a real FIFO word.
@@ -1557,10 +1676,20 @@ BEGIN
         raw_live_pack_marker := false;
         raw_live_pack_sync_sent := false;
       end if;
+        if raw_blk_req_fire = '1' then
+          raw_rd_issued <= '1';
+        end if;
         -- Clear streaming mode on CS rise (host drops SPI chip select).
         -- Also flag the residual Rd_Fifo entries so the drain logic below
         -- flushes them before the next command reuses the FIFO read path.
+        -- A raw stream's readout is cancelled first (see raw_rd_issued).
+        -- Block reads never set raw_rd_issued, so a CS rise between a
+        -- CMD_READ_CAPTURE request and its response is not affected.
         if spi_cs_rise = '1' then
+          if raw_rd_issued = '1' or raw_blk_req_fire = '1' then
+            blk_cancel_tog_i <= not blk_cancel_tog_i;
+          end if;
+          raw_rd_issued <= '0';
           raw_stream_tx_sel <= '0';
           raw_stream_req_active <= '0';
           raw_stream_comp_mode <= '0';
@@ -1664,10 +1793,19 @@ BEGIN
       -- straggler words that were enqueued but never read by the raw-stream
       -- byte shifter remain.  Without this drain, the next CMD_READ_CAPTURE
       -- reads stale FIFO data first, corrupting the block payload.
+      -- Pop every other cycle: rdreq is registered, so on the cycle after a
+      -- pop Rd_Fifo_Empty does not yet reflect it, and popping again there
+      -- read an empty FIFO whenever the last word was taken.
+      -- The drain ends on an empty FIFO only once the next command has left
+      -- IDLE. A command is a whole SPI packet after the CS rise (microseconds),
+      -- far longer than a cancelled readout's last word needs to arrive; an
+      -- earlier end let late words through to the next read.
       if raw_fifo_drain_active = '1' then
         if Rd_Fifo_Empty = '0' then
-          raw_fifo_rdreq <= '1';
-        else
+          if raw_fifo_rdreq = '0' then
+            raw_fifo_rdreq <= '1';
+          end if;
+        elsif st /= IDLE then
           raw_fifo_drain_active <= '0';
         end if;
       end if;
@@ -1767,6 +1905,8 @@ BEGIN
               --   bit2 = RLE stream flush fixed (the final run is always sent)
               --   bit3 = continuous capture does not lose samples to host reads
               --   bit4 = narrow 200 MHz capture loses no samples
+              --   bit5 = generator capture has no fixed 50 ms limit
+              --   bit7 = narrow packs 1/2/4/8 channels (REG_FLAGS 22:21)
               rsp_buf(10) := IMAGE_FEATURES2;
               -- byte 11: image generation (increments with each image that
               -- changes host-visible behaviour).
@@ -1794,7 +1934,6 @@ BEGIN
                 reg_val(15 downto 8)  := rx_payload_header(1);
                 reg_val(23 downto 16) := rx_payload_header(2);
                 block_rd_issue_addr   <= reg_val(22 downto 0);
-                raw_blk_rd_base_cfg   <= TO_INTEGER(UNSIGNED(reg_val(22 downto 1)));
                 reg_val(7 downto 0) := rx_payload_header(4);
                 reg_val(15 downto 8) := rx_payload_header(5);
                 reg_val(23 downto 16) := rx_payload_header(6);
@@ -1825,7 +1964,6 @@ BEGIN
                 rsp_len_v := 8;
                 rsp_stat_v := ST_STREAM_ACTIVE;
                 raw_ready_wd := 0;
-                raw_ready_sub := 0;
                 -- In uncompressed mode the first FIFO word is the stream's
                 -- first byte.  A CS rise from the previous command may still
                 -- be draining residual read-FIFO words; wait for that drain
@@ -1907,7 +2045,6 @@ BEGIN
                   raw_fetch_state := 0;
                   raw_byte_hi_next := false;
                   raw_ready_wd := 0;
-                  raw_ready_sub := 0;
                   -- A direct stream reports zeroed reserved cursor fields.
                   -- The host uses the same ACK parser as the SDRAM stream.
                   rsp_buf(0) := x"00";
@@ -1943,13 +2080,7 @@ BEGIN
               END IF;
 
             when CMD_ACK_CAPTURE_DONE =>
-              disp_ack_seq <= (others => '0');
-              if rx_header_len >= 4 then
-                disp_ack_seq(7 downto 0)   <= rx_payload_header(0);
-                disp_ack_seq(15 downto 8)  <= rx_payload_header(1);
-                disp_ack_seq(23 downto 16) <= rx_payload_header(2);
-                disp_ack_seq(31 downto 24) <= rx_payload_header(3);
-              end if;
+              -- The sequence compare reads rx_payload_header directly.
               disp_ack_done <= '1';
               st := BUILD_RSP;
 
@@ -2014,6 +2145,11 @@ BEGIN
                     reg_val(13) := narrow_enable_i;
                     reg_val(17 downto 14) := std_logic_vector(to_unsigned(narrow_channel_i, 4));
                     reg_val(19 downto 18) := compress_mode_i;
+                    reg_val(20) := packed_mode_i;
+                    reg_val(22 downto 21) := std_logic_vector(to_unsigned(narrow_width_i, 2));
+                    reg_val(23) := packed_analog_only_i;
+                    reg_val(7) := packed_pair_i;
+                    reg_val(31 downto 24) := std_logic_vector(to_unsigned(analog_decimation_i, 8));
                   when REG_CONT_MODE =>
                     reg_val(0) := continuous_mode_i;
                   when REG_GEN_PROTO =>
@@ -2144,8 +2280,6 @@ BEGIN
           if block_rd_ack = '1' then
             rsp_len_v := blk_rsp_words * 2;
             block_rd_release <= '1';
-            blk_wc := 0;
-            blk_bc := 0;
             blk_bytes_sent := 0;
             feeding_block := true;
             st := BUILD_RSP;
@@ -2158,7 +2292,7 @@ BEGIN
             rsp_stat_v := ST_CAPTURE_IDLE;
             rsp_len_v := 0;
             st := BUILD_RSP;
-          else
+          elsif wd_tick = '1' then
             block_wd := block_wd + 1;
           end if;
 
@@ -2183,7 +2317,14 @@ BEGIN
           elsif pkt_tx_payload_ready = '1' then
             if feeding_block then
               -- Stream from block_buf; rsp_len_v carries the exact byte count.
-              disp_tx_payload_in <= block_buf(blk_wc)(blk_bc * 8 + 7 downto blk_bc * 8);
+              -- One byte counter addresses the buffer: entry = byte / 2, low
+              -- byte first. The last byte index is 1023, so the mod only
+              -- keeps the simulator in range (it is bits 9:1 in hardware).
+              if (blk_bytes_sent mod 2) = 0 then
+                disp_tx_payload_in <= block_buf((blk_bytes_sent / 2) mod BLOCK_SAMPLES)(7 downto 0);
+              else
+                disp_tx_payload_in <= block_buf((blk_bytes_sent / 2) mod BLOCK_SAMPLES)(15 downto 8);
+              end if;
               disp_tx_payload_vld <= '1';
               feed_wait_ready_low := true;
               block_last_v := (blk_bytes_sent + 1 >= rsp_len_v);
@@ -2191,14 +2332,6 @@ BEGIN
                 st := WAIT_TX;
               else
                 blk_bytes_sent := blk_bytes_sent + 1;
-                if blk_bc < 3 then
-                  blk_bc := blk_bc + 1;
-                else
-                  blk_bc := 0;
-                  if blk_wc < 255 then
-                    blk_wc := blk_wc + 1;
-                  end if;
-                end if;
               end if;
             else
               -- Stream from rsp_buf
@@ -2265,7 +2398,7 @@ BEGIN
             raw_stream_comp_mode <= '0';
             st := BUILD_RSP;
           else
-            advance_ready_watchdog(raw_ready_wd, raw_ready_sub);
+            if wd_tick = '1' then raw_ready_wd := raw_ready_wd + 1; end if;
           end if;
 
         when RAW_WAIT_READY =>
@@ -2287,7 +2420,7 @@ BEGIN
               live_stream_arm <= '0';
               st := BUILD_RSP;
             else
-              advance_ready_watchdog(raw_ready_wd, raw_ready_sub);
+              if wd_tick = '1' then raw_ready_wd := raw_ready_wd + 1; end if;
             end if;
           elsif raw_live_source and raw_live_compact then
             if unsigned(live_fifo_rdusedw) >=
@@ -2301,7 +2434,7 @@ BEGIN
               live_stream_arm <= '0';
               st := BUILD_RSP;
             else
-              advance_ready_watchdog(raw_ready_wd, raw_ready_sub);
+              if wd_tick = '1' then raw_ready_wd := raw_ready_wd + 1; end if;
             end if;
           elsif raw_have_word then
             st := BUILD_RSP;
@@ -2318,7 +2451,7 @@ BEGIN
             raw_stream_comp_mode <= '0';
             st := BUILD_RSP;
           else
-            advance_ready_watchdog(raw_ready_wd, raw_ready_sub);
+            if wd_tick = '1' then raw_ready_wd := raw_ready_wd + 1; end if;
           end if;
 
         when LIVE_WAIT_DRAIN =>
@@ -2337,7 +2470,7 @@ BEGIN
             raw_live_source := false;
             st := BUILD_RSP;
           else
-            advance_ready_watchdog(raw_ready_wd, raw_ready_sub);
+            if wd_tick = '1' then raw_ready_wd := raw_ready_wd + 1; end if;
           end if;
 
         when RAW_STREAM =>
@@ -2386,7 +2519,8 @@ BEGIN
             -- producer/consumer gap in the live path.
             if spi_tx_ready_i = '1' then
               raw_stream_tx_sel <= '1';
-              if live_fifo_overflow = '1' then
+              -- _s2: the latch is FAST_CLK; read only its CLK-domain copy.
+              if live_fifo_overflow_s2 = '1' then
                 -- Overflow checking is disabled inside the megafunction to
                 -- remove its 200 MHz write-enable feedback path. Surface the
                 -- resulting diagnostic explicitly before terminating, so a
@@ -2563,7 +2697,7 @@ BEGIN
               raw_stream_tx_sel <= '1';
               raw_stream_tx_byte <= x"00";
             end if;
-          elsif raw_live_source and live_fifo_overflow = '1' then
+          elsif raw_live_source and live_fifo_overflow_s2 = '1' then
             -- Do not continue after a direct FIFO overrun. The host sees a
             -- truncated CS-held response and resets its waveform decoder;
             -- sending old words would be indistinguishable from real time.

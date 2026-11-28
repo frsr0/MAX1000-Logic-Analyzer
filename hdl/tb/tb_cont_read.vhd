@@ -100,7 +100,8 @@ begin
   -- ---- observation through external names into the FLA -------------------
   obs : block
     alias rdwr   is <<signal ^.dut.rdfifo_wr : std_logic>>;
-    alias rddat  is <<signal ^.dut.rdfifo_wdata : std_logic_vector(15 downto 0)>>;
+    -- s_rdata feeds the response FIFO's data input directly.
+    alias rddat  is <<signal ^.dut.s_rdata : std_logic_vector(15 downto 0)>>;
     alias afwr   is <<signal ^.dut.afifo_wr : std_logic>>;
     alias afdat  is <<signal ^.dut.afifo_wdata : std_logic_vector(15 downto 0)>>;
     alias saddr  is <<signal ^.dut.stream_addr_r : std_logic_vector(21 downto 0)>>;

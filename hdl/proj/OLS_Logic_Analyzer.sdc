@@ -27,7 +27,7 @@
  # when the PLL instance name changes.
  # FAST_SPEED: c0~100.2MHz sys, c1~200.4MHz fast, c2~167.0MHz sdram core
  # Normal:     c0~96MHz   sys, c1~120MHz   fast, c2~167.0MHz sdram core
- # c3 = 12 MHz ADC conversion clock (present in mixed/analog builds).
+ # c3 = 9.92 MHz ADC clock (12 MHz * 167 / 202; present in mixed/analog builds).
  # The actual synthesized pin path is
  # core|\gen_use_pll_fast:pll_inst|\gen_fast_speed:altpll_component|auto_generated|pll1|clk[N]
  # -- "pll_inst" (the VHDL instantiation label) is NOT immediately followed by
@@ -55,7 +55,7 @@ create_generated_clock -name sdram_core_clk \
   [get_pins -compatibility_mode {*pll1|clk[2]}]
 create_generated_clock -name adc_clk \
   -source [get_pins -compatibility_mode {*pll1|inclk[0]}] \
-  -multiply_by 167 -divide_by 168 \
+  -multiply_by 167 -divide_by 202 \
   [get_pins -compatibility_mode {*pll1|clk[3]}]
  
  # Derive remaining PLL output clocks and PLL-internal dividers
@@ -154,12 +154,19 @@ create_generated_clock -name adc_clk \
  # - SPI_SCK is the FTDI-generated clock that times the slave interface.
  # - MOSI is captured relative to that clock.
  # - MISO is launched relative to that same clock.
- # The hardware validation suite treats 15 MHz as the validated ceiling.
+ # The host clocks SPI at 30 MHz (OLS_SPEED_HZ default in ols_spi_device.py),
+ # the FT2232H's MPSSE maximum, so constrain that period. MPSSE opcode 0x31
+ # samples MISO on the SCK rising edge with 11 ns setup and 0 ns hold
+ # (FT2232H datasheet table 4.3); SPI_Slave2 launches MISO on the rising
+ # edge, so the host samples each bit a full period after launch. The 12 ns
+ # output delay is that 11 ns setup plus ~1 ns of SCK and MISO board trace.
+ # (Before 2026-11-18 this clock was 66.667 ns / 15 MHz and MISO launched on
+ # the falling edge: at 30 MHz that half-period path failed setup by 3.2 ns.)
  # Restored 2026-07-07: dropped by the SDC-hardening pass (commit b378e212)
  # when the async clock-group block was narrowed to only the four named PLL
  # clocks. Without these, SPI_SCK/SPI_CS/SPI_MOSI/SPI_MISO are unconstrained
  # against every internal clock instead of explicitly excluded from them.
- create_clock -name SPI_SCK_EXT -period 66.667 [get_ports SPI_SCK]
+ create_clock -name SPI_SCK_EXT -period 33.333 [get_ports SPI_SCK]
  create_clock -name SPI_CS_QUAL -period 1000.000 [get_ports SPI_CS]
  set_input_delay -clock [get_clocks SPI_SCK_EXT] -max 12.0 [get_ports SPI_MOSI]
  set_input_delay -clock [get_clocks SPI_SCK_EXT] -min 0.0 [get_ports SPI_MOSI]
@@ -170,6 +177,16 @@ create_generated_clock -name adc_clk \
  # Keep it out of the timed datapaths.
  set_false_path -from [get_ports {SPI_SCK SPI_CS}]
  set_false_path -to   [get_ports {SPI_SCK SPI_CS}]
+ # MOSI is not clocked by SCK: SPI_Slave2 oversamples SCK and MOSI on
+ # fast_clk (200.4 MHz), so STA cannot time it and it is a false path. Its
+ # margin is set by the RTL instead (analysis 2026-11-18): rx_shift takes
+ # mosi_d, i.e. MOSI as sampled at the fast_clk edge two cycles after the
+ # synchroniser first sees SCK high, about 10-15 ns after SCK rises (+-1 ns
+ # pin skew, +5 ns if the synchroniser resolves late). The FT2232H changes
+ # MOSI 1-7.15 ns after SCK falls (datasheet table 4.3), so at 30 MHz a bit is
+ # valid from 9.5 ns before to 17.67 ns after the rising edge: about 20 ns of
+ # early margin but only ~1.5-2.5 ns late. Sampling one fast_clk cycle earlier
+ # would centre it (see TIMING_REPORT_SUMMARY.md).
  set_false_path -from [get_ports {SPI_MOSI}]  -to [all_registers]
 
  # Board GPIO has no source or destination timing clock. MKR_D/PMOD and the

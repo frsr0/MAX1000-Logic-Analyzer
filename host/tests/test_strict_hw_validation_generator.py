@@ -87,7 +87,7 @@ def test_uart_generator_completes_fsm_decodes_payload_and_sweeps_outputs(debug):
          patch.object(hv, "log_floating_channel_activity"):
         hv.test_gen_uart(value, debug_on=debug)
     assert hv.FAIL == 0
-    assert hv.PASS >= 5
+    assert hv.PASS >= 4  # RX echo is informational since the 2026-11-23 image
     assert value.capture_with_gen.call_count == (2 if debug else 17)
 
 
@@ -120,7 +120,7 @@ def test_uart_generator_reports_rejected_capture_timeout_empty_and_sweep_failure
          patch.object(hv, "decode_uart", return_value=[]), \
          patch.object(hv, "log_floating_channel_activity"):
         hv.test_gen_uart(value, debug_on=True)
-    assert hv.FAIL == 5
+    assert hv.FAIL == 4  # RX echo mismatch is logged, not failed
 
 
 def test_decode_i2c_best_selects_offset_with_most_non_idle_bytes():

@@ -81,9 +81,13 @@ PORT (
     -- ADC channel enable in the top), the packed 16-bit stream in from the
     -- top's mso_capture, and Packed_Ready backpressure out.
     Packed_Mode   : OUT STD_LOGIC := '0';
+    Packed_Analog_Only : OUT STD_LOGIC := '0';
+    Packed_Pair : OUT STD_LOGIC := '0';
+    Analog_Decimation : OUT NATURAL range 0 to 255 := 0;
     Packed_Data   : IN  STD_LOGIC_VECTOR(15 downto 0) := (others => '0');
     Packed_Valid  : IN  STD_LOGIC := '0';
     Packed_Ready  : OUT STD_LOGIC := '0';
+    Packed_Run_F  : OUT STD_LOGIC := '0';  -- FAST_CLK Run: mso_capture reset release
     Pin_Map_Write  : OUT STD_LOGIC := '0';
     Pin_Map_Channel : OUT NATURAL range 0 to 15 := 0;
     Pin_Map_Pin     : OUT NATURAL range 0 to 31 := 0;
@@ -125,6 +129,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_Logic_Analyzer IS
   SIGNAL LA_Address       : NATURAL          range 0 to Max_Samples := 0;
   -- Block-readout response-FIFO interface (OLS_Interface <-> FLA)
   SIGNAL blk_rd_req_tog_i : STD_LOGIC := '0';
+  SIGNAL blk_rd_cancel_tog_i : STD_LOGIC := '0';
   SIGNAL blk_rd_base_i    : NATURAL range 0 to Max_Samples := 0;
   SIGNAL blk_rd_count_i   : NATURAL range 0 to Max_Samples := 0;
   SIGNAL auto_renew_i     : STD_LOGIC := '0';
@@ -171,6 +176,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_Logic_Analyzer IS
   SIGNAL fast_mode_i         : STD_LOGIC := '0';
   SIGNAL narrow_enable_i     : STD_LOGIC := '0';
   SIGNAL narrow_channel_i    : NATURAL range 0 to 15 := 0;
+  SIGNAL narrow_width_i      : NATURAL range 0 to 3 := 0;
   SIGNAL continuous_mode_i   : STD_LOGIC := '0';
   SIGNAL buffer_full_i       : STD_LOGIC_VECTOR(2 downto 0) := (others => '0');
   SIGNAL buffer_ack_i        : STD_LOGIC_VECTOR(2 downto 0) := (others => '0');
@@ -178,6 +184,9 @@ ARCHITECTURE BEHAVIORAL OF OLS_Logic_Analyzer IS
   SIGNAL analog_enable_i     : STD_LOGIC := '0';
   SIGNAL analog_only_i       : STD_LOGIC := '0';
   SIGNAL packed_mode_i       : STD_LOGIC := '0';
+  SIGNAL packed_analog_only_i : STD_LOGIC := '0';
+  SIGNAL packed_pair_i : STD_LOGIC := '0';
+  SIGNAL analog_decimation_i : NATURAL range 0 to 255 := 0;
   SIGNAL analog_profile_i    : STD_LOGIC_VECTOR(1 downto 0) := (others => '0');
   SIGNAL analog_channel_i    : NATURAL range 0 to 31 := 1;
   SIGNAL gen_clear_i         : STD_LOGIC := '0';
@@ -198,11 +207,13 @@ ARCHITECTURE BEHAVIORAL OF OLS_Logic_Analyzer IS
   GENERIC (
       CLK_Frequency   :   INTEGER     := 12000000;    
       SAMPLE_CLK_HZ  :   INTEGER     := 200_000_000;
-    Max_Samples     :   NATURAL     := 25000
+    Max_Samples     :   NATURAL     := 25000;
+    FAST_LEVEL_MATCH :  BOOLEAN     := false
   );
   PORT (
     CLK : IN STD_LOGIC;
     FAST_CLK : IN STD_LOGIC := '0';
+    Inputs_Fast  : IN  STD_LOGIC_VECTOR(15 downto 0) := (others => '0');
     Live_Stream_Data  : IN STD_LOGIC_VECTOR(15 downto 0) := (others => '0');
     Live_Stream_Valid : IN STD_LOGIC := '0';
     SPI_CS       : IN  STD_LOGIC := '1';
@@ -245,6 +256,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_Logic_Analyzer IS
       Fast_Mode      : OUT STD_LOGIC := '0';
       Narrow_Enable   : OUT STD_LOGIC := '0';
       Narrow_Channel  : OUT NATURAL range 0 to 15 := 0;
+      Narrow_Width    : OUT NATURAL range 0 to 3 := 0;
       Continuous_Mode : OUT STD_LOGIC := '0';
       Index_Hold : OUT STD_LOGIC := '0';
       Analog_Enable   : OUT STD_LOGIC := '0';
@@ -252,6 +264,9 @@ ARCHITECTURE BEHAVIORAL OF OLS_Logic_Analyzer IS
       Analog_Profile  : OUT STD_LOGIC_VECTOR(1 downto 0) := (others => '0');
       Analog_Channel  : OUT NATURAL range 0 to 31 := 1;
       Packed_Mode     : OUT STD_LOGIC := '0';
+      Packed_Analog_Only : OUT STD_LOGIC := '0';
+      Packed_Pair : OUT STD_LOGIC := '0';
+      Analog_Decimation : OUT NATURAL range 0 to 255 := 0;
       Buffer_Full     : IN  STD_LOGIC_VECTOR(2 downto 0) := (others => '0');
       Buffer_Ack      : OUT STD_LOGIC_VECTOR(2 downto 0) := (others => '0');
       Pin_Map_Write   : OUT STD_LOGIC := '0';
@@ -271,6 +286,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_Logic_Analyzer IS
        Gen_RX_Used      : IN  STD_LOGIC_VECTOR(7 downto 0) := (others => '0');
        Gen_RX_Re        : OUT STD_LOGIC := '0';
        Blk_Rd_Req_Tog : OUT STD_LOGIC := '0';
+       Blk_Rd_Cancel_Tog : OUT STD_LOGIC := '0';
        Blk_Rd_Base    : OUT NATURAL range 0 to Max_Samples := 0;
        Blk_Rd_Count   : OUT NATURAL range 0 to Max_Samples := 0;
        Auto_Renew     : OUT STD_LOGIC := '0';
@@ -302,7 +318,8 @@ ARCHITECTURE BEHAVIORAL OF OLS_Logic_Analyzer IS
     SAMPLE_CLK_HZ  : NATURAL := 200_000_000;
     Write_Latency  : natural := 10;
     Read_Latency   : natural := 3;
-    Page_Latency   : natural := 3
+    Page_Latency   : natural := 3;
+    Max_Blk_Count  : natural := 4194304
   );
   PORT (
     CLK : IN STD_LOGIC;
@@ -331,6 +348,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_Logic_Analyzer IS
     Fast_Mode   : IN  std_logic := '0';
     Narrow_Enable : IN std_logic := '0';
     Narrow_Channel : IN natural range 0 to 15 := 0;
+    Narrow_Width   : IN natural range 0 to 3 := 0;
      FAST_CLK    : IN  std_logic := '0';
      Continuous_Mode : IN  std_logic := '0';
      Index_Hold : IN  std_logic := '0';
@@ -344,9 +362,11 @@ ARCHITECTURE BEHAVIORAL OF OLS_Logic_Analyzer IS
      Packed_Data  : IN  STD_LOGIC_VECTOR(15 downto 0) := (others => '0');
      Packed_Valid : IN  STD_LOGIC := '0';
      Packed_Ready : OUT STD_LOGIC := '0';
+     Packed_Run_F : OUT STD_LOGIC := '0';
      Live_Stream_Data  : OUT STD_LOGIC_VECTOR(15 downto 0) := (others => '0');
      Live_Stream_Valid : OUT STD_LOGIC := '0';
      Blk_Rd_Req_Tog : IN  STD_LOGIC := '0';
+     Blk_Rd_Cancel_Tog : IN  STD_LOGIC := '0';
      Blk_Rd_Base    : IN  NATURAL range 0 to Max_Samples := 0;
      Blk_Rd_Count   : IN  NATURAL range 0 to Max_Samples := 0;
      Auto_Renew     : IN  STD_LOGIC := '0';
@@ -407,6 +427,9 @@ BEGIN
   Narrow_Channel <= narrow_channel_i;
   Analog_Enable <= analog_enable_i;
   Packed_Mode <= packed_mode_i;
+  Packed_Analog_Only <= packed_analog_only_i;
+  Packed_Pair <= packed_pair_i;
+  Analog_Decimation <= analog_decimation_i;
   Analog_Only <= analog_only_i;
   Analog_Profile <= analog_profile_i;
   Analog_Channel <= analog_channel_i;
@@ -430,9 +453,11 @@ BEGIN
   Pump_Overflow_Count <= pump_overflow_count_i;
   OLS_Interface1 : OLS_Interface
   GENERIC MAP (
-      CLK_Frequency => CLK_Frequency,SAMPLE_CLK_HZ => SAMPLE_CLK_HZ,Max_Samples   => Max_Samples
+      CLK_Frequency => CLK_Frequency,SAMPLE_CLK_HZ => SAMPLE_CLK_HZ,Max_Samples   => Max_Samples,
+      FAST_LEVEL_MATCH => FAST_SPEED
   ) PORT MAP (
     CLK           => CLK,
+    Inputs_Fast   => Inputs_Fast(15 downto 0),
     FAST_CLK      => FAST_CLK,
     Live_Stream_Data  => live_stream_data_i,
     Live_Stream_Valid => live_stream_valid_i,
@@ -452,11 +477,15 @@ BEGIN
     Fast_Mode      => fast_mode_i,
     Narrow_Enable  => narrow_enable_i,
     Narrow_Channel => narrow_channel_i,
+    Narrow_Width   => narrow_width_i,
     Analog_Enable  => analog_enable_i,
     Analog_Only    => analog_only_i,
     Analog_Profile => analog_profile_i,
     Analog_Channel => analog_channel_i,
     Packed_Mode    => packed_mode_i,
+    Packed_Analog_Only => packed_analog_only_i,
+    Packed_Pair => packed_pair_i,
+    Analog_Decimation => analog_decimation_i,
     Continuous_Mode => continuous_mode_i,
     Index_Hold => index_hold_i,
     Buffer_Full     => buffer_full_i,
@@ -478,6 +507,7 @@ BEGIN
     Gen_RX_Used      => Gen_RX_Used_i,
     Gen_RX_Re        => Gen_RX_Re_i,
     Blk_Rd_Req_Tog     => blk_rd_req_tog_i,
+    Blk_Rd_Cancel_Tog  => blk_rd_cancel_tog_i,
     Blk_Rd_Base        => blk_rd_base_i,
     Blk_Rd_Count       => blk_rd_count_i,
     Auto_Renew         => auto_renew_i,
@@ -499,7 +529,10 @@ BEGIN
   fla_start_offset <= 0 when FAST_SPEED else OLS_Interface_Start_Offset;
   Fast_Logic_Analyzer_SDRAM1 : Fast_Logic_Analyzer_SDRAM
    GENERIC MAP (
-      Max_Samples  => Max_Samples,Channels     => Channels,Sim          => Sim,FAST_SPEED   => FAST_SPEED,FAST_RAW_BUILD => FAST_RAW_BUILD,CLK_Frequency => CLK_Frequency,SDRAM_CLK_HZ => SDRAM_CLK_HZ,SAMPLE_CLK_HZ => SAMPLE_CLK_HZ
+      Max_Samples  => Max_Samples,Channels     => Channels,Sim          => Sim,FAST_SPEED   => FAST_SPEED,FAST_RAW_BUILD => FAST_RAW_BUILD,CLK_Frequency => CLK_Frequency,SDRAM_CLK_HZ => SDRAM_CLK_HZ,SAMPLE_CLK_HZ => SAMPLE_CLK_HZ,
+      -- OLS_Interface never asks for more than 16384 samples per stream
+      -- (raw_blk_rd_count_cfg is 0..16384, a block read is 512).
+      Max_Blk_Count => 16384
   ) PORT MAP (
     CLK => CLK,
     SDRAM_CLK_IN => SDRAM_CLK_IN,
@@ -509,8 +542,13 @@ BEGIN
     Fast_Mode    => fast_mode_i,
     Narrow_Enable => narrow_enable_i,
     Narrow_Channel => narrow_channel_i,
+    Narrow_Width => narrow_width_i,
     FAST_CLK     => FAST_CLK,
     Continuous_Mode => continuous_mode_i,
+    -- Freezes the pclk ring-index snapshot while a status packet is decoded.
+    -- Unmapped before 2026-11-25, so the input sat at its '0' default and the
+    -- hold never applied (map.rpt: "index_hold ... Stuck at GND").
+    Index_Hold      => index_hold_i,
     Buffer_Full     => buffer_full_i,
     Buffer_Ack      => buffer_ack_i,
     Analog_Frame_Data => Analog_Frame_Data,
@@ -521,9 +559,11 @@ BEGIN
     Packed_Data  => Packed_Data,
     Packed_Valid => Packed_Valid,
     Packed_Ready => Packed_Ready,
+    Packed_Run_F => Packed_Run_F,
     Live_Stream_Data  => live_stream_data_i,
     Live_Stream_Valid => live_stream_valid_i,
     Blk_Rd_Req_Tog    => blk_rd_req_tog_i,
+    Blk_Rd_Cancel_Tog => blk_rd_cancel_tog_i,
     Blk_Rd_Base       => blk_rd_base_i,
     Blk_Rd_Count      => blk_rd_count_i,
     Auto_Renew        => auto_renew_i,

@@ -16,7 +16,7 @@ set_global_assignment -name LAST_QUARTUS_VERSION "25.1std.0 Lite Edition"
 set_global_assignment -name FAMILY "MAX 10"
 set_global_assignment -name DEVICE 10M08SAU169C8G
 set_global_assignment -name TOP_LEVEL_ENTITY OLS_Logic_Analyzer_wrapper
-set_global_assignment -name SEED 17
+set_global_assignment -name SEED 5
 set_global_assignment -name INTERNAL_FLASH_UPDATE_MODE "SINGLE IMAGE WITH ERAM"
 set_global_assignment -name OPTIMIZE_MULTI_CORNER_TIMING ON
 
@@ -45,9 +45,10 @@ set_global_assignment -name OPTIMIZATION_TECHNIQUE AREA -entity OLS_Interface
 set_global_assignment -name OPTIMIZATION_TECHNIQUE AREA -entity Bit_Engine
 set_global_assignment -name OPTIMIZATION_TECHNIQUE AREA -entity LED_Controller
 set_global_assignment -name OPTIMIZATION_TECHNIQUE AREA -entity ADC_Controller
-set_global_assignment -name OPTIMIZATION_TECHNIQUE AREA -entity Signal_Gen
+# Signal_Gen is instantiated only by the testbenches, never by the design,
+# so Quartus ignored its per-entity and per-instance OPTIMIZATION_TECHNIQUE
+# assignments (Warning 20014) on every compile. Dead lines removed.
 set_instance_assignment -name OPTIMIZATION_TECHNIQUE SPEED -to "|OLS_SDRAM_Top:core|OLS_Logic_Analyzer:SDRAM_Analyzer|Fast_Logic_Analyzer_SDRAM:Fast_Logic_Analyzer_SDRAM1"
-set_instance_assignment -name OPTIMIZATION_TECHNIQUE AREA -to "|OLS_SDRAM_Top:core|Signal_Gen:GEN"
 # Extra placement effort: at 99% LE the last ~20 ps of clk[2] slack is
 # placement noise; a 4x placement budget reliably buys it back.
 set_global_assignment -name PLACEMENT_EFFORT_MULTIPLIER 4
@@ -68,6 +69,7 @@ set_global_assignment -name VHDL_FILE ../rtl/rle_compressor.vhd
 set_global_assignment -name VHDL_FILE ../rtl/capture_compressor.vhd
 set_global_assignment -name VHDL_FILE ../rtl/delta_rle_compressor.vhd
 set_global_assignment -name VHDL_FILE ../rtl/delta_calc.vhd
+set_global_assignment -name VHDL_FILE ../rtl/level_match_cdc.vhd
 set_global_assignment -name VHDL_FILE ../rtl/analog_packer.vhd
 set_global_assignment -name VHDL_FILE ../rtl/digital_rle.vhd
 set_global_assignment -name VHDL_FILE ../rtl/mso_stream_mux.vhd

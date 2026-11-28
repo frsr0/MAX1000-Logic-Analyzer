@@ -27,9 +27,8 @@ Open failures:
 - The baseline failures above are superseded by the focused post-fix results;
   attach-capture LIS3DH I2C/SPI decode passes (`320f3333`, `ff33`).
 
-The physical packed-MSO analogue UART proof is linked from the
-[screenshot matrix](wiki/hardware-screenshot-matrix.md):
-[mso-analog-uart-live.png](../frontend/test-results/screenshots/mso-analog-uart-live.png).
+The physical packed-MSO analogue UART proof was `mso-analog-uart-live.png`
+(removed from the tree in 57c19c3; it is in git history at `57c19c3^`).
 
 This report intentionally does not describe the rerun as a clean full-suite
 pass. The previous clean seed-44 run remains documented as historical evidence.

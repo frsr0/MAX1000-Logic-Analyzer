@@ -15,14 +15,15 @@ has an explicit scope boundary.
 | BRAM fast capture | Fast/narrow strategy | 1,024-word BRAM path | **HW** |
 | Continuous/ring capture | Live capture and session streaming | Triple-buffer ring path | **HW**; lifecycle and recovery checks |
 | Accelerometer direct live waveform | Live accelerometer card and worker | Ordered binary FPGA FIFO tap with legacy text fallback | **SW + HW**; per-client lossless transport, sequence-gap reset, and separate queue/timing metrics |
-| Narrow packed capture | Narrow live mode control and decoder | 16 time samples from one selected channel per word | **HW** at 200.4 MHz; maintained simulation coverage |
-| Analog-fast | Analog-fast mode and analog waveform | One MAX10 ADC lane | **HW**; ADC1/AIN3 profile and physical analog checks |
-| Maximum analog | Maximum-analog single/live modes | Packed MSO path, ADC1-ADC4 (`AIN3`, `AIN1`, `AIN4`, `AIN6`) | **HW**; four distinct lanes at about 24 kS/s each |
-| Mixed-signal capture | Mixed mode and analog/digital panels | Raw five-byte frames: 16 digital bits plus two ADC results | **HW**; 500,000 packed words |
+| Narrow packed capture | Narrow live mode control, "Packed channels" picker and decoder | 16 / L samples of 1, 2, 4 or 8 adjacent channels per word (feature bit 7 for more than one) | **HW**: 1 lane at 200.4 MHz, 1/2/4/8 lanes gap-free Live at 20/10/5/2.5 MHz (2026-11-27); maintained simulation coverage |
+| Analog-fast | Analog-fast mode and analog waveform | One MAX10 ADC lane | **HW**; ADC1/AIN3 profile and physical analog checks; 992.08 kS/s on generation 7 (99.4 kS/s before), lower rates by frame decimation, Live at the full rate |
+| Two-channel analog | "Analog - two channels" source, two input selects | Packed MSO path with `REG_FLAGS` bit 7 (Packed_Pair): lanes A, B, A, B; bits 9:8 and 11:10 name the lanes; host merges lanes 0+2 and 1+3 | **HW** (generation 8); any two different inputs of `AIN3`, `AIN1`, `AIN4`, `AIN6` at 496.04 kS/s per channel, single and Live (gap-free, 300 s soak) |
+| Maximum analog | Maximum-analog single/live modes | Packed MSO path, ADC1-ADC4 (`AIN3`, `AIN1`, `AIN4`, `AIN6`) | **HW**; four distinct lanes at 248.02 kS/s each on generation 7 (24.85 kS/s on generation 6); Live is gap-free on a generation-6 image (`REG_FLAGS` bit 23 drops the digital packets); since generation 8 deltas wrap modulo 4096 so steps over 1023 codes decode exactly |
+| Mixed-signal capture | Mixed mode and analog/digital panels | Raw five-byte frames: 16 digital bits plus two ADC results | **HW**; 500,000 packed words; 496.04 kframes/s on generation 7 (49.7 before), Live up to 248.02 kHz |
 | Digital RLE | Readback codec selection | Full-word/direct RLE | **HW**; bit-exact matrix through 200.4 MHz |
 | Packed `delta_rle` | Readback codec selection | Delta calculator + digital RLE + MSO stream | **HW**; lossless finite matrix and live characterization |
 | Raw readback | Session waveform transport | SPI block read path | **HW** |
-| Triggering | Trigger panel and backend trigger service | UART byte hardware trigger, generic pattern trigger, plus software search | **HW**; Test 14f (internal FSM) and 14g (UART 0x55 through physical jumper, match_mask=0xFF) |
+| Triggering | Trigger panel and backend trigger service | Level/edge trigger (`REG_TRIGGER_MASK`), UART byte hardware trigger, generic pattern trigger, plus software search | **HW**; Test 14f (internal FSM) and 14g (UART 0x55 through physical jumper, match_mask=0xFF); Test 14b2 level and two-channel pattern triggers; from generation 9 the level compare runs on the coherent 200 MHz word (`level_match_cdc`), so it cannot fire on a torn mix of two states |
 | Measurements | Measurements panel/API | Digital, analog, bus measurement services | **SW** and frontend E2E coverage |
 | Waveform LOD/downsampling | Canvas viewer | WaveformStore, worker, MSAW/LOD services | **SW**; transport and zoom performance coverage |
 
@@ -72,7 +73,7 @@ has an explicit scope boundary.
 | MAX6675 thermocouple datalogger | [MAX6675 guide](max6675.md), MIL card | **HW** for two sensors on separate lines (PMOD 1-3 and D4/D3/D2): live readings, logging through a capture, CSV export, offsets, high alarm, notes, °F display, resume after a backend restart, automatic reconnect, run length and Clear; **SW** for four channels, shared SO/SCK, desktop alerts and long runs, which were not tested on hardware. |
 | Debug bundles and sanity checks | [WebSocket Diagnostics](backend/websocket-diagnostics.md) | **SW** |
 | Frontend screenshot/e2e suite | [Build and Test](frontend/build-and-test.md) | Typecheck/build pass; hardware scenario includes real-board sessions |
-| Bit Banger scripts and presets | [Recent Software Features](recent-software-features.md) | **SW/HW**; 1,024-symbol FIFO boundary |
+| Bit Banger scripts and presets | [Recent Software Features](recent-software-features.md) | **SW/HW**; 256-byte (1,024 two-bit symbol) FIFO boundary |
 | Exact generator rate reporting | [Generator Controller](backend/generator-controller.md) | **HW/SW**; metadata-selected 16/24-bit divider and periodic output frequency |
 | Global production coverage gate | [Frontend Build and Test](frontend/build-and-test.md), [Verification](verification-traceability.md) | **SW**; backend and frontend literal 100% statement/branch gates, frontend function/line gate |
 | Live generator output | [Generator Routing](generator-routing.md) | **HW** for UART/RS-485/Bit Banger during rolling capture |
@@ -88,12 +89,14 @@ has an explicit scope boundary.
 | Item | Current validated value |
 |---|---|
 | FPGA | Intel MAX 10 `10M08SAU169C8G` |
-| Full build | `FAST_SPEED=true`, `FAST_RAW_BUILD=false`, Quartus 25.1, seed 1 |
-| Timing | Slow-85C setup: `fast_clk` **+0.024 ns**, `sdram_core_clk` **+0.226 ns**, `sys_clk` **+0.194 ns**; all timing checks clean (66/66) |
-| Logic use | 8,027/8,064 LEs (100%); 5,048 registers |
+| Full build | `FAST_SPEED=true`, `FAST_RAW_BUILD=false`, Quartus 25.1, seed 5 (2026-11-28) |
+| Timing | Slow-85C setup: `fast_clk` **+0.169 ns**, `sdram_core_clk` **+0.147 ns**, `sys_clk` **+0.108 ns** |
+| Logic use | 7,668/8,064 LEs (95%) |
 | Generator divider | 24-bit `REG_GEN_BAUD`; feature-advertised through metadata |
-| Full-device reference SOF | `0x0050492F`, programmed into configuration flash 2026-09-09 |
-| Full-device reference regression | 436/436 cold-power-cycle full suite; 57/57 GHDL; browser hardware suites 5/5 and 34/34. Later MCP4725 pin-map work has [focused evidence](../evidence/mcp4725-fast-2026-09-28/README.md), not this full-suite signoff. |
+| Current POF | SHA-256 `D9E8F53AE7ED09FDCB9ABD5B216F02CE9982B6FCC31E09DDFA3D5B2A0F68A54D`, checksum `0x01D476F2` (generation 9, metadata `BF 09`) |
+| Current regression | Seed 5, generation 9 (2026-11-28): full board suite 450/450 passed, 4 skipped (Test 12c mixed-lane identity skipped on the two floating inputs; 453/454 before that change); codec 46/46 three times; Test 14b2 level/pattern triggers 3/3; browser `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2` and `PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5 (matrix 48/48 cases, now including two-channel analog single and Live); `hardware.spec.ts` 35/35 live, 33 passed + 2 skipped mock; 80 GHDL. Previous: seed 4, generation 8 (2026-11-28): full board suite 449/449 passed, 0 skipped; codec 46/46 three times; soaks of `analog_pair_continuous` 496,040 Hz per channel and `analog_all_continuous` 248,020 Hz per lane, 300 s each, observed 1.000, 0 gaps; 30 s soak of all nine Live modes at 1.000; browser 5/5 and 35/35; 79 GHDL. The generation-7 image (seed 8, 449/449) is superseded |
+| Historical full-device reference SOF | `0x0050492F` (seed 10), programmed into configuration flash 2026-09-09 |
+| Historical full-device reference regression | 436/436 cold-power-cycle full suite; 57/57 GHDL (2026-09-09); browser hardware suites 5/5 and 34/34. Later MCP4725 pin-map work has [focused evidence](../evidence/mcp4725-fast-2026-09-28/README.md), not this full-suite signoff. |
 
 ## How to interpret coverage
 

@@ -55,7 +55,7 @@ architecture bench of pump_integrity_case is
   signal sdram_dqm  : std_logic_vector(1 downto 0);
   signal status     : std_logic_vector(7 downto 0);
   signal overflow_count : std_logic_vector(31 downto 0);
-  signal producer_idx, oldest_idx : std_logic_vector(31 downto 0);
+  signal producer_idx, oldest_idx, newest_idx : std_logic_vector(31 downto 0);
   signal blk_tog : std_logic := '0';
   signal blk_base, blk_count : natural range 0 to MAXS := 0;
   signal rd_q : std_logic_vector(15 downto 0);
@@ -82,7 +82,7 @@ begin
       Armed=>armed, Fast_Mode=>fast_mode, FAST_CLK=>fastclk, Continuous_Mode=>cont_mode,
       Blk_Rd_Req_Tog=>blk_tog, Blk_Rd_Base=>blk_base, Blk_Rd_Count=>blk_count,
       Rd_Fifo_Q=>rd_q, Rd_Fifo_Empty=>rd_empty, Rd_Fifo_RdReq=>rd_req,
-      Producer_Index=>producer_idx, Oldest_Index=>oldest_idx,
+      Producer_Index=>producer_idx, Oldest_Index=>oldest_idx, Newest_Index=>newest_idx,
       Pump_Overflow_Count=>overflow_count);
 
   SDRAM : entity work.sdram_pin_model
@@ -198,6 +198,9 @@ begin
       assert to_integer(unsigned(oldest_idx)) = pidx - MAXS
         report NAME & ": oldest index " & integer'image(to_integer(unsigned(oldest_idx))) &
                " /= producer - ring" severity failure;
+      assert to_integer(unsigned(newest_idx)) = pidx - 1
+        report NAME & ": newest index " & integer'image(to_integer(unsigned(newest_idx))) &
+               " /= producer - 1" severity failure;
       monitor_on <= false;
       read_block(pidx mod MAXS, MAXS);
       for i in 1 to MAXS - 1 loop
@@ -231,7 +234,7 @@ architecture bench of tb_pump_integrity is
   constant FAST_CLK_HALF   : time := 2495 ps;  -- 200.4 MHz
   constant SDRAM_CLK_HALF  : time := 2994 ps;  -- ~167 MHz
   signal clk, fastclk, pclk, pclk_model : std_logic := '0';
-  signal done : std_logic_vector(5 downto 0);
+  signal done : std_logic_vector(6 downto 0);
 begin
   clk    <= not clk    after SYS_CLK_HALF;
   fastclk <= not fastclk after FAST_CLK_HALF;
@@ -256,11 +259,16 @@ begin
   c5 : entity work.pump_integrity_case
     generic map (NAME => "ring", RATE_DIV => 4, SAMPLES => 64, CONT => true, MAXS => 1000)
     port map (clk, fastclk, pclk, pclk_model, done(5));
+  -- Power-of-two, row-aligned ring: the same wrap and burst-length paths as
+  -- the 2**22-word hardware ring (RING_ROW_ALIGNED, power-of-two mask).
+  c6 : entity work.pump_integrity_case
+    generic map (NAME => "ring_pow2", RATE_DIV => 4, SAMPLES => 64, CONT => true, MAXS => 1024)
+    port map (clk, fastclk, pclk, pclk_model, done(6));
 
   finish : process
   begin
-    wait until done = "111111" for 25 ms;
-    assert done = "111111" report "not every integrity case completed" severity failure;
+    wait until done = "1111111" for 25 ms;
+    assert done = "1111111" report "not every integrity case completed" severity failure;
     report "ALL PUMP INTEGRITY CASES PASSED";
     std.env.finish;
     wait;

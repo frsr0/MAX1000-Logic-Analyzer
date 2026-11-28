@@ -2,25 +2,38 @@
 #
 # Runs the real-physical-hardware Playwright suites against a MAX1000 board:
 #   - frontend/tests/e2e/hardware-features.spec.ts with
-#     PLAYWRIGHT_HARDWARE_MATRIX=1: 37 real captures across every advertised
-#     mode/rate, per-case effective-rate tolerance < 2%, has_waveform, and
-#     failures === 0
+#     PLAYWRIGHT_HARDWARE_MATRIX=1: one real capture per advertised
+#     mode/rate (the cases are listed in docs/wiki/hardware-screenshot-matrix.md),
+#     per-case effective-rate tolerance < 2%, has_waveform, and failures === 0
 #   - frontend/tests/e2e/hardware.spec.ts in live (non-mock) mode
 #
 # This CANNOT run on GitHub-hosted runners: it needs the FTDI D2XX driver
 # (ftd2xx + libftd2xx; see host/requirements.txt), the host/driver SPI
-# transport, and a MAX1000 physically attached.  It is triggered manually
-# (workflow_dispatch) or on a weekly schedule.  When no MAX1000 is attached
-# the job skips itself with a notice (exit 0), so an unattended scheduled
-# run on a hardware-less runner stays green.
+# transport, and a MAX1000 physically attached, on a self-hosted runner
+# labelled `max1000`.  It runs only when started by hand (Actions > Hardware
+# Matrix > Run workflow): with no such runner registered, pull-request and
+# scheduled triggers only queued until GitHub cancelled them, leaving a red
+# check.  The same suites run locally (docs/wiki/frontend/build-and-test.md).
+# When no MAX1000 answers, the job fails with an error: a run someone started
+# by hand must not pass without the board.
 name: Hardware Matrix
 
 on:
   workflow_dispatch:
-  pull_request:
-    branches: [main, master]
-  schedule:
-    - cron: '0 4 * * 1' # weekly: every Monday 04:00 UTC
+    inputs:
+      jumper_tx_pin:
+        description: >-
+          Generator pool pin wired to the matrix jumper, or "none" when the
+          bench has no jumper (skips only the jumper observation). Empty uses
+          the repository variable PLAYWRIGHT_JUMPER_TX_PIN, else pin 22.
+        required: false
+        default: ''
+      jumper_rx_channel:
+        description: >-
+          Capture channel the jumper lands on (0-15). Empty uses the
+          repository variable PLAYWRIGHT_JUMPER_RX_CHANNEL, else CH13.
+        required: false
+        default: ''
 
 jobs:
   hardware-matrix:
@@ -87,8 +100,8 @@ jobs:
         run: |
           # The backend connects lazily, so first attempt a real hardware
           # connect (this exercises FTDI discovery), then confirm the device
-          # via /api/status.  A failed connect (no device) is not an error:
-          # the job reports a skip notice and exits 0.
+          # via /api/status.  A failed connect is not an error by itself; a
+          # missing device after it fails the job.
           curl -fsS -X POST http://127.0.0.1:8000/api/connect \
             -H 'Content-Type: application/json' \
             -d '{"device_id":"hardware"}' >/dev/null 2>&1 || true
@@ -101,11 +114,15 @@ jobs:
           fi
           echo "MAX1000 hardware present - running hardware CI gate"
 
-      - name: Run hardware-features matrix suite (37 real captures)
+      - name: Run hardware-features matrix suite (one capture per advertised mode and rate)
         if: steps.probe.outputs.device_present == 'yes'
         working-directory: frontend
         env:
           PLAYWRIGHT_HARDWARE_MATRIX: '1'
+          # Manual input first, then a repository variable for a bench whose
+          # wiring never changes (a run started with empty inputs).
+          PLAYWRIGHT_JUMPER_TX_PIN: ${{ inputs.jumper_tx_pin || vars.PLAYWRIGHT_JUMPER_TX_PIN }}
+          PLAYWRIGHT_JUMPER_RX_CHANNEL: ${{ inputs.jumper_rx_channel || vars.PLAYWRIGHT_JUMPER_RX_CHANNEL }}
         run: npm run test:e2e -- hardware-features.spec.ts
 
       - name: Run live hardware.spec.ts suite (non-mock)
@@ -122,3 +139,10 @@ jobs:
           if [ -f backend.pid ]; then
             kill "$(cat backend.pid)" 2>/dev/null || true
           fi
+
+      # After the backend has released the FTDI device: the codec suite opens
+      # the board directly (readback codecs, live rle, dropped samples).
+      - name: Run codec readback validation (hw_validation codec)
+        if: steps.probe.outputs.device_present == 'yes'
+        working-directory: host
+        run: python -m app.hw_validation codec

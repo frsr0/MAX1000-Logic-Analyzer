@@ -60,6 +60,9 @@ entity mso_capture is
     out_data      : out std_logic_vector(15 downto 0);
     out_valid     : out std_logic;
     out_ready     : in  std_logic := '1';               -- '1' when FIFO can accept
+    -- '0' drops the digital RLE packets: analog blocks only (quasi-static
+    -- configuration from another clock domain, synchronised here).
+    digital_enable : in std_logic := '1';
     dig_overflow  : out std_logic                       -- digital_rle lost-segment flag
   );
 end mso_capture;
@@ -81,9 +84,13 @@ architecture rtl of mso_capture is
   signal digital_sample : std_logic_vector(15 downto 0) := (others => '0');
 
   -- pipeline interconnect
-  signal d_out  : std_logic_vector(10 downto 0);
+  signal d_out  : std_logic_vector(11 downto 0);
   signal d_v    : std_logic;
-  signal a0, a1, a2, a3 : std_logic_vector(11 downto 0);
+  -- delta_calc -> analog_packer anchor RAM write port and block bank.
+  signal anc_we    : std_logic;
+  signal anc_waddr : std_logic_vector(2 downto 0);
+  signal anc_wdata : std_logic_vector(11 downto 0);
+  signal anc_bank  : std_logic;
   signal a_v    : std_logic;
   signal b_w    : std_logic_vector(3 downto 0);
   signal b_d    : std_logic;
@@ -91,6 +98,8 @@ architecture rtl of mso_capture is
   signal a_valid, a_ready : std_logic;
   signal g_data : std_logic_vector(15 downto 0);
   signal g_valid, g_ready : std_logic;
+  signal dig_en_s1, dig_en_r : std_logic := '1';
+  signal g_valid_m, g_ready_m : std_logic;
   signal mux_full : std_logic;
 begin
 
@@ -167,7 +176,8 @@ begin
   u_delta : entity work.delta_calc
     port map(clk => fast_clk, rst => rst, clk_en => '1',
              sample_in => smp_data, sample_ch => smp_ch, sample_valid => smp_valid,
-             anchor_ch0 => a0, anchor_ch1 => a1, anchor_ch2 => a2, anchor_ch3 => a3,
+             anchor_we => anc_we, anchor_waddr => anc_waddr,
+             anchor_wdata => anc_wdata, anchor_bank => anc_bank,
              anchor_valid => a_v,
              delta_out => d_out, delta_valid => d_v,
              block_width => b_w, block_done => b_d);
@@ -175,7 +185,8 @@ begin
   u_pack : entity work.analog_packer
     port map(clk => fast_clk, rst => rst, clk_en => '1',
              delta_in => d_out, delta_valid => d_v,
-             anchor_ch0 => a0, anchor_ch1 => a1, anchor_ch2 => a2, anchor_ch3 => a3,
+             anchor_we => anc_we, anchor_waddr => anc_waddr,
+             anchor_wdata => anc_wdata, anchor_bank => anc_bank,
              anchor_valid => a_v,
              block_width => b_w, block_done => b_d,
              out_data => a_data, out_valid => a_valid, out_ready => a_ready,
@@ -184,14 +195,27 @@ begin
   u_drle : entity work.digital_rle
     port map(clk => fast_clk, rst => rst, clk_en => '1',
              digital_in => digital_sample,
-             packet_out => g_data, packet_valid => g_valid, packet_ready => g_ready,
+             packet_out => g_data, packet_valid => g_valid, packet_ready => g_ready_m,
              overflow => dig_overflow);
+
+  -- With digital disabled the encoder keeps running but every packet is
+  -- accepted and discarded here, so it never overflows and the mux sees
+  -- only analog blocks.
+  process(fast_clk)
+  begin
+    if rising_edge(fast_clk) then
+      dig_en_s1 <= digital_enable;
+      dig_en_r <= dig_en_s1;
+    end if;
+  end process;
+  g_valid_m <= g_valid and dig_en_r;
+  g_ready_m <= g_ready or not dig_en_r;
 
   mux_full <= not out_ready;
   u_mux : entity work.mso_stream_mux
     port map(clk => fast_clk, rst => rst,
              analog_data => a_data, analog_valid => a_valid, analog_ready => a_ready,
-             digital_data => g_data, digital_valid => g_valid, digital_ready => g_ready,
+             digital_data => g_data, digital_valid => g_valid_m, digital_ready => g_ready,
              fifo_wdata => out_data, fifo_wreq => out_valid, fifo_wfull => mux_full);
 
 end rtl;

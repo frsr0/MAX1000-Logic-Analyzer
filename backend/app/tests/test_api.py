@@ -100,6 +100,10 @@ def test_connect_mock(client):
         "rle_flush_fixed": True,
         "continuous_no_host_loss": True,
         "narrow_no_loss": True,
+        "narrow_lanes": True,
+        "packed_analog_stream": True,
+        "fast_adc": True,
+        "packed_pair": True,
         "gen_capture_unlimited": True,
     }
     assert any(t["execution"] == "post_capture" for t in caps["trigger_matrix"])

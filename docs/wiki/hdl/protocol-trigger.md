@@ -89,6 +89,25 @@ the register-based trigger modes (level/edge via `REG_TRIGGER_MASK`) and the
 pattern trigger.  When `pattern_ctrl(0) = '1'`, `Run` is gated on
 `pattern_trigger`; the capture only starts when the pattern fires.
 
+### Level trigger (`REG_TRIGGER_MASK` mode 00)
+
+The level trigger fires when the masked channels equal `REG_TRIGGER_VALUE`
+(bits 31:30 of the mask = `00`; `01` and `10` are any-channel rising and
+falling edges). From image generation 9 the compare runs in `level_match_cdc`
+on the coherent 200 MHz capture word (`capture_data_fast`), and only the
+one-bit result crosses into sys_clk, held for three fast_clk cycles so a
+match that lasts one 5 ns sample is still seen. Before that the compare ran in
+sys_clk on a word whose 16 bits each crossed from fast_clk through their own
+synchroniser, so two channels that changed together could be seen half old,
+half new, and the trigger could fire on a state that never existed on the
+pins. Edge modes still use the per-bit sys_clk word: they look at each channel
+on its own, which per-bit synchronisation keeps exact. The first stored
+sample comes about 5 sample periods after the trigger fires (on every
+image), so a level that lasts less than that can have changed by sample 0.
+`tb_level_match_cdc` checks the coherence (a model of the old path fires on
+its stimulus, the new block never does) and the one-sample catch; board Test
+14b2 checks CH0-high/low and a two-channel pattern.
+
 ## Board validation
 
 The `Generic_Pattern_Trigger` has **HW** evidence on the 2026-09-09 persistent

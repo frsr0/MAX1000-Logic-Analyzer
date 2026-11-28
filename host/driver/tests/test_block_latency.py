@@ -166,3 +166,193 @@ def test_latency_grows_mid_session_batch_widens_and_follows_the_rate():
     pkt.read_capture_blocks([0, 1024])
     pkt.read_capture_blocks([0, 1024])
     assert pkt._block_latency == 150 and pkt.batch_gap_pad == 160
+
+
+# --- adaptive compressed response slot -------------------------------------
+
+LAT = 40   # request-to-response latency of the fake link (below the tolerance)
+
+
+def _request_seqs(payload):
+    """Seq byte (index 3) of each 12-byte CMD_READ_CAPTURE request, in order."""
+    seqs, pos = [], 0
+    while True:
+        pos = payload.find(protocol.SYNC_REQ, pos)
+        if pos < 0:
+            return seqs
+        seqs.append(payload[pos + 3])
+        pos += 12
+
+
+def _batch_spi(size=4, drop=lambda call, i: False, latency=LAT, stray=False):
+    """Fake link. Request i occupies bytes [i*stride, i*stride+12) and its
+    reply starts `latency` bytes after the request ends, as on hardware.
+    `drop(call, i)` omits a reply; `stray` adds a reply with an unknown seq."""
+    class Spi:
+        def __init__(self):
+            self.sent = []
+
+        def stream_payload(self, payload, stop_evt=None):
+            self.sent.append(len(payload))
+            n = len(self.sent)
+            payload = bytes(payload)
+            seqs = _request_seqs(payload)
+            stride = len(payload) // len(seqs)
+            out = bytearray(FILL * len(payload))
+            for i, seq in enumerate(seqs):
+                if drop(n, i):
+                    continue
+                at = i * stride + 12 + latency
+                rsp = _response_bytes(seq, b"\x11" * size)
+                if len(out) < at + len(rsp):
+                    out.extend(FILL * (at + len(rsp) - len(out)))
+                out[at:at + len(rsp)] = rsp
+            if stray:
+                out.extend(_response_bytes(0xEE, b"\x22" * size))
+            return bytes(out)
+
+        def _drain(self):
+            pass
+
+    return Spi()
+
+
+def test_clean_compressed_batch_shrinks_the_slot_to_the_largest_response():
+    spi = _batch_spi(size=4)
+    pkt = SPIDevice(spi)
+    assert pkt.compressed_rsp_pad == 430
+    assert pkt.read_capture_blocks([0, 1024], compressed=True) == [b"\x11" * 4] * 2
+    # the response ends long before the gap: need is negative, floored to 48
+    assert pkt._compressed_slot == 48 and pkt.compressed_rsp_pad == 48
+    pkt.read_capture_blocks([0, 1024], compressed=True)
+    assert spi.sent[1] < spi.sent[0]
+    assert spi.sent[1] == 2 * (12 + pkt.batch_gap_pad + 48)
+
+
+def test_slot_covers_the_response_end_when_latency_exceeds_the_gap():
+    """Hardware: the reply starts gap + 36 bytes after the request, so the slot
+    must cover the reply's END past the gap, not just its length. A stray
+    reply with an unknown seq must not count."""
+    spi = _batch_spi(size=4, latency=160 + 36, stray=True)
+    pkt = SPIDevice(spi)
+    assert pkt.read_capture_blocks([0, 1024], compressed=True) == [b"\x11" * 4] * 2
+    assert pkt._block_latency == 196 and pkt.batch_gap_pad == 160
+    assert pkt._compressed_slot == max(48, 36 + 8 + 4 + 24) == 72
+    # a following batch built with that slot parses every block, no fallback
+    assert pkt.read_capture_blocks([0, 1024], compressed=True) == [b"\x11" * 4] * 2
+    assert spi.sent == [2 * (12 + 160 + 430), 2 * (12 + 160 + 72)]
+
+
+def test_slot_keeps_its_window_when_a_stale_latency_is_corrected():
+    """Hardware: a capture left a stale 252 B latency, so the first rle batch
+    used a wide gap and learned the 48 B minimum slot. The batch measured the
+    real 210 B latency and the gap shrank; the slot must grow by the same
+    amount or the next batch loses its replies and has to redo."""
+    spi = _batch_spi(size=4, latency=210)
+    pkt = SPIDevice(spi)
+    pkt.note_block_latency(252)
+    wide_gap = pkt.batch_gap_pad
+    assert pkt.read_capture_blocks([0, 1024], compressed=True) == [b"\x11" * 4] * 2
+    assert pkt._compressed_slot == 48 and pkt._compressed_slot_gap == wide_gap
+    assert pkt.batch_gap_pad < wide_gap
+    assert pkt.compressed_rsp_pad == 48 + wide_gap - pkt.batch_gap_pad
+    assert pkt.read_capture_blocks([0, 1024], compressed=True) == [b"\x11" * 4] * 2
+    assert len(spi.sent) == 2                        # no regrow-and-redo
+    # the clean second batch relearns the slot at the current gap
+    assert pkt._compressed_slot_gap == pkt.batch_gap_pad
+
+
+def test_slot_adjusted_for_the_gap_stays_within_bounds():
+    pkt = SPIDevice(object())
+    pkt._compressed_slot = SPIDevice.MAX_COMPRESSED_SLOT
+    pkt._compressed_slot_gap = pkt.batch_gap_pad + 500
+    assert pkt.compressed_rsp_pad == SPIDevice.MAX_COMPRESSED_SLOT
+    pkt._compressed_slot = 48
+    pkt._compressed_slot_gap = pkt.batch_gap_pad - 500
+    assert pkt.compressed_rsp_pad == SPIDevice.COMPRESSED_SLOT_MIN
+
+
+def test_raw_batches_never_change_the_compressed_slot():
+    spi = _batch_spi(size=1024)
+    pkt = SPIDevice(spi)
+    pkt._compressed_slot = 100
+    assert pkt.read_capture_blocks([0, 1024]) == [b"\x11" * 1024] * 2
+    assert pkt._compressed_slot == 100
+    assert spi.sent[0] == 2 * (12 + 160 + 1056)
+    pkt.read_capture_blocks([0, 1024])
+    assert pkt._compressed_slot == 100
+    assert spi.sent[1] == 2 * (12 + 160 + 1056)
+
+
+def test_lost_block_with_shrunken_slot_grows_and_redoes_once():
+    spi = _batch_spi(size=4, drop=lambda call, i: call == 1 and i == 1)
+    pkt = SPIDevice(spi)
+    pkt.note_block_latency(LAT)
+    pkt._compressed_slot = 48
+    blocks = pkt.read_capture_blocks([0, 1024], compressed=True)
+    assert blocks == [b"\x11" * 4] * 2
+    # exactly one redo, and it used the regrown 430-byte slot (max(430, 96))
+    assert len(spi.sent) == 2
+    assert spi.sent[0] == 2 * (12 + pkt.batch_gap_pad + 48)
+    assert spi.sent[1] == 2 * (12 + 160 + 430)
+    assert pkt._block_latency == LAT                  # not bumped by this case
+
+
+def test_shrunken_slot_of_72_that_loses_a_block_grows_to_430():
+    import threading
+    stop = threading.Event()
+    stop.set()
+    spi = _batch_spi(size=4, drop=lambda call, i: i == 1)
+    pkt = SPIDevice(spi)
+    pkt.note_block_latency(LAT)
+    pkt._compressed_slot = 72
+    blocks = pkt.read_capture_blocks([0, 1024], stop_evt=stop, compressed=True)
+    assert blocks == [b"\x11" * 4, b""]
+    assert len(spi.sent) == 1                         # no redo once stopping
+    assert pkt._compressed_slot == 430                # max(430, 2 * 72)
+    assert pkt._block_latency == LAT                  # latency path skipped
+
+
+def test_compressed_responses_of_450_bytes_lose_blocks_at_430_and_redo_at_860():
+    """Busy signals: each response needs ~450 bytes past its gap, more than
+    the 430-byte slot. Here the reply starts right after its request, so a
+    610-byte reply runs into the next one and block 0 is lost."""
+    size = 602                                        # 610-byte reply on the wire
+    spi = _batch_spi(size=size, latency=0)
+    pkt = SPIDevice(spi)
+    blocks = pkt.read_capture_blocks([0, 1024], compressed=True)
+    assert blocks == [b"\x11" * size] * 2
+    assert len(spi.sent) == 2                         # one redo, no more
+    assert spi.sent[0] == 2 * (12 + 160 + 430)
+    assert spi.sent[1] == 2 * (12 + 160 + 860)        # the regrown slot
+    # the redo's clean batch then learns its own need (450 + 24)
+    assert pkt._compressed_slot == 450 + 24
+
+
+def test_clean_batch_needing_900_bytes_learns_924_not_430():
+    spi = _batch_spi(size=1012)                       # need = 900 at LAT 40
+    pkt = SPIDevice(spi)
+    pkt._compressed_slot = protocol.SPIDevice.MAX_COMPRESSED_SLOT
+    assert pkt.read_capture_blocks([0, 1024], compressed=True) == [b"\x11" * 1012] * 2
+    assert pkt._compressed_slot == 924
+
+
+def test_slot_clamps_at_max_compressed_slot_for_a_large_response():
+    spi = _batch_spi(size=1200)                       # need = 1088 -> clamped
+    pkt = SPIDevice(spi)
+    pkt._compressed_slot = protocol.SPIDevice.MAX_COMPRESSED_SLOT
+    assert pkt.read_capture_blocks([0], compressed=True) == [b"\x11" * 1200]
+    assert pkt._compressed_slot == 1100               # need 1088 + 24 clamped
+
+
+def test_loss_at_max_compressed_slot_takes_the_latency_path():
+    spi = _batch_spi(size=4, drop=lambda call, i: call == 1 and i == 1)
+    pkt = SPIDevice(spi)
+    pkt.note_block_latency(LAT)
+    pkt._compressed_slot = protocol.SPIDevice.MAX_COMPRESSED_SLOT
+    blocks = pkt.read_capture_blocks([0, 1024], compressed=True)
+    assert blocks == [b"\x11" * 4] * 2
+    assert len(spi.sent) == 2                         # redone once, as before
+    assert spi.sent == [2 * (12 + 160 + 1100)] * 2    # max slot kept, no regrow
+    assert pkt._block_latency == LAT                  # the redo re-learned it
+    assert pkt._compressed_slot == 48                 # only the clean redo shrinks it

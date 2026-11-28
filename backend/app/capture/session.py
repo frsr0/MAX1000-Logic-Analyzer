@@ -5,7 +5,7 @@ import time
 import uuid
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 ChannelType = Literal["digital", "analog", "derived", "decoder", "bus"]
 ReadbackCompression = Literal["raw", "delta_rle", "delta", "rle"]
@@ -89,16 +89,27 @@ class CaptureSettings(BaseModel):
     num_samples: int = 10_000
     mode: Literal["single", "continuous", "rolling", "triggered", "digital_narrow", "analog", "mixed",
                   "analog_fast", "analog_all", "analog_continuous",
-                  "analog_all_continuous", "mixed_continuous"] = "single"
+                  "analog_all_continuous", "mixed_continuous",
+                  "analog_pair", "analog_pair_continuous"] = "single"
     analog_enabled: bool = False
+    # The two analog inputs of analog_pair modes, by analog channel number
+    # (1..4 = a1..a4 = AIN3, AIN1, AIN4, AIN6, as in four-channel mode).
+    analog_pair: List[int] = Field(default_factory=lambda: [1, 2])
     enabled_digital: List[int] = Field(default_factory=lambda: list(range(16)))
     trigger: TriggerConfig = Field(default_factory=TriggerConfig)
     auto_rearm: bool = False
     repeat_count: int = 1
     auto_save: bool = False
-    readback_compression: ReadbackCompression = "raw"
+    readback_compression: ReadbackCompression = "rle"
     packed_mode: bool = False
     mock_scenario: Optional[str] = None   # mock device only
+
+    @field_validator("analog_pair")
+    @classmethod
+    def _two_different_inputs(cls, pair: List[int]) -> List[int]:
+        if len(pair) != 2 or pair[0] == pair[1] or not all(1 <= c <= 4 for c in pair):
+            raise ValueError("analog_pair needs two different analog channels 1..4")
+        return pair
 
 
 class DecoderInstance(BaseModel):

@@ -28,6 +28,7 @@ def restore_compensations(monkeypatch):
     """set_image_compensations rebinds module globals; undo it after the test."""
     monkeypatch.setattr(proto, "SDRAM_READ_LEAD_WORDS", proto.SDRAM_READ_LEAD_WORDS)
     monkeypatch.setattr(proto, "RLE_STREAM_TAIL_GUARD", proto.RLE_STREAM_TAIL_GUARD)
+    monkeypatch.setattr(proto, "MAX_RLE_STREAM_SAMPLES", proto.MAX_RLE_STREAM_SAMPLES)
     monkeypatch.setattr(dev_mod, "SDRAM_READ_LEAD_WORDS", dev_mod.SDRAM_READ_LEAD_WORDS)
     monkeypatch.delenv("OLS_SDRAM_READ_LEAD_WORDS", raising=False)
     monkeypatch.delenv("OLS_RLE_STREAM_TAIL_GUARD", raising=False)
@@ -78,7 +79,26 @@ def test_new_image_metadata_sets_zero_compensations_and_flags(
     assert dev.has_true_read_data and dev.has_drop_counter
     assert dev.rle_flush_fixed and dev.continuous_no_host_loss
     assert dev.narrow_no_loss and dev.gen_capture_unlimited
+    assert not dev.narrow_lanes                   # generation 4 packs one channel
     assert not caplog.records                     # no warning on a current image
+
+
+def test_generation_5_metadata_reports_multi_channel_narrow(restore_compensations):
+    dev = _device()
+    assert dev.apply_image_metadata(_with_features(0xBF, generation=5)) == (0, 0)
+    assert dev.image_generation == 5 and dev.narrow_lanes
+    # bit 6 stays the host's chained-delta flag, independent of bit 7
+    assert not (dev.image_features & proto.IMAGE_FEATURE_DELTA_CHAINED)
+
+
+@pytest.mark.parametrize("lanes, words", [(1, 1.25e6), (2, 2.5e6), (4, 5e6), (8, 10e6)])
+def test_ring_word_rate_counts_packed_narrow_words(lanes, words):
+    from driver.wire_format import narrow_digital_flags
+    dev = _device()
+    dev._raw_flags = 0
+    assert dev.ring_words_per_second(20e6) == 20e6
+    dev._raw_flags = narrow_digital_flags(0, lanes=lanes)
+    assert dev.ring_words_per_second(20e6) == words
 
 
 def test_old_image_metadata_sets_lead_and_guard_and_warns_once(
@@ -157,6 +177,16 @@ def test_poll_is_rate_limited():
     dev.pkt.read_register.return_value = 9
     assert dev._poll_dropped_samples(min_interval=60) == 5     # cached
     assert dev._poll_dropped_samples(min_interval=0) == 9
+
+
+def test_first_poll_reads_even_just_after_boot(monkeypatch):
+    """time.monotonic() counts from boot on Linux: 5 s of uptime must not
+    make the first poll look as recent as the 60 s rate limit."""
+    monkeypatch.setattr(dev_mod.time, "monotonic", lambda: 5.0)
+    dev = _device()
+    dev.image_features = 0x02
+    dev.pkt.read_register.return_value = 5
+    assert dev._poll_dropped_samples(min_interval=60) == 5
 
 
 class _Stop:
@@ -246,3 +276,17 @@ def test_read_compensation_active_follows_the_effective_lead(
     assert dev.apply_image_metadata(OLD_10_BYTE) == (0, 1)
     assert dev.read_compensation_active is False
     assert dev.image_generation == 0                    # identity unchanged
+
+
+@pytest.mark.parametrize("generation, streams", [(0, False), (5, False), (6, True), (7, True)])
+def test_packed_analog_only_needs_generation_6(generation, streams):
+    dev = _device()
+    dev.image_generation = generation
+    assert dev.packed_analog_only is streams
+
+
+@pytest.mark.parametrize("generation, pair", [(0, False), (7, False), (8, True), (9, True)])
+def test_packed_pair_needs_generation_8(generation, pair):
+    dev = _device()
+    dev.image_generation = generation
+    assert dev.packed_pair is pair

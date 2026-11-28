@@ -31,6 +31,9 @@ class CaptureResult:
     dropped_samples: Optional[int] = None  # lost during this chunk; None = unknown
     gaps: int = 0                          # flagged discontinuities in this chunk
     truncated: bool = False                # input outran the SDRAM write pump
+    # Real time this chunk covers, kept or not (ring streams only; None =
+    # unknown, so live health falls back to wall-clock time).
+    span_seconds: Optional[float] = None
 
 
 class HardwareError(Exception):
@@ -77,12 +80,14 @@ class HardwareDevice(ABC):
                                         f"depth {caps.max_samples}"})
         if (settings.analog_enabled or settings.mode in (
                 "analog", "analog_fast", "analog_all", "analog_continuous",
-                "analog_all_continuous", "mixed", "mixed_continuous")) and not caps.supports_analog:
+                "analog_all_continuous", "analog_pair", "analog_pair_continuous",
+                "mixed", "mixed_continuous")) and not caps.supports_analog:
             findings.append({"level": "error",
                              "message": "Analog capture is not available on this device"})
         if settings.mode in (
                 "mixed", "mixed_continuous", "analog", "analog_fast",
-                "analog_all", "analog_continuous", "analog_all_continuous"
+                "analog_all", "analog_continuous", "analog_all_continuous",
+                "analog_pair", "analog_pair_continuous"
         ) and settings.readback_compression != "raw":
             findings.append({"level": "info",
                              "message": "Delta/RLE readback compression is digital-only; "

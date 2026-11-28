@@ -104,6 +104,10 @@ class MockDevice(HardwareDevice):
                 "rle_flush_fixed": True,
                 "continuous_no_host_loss": True,
                 "narrow_no_loss": True,
+                "narrow_lanes": True,
+                "packed_analog_stream": True,
+                "fast_adc": True,
+                "packed_pair": True,
                 "gen_capture_unlimited": True,
             },
             supports_pre_trigger=True, supports_rolling=True,
@@ -154,13 +158,15 @@ class MockDevice(HardwareDevice):
 
         analog_req = settings.analog_enabled or settings.mode in (
             "analog", "analog_fast", "analog_all", "mixed",
-            "analog_continuous", "analog_all_continuous", "mixed_continuous")
+            "analog_continuous", "analog_all_continuous", "mixed_continuous",
+            "analog_pair", "analog_pair_continuous")
         digital, analog = self._build_scenario(scenario, n, rate, analog_req)
         # Analog-only modes carry no digital; mixed (incl. continuous) keeps it.
         if settings.mode not in ("mixed", "mixed_continuous") and (
                 settings.analog_enabled or settings.mode in (
                     "analog", "analog_fast", "analog_all",
-                    "analog_continuous", "analog_all_continuous")):
+                    "analog_continuous", "analog_all_continuous",
+                    "analog_pair", "analog_pair_continuous")):
             digital = None
         # simulate capture time (bounded so tests stay fast)
         total_time = min(n / rate, 1.5)
