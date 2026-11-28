@@ -21,6 +21,12 @@ from app.mil.accelerometer import (AccelerometerConfig, AccelerometerService,
                                    clean_live_trace)
 from app.api import mil as mil_api
 
+# Upper bound for waits on the service's worker threads. They return as soon
+# as the condition holds, so this costs nothing when the worker is prompt; a
+# loaded 2-core CI runner needed more than the 1 s these tests used before
+# (test_live_capture_falls_back_when_ring_is_static failed on CI on master).
+CI_WAIT_S = 10.0
+
 
 def test_all_supported_configuration_permutations_round_trip_register_readback():
     """Every selectable LIS3DH field survives register encode/decode."""
@@ -1566,7 +1572,7 @@ def test_worker_configures_detected_address_and_decodes_xyz(monkeypatch):
     assert service.status()["available"] is True
     started = service.start()
     assert started["running"] is True
-    assert raw.first_sample.wait(1.0)
+    assert raw.first_sample.wait(CI_WAIT_S)
     status = service.status()
     service.stop()
 
@@ -1828,7 +1834,7 @@ def test_worker_drains_fifo_frames_and_updates_latest_status_sample():
     service = AccelerometerService(manager, sample_rate_hz=100)
 
     assert service.start()["running"] is True
-    assert raw.first_sample.wait(1.0)
+    assert raw.first_sample.wait(CI_WAIT_S)
     status = service.status()
     service.stop()
 
@@ -1854,9 +1860,9 @@ def test_status_distinguishes_sensor_odr_from_slow_host_readback():
     service = AccelerometerService(FakeManager(raw), sample_rate_hz=400)
     service.update_config({"output_data_rate_hz": 400})
     assert service.start()["running"] is True
-    assert raw.first_sample.wait(1.0)
+    assert raw.first_sample.wait(CI_WAIT_S)
 
-    deadline = time.time() + 1.0
+    deadline = time.time() + CI_WAIT_S
     status = service.status()
     while time.time() < deadline and status["host_read_rate_hz"] == 0:
         time.sleep(0.02)
@@ -1880,7 +1886,7 @@ def test_stopped_configuration_is_applied_before_next_tracking_run():
     assert service.update_config(config) == config.model_dump()
     assert service.config() == config.model_dump()
     assert service.start()["running"] is True
-    assert raw.first_sample.wait(1.0)
+    assert raw.first_sample.wait(CI_WAIT_S)
     service.stop()
 
     # CTRL_REG1: 100 Hz (0x5), low-power, X/Z enabled.
@@ -1893,7 +1899,7 @@ def test_configuration_cannot_change_while_tracking():
     raw = FakeRaw()
     service = AccelerometerService(FakeManager(raw), sample_rate_hz=100)
     assert service.start()["running"] is True
-    assert raw.first_sample.wait(1.0)
+    assert raw.first_sample.wait(CI_WAIT_S)
     with pytest.raises(HardwareError, match="Stop accelerometer tracking"):
         service.update_config({"output_data_rate_hz": 400})
     service.stop()
@@ -1945,7 +1951,7 @@ def test_stop_is_idempotent_and_worker_exits():
     raw = FakeRaw()
     service = AccelerometerService(FakeManager(raw), sample_rate_hz=1)
     service.start()
-    assert raw.first_sample.wait(1.0)
+    assert raw.first_sample.wait(CI_WAIT_S)
 
     assert service.stop()["running"] is False
     assert service.stop()["running"] is False
@@ -1969,7 +1975,7 @@ def test_transient_invalid_xyz_read_does_not_release_sensor_reservation():
     manager = FakeManager(raw)
     service = AccelerometerService(manager, sample_rate_hz=100)
     assert service.start()["running"] is True
-    assert raw.first_sample.wait(1.0)
+    assert raw.first_sample.wait(CI_WAIT_S)
     assert service.status()["running"] is True
     assert service.status()["samples_read"] >= 1
     service.stop()
@@ -1989,11 +1995,11 @@ def test_cancel_before_probe_does_not_leave_connected_hardware_unavailable():
     raw = SlowProbeRaw()
     service = AccelerometerService(FakeManager(raw), sample_rate_hz=100)
     assert service.start()["running"] is True
-    assert entered.wait(1.0)
+    assert entered.wait(CI_WAIT_S)
 
     service.stop()
     release.set()
-    deadline = time.time() + 1.0
+    deadline = time.time() + CI_WAIT_S
     while time.time() < deadline and service._worker is not None:
         time.sleep(0.01)
 
@@ -2059,14 +2065,14 @@ def test_live_capture_appends_real_accelerometer_bus_samples(tmp_path):
     manager = FakeManager(raw)
     service = AccelerometerService(manager, sample_rate_hz=100)
     assert service.start()["running"] is True
-    assert raw.first_sample.wait(1.0)
+    assert raw.first_sample.wait(CI_WAIT_S)
 
     store = SessionStore(tmp_path)
     session = service.start_live_capture(
         CaptureSettings(mode="rolling", auto_rearm=True, num_samples=64),
         "Accelerometer live", store)
     try:
-        deadline = time.time() + 1.0
+        deadline = time.time() + CI_WAIT_S
         waveform = None
         while time.time() < deadline:
             waveform = store.load_waveform(session.id)
@@ -2214,7 +2220,7 @@ def test_direct_stream_failure_is_fail_closed_and_never_falls_back():
     service = AccelerometerService(FakeManager(raw), sample_rate_hz=400)
     assert service.start()["running"] is True
     try:
-        deadline = time.time() + 1.0
+        deadline = time.time() + CI_WAIT_S
         while time.time() < deadline and service.status()["running"]:
             time.sleep(0.01)
         status = service.status()
@@ -2254,7 +2260,7 @@ def test_direct_stream_uses_fifo_sized_decoder_quantum():
     service = AccelerometerService(FakeManager(raw), sample_rate_hz=400)
     assert service.start()["running"] is True
     try:
-        assert raw.first_sample.wait(1.0)
+        assert raw.first_sample.wait(CI_WAIT_S)
         assert raw.stream_kwargs["chunk_nsamp"] == (
             accelerometer_module.LIVE_DIRECT_STREAM_WINDOW_SAMPLES)
     finally:
@@ -2304,7 +2310,7 @@ def test_highest_lis3dh_odr_uses_four_sample_400khz_fifo_burst():
     })
     assert service.start()["running"] is True
     try:
-        assert raw.first_sample.wait(1.0)
+        assert raw.first_sample.wait(CI_WAIT_S)
         assert raw.fifo_configured
         assert raw.fifo_configured[0]["speed"] == 400_000
         assert raw.fifo_reads
@@ -2362,7 +2368,7 @@ def test_live_capture_attaches_during_continuous_stream_startup(tmp_path):
         def accel_write_i2c(self, reg, value, dev_addr=0x19):
             if reg == accelerometer_module.LIS3DH_CTRL_REG1:
                 self.configure_started.set()
-                assert self.configure_release.wait(1.0)
+                assert self.configure_release.wait(CI_WAIT_S)
             return super().accel_write_i2c(reg, value, dev_addr)
 
         def continuous_ring_capture_with_repeating_i2c(self, **kwargs):
@@ -2378,7 +2384,7 @@ def test_live_capture_attaches_during_continuous_stream_startup(tmp_path):
     raw = StartingRingRaw()
     service = AccelerometerService(FakeManager(raw), sample_rate_hz=400)
     assert service.start()["running"] is True
-    assert raw.configure_started.wait(1.0)
+    assert raw.configure_started.wait(CI_WAIT_S)
     store = SessionStore(tmp_path)
     result = []
     errors = []
@@ -2397,7 +2403,7 @@ def test_live_capture_attaches_during_continuous_stream_startup(tmp_path):
     try:
         assert not starter.is_alive()
         assert len(result) == 1
-        assert raw.producer_started.wait(1.0)
+        assert raw.producer_started.wait(CI_WAIT_S)
         assert raw.producer_calls == 1
         assert service._live_attached_to_tracking is True
     finally:
@@ -2432,13 +2438,13 @@ def test_live_capture_falls_back_when_ring_is_static(tmp_path, monkeypatch):
     manager = FakeManager(raw)
     service = AccelerometerService(manager, sample_rate_hz=100)
     assert service.start()["running"] is True
-    assert raw.first_sample.wait(1.0)
+    assert raw.first_sample.wait(CI_WAIT_S)
     store = SessionStore(tmp_path)
     session = service.start_live_capture(
         CaptureSettings(mode="rolling", auto_rearm=True, num_samples=256),
         "Static ring fallback", store)
     try:
-        deadline = time.time() + 1.0
+        deadline = time.time() + CI_WAIT_S
         while time.time() < deadline and raw.burst_calls == 0:
             time.sleep(0.01)
         assert raw.ring_started.is_set()
@@ -2487,7 +2493,7 @@ def test_static_ring_fallback_decodes_batched_trace_frames(tmp_path, monkeypatch
         CaptureSettings(mode="rolling", auto_rearm=True, num_samples=2048),
         "Batched fallback", store)
     try:
-        deadline = time.time() + 1.0
+        deadline = time.time() + CI_WAIT_S
         while time.time() < deadline and service.status()["samples_read"] < 4:
             time.sleep(0.01)
         assert service.status()["samples_read"] >= 4
@@ -2562,8 +2568,8 @@ def test_tracking_uses_continuous_ring_decoder_for_board_samples():
     assert service.start()["running"] is True
 
     try:
-        assert raw.ring_started.wait(1.0)
-        deadline = time.time() + 1.0
+        assert raw.ring_started.wait(CI_WAIT_S)
+        deadline = time.time() + CI_WAIT_S
         status = service.status()
         while (time.time() < deadline
                and (status["samples_read"] < 4
@@ -2621,8 +2627,8 @@ def test_1344hz_live_trace_uses_fifo_bursts(monkeypatch):
     })
     assert service.start()["running"] is True
     try:
-        assert raw.first_sample.wait(1.0)
-        deadline = time.time() + 1.0
+        assert raw.first_sample.wait(CI_WAIT_S)
+        deadline = time.time() + CI_WAIT_S
         while time.time() < deadline and not majority_values:
             time.sleep(0.01)
         assert majority_values
@@ -2806,8 +2812,8 @@ def test_live_ring_throughput_updates_status_without_fifo_contention(tmp_path):
         CaptureSettings(mode="rolling", auto_rearm=True, num_samples=4096),
         "Accelerometer throughput", store)
     try:
-        assert raw.ring_started.wait(1.0)
-        deadline = time.time() + 1.5
+        assert raw.ring_started.wait(CI_WAIT_S)
+        deadline = time.time() + CI_WAIT_S
         status = service.status()
         while time.time() < deadline and status["host_read_rate_hz"] < 50:
             time.sleep(0.02)
