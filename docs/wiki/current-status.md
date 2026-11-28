@@ -17,10 +17,8 @@ and 35/35; full suite 449/449 passed, 0 skipped. Software gates: backend 977 pas
 the same at 992 and 99.2 kS/s and a full-scale edge settles within one sample; in
 any multi-channel sweep AIN4 reads about 10 codes (about 0.25% of full scale) lower
 while AIN6 is high (analog coupling between inputs, not a data error); input
-bandwidth beyond these steps is not characterised. Known issue: with the web app
-open in a browser tab rendering a Live session on the same PC, the backend Live
-soaks lost samples (digital rolling 84-95% observed, several gaps), while with no
-tab open every mode kept 100%; not investigated yet. See
+bandwidth beyond these steps is not characterised. Live with the app open used
+to lose samples (digital rolling 84-95% observed): the page refetched the status, the whole session list and the session JSON for every Live chunk (about 50 requests a second), and that work delayed the host-paced USB reader enough for the SDRAM ring to overrun. Fixed in b7e5a8b: those refreshes are throttled to once a second (leading + trailing) and `/api/status` counts sessions without sorting them; with the page open all nine Live modes kept 100% (30 s each; rolling, digital_narrow and analog_pair_continuous 180 s each). See
 [hardware-validation](hardware-validation.md).
 
 The previous 2026-11-27 generation-7 image (fitter seed **8**; POF

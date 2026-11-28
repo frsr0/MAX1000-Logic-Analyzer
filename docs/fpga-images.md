@@ -289,9 +289,8 @@ suite: 449/449 passed, 0 skipped. Software gates: GHDL 79 passed, backend 977 pa
 (100% coverage), host 1,639 passed (100%), frontend 542 unit tests, soak script
 tests 50.
 
-Known issue: with the web app open in a browser tab rendering a Live session on
-the same PC, the backend Live soaks lost samples (digital rolling 84-95% observed,
-several gaps); with no tab open every mode kept 100%. Not investigated yet.
+Live with the app open: with the web app open on a Live session, Live lost
+samples (digital rolling 84-95% observed, several gaps): the page refetched the status, the whole session list and the session JSON for every Live chunk (about 50 requests a second), and that work delayed the host-paced USB reader enough for the SDRAM ring to overrun. Fixed in b7e5a8b: those refreshes are throttled to once a second (leading + trailing) and `/api/status` counts sessions without sorting them; with the page open all nine Live modes kept 100% (30 s each; rolling, digital_narrow and analog_pair_continuous 180 s each).
 
 ## 2026-11-27 build (seed 8, generation 7, superseded 2026-11-28)
 

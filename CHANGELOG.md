@@ -89,10 +89,9 @@
   `hardware-features.spec.ts` (`PLAYWRIGHT_HARDWARE_MATRIX=1`,
   `PLAYWRIGHT_JUMPER_TX_PIN=2`, `PLAYWRIGHT_JUMPER_RX_CHANNEL=1`) 5/5. Full board
   suite: 449/449 passed, 0 skipped.
-- Known issue: with the web app open in a browser tab rendering a Live session on
-  the same PC, the backend Live soaks lost samples (digital rolling 84-95%
-  observed, several gaps); with no tab open every mode kept 100%. Not
-  investigated yet.
+- Live with the app open (b7e5a8b): with the web app open on a Live session,
+  Live lost samples (digital rolling 84-95% observed, several gaps), not for
+  lack of CPU (1.3 of 16 cores busy): the page refetched the status, the whole session list and the session JSON for every Live chunk (about 50 requests a second), and that work delayed the host-paced USB reader enough for the SDRAM ring to overrun. Fixed in b7e5a8b: those refreshes are throttled to once a second (leading + trailing) and `/api/status` counts sessions without sorting them; with the page open all nine Live modes kept 100% (30 s each; rolling, digital_narrow and analog_pair_continuous 180 s each).
 - Software gates: GHDL 79 passed (new `tb_analog_wrap`: 256 samples with a
   full-scale square, a wrapping +1500 ramp and random codes round-trip exactly at
   widths 3..12; `tb_analog_packer` is now 12-bit; `tb_spi_rsp_bytes` expects

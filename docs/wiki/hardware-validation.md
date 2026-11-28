@@ -40,9 +40,10 @@ lower while AIN6 is high: analog coupling between inputs, not a data error; the
 four-channel AIN4 reading is 1..11 codes below the one-channel reading. Analog
 input bandwidth beyond these steps is not characterised.
 
-Known issue: with the web app open in a browser tab rendering a Live session on the
-same PC, the backend Live soaks lost samples (digital rolling 84-95% observed,
-several gaps); with no tab open every mode kept 100%. Not investigated yet.
+Live with the app open: with the web app open on a Live session, the backend Live
+soaks lost samples (digital rolling 84-95% observed, several gaps), not for lack
+of CPU: the page refetched the status, the whole session list and the session JSON for every Live chunk (about 50 requests a second), and that work delayed the host-paced USB reader enough for the SDRAM ring to overrun. Fixed in b7e5a8b: those refreshes are throttled to once a second (leading + trailing) and `/api/status` counts sessions without sorting them; with the page open all nine Live modes kept 100% (30 s each; rolling, digital_narrow and analog_pair_continuous 180 s each). To check it, run `scripts/backend_live_soak.py` while the
+app is open in a browser on the same PC.
 
 Software gates: GHDL 79 passed (new `tb_analog_wrap`: 256 samples with a
 full-scale square, a wrapping +1500 ramp and random codes round-trip exactly at
