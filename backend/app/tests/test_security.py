@@ -177,15 +177,95 @@ def test_guard_passes_lifespan_events_through():
 
 
 def test_extra_origins_enable_credentialed_cors(monkeypatch):
+    """A browser preflight carries no credentials; it must reach the CORS
+    middleware (inside the guard) for an allowed origin instead of a 401."""
     import app.main as main
-    monkeypatch.setenv("MSA_CORS_ORIGINS", "http://dev.example:5173")
+    dev = "http://dev.example:5173"
+    monkeypatch.setenv("MSA_CORS_ORIGINS", dev)
     try:
         reloaded = importlib.reload(main)
         names = [m.cls.__name__ for m in reloaded.app.user_middleware]
         assert "CORSMiddleware" in names and "AccessGuard" in names
+        c = TestClient(reloaded.app, base_url="http://localhost:8000")
+        preflight = {"Origin": dev, "Access-Control-Request-Method": "POST",
+                     "Access-Control-Request-Headers": "authorization"}
+        r = c.options("/api/control/acquire", headers=preflight)
+        assert r.status_code == 200
+        assert r.headers["access-control-allow-origin"] == dev
+        assert r.headers["access-control-allow-credentials"] == "true"
+        # the real request still needs the token
+        assert c.get("/api/status", headers={"Origin": dev}).status_code == 401
+        r = c.get("/api/status", headers={"Origin": dev, **AUTH})
+        assert r.status_code == 200
+        assert r.headers["access-control-allow-origin"] == dev
+        # a preflight from any other origin, or a bare OPTIONS, is not exempt
+        other = dict(preflight, Origin="http://evil.example")
+        assert c.options("/api/status", headers=other).status_code == 401
+        assert c.options("/api/status", headers={"Origin": dev}).status_code == 401
     finally:
         monkeypatch.delenv("MSA_CORS_ORIGINS")
         importlib.reload(main)
+
+
+def test_a_new_lan_address_is_learned_without_a_restart(monkeypatch):
+    calls = []
+
+    def names():
+        calls.append(1)
+        return {"192.168.7.20"}
+
+    monkeypatch.setattr(security, "_machine_names", names)
+    monkeypatch.setattr(security, "ALLOWED_HOSTS", set(security.ALLOWED_HOSTS))
+    monkeypatch.setattr(security, "_last_host_refresh", -1e9)
+    assert security.host_allowed("192.168.7.20:8000")
+    assert calls == [1]
+    # an unknown host inside the refresh interval is refused without a lookup
+    assert not security.host_allowed("evil.example")
+    assert calls == [1]
+    monkeypatch.setattr(security, "_last_host_refresh", -1e9)
+    assert not security.host_allowed("evil.example")
+    assert calls == [1, 1]
+
+
+def test_chunked_body_over_the_limit_is_refused(monkeypatch):
+    """No Content-Length, so only the streaming count can stop it."""
+    monkeypatch.setattr(security, "MAX_REQUEST_BYTES", 16)
+    c = client(headers=AUTH)
+    r = c.post("/api/sessions",
+               content=iter([b'{"json_text": "', b"x" * 32, b'"}']),
+               headers={"Content-Type": "application/json"})
+    assert r.status_code == 413
+    # under the limit the body reaches the route as usual
+    r = c.post("/api/sessions", content=iter([b"{}"]),
+               headers={"Content-Type": "application/json"})
+    assert r.status_code not in (401, 413)
+
+
+def test_body_limit_after_the_response_started_drops_the_rest(monkeypatch):
+    monkeypatch.setattr(security, "MAX_REQUEST_BYTES", 4)
+    sent, seen = [], []
+    chunks = iter([{"type": "http.request", "body": b"abcdef",
+                    "more_body": False}])
+
+    async def receive():
+        return next(chunks)
+
+    async def send(message):
+        sent.append(message)
+
+    async def inner(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200,
+                    "headers": []})
+        seen.append(await receive())
+        seen.append(await receive())
+        await send({"type": "http.response.body", "body": b"late"})
+
+    scope = {"type": "http", "method": "POST", "path": "/page",
+             "headers": [(b"host", b"localhost:8000")]}
+    asyncio.run(security.AccessGuard(inner)(scope, receive, send))
+    assert [m["type"] for m in seen] == ["http.disconnect", "http.disconnect"]
+    assert sent == [{"type": "http.response.start", "status": 200,
+                     "headers": []}]
 
 
 def test_pairing_on_localhost_moves_to_127_0_0_1_first():

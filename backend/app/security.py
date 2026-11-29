@@ -27,6 +27,7 @@ import logging
 import os
 import secrets
 import socket
+import time
 from pathlib import Path
 from typing import Iterable, Optional
 from urllib.parse import parse_qs, urlsplit
@@ -90,10 +91,9 @@ def _machine_names() -> set[str]:
     except OSError:  # pragma: no cover - resolver unavailable
         pass
     try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("8.8.8.8", 80))
-        names.add(s.getsockname()[0])
-        s.close()
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            names.add(s.getsockname()[0])
     except OSError:  # pragma: no cover - offline machine
         pass
     extra = os.environ.get("MSA_ALLOWED_HOSTS", "")
@@ -102,6 +102,11 @@ def _machine_names() -> set[str]:
 
 
 ALLOWED_HOSTS = _machine_names()
+# A LAN address can change after startup (DHCP renewal, a new interface). An
+# unknown Host re-reads the machine's names, at most this often, before it is
+# refused, so a phone on the new address works without a restart.
+HOST_REFRESH_INTERVAL_S = 30.0
+_last_host_refresh = time.monotonic()
 
 
 def _host_only(value: str) -> str:
@@ -113,9 +118,18 @@ def _host_only(value: str) -> str:
 
 
 def host_allowed(host_header: Optional[str]) -> bool:
+    global _last_host_refresh
     if not host_header:
         return False
-    return _host_only(host_header) in ALLOWED_HOSTS
+    host = _host_only(host_header)
+    if host in ALLOWED_HOSTS:
+        return True
+    now = time.monotonic()
+    if now - _last_host_refresh < HOST_REFRESH_INTERVAL_S:
+        return False
+    _last_host_refresh = now
+    ALLOWED_HOSTS.update(_machine_names())
+    return host in ALLOWED_HOSTS
 
 
 def extra_origins() -> list[str]:
@@ -200,13 +214,58 @@ class AccessGuard:
         if length.isdigit() and int(length) > MAX_REQUEST_BYTES:
             await self._deny(kind, send, 413, "Request body too large")
             return
+        origin = headers.get("origin")
+        if (method == "OPTIONS" and kind == "http"
+                and "access-control-request-method" in headers
+                and origin and origin.rstrip("/") in extra_origins()):
+            # A CORS preflight never carries credentials. Let the CORS
+            # middleware (inside this guard) answer it for an origin the
+            # operator allowed; the real request still needs the token.
+            await self.app(scope, receive, send)
+            return
         if is_protected(path) and not token_matches(request_token(headers)):
             await self._deny(kind, send, 401,
                              "Not paired: open the pairing link from the "
                              "backend console or QR code, or send "
                              "Authorization: Bearer <token>")
             return
+        if kind == "http":
+            receive, send = self._body_limited(kind, receive, send)
         await self.app(scope, receive, send)
+
+    def _body_limited(self, kind, receive, send):
+        """Enforce MAX_REQUEST_BYTES on the body as it arrives, so a chunked
+        request with no Content-Length cannot get past the header check. Over
+        the limit, answer 413 (if nothing was sent yet), tell the app the
+        client went away, and drop whatever the app tries to send after."""
+        received = 0
+        started = False
+        refused = False
+
+        async def limited_receive():
+            nonlocal received, refused
+            if refused:
+                return {"type": "http.disconnect"}
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > MAX_REQUEST_BYTES:
+                    refused = True
+                    if not started:
+                        await self._deny(kind, send, 413,
+                                         "Request body too large")
+                    return {"type": "http.disconnect"}
+            return message
+
+        async def guarded_send(message):
+            nonlocal started
+            if refused:
+                return
+            if message["type"] == "http.response.start":
+                started = True
+            await send(message)
+
+        return limited_receive, guarded_send
 
     async def _pair(self, scope, send, host: str):
         query_string = scope.get("query_string", b"").decode("latin-1")
