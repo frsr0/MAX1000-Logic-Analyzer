@@ -171,8 +171,12 @@ begin
             -- slave reuses CRC_L/CRC_H as the first stream byte(s).
             if tx_ready = '1' then
               tx_done <= '1';
-              busy <= '0';
-              state <= IDLE;
+              -- A build accepted this cycle (allowed in SEND_DONE above) has
+              -- already moved to SEND_SYNC0; going idle here would cancel it.
+              if build = '0' then
+                busy <= '0';
+                state <= IDLE;
+              end if;
             end if;
         end case;
       end if;
