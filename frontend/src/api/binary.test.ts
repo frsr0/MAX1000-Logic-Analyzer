@@ -25,4 +25,50 @@ describe('parseWaveformPayload', () => {
     new Uint8Array(payload)[0] = 0;
     expect(() => parseWaveformPayload(payload)).toThrow('Bad waveform payload magic');
   });
+
+  // A payload with a hand-written header (padded to 4 bytes) and body.
+  function raw(header: unknown, body = 0, hlenOverride?: number): ArrayBuffer {
+    const text = typeof header === 'string' ? header : JSON.stringify(header);
+    const encoded = new TextEncoder().encode(text);
+    const hlen = encoded.length + ((-(8 + encoded.length) % 4) + 4) % 4;
+    const buffer = new ArrayBuffer(8 + hlen + body);
+    const bytes = new Uint8Array(buffer);
+    bytes.set([0x4d, 0x53, 0x41, 0x57], 0);
+    new DataView(buffer).setUint32(4, hlenOverride ?? hlen, true);
+    bytes.fill(0x20, 8, 8 + hlen);
+    bytes.set(encoded, 8);
+    return buffer;
+  }
+
+  it.each([
+    ['a short preamble', new ArrayBuffer(3), 'shorter than the 8-byte preamble'],
+    ['a header length past the end', raw({ arrays: [] }, 0, 4096), 'runs past the end'],
+    ['a header that is not JSON', raw('{nope'), 'not valid JSON'],
+    ['a header with no array list', raw({}), 'no array list'],
+    ['a null header', raw('null'), 'no array list'],
+    ['an unknown dtype', raw({ arrays: [{ name: 'x', dtype: 'i8', count: 1 }] }, 8),
+      'unknown dtype i8'],
+    ['a negative count', raw({ arrays: [{ name: 'x', dtype: 'u1', count: -1 }] }, 4),
+      'bad count for x'],
+    ['a fractional count', raw({ arrays: [{ name: 'x', dtype: 'u1', count: 1.5 }] }, 4),
+      'bad count for x'],
+    ['an array longer than the body', raw({ arrays: [{ name: 'x', dtype: 'u4', count: 3 }] }, 8),
+      'x is truncated'],
+  ])('rejects %s with a clear error', (_label, payload, message) => {
+    expect(() => parseWaveformPayload(payload as ArrayBuffer)).toThrow(
+      new RegExp(`^Bad waveform payload: .*${message}`));
+  });
+
+  it('rejects a misaligned array instead of throwing a RangeError', () => {
+    const header = { arrays: [{ name: 'x', dtype: 'u4', count: 1 }] };
+    const payload = raw(header, 8);
+    // Claim a header two bytes longer (two more spaces, still valid JSON), so
+    // the u4 array starts two bytes off its alignment.
+    const dv = new DataView(payload);
+    const hlen = dv.getUint32(4, true);
+    dv.setUint32(4, hlen + 2, true);
+    new Uint8Array(payload).fill(0x20, 8 + hlen, 8 + hlen + 2);
+    expect(() => parseWaveformPayload(payload)).toThrow(
+      'Bad waveform payload: x is misaligned');
+  });
 });
