@@ -12,6 +12,8 @@ db/
 *.smsg
 *.sld
 *.summary
+*.qws
+*_assignment_defaults.qdf
 
 # Track project configs but ignore generated wrappers
 *.qpf
@@ -56,6 +58,7 @@ desktop/dist/
 # frontend/test-results/screenshots/ are intentionally tracked.
 frontend/test-results/playwright/*
 frontend/coverage/
+/coverage/
 .coverage
 coverage-*.json
 *-coverage.json

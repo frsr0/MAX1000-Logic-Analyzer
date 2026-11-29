@@ -3,7 +3,9 @@
 The desktop package is a portable Windows `.exe` around the existing React
 frontend and FastAPI backend. Opening the executable starts the backend on a
 loopback-only port, waits for `/api/status`, opens the frontend in an Electron
-window, and stops the backend when the window closes.
+window on the backend's pairing link (it reads the access token the backend
+keeps in its data directory, or `MSA_TOKEN`), and stops the backend when the
+window closes.
 
 ## Build
 

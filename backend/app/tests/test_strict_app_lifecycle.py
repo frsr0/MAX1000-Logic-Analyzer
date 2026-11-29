@@ -79,8 +79,10 @@ def test_lifespan_banner_uses_localhost_when_lan_address_is_unavailable(monkeypa
             pass
     asyncio.run(exercise())
     output = capsys.readouterr().out
-    assert output.count("Open the app at:") == 1
-    assert "Phone/tablet QR code:  http://localhost" in output
+    assert output.count("Open the app (pairing link") == 1
+    assert "http://127.0.0.1:8000/pair?token=test-token" in output
+    assert "Phone/tablet QR code (in a paired browser):  http://127.0.0.1" in output
+    assert "Authorization: Bearer" in output
 
 
 def test_spa_returns_existing_asset_or_index(monkeypatch, tmp_path):

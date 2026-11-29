@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import csv
 import io
+import itertools
+import math
 import re
 from typing import Tuple
 
@@ -10,12 +12,18 @@ import numpy as np
 
 from ..capture.sample_format import WaveformData
 from ..capture.session import Session, default_digital_channels, ChannelInfo
+from ..config import MAX_SAMPLES
 
 
 def csv_session(text: str, sample_rate: float) -> Tuple[Session, WaveformData]:
-    rows = list(csv.DictReader(io.StringIO(text)))
+    if not (math.isfinite(sample_rate) and sample_rate > 0):
+        raise ValueError("sample_rate must be a positive number")
+    rows = list(itertools.islice(csv.DictReader(io.StringIO(text)),
+                                 MAX_SAMPLES + 1))
     if not rows:
         raise ValueError("CSV contains no sample rows")
+    if len(rows) > MAX_SAMPLES:
+        raise ValueError(f"CSV has more than {MAX_SAMPLES:,} sample rows")
     headers = list(rows[0])
     signal_headers = [h for h in headers if h not in ("sample", "time_s")]
     digital = [h for h in signal_headers if not h.endswith(" (V)")]
@@ -50,6 +58,8 @@ def vcd_session(text: str) -> Tuple[Session, WaveformData]:
     if unit is None:
         raise ValueError("Unsupported VCD timescale")
     tick_s = int(scale_match.group(1)) * unit
+    if tick_s <= 0:
+        raise ValueError("VCD timescale must be positive")
     variables = re.findall(r"\$var\s+wire\s+1\s+(\S+)\s+(\S+)\s+\$end", text)
     if not variables:
         raise ValueError("VCD has no one-bit wire variables")
@@ -60,6 +70,9 @@ def vcd_session(text: str) -> Tuple[Session, WaveformData]:
         line = line.strip()
         if line.startswith("#"):
             current_time = int(line[1:])
+            if not 0 <= current_time < MAX_SAMPLES:
+                raise ValueError(f"VCD timestamps must be 0..{MAX_SAMPLES - 1:,} "
+                                 f"ticks (found {current_time})")
         elif len(line) >= 2 and line[0] in "01" and line[1:] in codes:
             changes[codes[line[1:]]].append((current_time, int(line[0])))
     max_tick = max(t for vals in changes.values() for t, _ in vals)
@@ -74,10 +87,14 @@ def vcd_session(text: str) -> Tuple[Session, WaveformData]:
         if index >= 16:
             break
         session.channels[index].name = name
-        arr = np.zeros(n, dtype=np.uint16)
-        for t, value in changes[name]:
-            # ``n`` is one greater than the maximum timestamp in ``changes``.
-            # Every parsed timestamp is therefore in range by construction.
-            arr[t:] = value
+        # Value at each tick = the last change at or before it (later
+        # changes at the same tick win). One pass instead of rewriting the
+        # tail of the array for every change.
+        times = np.array([t for t, _ in changes[name]], dtype=np.int64)
+        values = np.array([v for _, v in changes[name]], dtype=np.uint16)
+        order = np.argsort(times, kind="stable")   # a file may go backwards
+        times, values = times[order], values[order]
+        last = np.searchsorted(times, np.arange(n), side="right") - 1
+        arr = values[last]
         packed |= arr << index
     return session, WaveformData(sample_rate=sample_rate, digital=packed)

@@ -272,7 +272,9 @@ def test_mock_live_generator_ignores_invalid_pin_and_trigger_without_edges(monke
     device.connect()
     device._gen_running = True
     device._gen_live = True
-    device._gen_cfg = GeneratorConfig(protocol="uart", tx_pin=99)
+    # the API refuses pin 99 now; build the stale state directly
+    device._gen_cfg = GeneratorConfig.model_construct(
+        **{**GeneratorConfig().model_dump(), "protocol": "uart", "tx_pin": 99})
     result = device.capture(CaptureSettings(
         num_samples=8, sample_rate=1_000, mock_scenario="edge_cases",
         trigger=TriggerConfig(type="rising", channels=[14])))

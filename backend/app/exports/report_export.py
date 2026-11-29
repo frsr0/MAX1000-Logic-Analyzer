@@ -2,6 +2,7 @@
 SVG rendered server-side), measurements, decoder summaries, markers, errors."""
 from __future__ import annotations
 
+import re
 import html
 import json
 import time
@@ -21,10 +22,18 @@ table{border-collapse:collapse;width:100%;font-size:13px;margin:8px 0}
 th,td{border:1px solid #2c3442;padding:4px 8px;text-align:left}
 th{background:#1d222b;color:#9fb2cc}
 .err{color:#ef5350}.warn{color:#ffb74d}.ok{color:#81c784}
-.small{color:#7d8b a3;font-size:12px}
+.small{color:#7d8ba3;font-size:12px}
 svg{background:#0d0f13;border:1px solid #2c3442;border-radius:4px}
 """.replace("#7d8b a3", "#7d8ba3")
 
+
+
+_HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{3,8}$")
+
+
+def _safe_color(value, default: str) -> str:
+    """Channel colours go into an SVG attribute: only #rgb..#rrggbbaa."""
+    return value if isinstance(value, str) and _HEX_COLOR.match(value) else default
 
 def _esc(s) -> str:
     return html.escape(str(s))
@@ -57,7 +66,7 @@ def _waveform_svg(session: Session, wf: WaveformData,
     y = 10
     for c in dig:
         bits = wf.digital_channel(int(c.id[1:]))
-        color = c.color or "#4fc3f7"
+        color = _safe_color(c.color, "#4fc3f7")
         parts.append(f'<text x="2" y="{y + row_h - 4}" fill="#9fb2cc" '
                      f'font-size="11">{_esc(c.name)}</text>')
         path = []
@@ -75,7 +84,7 @@ def _waveform_svg(session: Session, wf: WaveformData,
         y += row_h + gap
     for c in ana:
         sig = wf.analog[c.id]
-        color = c.color or "#ffd54f"
+        color = _safe_color(c.color, "#ffd54f")
         h3 = row_h * 3
         smin, smax = float(sig.min()), float(sig.max())
         rng = (smax - smin) or 1.0

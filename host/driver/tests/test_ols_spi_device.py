@@ -1095,7 +1095,8 @@ class TestSPIDeviceStatusMetadata:
 
         assert pkt.ack_capture_done(9) is True
         pkt.transaction.assert_called_once_with(
-            CMD_ACK_CAPTURE_DONE, struct.pack('<I', 9))
+            CMD_ACK_CAPTURE_DONE, struct.pack('<I', 9),
+            timeout=pkt.QUICK_REPLY_TIMEOUT)
 
     def test_ack_capture_done_rejects_wildcard(self):
         pkt = SPIDevice(MagicMock())
@@ -1415,8 +1416,22 @@ class TestOLSDeviceSPIModbus:
     def test_send_modbus(self, device_spi):
         device_spi.spi.tx = MagicMock(return_value=b'')
         device_spi.spi.flush = MagicMock()
+        device_spi.pkt.load_gen_data = MagicMock(return_value=True)
         device_spi.send_modbus(1, 3, b'\x00\x00\x00\x01', baud=9600, tx_pin=3)
         assert device_spi._gen_baud == 9600
+
+    def test_failed_generator_load_stops_the_generator_and_raises(self, device_spi):
+        device_spi.pkt = MagicMock()
+        device_spi.pkt.load_gen_data.return_value = False
+        with pytest.raises(RuntimeError, match="generator FIFO load failed"):
+            device_spi._load_gen_data(b"\x01\x02")
+        device_spi.pkt.transaction.assert_called_once_with(CMD_GEN_STOP, timeout=0.5)
+        # a failing stop does not hide the load failure
+        device_spi.pkt.transaction.side_effect = OSError("gone")
+        with pytest.raises(RuntimeError, match="generator FIFO load failed"):
+            device_spi._load_gen_data(b"\x01")
+        device_spi.pkt.load_gen_data.return_value = True
+        assert device_spi._load_gen_data(b"\x01") is True
 
 
 class TestOLSDeviceSPII2C:

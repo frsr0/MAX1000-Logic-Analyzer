@@ -158,6 +158,15 @@ it('leaves the app disconnected when no real hardware is available', async () =>
   expect(fetcher.mock.calls.some(([url]) => String(url) === '/api/connect')).toBe(false);
 });
 
+it('asks to pair this browser once the backend refuses its token', async () => {
+  useApp.setState({ refreshStatus: vi.fn().mockResolvedValue(null as never),
+    refreshSessions: vi.fn(), refreshCapabilities: vi.fn(), loadCatalogs: vi.fn() });
+  const view = render(<App />);
+  expect(view.queryByRole('dialog', { name: 'Pair this browser' })).toBeNull();
+  act(() => { window.dispatchEvent(new Event('msa:unpaired')); });
+  expect(view.getByRole('dialog', { name: 'Pair this browser' })).toBeTruthy();
+});
+
 it('handles every capture event including progress with and without status', async () => {
   const refreshStatus = vi.fn();
   const refreshSessions = vi.fn();

@@ -6,7 +6,13 @@ param(
     [switch]$RawOnly,
     # Keep the old direct PLL c4 forward instead of the DDIO clock forward.
     [switch]$LegacyClkForward,
-    # Verified full mixed-signal seed under Quartus 25.1: 5 (image generation
+    # Verified full mixed-signal seed under Quartus 25.1: 3 (image generation
+    # 10, 2026-11-28: code-review fixes in spi_packet_rx, Bit_Engine,
+    # capture_compressor and spi_packet_tx). 2 of 7 seeds swept closed
+    # (3 +0.143, 8 +0.017); seed 3 slow-85C setup slack sys_clk +0.308,
+    # fast_clk +0.143, sdram_core_clk +0.344, 7,736 LEs (96%). Seeds 2
+    # (-0.007) and 5 (-0.016) were next.
+    # Before that, generation 9 used seed 5 (image generation
     # 9, 2026-11-28: the level trigger compares the coherent fast_clk word in
     # level_match_cdc). 2 of 15 seeds swept closed (5 +0.108, 7 +0.037);
     # seed 5 slow-85C setup slack sys_clk +0.108, fast_clk +0.169,
@@ -46,7 +52,7 @@ param(
     # This is a dense, fitter-seed-sensitive build: at 99% occupancy every seed
     # gives a different slack mix, and some RTL changes need 505 of the 504
     # LABs, so re-sweep (seed_sweep_parallel.ps1) after any RTL or pin change.
-    [int]$Seed = 5
+    [int]$Seed = 3
 )
 
 # Every path below is relative to this script's folder (the wrapper and QSF are
@@ -219,7 +225,7 @@ if (-not (Test-Path $QPF)) {
 # -------------------------------------------------------------------------- #
 # Quartus Prime Project File
 # -------------------------------------------------------------------------- #
-QUARTUS_VERSION = "18.1"
+QUARTUS_VERSION = "25.1"
 DATE = "23:00:00  June 01, 2026"
 
 # Revisions
@@ -244,7 +250,7 @@ $qsfLines = @(
     'set_global_assignment -name OUTPUT_IO_TIMING_FAR_END_VMEAS "HALF SIGNAL SWING" -fall',
     'set_global_assignment -name POWER_PRESET_COOLING_SOLUTION "23 MM HEAT SINK WITH 200 LFPM AIRFLOW"',
     'set_global_assignment -name POWER_BOARD_THERMAL_MODEL "NONE (CONSERVATIVE)"',
-    'set_global_assignment -name LAST_QUARTUS_VERSION "18.1.0 Lite Edition"',
+    'set_global_assignment -name LAST_QUARTUS_VERSION "25.1std.0 Lite Edition"',
     'set_global_assignment -name FAMILY "MAX 10"',
     'set_global_assignment -name DEVICE 10M08SAU169C8G',
     'set_global_assignment -name TOP_LEVEL_ENTITY OLS_Logic_Analyzer_wrapper',
@@ -353,7 +359,7 @@ Write-Host ""
 Write-Host "=== Compiling ==="
 if (-not (Test-Path $QUARTUS)) {
     Write-Host "ERROR: Quartus not found at $QUARTUS"
-    Write-Host "Set QUARTUS_ROOT_DIR or install Quartus 18.1"
+    Write-Host "Set QUARTUS_DIR to the Quartus bin64 folder or install Quartus Prime Lite 25.1"
     exit 1
 }
 

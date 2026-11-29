@@ -39,11 +39,13 @@ from __future__ import annotations
 import argparse
 import importlib
 import json
+import os
 import sys
 import time
 import urllib.error
 import urllib.request
 import uuid
+from pathlib import Path
 
 DEFAULT_BASE_URL = "http://127.0.0.1:8002"
 STREAMING_STATES = ("capturing", "armed")
@@ -139,13 +141,30 @@ class HttpError(Exception):
         self.status = status
 
 
+REPO_TOKEN_FILE = Path(__file__).resolve().parents[1] / "data" / "access_token"
+
+
+def default_token(env=os.environ, token_file=REPO_TOKEN_FILE):
+    """The backend's access token: MSA_TOKEN, else the repo's token file
+    (the backend creates it on first start), else None."""
+    token = (env.get("MSA_TOKEN") or "").strip()
+    if token:
+        return token
+    try:
+        return token_file.read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
+
+
 class Api:
     """Minimal JSON-over-HTTP client for the backend (urllib only)."""
 
-    def __init__(self, base_url, client_id, timeout=15.0, opener=None):
+    def __init__(self, base_url, client_id, timeout=15.0, opener=None,
+                 token=None):
         self.base_url = base_url.rstrip("/")
         self.client_id = client_id
         self.timeout = timeout
+        self.token = token
         self._open = opener or urllib.request.urlopen
 
     def call(self, method, path, body=None):
@@ -153,7 +172,9 @@ class Api:
         request = urllib.request.Request(
             self.base_url + path, data=data, method=method,
             headers={"Content-Type": "application/json",
-                     "X-Client-Id": self.client_id})
+                     "X-Client-Id": self.client_id,
+                     **({"Authorization": f"Bearer {self.token}"}
+                        if self.token else {})})
         try:
             with self._open(request, timeout=self.timeout) as response:
                 raw = response.read()
@@ -430,6 +451,9 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(
         description="Soak the web Live modes of a running backend.")
     parser.add_argument("--base-url", default=DEFAULT_BASE_URL)
+    parser.add_argument("--token", default=None,
+                        help="backend access token (default: MSA_TOKEN, "
+                             "then data/access_token)")
     parser.add_argument("--duration", type=_positive_float, default=60.0,
                         help="seconds per mode (default 60)")
     parser.add_argument("--interval", type=_positive_float, default=5.0,
@@ -483,7 +507,7 @@ def main(argv=None, api=None, clock=time.monotonic, sleep=time.sleep,
     if api is None:
         api = Api(args.base_url,
                   args.client_id or f"backend-live-soak-{uuid.uuid4().hex[:8]}",
-                  timeout=args.timeout)
+                  timeout=args.timeout, token=args.token or default_token())
     rss_reader = make_rss_reader(args.pid, importer)
     results = []
     acquired = connected = interrupted = False

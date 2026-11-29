@@ -1,5 +1,7 @@
 fastapi>=0.110
-httpx2>=2.0
+# Starlette's TestClient and the MCP client use httpx (not "httpx2", an
+# unrelated package name that nothing here imports)
+httpx>=0.27,<1.0
 uvicorn[standard]>=0.29
 numpy>=1.26
 pydantic>=2.6

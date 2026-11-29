@@ -16,16 +16,24 @@ def _delta_block(first: int, packed: int, *, keyframe: bool = False) -> bytes:
     return struct.pack("<6H", *words)
 
 
-def test_narrow_unpack_honours_partial_sample_count_and_channel_clamp():
+def test_narrow_unpack_honours_partial_sample_count_and_rejects_bad_channels():
     unpacked = wire.unpack_narrow_digital_words(
-        struct.pack("<H", 0xFFFF), channel=99, sample_count=3)
+        struct.pack("<H", 0xFFFF), channel=15, sample_count=3)
     assert unpacked.tolist() == [0x8000, 0x8000, 0x8000]
+    # asking for more than was read returns what was read, never zero padding
+    short = wire.unpack_narrow_digital_words(
+        struct.pack("<H", 0xFFFF), channel=0, sample_count=40)
+    assert len(short) == 16 and set(short.tolist()) == {1}
+    for bad in (99, -1, 16):
+        with pytest.raises(ValueError, match="0..15"):
+            wire.unpack_narrow_digital_words(b"\xff\xff", channel=bad)
 
 
 def _narrow_reference(data, channel, sample_count):
     """The original per-bit loop the vectorised unpacker must match."""
     words = np.frombuffer(data[:len(data) - (len(data) % 2)], dtype="<u2")
-    total = len(words) * 16 if sample_count is None else int(sample_count)
+    available = len(words) * 16
+    total = available if sample_count is None else min(int(sample_count), available)
     out = np.zeros(total, dtype=np.uint16)
     mask = 1 << max(0, min(15, int(channel)))
     idx = 0
@@ -58,7 +66,7 @@ def _lanes_reference(data, channel, sample_count, lanes):
     words = np.frombuffer(data[:len(data) - (len(data) % 2)], dtype="<u2")
     bits = [(int(w) >> b) & 1 for w in words for b in range(16)]
     available = len(bits) // lanes
-    total = available if sample_count is None else int(sample_count)
+    total = available if sample_count is None else min(int(sample_count), available)
     base = channel - channel % lanes
     out = np.zeros(total, dtype=np.uint16)
     for k in range(min(total, available)):

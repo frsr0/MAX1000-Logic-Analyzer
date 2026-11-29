@@ -47,6 +47,12 @@ def _compute(session, wf, inst: MeasurementInstance) -> None:
     if mt is not None and mt.needs_decoder:
         dec_id = inst.settings.get("decoder_instance")
         if dec_id:
+            # a client-named decoder must belong to this session (its id
+            # becomes a file name in the store); report it like any failure
+            if not any(d.id == dec_id for d in session.decoders):
+                inst.result = None
+                inst.error = f"Decoder not found in session: {dec_id}"
+                return
             decoder_events = store.load_decoder_events(session.id, dec_id)
         else:
             decoder_events = []

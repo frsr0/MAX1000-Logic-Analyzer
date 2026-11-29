@@ -913,10 +913,11 @@ BEGIN
       adc3_start <= adc_start and adc_ready;
     elsif analog_enable = '1' then
       if analog_only = '1' and analog_profile /= "01" then
+        -- one-channel analog: ADC0 converts the selected channel, ADC1 idles
+        -- (its select stays at 2). Duplicate and overridden assignments that
+        -- were here, including an out-of-range analog_channel + 1, are gone.
         adc0_sel <= analog_channel;
         adc1_start <= '0';
-        adc0_sel <= analog_channel;
-        adc1_sel <= analog_channel + 1;
         adc1_sel <= 2;
       end if;
     end if;

@@ -53,16 +53,16 @@ MCP4725 work has separate, focused physical evidence from 2026-09-28; the
 earlier full-device counts do not establish a full regression on that later
 pin-map change.
 
-Latest full-device validation baseline (fitter seed 6 image, built 2026-11-26, unless marked; the software counts and the GHDL count are from 2026-11-27, and the seed-4 generation-8 board checks are in [docs/fpga-images.md](docs/fpga-images.md)):
+Latest validation baseline (2026-11-28, generation 10 image, seed 3; every image's results are in [docs/fpga-images.md](docs/fpga-images.md)):
 
-- `backend/app/tests`: `977` passed at 100% statement/branch coverage
-- Host unit tests: `1,639` passed with the 100% branch-coverage gate
-- `frontend`: `542` unit tests passed at 100% statement/branch/function/line coverage; production build passed
-- Connected-fixture hardware regression (`python -m app.hw_validation`, run from `host/`): **449/449 passed, 0 failed, 0 skipped** (2026-11-28 on the seed-4 generation-8 image, as on generation 7; D1-D2 jumper fitted, run with `HW_VALIDATION_JUMPER_PRESENT=1`; without the variable a fitted jumper makes Test 15b fail, and on a bench without the jumper the jumper-dependent checks skip, where `--allow-skips` makes the run exit 0)
+- `backend/app/tests`: `1,048` passed at 100% statement/branch coverage
+- Host unit tests: `1,613` passed with the 100% branch-coverage gate
+- `frontend`: `552` unit tests passed at 100% statement/branch/function/line coverage
+- Connected-fixture hardware regression (`python -m app.hw_validation`, run from `host/`): **450/450 passed, 0 failed, 4 skipped** (the 4 skips are Test 12c's mixed-lane identity check on AIN3 and AIN1, which nothing drives on this bench; D1-D2 jumper fitted, run with `HW_VALIDATION_JUMPER_PRESENT=1`; without the variable a fitted jumper makes Test 15b fail, and on a bench without the jumper the jumper-dependent checks skip, where `--allow-skips` makes the run exit 0)
 - Codec suite (`python -m app.hw_validation codec`): **46/46**, three consecutive runs
 - Release gate: `hdl\proj\flash_and_verify.ps1` flashes the POF, checks the programmer checksum, then runs the cut-short probe, the codec suite three times and the full suite
-- Native GHDL regression: **79/79 passed**, with zero XFAIL/XPASS/exclusions
-- Real-browser hardware validation (2026-11-28, seed-4 generation-8 image, D1-D2 jumper): **5/5 feature tests** (all 42 advertised mode/rate combinations, including packed 2, 4 and 8 channel groups) and **35/35 hardware-aligned UI tests**
+- Native GHDL regression: **83/83 passed**, with zero XFAIL/XPASS/exclusions
+- Real-browser hardware validation: `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2` and `PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5 (matrix 48/48 cases); `hardware.spec.ts` 35/35 live
 
 ## What The Current Bitstream Actually Does
 
@@ -258,7 +258,11 @@ cd ..\backend
 python run.py
 ```
 
-Open `http://localhost:8000`. For frontend development with hot reload, leave
+Open the pairing link the backend prints at startup
+(`http://127.0.0.1:8000/pair?token=...`): the backend answers only browsers and
+scripts that carry its access token, created in `data/access_token` (see
+"Access token" in [WEBAPP.md](WEBAPP.md); scripts send
+`Authorization: Bearer <token>`). For frontend development with hot reload, leave
 the backend running and use a second shell:
 
 ```powershell
@@ -357,12 +361,12 @@ python -m app.hw_validation
 
 ## Rebuilding The FPGA Image
 
-The current image is seed `5`, generation 9, built and flashed on 2026-11-28. Its RTL makes the level trigger (`REG_TRIGGER_MASK` mode 00: the `high`, `low`, `pattern` and `bus_value` triggers) compare one real sample: the masked compare now runs on the coherent 200 MHz capture word (`level_match_cdc`) and only the result crosses into the 100 MHz system clock. Before, the 16 pins crossed one by one, so two channels changing together could be seen half old, half new and start a capture on a state that never existed. `CMD_GET_METADATA` bytes 10/11 are now `BF 09`. Slow 85 °C post-fit setup slack is `sys_clk` +0.108 ns, `fast_clk` +0.169 ns and `sdram_core_clk` +0.147 ns. It uses 7,668 of 8,064 logic elements (95%). Its POF SHA-256 is `D9E8F53AE7ED09FDCB9ABD5B216F02CE9982B6FCC31E09DDFA3D5B2A0F68A54D` (Programmer checksum `0x01D476F2`). Of 15 seeds swept, 2 closed timing (5 and 7); `compile.ps1` now defaults to seed 5 (it was 4). Generation 8 added two-channel analog (`REG_FLAGS` bit 7) and made packed analog deltas wrap modulo 4096 so every step decodes exactly; generation 7 runs the ADC at 992,080 conversions/s.
+The current image is seed `3`, generation 10, built and flashed on 2026-11-28. It carries fixes from a code review: the `Bit_Engine` FIFO counts stay exact when the host reads or writes during a burst, `spi_packet_rx` checks LEN before storing it, `capture_compressor` never accepts a sample it would drop, and `spi_packet_tx` keeps a build request that arrives as a send ends. `CMD_GET_METADATA` bytes 10/11 are now `BF 0A`. Slow 85 °C post-fit setup slack is `sys_clk` +0.308 ns, `fast_clk` +0.143 ns, `sdram_core_clk` +0.344 ns. It uses 7,736 of 8,064 logic elements (96%). Its POF SHA-256 is `73D7D1A1D4BDFE3418BEFC7865CF5515F759B2E4BDECF34ED1B0A4C26E9CD7B5` (Programmer checksum `0x01D501DB`). Of 7 seeds swept, 2 closed timing (3 and 8); `compile.ps1` now defaults to seed 3 (it was 5). Generation 9 made the level trigger compare one real sample (`level_match_cdc`); generation 8 added two-channel analog.
 
 ```powershell
 cd hdl\proj
-.\compile.ps1          # default seed 5
-.\flash_and_verify.ps1 -ExpectedChecksum 0x01D476F2
+.\compile.ps1          # default seed 3
+.\flash_and_verify.ps1 -ExpectedChecksum 0x01D501DB
 ```
 
 With the digital D1-D2 jumper fitted, set `HW_VALIDATION_JUMPER_PRESENT=1` before an unattended run; otherwise the suite does not look for the jumper and Test 15b (crosstalk) fails.

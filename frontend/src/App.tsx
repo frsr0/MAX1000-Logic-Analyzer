@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { ReconnectingSocket } from './api/websocket';
 import { api } from './api/client';
 import { AppShell } from './layout/AppShell';
+import { PairingRequired, useUnpaired } from './layout/PairingRequired';
 import { useApp } from './state/appStore';
 import { waveformView } from './state/waveformStore';
 import { throttle } from './state/throttle';
@@ -218,5 +219,11 @@ export default function App() {
     };
   }, [activeId, activeIsAccelerometer]);
 
-  return <AppShell />;
+  const unpaired = useUnpaired();
+  return (
+    <>
+      <AppShell />
+      {unpaired && <PairingRequired />}
+    </>
+  );
 }

@@ -405,6 +405,10 @@ ARCHITECTURE BEHAVIORAL OF OLS_Interface IS
   -- stream flush fix (bit2), continuous capture runs between host reads (bit3),
   -- narrow 200 MHz loses no samples (bit4), generator capture has no fixed
   -- 50 ms limit (bit5: a burst ends on Gen_Busy or Full, 2 s watchdog).
+  -- Generation 10: review fixes (Bit_Engine FIFO counts stay exact under
+  -- concurrent host access, spi_packet_rx checks LEN before storing it,
+  -- capture_compressor never accepts a sample it would drop, spi_packet_tx
+  -- keeps a build that arrives as SEND_DONE ends).
   -- Generation 9: the level trigger compares the coherent fast_clk word
   -- (level_match_cdc), so it no longer fires on a torn mix of two states.
   -- Generation 8: packed analog deltas wrap modulo 4096 (width up to 12) so
@@ -421,7 +425,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_Interface IS
   -- (bit7, REG_FLAGS bits 22:21). Bit6 is reserved for the host's
   -- chained-delta readback flag and stays clear on this image.
   CONSTANT IMAGE_FEATURES2 : STD_LOGIC_VECTOR(7 downto 0) := x"BF";
-  CONSTANT IMAGE_GENERATION : STD_LOGIC_VECTOR(7 downto 0) := x"09";
+  CONSTANT IMAGE_GENERATION : STD_LOGIC_VECTOR(7 downto 0) := x"0A";
   -- Shared watchdog tick: one free-running prescaler in the CLK domain. The
   -- software timeouts that can tolerate a 16-cycle quantum count these ticks
   -- instead of CLK cycles, so they need no second (sub)counter and their

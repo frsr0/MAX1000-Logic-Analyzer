@@ -5,18 +5,22 @@ import time
 from typing import Any, Dict, List, Optional
 
 import numpy as np
-from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel
+import heapq
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field, ValidationError
 
 from ..capture.sample_format import find_edges
-from ..capture.session import Marker, Session, TriggerConfig, new_id
-from ..config import APP_VERSION
+from ..capture.session_store import _SAFE_ID as _SAFE_DECODER_ID
+from ..capture.session import ChannelInfo, Marker, Session, TriggerConfig, new_id
+from ..config import APP_VERSION, MAX_REQUEST_BYTES
 from ..exports.json_export import session_from_json
 from ..exports.importers import csv_session, vcd_session
 from ..state import store
 from ..websocket.manager import manager
 from ..triggers.software_trigger import find_software_trigger
-from .deps import get_session_or_404, get_waveform_or_404
+from .deps import (client_id_header, get_session_or_404, get_waveform_or_404,
+                   require_control, require_decoder)
 
 router = APIRouter(tags=["sessions"])
 
@@ -42,15 +46,18 @@ def list_sessions(
 
 
 class SessionImport(BaseModel):
-    json_text: Optional[str] = None
-    source_text: Optional[str] = None
+    json_text: Optional[str] = Field(default=None, max_length=MAX_REQUEST_BYTES)
+    source_text: Optional[str] = Field(default=None, max_length=MAX_REQUEST_BYTES)
     source_format: Optional[str] = None
-    sample_rate: float = 1_000_000.0
+    sample_rate: float = Field(default=1_000_000.0, gt=0, le=1e10,
+                               allow_inf_nan=False)
 
 
 @router.post("/api/sessions")
-def import_session(req: SessionImport):
-    """Import a JSON, CSV, or VCD session."""
+def import_session(req: SessionImport,
+                   client_id: str = Depends(client_id_header)):
+    """Import a JSON, CSV, or VCD session (control holder only)."""
+    require_control(client_id)
     try:
         if req.json_text:
             session, wf, decoder_events = session_from_json(req.json_text)
@@ -64,6 +71,9 @@ def import_session(req: SessionImport):
             raise ValueError("Provide json_text or source_text with csv/vcd format")
     except Exception as e:
         raise HTTPException(400, f"Invalid session JSON: {e}")
+    for dec_id in decoder_events:
+        if not isinstance(dec_id, str) or not _SAFE_DECODER_ID.match(dec_id):
+            raise HTTPException(400, f"Invalid decoder id in import: {dec_id!r}")
     session.id = new_id("ses")
     session.name = f"{session.name} (imported)"
     store.save(session)
@@ -79,6 +89,11 @@ def import_session(req: SessionImport):
 def get_session(session_id: str):
     return get_session_or_404(session_id).model_dump()
 
+
+_PATCHABLE_CHANNEL_FIELDS = (
+    "name", "enabled", "color", "volts_per_div", "offset", "probe_attenuation",
+    "units", "cal_gain", "cal_offset", "threshold", "display_base", "members",
+    "display_height_scale")
 
 class SessionPatch(BaseModel):
     name: Optional[str] = None
@@ -98,15 +113,23 @@ def patch_session(session_id: str, patch: SessionPatch):
         session.tags = patch.tags
     if patch.channels is not None:
         by_id = {c.id: c for c in session.channels}
+        # Validate every updated channel as a whole ChannelInfo before
+        # changing anything: setattr used to store whatever came in (a string
+        # volts_per_div), and the saved session then failed to load at the
+        # next start and vanished from the list.
+        updated = {}
         for upd in patch.channels:
             ch = by_id.get(upd.get("id", ""))
             if ch is None:
                 continue
-            for key in ("name", "enabled", "color", "volts_per_div", "offset",
-                        "probe_attenuation", "units", "cal_gain", "cal_offset",
-                        "threshold", "display_base", "members", "display_height_scale"):
-                if key in upd:
-                    setattr(ch, key, upd[key])
+            fields = {k: upd[k] for k in _PATCHABLE_CHANNEL_FIELDS if k in upd}
+            try:
+                updated[ch.id] = ChannelInfo.model_validate(
+                    {**ch.model_dump(), **fields})
+            except ValidationError as exc:
+                raise HTTPException(422, f"Invalid channel {ch.id}: {exc}") from exc
+        by_id.update(updated)
+        session.channels = [by_id[c.id] for c in session.channels]
         # channel reorder: list order of provided ids wins
         ids = [u.get("id") for u in patch.channels if u.get("id") in by_id]
         if len(ids) == len(session.channels):
@@ -116,7 +139,9 @@ def patch_session(session_id: str, patch: SessionPatch):
 
 
 @router.delete("/api/sessions/{session_id}")
-def delete_session(session_id: str):
+def delete_session(session_id: str,
+                   client_id: str = Depends(client_id_header)):
+    require_control(client_id)   # deleting is permanent: control holder only
     if not store.delete(session_id):
         raise HTTPException(404, f"Session not found: {session_id}")
     return {"deleted": True}
@@ -233,7 +258,8 @@ def search_trigger(session_id: str, req: TriggerSearchRequest):
     wf = get_waveform_or_404(session_id)
     events = []
     if req.decoder_instance:
-        events = store.load_decoder_events(session_id, req.decoder_instance)
+        events = store.load_decoder_events(
+            session_id, require_decoder(session, req.decoder_instance))
     else:
         for decoder in session.decoders:
             if decoder.enabled and decoder.status == "done":
@@ -262,6 +288,8 @@ def search_trigger(session_id: str, req: TriggerSearchRequest):
             "execution": "post_capture", "scopes": scopes}
 
 
+DASHBOARD_EVENT_LIMIT = 10_000
+
 @router.get("/api/sessions/{session_id}/dashboard")
 def session_dashboard(session_id: str, bins: int = 32):
     """Aggregate protocol activity, errors, and timing into dashboard data."""
@@ -288,7 +316,11 @@ def session_dashboard(session_id: str, bins: int = 32):
                            "arbitration_ids": {}, "ack_errors": 0, "crc_errors": 0},
                   "lin": {"frames": 0, "error_frames": 0, "load_pct": 0.0,
                            "identifiers": {}, "checksum_errors": 0}}
-    for event in sorted(events, key=lambda e: int(e.get("start_sample", 0))):
+    # Bus health counts every event (order does not matter); the event list
+    # sent back is the first DASHBOARD_EVENT_LIMIT by start sample. Sorting
+    # and building a dict for every event before slicing was O(n log n) work
+    # and memory for events nobody receives.
+    for event in events:
         event_type = event.get("type", "")
         fields = event.get("fields", {})
         protocol = "can" if event_type.startswith("can_") else "lin" if event_type.startswith("lin_") else None
@@ -311,6 +343,9 @@ def session_dashboard(session_id: str, bins: int = 32):
                 key = str(fields.get("identifier", "unknown"))
                 health["identifiers"][key] = health["identifiers"].get(key, 0) + 1
                 health["checksum_errors"] += int(fields.get("checksum_ok") is False)
+    first = heapq.nsmallest(DASHBOARD_EVENT_LIMIT, events,
+                            key=lambda e: int(e.get("start_sample", 0)))
+    for event in first:
         timeline_events.append({
             "id": event.get("id"),
             "decoder_id": event.get("decoder_id"),
@@ -329,7 +364,7 @@ def session_dashboard(session_id: str, bins: int = 32):
             "events_per_second": len(events) / max(duration, 1e-12),
             "by_type": by_type, "timeline": timeline,
             "error_timeline": error_timeline,
-            "events": timeline_events[:10_000], "bus_health": bus_health}
+            "events": timeline_events, "bus_health": bus_health}
 
 
 # ── bus channels ─────────────────────────────────────────────────────

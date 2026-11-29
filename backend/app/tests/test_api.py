@@ -13,11 +13,13 @@ from app.main import app
 from app.state import capture_manager
 
 HDR = {"X-Client-Id": "test-client"}
+AUTH = {"Authorization": "Bearer test-token"}
 
 
 @pytest.fixture(scope="module")
 def client():
-    with TestClient(app) as c:
+    # the browser sends its client id with every request; so does the test client
+    with TestClient(app, base_url="http://localhost:8000", headers={**AUTH, **HDR}) as c:
         yield c
     capture_manager.disconnect()
 
@@ -110,10 +112,18 @@ def test_connect_mock(client):
 
 
 def test_validate_settings(client):
+    # within the request bounds but above the device's rate: a finding
     r = client.post("/api/capture/settings/validate", json={
-        "sample_rate": 999e9, "num_samples": 100})
+        "sample_rate": 9e8, "num_samples": 100})
     findings = r.json()["findings"]
     assert any(f["level"] == "error" for f in findings)
+    # nonsense is refused before it reaches the device
+    for bad in ({"sample_rate": 999e9}, {"sample_rate": 0}, {"sample_rate": -5},
+                {"num_samples": 0}, {"enabled_digital": [16]},
+                {"repeat_count": -1}):
+        r = client.post("/api/capture/settings/validate",
+                        json={"sample_rate": 1e6, "num_samples": 100, **bad})
+        assert r.status_code == 422, bad
 
 
 def test_decoder_channel_roles_include_analog(client):

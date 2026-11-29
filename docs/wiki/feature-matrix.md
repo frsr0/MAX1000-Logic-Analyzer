@@ -89,12 +89,12 @@ has an explicit scope boundary.
 | Item | Current validated value |
 |---|---|
 | FPGA | Intel MAX 10 `10M08SAU169C8G` |
-| Full build | `FAST_SPEED=true`, `FAST_RAW_BUILD=false`, Quartus 25.1, seed 5 (2026-11-28) |
-| Timing | Slow-85C setup: `fast_clk` **+0.169 ns**, `sdram_core_clk` **+0.147 ns**, `sys_clk` **+0.108 ns** |
-| Logic use | 7,668/8,064 LEs (95%) |
+| Full build | `FAST_SPEED=true`, `FAST_RAW_BUILD=false`, Quartus 25.1, seed 3 (2026-11-28) |
+| Timing | Slow-85C setup: `fast_clk` **+0.143 ns**, `sdram_core_clk` **+0.344 ns**, `sys_clk` **+0.308 ns** |
+| Logic use | 7,736/8,064 LEs (96%) |
 | Generator divider | 24-bit `REG_GEN_BAUD`; feature-advertised through metadata |
-| Current POF | SHA-256 `D9E8F53AE7ED09FDCB9ABD5B216F02CE9982B6FCC31E09DDFA3D5B2A0F68A54D`, checksum `0x01D476F2` (generation 9, metadata `BF 09`) |
-| Current regression | Seed 5, generation 9 (2026-11-28): full board suite 450/450 passed, 4 skipped (Test 12c mixed-lane identity skipped on the two floating inputs; 453/454 before that change); codec 46/46 three times; Test 14b2 level/pattern triggers 3/3; browser `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2` and `PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5 (matrix 48/48 cases, now including two-channel analog single and Live); `hardware.spec.ts` 35/35 live, 33 passed + 2 skipped mock; 80 GHDL. Previous: seed 4, generation 8 (2026-11-28): full board suite 449/449 passed, 0 skipped; codec 46/46 three times; soaks of `analog_pair_continuous` 496,040 Hz per channel and `analog_all_continuous` 248,020 Hz per lane, 300 s each, observed 1.000, 0 gaps; 30 s soak of all nine Live modes at 1.000; browser 5/5 and 35/35; 79 GHDL. The generation-7 image (seed 8, 449/449) is superseded |
+| Current POF | SHA-256 `73D7D1A1D4BDFE3418BEFC7865CF5515F759B2E4BDECF34ED1B0A4C26E9CD7B5`, checksum `0x01D501DB` (generation 10, metadata `BF 0A`) |
+| Current regression | Seed 3, generation 10 (2026-11-28): codec 46/46 three times; full suite 450/450 passed, 4 skipped (Test 12c mixed-lane identity on the floating AIN3 and AIN1, as on generation 9); browser `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2` and `PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5 (matrix 48/48 cases); `hardware.spec.ts` 35/35 live; 83 GHDL. Earlier images and their results: [docs/fpga-images.md](../fpga-images.md) |
 | Historical full-device reference SOF | `0x0050492F` (seed 10), programmed into configuration flash 2026-09-09 |
 | Historical full-device reference regression | 436/436 cold-power-cycle full suite; 57/57 GHDL (2026-09-09); browser hardware suites 5/5 and 34/34. Later MCP4725 pin-map work has [focused evidence](../evidence/mcp4725-fast-2026-09-28/README.md), not this full-suite signoff. |
 

@@ -48,7 +48,10 @@ def virtual_log():
 
 
 @router.post("/api/serial/virtual/com-pair")
-def virtual_com_pair(req: VirtualPairRequest):
+def virtual_com_pair(req: VirtualPairRequest,
+                     client_id: str = Depends(client_id_header)):
+    # installs a driver-level COM pair (com0com setupc): control holder only
+    require_control(client_id)
     try:
         return virtual_com_manager.create_com_pair(req.port_a, req.port_b)
     except (RuntimeError, ValueError) as exc:

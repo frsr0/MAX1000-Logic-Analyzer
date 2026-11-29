@@ -1,6 +1,7 @@
 """VCD (Value Change Dump) export of digital + derived channels."""
 from __future__ import annotations
 
+import re
 import io
 import time
 from typing import List, Optional
@@ -44,7 +45,9 @@ def vcd_export_iter(session: Session, wf: WaveformData,
     for i, c in enumerate(used):
         code = _ID_CHARS[i % len(_ID_CHARS)] * (1 + i // len(_ID_CHARS))
         ids[c.id] = code
-        safe = c.name.replace(" ", "_")
+        # a VCD identifier is one whitespace-free token: a name such as
+        # "x $end $var ..." would otherwise inject declarations
+        safe = re.sub(r"[^A-Za-z0-9_]", "_", c.name) or "ch"
         out.write(f"$var wire 1 {code} {safe} $end\n")
     out.write("$upscope $end\n$enddefinitions $end\n")
     out.write("#0\n$dumpvars\n")

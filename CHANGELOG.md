@@ -1,5 +1,61 @@
 # Changelog
 
+## 2026-11-28 - Code-review fixes: access token, input limits, host and FPGA (generation 10)
+
+Fixes from the review of 9e2f883.
+
+- Security: every `/api`, `/ws`, `/mcp`, `/connect` and docs request needs the
+  per-install access token (`MSA_TOKEN`, or `data/access_token` created on first
+  start). A browser pairs once through `/pair?token=...` (the banner link or the
+  Diagnostics QR code), which sets an HttpOnly, SameSite=Strict cookie. The
+  backend still listens on the LAN by default; requests with an unknown `Host`
+  get 421, cross-origin writes and WebSockets 403, and bodies over 128 MiB 413.
+  CORS is same-origin (was `*`). `MSA_CORS_ORIGINS` and `MSA_ALLOWED_HOSTS` opt
+  in to more. See WEBAPP.md, "Access token".
+- Backend: the control lock now also guards COM pairing, the debug bundle and
+  session import and delete; MIL presets are confined to their folder; session
+  and decoder ids are checked before they reach a path; imports have size, row,
+  dtype and timestamp limits; capture and generator settings are bounded.
+  Session files are written atomically; a stalled WebSocket client is dropped
+  after 0.5 s instead of holding up every broadcast; finished capture jobs are
+  capped at 200; channel edits are validated before any is applied.
+- Decoders: the UART stop bit is sampled by majority like the data bits (a
+  one-sample glitch no longer hides a framing error); an explicit I2C glitch
+  filter is used as given (0 stays auto); I2C 10-bit address prefixes
+  (0x78-0x7B) are flagged instead of shown as 7-bit addresses.
+- Host: a reply that never arrives is reported after its timeout instead of
+  after a fixed 8 polls; live streams are serialised with other transactions;
+  `stream_payload` refuses to start while an old reader is alive; narrow
+  unpacking no longer pads missing samples; a failed generator load stops the
+  generator and raises. The unused MPSSE and pyftdi transports are removed.
+- FPGA, generation 10 (`IMAGE_GENERATION` x"0A", metadata `BF 0A`):
+  - `Bit_Engine`: a host TX write during a burst load, or an RX read during a
+    push, assigned the FIFO count twice in one cycle and lost one update. Each
+    count now gets one net update per cycle. New bench `tb_bit_engine_fifo_counts`.
+  - `spi_packet_rx`: LEN is checked before it is stored, so an oversize packet
+    is a clean error, not an out-of-range assignment. New bench `tb_spi_rx_oversize`.
+  - `capture_compressor`: not ready while a block's 16th sample waits, so a
+    back-to-back feeder can no longer lose a sample (the OLS drains never fed
+    that fast). New bench `tb_delta_rle_backpressure`.
+  - `spi_packet_tx`: a build request that arrives as SEND_DONE ends is kept.
+  - `OLS_SDRAM_Top`: duplicate and overridden ADC select assignments removed.
+  - GHDL suite 83 passed.
+- Checked and left unchanged (not reachable, or already correct): the FLA
+  config crossing (a held-data toggle handshake), SDRAM reset tied low, the
+  delta RLE FIFO (peak use 3 words), the delta_calc collision, the analog
+  packer two-frame lag, `Num_Syms` off-by-one, the delta stream tail (a
+  verbatim anchor), UART truncated break, the I2C plateau scan (linear, now a
+  binary search anyway), the SPI chip-select lookup (indices are clamped), and
+  block-read truncation (the backend reports it).
+- Tooling: `compile.ps1` and the QPF say Quartus 25.1 (they said 18.1); the
+  hygiene check also scans new untracked files and `.qpf`/`.csv`; generated
+  coverage HTML and Quartus workspace files are no longer tracked.
+- Image: generation 10, seed 3, 7,736 LEs (96%), worst setup slack +0.143 ns (`fast_clk`),
+  POF SHA-256 `73D7D1A1D4BDFE3418BEFC7865CF5515F759B2E4BDECF34ED1B0A4C26E9CD7B5`, Programmer checksum `0x01D501DB`; 2 of 7 seeds closed timing.
+- Board: codec 46/46 three times; full suite 450/450 passed, 4 skipped (Test 12c mixed-lane identity on the floating AIN3 and AIN1, as on generation 9); metadata `BF 0A`; browser `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2` and `PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5 (matrix 48/48 cases); `hardware.spec.ts` 35/35 live.
+- Software gates: backend 1,048 passed (100% coverage), host 1,613 (100%),
+  frontend 552 unit tests, GHDL 83.
+
 ## 2026-11-28 - Level trigger compares one real sample (generation 9)
 
 - Bug fixed: the level trigger (`REG_TRIGGER_MASK` mode 00, the backend's

@@ -60,7 +60,13 @@ architecture rtl of capture_compressor is
 begin
   busy <= '1' when state = ACCUM or state = FLUSH or sample_pipe_valid = '1'
           else '0';
-  in_ready <= '0' when state = FLUSH else '1';
+  -- Not ready in FLUSH, and not in the cycle the block's last (16th) sample
+  -- waits in sample_pipe: a sample accepted then would be overwritten by
+  -- the move to FLUSH and lost. The OLS drains pace their feeds several
+  -- cycles apart and never hit this; a back-to-back feeder did.
+  in_ready <= '0' when state = FLUSH
+                    or (state = ACCUM and sample_pipe_valid = '1' and sample_cnt = 15)
+              else '1';
 
   process(clk)
     -- Difference of two 16-bit signed samples needs 17 bits before

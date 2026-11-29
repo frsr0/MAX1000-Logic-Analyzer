@@ -88,13 +88,10 @@ The supported readback codecs are:
 The host applies the selected codec on the supported readback paths and keeps
 the mixed-signal frame codec separate from the raw SPI wire codecs.
 
-### `driver/ols_spi_mpsse.py`
-
-Minimal MPSSE helper used by lower-level tooling.
-
-### `driver/ols_spi_pyftdi.py`
-
-PyFtdi-based SPI path used by programmer and recovery utilities.
+The legacy `ols_spi_mpsse.py` and `ols_spi_pyftdi.py` transports were removed
+(they served an earlier SUMP-style protocol, nothing imported them, and the
+MPSSE one clocked data with a write-only command, then waited forever for read
+bytes). `driver/ols_spi.py` is the only SPI transport.
 
 ## Tests
 

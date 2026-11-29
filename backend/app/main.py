@@ -2,6 +2,9 @@
 
 Run:  python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
  or:  cd backend && python run.py
+
+Every /api, /ws and /mcp request needs the install's access token; open the
+pairing link the startup banner prints (see security.py).
 """
 from __future__ import annotations
 
@@ -24,6 +27,7 @@ from .diagnostics.logger import setup_logging
 from .hardware.base import HardwareError
 from .state import capture_manager
 from .mil.accelerometer import accelerometer
+from .security import TOKEN_FILE, AccessGuard, extra_origins, pairing_url
 from .serial import virtual_com_manager
 from .websocket import status_ws
 from .websocket.manager import manager
@@ -54,7 +58,7 @@ async def lifespan(app: FastAPI):
     setup_logging()
     manager.set_loop(asyncio.get_running_loop())
     log.info("%s v%s starting", APP_NAME, APP_VERSION)
-    urls = [f"http://localhost:{PORT}"]
+    urls = [f"http://127.0.0.1:{PORT}"]  # not localhost: see security._pair
     ip = lan_ip()
     if ip:
         urls.append(f"http://{ip}:{PORT}")
@@ -63,9 +67,10 @@ async def lifespan(app: FastAPI):
         "=" * 60,
         f"  {APP_NAME} v{APP_VERSION}",
         "=" * 60,
-        "  Open the app at:",
-        *[f"    {u}" for u in urls],
-        f"  Phone/tablet QR code:  {urls[-1]}/connect",
+        "  Open the app (pairing link: it signs this browser in):",
+        *[f"    {pairing_url(u)}" for u in urls],
+        f"  Phone/tablet QR code (in a paired browser):  {urls[-1]}/connect",
+        f"  Scripts and MCP: Authorization: Bearer <token in {TOKEN_FILE}>",
         "=" * 60,
         "",
     ])
@@ -85,12 +90,19 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title=APP_NAME, version=APP_VERSION, lifespan=lifespan)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],        # LAN tool — browsers from any LAN host
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# The backend listens on the LAN, so every /api, /ws and /mcp request must
+# carry the install's access token (security.py). CORS is same-origin: the app
+# is served from here (Vite proxies in development). Extra origins are opt-in
+# through MSA_CORS_ORIGINS.
+if extra_origins():
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=extra_origins(),
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+app.add_middleware(AccessGuard)
 
 
 @app.exception_handler(HardwareError)

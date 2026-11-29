@@ -96,6 +96,12 @@ begin
 
   process(CLK)
     variable start_rise : std_logic;
+    -- FIFO count events this cycle. Each count gets ONE net assignment at the
+    -- end: two assignments in one cycle (a host TX write during LOAD, or an
+    -- RX read during a push) let the later one win and lost a count, so the
+    -- TX FIFO could look empty with data left (burst ended early) and the RX
+    -- FIFO could look full when it was not (captured bytes dropped).
+    variable tx_add, tx_sub, rx_add, rx_sub : boolean;
   begin
     if rising_edge(CLK) then
       Busy <= '0';
@@ -124,24 +130,26 @@ begin
         rx_push   <= '0';
 
       else
+        tx_add := false; tx_sub := false; rx_add := false; rx_sub := false;
+
         -- TX FIFO write (accepted anytime not in clear)
         if TX_We = '1' and tx_count < FIFO_DEPTH then
           tx_ram(to_integer(tx_wr_ptr)) <= TX_Data;
           tx_wr_ptr <= inc_ptr(tx_wr_ptr);
-          tx_count  <= tx_count + 1;
+          tx_add := true;
         end if;
 
         -- RX FIFO read (host reads captured data)
         if RX_Re = '1' and rx_count > 0 then
           rx_rd_ptr <= inc_ptr(rx_rd_ptr);
-          rx_count  <= rx_count - 1;
+          rx_sub := true;
         end if;
 
         -- Push captured byte to RX FIFO
         if rx_push = '1' and rx_count < FIFO_DEPTH then
           rx_ram(to_integer(rx_wr_ptr)) <= rx_buf;
           rx_wr_ptr <= inc_ptr(rx_wr_ptr);
-          rx_count  <= rx_count + 1;
+          rx_add := true;
         end if;
         if rx_push = '1' and rx_count = FIFO_DEPTH then
           rx_overflow_i <= '1';
@@ -172,7 +180,7 @@ begin
               tx_buf    <= tx_ram(to_integer(tx_rd_ptr));
               tx_rd_ptr <= inc_ptr(tx_rd_ptr);
               if repeat_active = '0' then
-                tx_count <= tx_count - 1;
+                tx_sub := true;
               end if;
               tx_sym    <= 0;
               state     <= SHIFT;
@@ -262,6 +270,18 @@ begin
           end if;
         elsif state = IDLE then
           rx_bits <= 0;
+        end if;
+
+        -- one net update per count (see the variable declarations)
+        if tx_add and not tx_sub then
+          tx_count <= tx_count + 1;
+        elsif tx_sub and not tx_add then
+          tx_count <= tx_count - 1;
+        end if;
+        if rx_add and not rx_sub then
+          rx_count <= rx_count + 1;
+        elsif rx_sub and not rx_add then
+          rx_count <= rx_count - 1;
         end if;
 
       end if;

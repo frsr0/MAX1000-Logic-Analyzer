@@ -108,48 +108,18 @@ The HDL simulation suite covers:
 
 Use GHDL from `hdl/` or run the focused regression scripts in `hdl/tb/`.
 
-The current GHDL 6.0 gate runs all **79/79** `tb_*.vhd` benches as required
+The current GHDL 6.0 gate runs all **83/83** `tb_*.vhd` benches as required
 tests. There are no excluded benches, XFAILs, or XPASSes, and every passing
 bench must terminate explicitly rather than timing out at `--stop-time`.
 
 ## Notes
 
 - The generated wrapper in `proj/` is overwritten by `compile.ps1`.
-- The current image (2026-11-28, generation 8) uses Quartus fitter seed 4,
-  7,769/8,064 logic elements (96%), slow 85 C setup slack `sys_clk` +0.600 ns,
-  `fast_clk` +0.174 ns and `sdram_core_clk` +0.360 ns, POF checksum `0x01DA86D2`
-  and SHA-256 `8860B553AACFF6D56F842687E7FAB13F67ED2FD44F8B33748390214F78FAB996`.
-  `compile.ps1` defaults to seed 4 (of seeds 8, 9 and 4 only seed 4 closed
-  timing). It adds two-channel analog (`REG_FLAGS` bit 7, Packed_Pair: lanes A, B,
-  A, B, named by bits 9:8 and 11:10, each at 496,040 S/s) and fixes the packed
-  analog deltas (they wrap modulo 4096 as signed 12-bit and block width is 0..12;
-  they were saturated to signed 11 bits, so a step over 1023 codes decoded wrong
-  for up to three samples); new testbench `tb_analog_wrap`; metadata `BF 08`. The
-  seed-8 generation-7 image is superseded: it ran the ADC at 992,080 conversions/s
-  (PLL c3 9.92 MHz, ADC IP divide-by-10, pipelined command issue in
-  `ADC_Controller`), adds the analog frame decimation in `REG_FLAGS` bits 31:24
-  and reported metadata `BF 07` (POF checksum `0x01D7AB13`). The seed-4 generation-6 image is superseded: its
-  `REG_FLAGS` bit 23 ("packed analog only")
-  makes the packed MSO stream carry analog blocks only (metadata `BF 06`), so
-  four-channel analog Live can stream without gaps. The seed-8 generation-5
-  image (narrow mode packs 1, 2, 4 or 8 channels: `REG_FLAGS` bits 22:21,
-  metadata `BF 05`, feature bit 7) and the seed-6 image
-  (2026-11-26) described next is superseded; its notes follow.
-- The 2026-11-26 image used Quartus fitter seed 6 and the three-times
-  area-reduced RTL (first pass c85153a, e60b1de, ea5eb4d, 6eb736c: synthesis
-  estimate 9,836 -> 9,371 LEs; second pass 2c7daa4, 96c2f30, f09e67d: 9,371 ->
-  9,168; block-RAM pass d83086e, 7e9416c, 3389102: 9,168 -> 8,873; no
-  host-visible protocol change) on top of the ee664b8 fixes (`Index_Hold` wired,
-  `live_fifo_overflow` synchronised, `mso_capture` reset from the FLA's fast_clk
-  Run, `REG_FLAGS` bit 20). Utilisation is 7,676/8,064 logic elements (95%).
-  All 66 setup/hold/recovery/removal/pulse checks pass; slow
-  1200 mV 85 C worst setup slack is **+0.395 ns** on `fast_clk`, **+0.464 ns** on
-  `sdram_core_clk`, and **+0.631 ns** on `sys_clk`. The POF checksum is `0x01D61500` and its SHA-256 is
-  `017AA139D79569A69A5800B17EC636241A8C9DB380168973648BC732F1884333`. `compile.ps1` and the QSF default to seed 6 and `compile.ps1` always builds from a clean
-  Quartus database. The seed-24 image (2026-11-26, 7,772 LEs, checksum
-  `0x01D933E1`), the seed-55 image (2026-11-26, 7,933 LEs, checksum
-  `0x01DC7F73`), the seed-7 image (2026-11-25) and the seed-52 image
-  (2026-11-24, old RTL) are superseded.
+- The current image is generation 10 (2026-11-28, fitter seed 3, Programmer
+  checksum `0x01D501DB`). [docs/fpga-images.md](../docs/fpga-images.md) is the record
+  of its timing, hashes and board results, and of every earlier image.
+  `compile.ps1` defaults to the current seed; re-sweep with
+  `proj/seed_sweep_parallel.ps1` after any RTL or pin change.
 - Historical: the 2026-09-09 reference image used seed 10 (SOF checksum
   `0x0050492F`, 7,713 LEs). It is kept for the record only.
 - No feature removals are implied by the timing work; the current build keeps

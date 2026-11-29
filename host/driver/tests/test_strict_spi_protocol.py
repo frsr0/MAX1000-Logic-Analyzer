@@ -828,18 +828,29 @@ def test_rle_stream_words_chunks_above_the_single_command_limit(monkeypatch):
 
 
 def test_poll_reply_exhausts_its_budget_and_skips_unparsable_reads(monkeypatch):
-    """A link that keeps answering with idle bytes must not raise or spin."""
-    ticks = iter([0.0] * 40)
+    """A link that keeps answering with idle bytes must not raise or spin,
+    and polling lasts as long as the caller's timeout (it used to stop after
+    eight polls whatever the timeout)."""
+    clock = {"now": 0.0}
+
+    def tick():
+        clock["now"] += 1.0          # each poll takes a second here
+        return clock["now"]
 
     monkeypatch.setattr(protocol.time, "sleep", lambda _s: None)
-    monkeypatch.setattr(protocol.time, "time", lambda: next(ticks))
+    monkeypatch.setattr(protocol.time, "time", tick)
 
     spi = MagicMock()
     spi.tx_read.return_value = b"\xff" * 64       # no sync marker anywhere
     dev = protocol.SPIDevice(spi)
 
     assert dev._poll_reply(5, timeout=60.0) is None
-    assert spi.tx_read.call_count == 8
+    # ran on past the old eight polls, until the deadline, then stopped
+    assert 30 <= spi.tx_read.call_count <= 70
+    # a short timeout still polls MIN_REPLY_POLLS times before giving up
+    spi.tx_read.reset_mock()
+    assert dev._poll_reply(5, timeout=0.0) is None
+    assert spi.tx_read.call_count == protocol.SPIDevice.MIN_REPLY_POLLS
 
 
 def test_rle_fixed_path_keeps_the_decoded_stream_when_min_count_is_none():
@@ -864,3 +875,45 @@ def test_rle_fixed_path_keeps_the_decoded_stream_when_min_count_is_none():
 
     assert (producer, oldest) == (0x40, 0)
     assert struct.unpack("<4H", data) == (0x1234, 0x1234, 0x00FF, 0x00FF)
+
+
+def test_held_cs_stream_keeps_the_link_lock_until_it_is_closed():
+    """Another thread's packet must wait while a held-CS stream generator is
+    active (plain _serialised released the lock before the first byte)."""
+    import threading
+
+    class Link:
+        @protocol._serialised_generator
+        def stream(self):
+            yield b"a"
+            yield b"b"
+
+        @protocol._serialised
+        def packet(self):
+            return "done"
+
+    link = Link()
+    gen = link.stream()
+    assert next(gen) == b"a"              # the stream is now running
+    result = []
+    other = threading.Thread(target=lambda: result.append(link.packet()))
+    other.start()
+    other.join(timeout=0.2)
+    assert other.is_alive() and not result  # blocked behind the stream
+    gen.close()                             # stream ends: lock released
+    other.join(timeout=2.0)
+    assert result == ["done"]
+
+
+def test_a_lost_reply_forgets_cached_register_values(monkeypatch):
+    """No reply may mean the FPGA was reloaded behind the open link."""
+    monkeypatch.setattr(protocol.time, "sleep", lambda _s: None)
+    spi = MagicMock()
+    spi.tx_bytes.return_value = b""
+    spi.tx_read.return_value = b""
+    del spi.stream_payload            # classic request/poll path
+    dev = protocol.SPIDevice(spi)
+    dev.note_register_written(0x20, 5)
+    assert dev._reg_shadow == {0x20: 5}
+    assert dev.transaction(protocol.CMD_GET_STATUS, timeout=0.0) is None
+    assert dev._reg_shadow == {}

@@ -1,16 +1,23 @@
 """Feature sweep of the web app API against real hardware."""
 import json
+import os
 import time
 import urllib.request
+from pathlib import Path
 
-BASE = "http://localhost:8000"
+BASE = "http://127.0.0.1:8000"
 CLIENT_ID = "hw-api-sweep"
+# The backend refuses /api without its access token (app/security.py).
+TOKEN = (os.environ.get("MSA_TOKEN")
+         or (Path(__file__).resolve().parents[1] / "data" / "access_token")
+         .read_text(encoding="utf-8")).strip()
 results = []
 
 
 def req(method, path, body=None, raw=False):
     r = urllib.request.Request(BASE + path, method=method)
     r.add_header("X-Client-ID", CLIENT_ID)
+    r.add_header("Authorization", f"Bearer {TOKEN}")
     data = None
     if body is not None:
         r.add_header("Content-Type", "application/json")

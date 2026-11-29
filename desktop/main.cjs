@@ -89,9 +89,25 @@ function backendCommand(port) {
   };
 }
 
+function dataDirectory() {
+  return path.join(app.getPath('userData'), 'data');
+}
+
+// The backend refuses /api, /ws and /mcp without its access token, which it
+// creates in its data directory on first start. Open the window on the
+// pairing link so the window's session gets the token as a cookie.
+function pairingPath() {
+  const tokenFile = path.join(dataDirectory(), 'access_token');
+  // MSA_TOKEN, when set in this environment, reaches the backend too and
+  // takes precedence over the file there.
+  const token = (process.env.MSA_TOKEN || '').trim()
+    || fs.readFileSync(tokenFile, 'utf8').trim();
+  return `/pair?token=${encodeURIComponent(token)}`;
+}
+
 function startBackend(port) {
   const command = backendCommand(port);
-  const dataDir = path.join(app.getPath('userData'), 'data');
+  const dataDir = dataDirectory();
   fs.mkdirSync(dataDir, { recursive: true });
 
   const child = spawn(command.command, command.args, {
@@ -159,7 +175,7 @@ async function createMainWindow() {
       sandbox: true,
     },
   });
-  await mainWindow.loadURL(`http://127.0.0.1:${port}/`);
+  await mainWindow.loadURL(`http://127.0.0.1:${port}${pairingPath()}`);
   mainWindow.on('closed', () => {
     mainWindow = null;
   });

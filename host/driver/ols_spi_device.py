@@ -1355,7 +1355,7 @@ class OLSDeviceSPI:
         self._warn_div_overflow(baud, div)
         self.pkt.write_register(REG_GEN_BAUD, div & self.gen_div_mask)
         if data:
-            self.pkt.load_gen_data(
+            self._load_gen_data(
                 bit_bang.pack_symbols(bit_bang.uart_symbols(data)))
         return data
 
@@ -1375,10 +1375,10 @@ class OLSDeviceSPI:
         self._warn_div_overflow(spi_clk_div, div)
         self.pkt.write_register(REG_GEN_BAUD, div & self.gen_div_mask)
         if symbols is not None:
-            self.pkt.load_gen_data(bit_bang.pack_symbols(
+            self._load_gen_data(bit_bang.pack_symbols(
                 list(symbols)[:bit_bang.MAX_SYMBOLS]))
         elif data:
-            self.pkt.load_gen_data(
+            self._load_gen_data(
                 bit_bang.pack_symbols(bit_bang.spi_symbols(data)))
         return data
 
@@ -1391,7 +1391,7 @@ class OLSDeviceSPI:
         div = max(1, self.sys_clk // (4 * max(1, int(i2c_speed))))
         self.pkt.write_register(REG_GEN_BAUD, div & self.gen_div_mask)
         if frame:
-            self.pkt.load_gen_data(
+            self._load_gen_data(
                 bit_bang.pack_symbols(bit_bang.i2c_symbols(frame)))
         return frame
 
@@ -1406,7 +1406,7 @@ class OLSDeviceSPI:
         self.pkt.write_register(REG_GEN_BAUD, div & self.gen_div_mask)
         syms = bit_bang.i2c_read_symbols(frame, read_len, rdev)
         if syms:
-            self.pkt.load_gen_data(bit_bang.pack_symbols(syms))
+            self._load_gen_data(bit_bang.pack_symbols(syms))
         return frame
 
     def _gen_load_swd(self, ops, swd_clk_hz, connect=True, idle_clocks=8):
@@ -1428,7 +1428,7 @@ class OLSDeviceSPI:
             ops, connect=connect, idle_clocks=idle_clocks)
         if not syms:
             return False
-        self.pkt.load_gen_data(bit_bang.pack_symbols(syms))
+        self._load_gen_data(bit_bang.pack_symbols(syms))
         return True
 
     # ── On-board accelerometer (LIS3DH on the SEN_* pins) ──────────
@@ -1575,7 +1575,7 @@ class OLSDeviceSPI:
                 # this one flag is sufficient when all static setup remains
                 # unchanged.
                 self.pkt.write_register(REG_GEN_DATA, flags)
-            self.pkt.load_gen_data(bit_bang.pack_symbols(syms))
+            self._load_gen_data(bit_bang.pack_symbols(syms))
             div = max(0, int(self.sample_clk / rate_hz) - 1)
             # Capture readback below is one 16-bit digital word per sample.
             # Never inherit mixed/analog framing from a preceding UI capture.
@@ -1657,7 +1657,7 @@ class OLSDeviceSPI:
         # One-shot generation consumes the FIFO, so reload symbols even when
         # the static setup is unchanged.  This is the only setup transaction
         # needed between consecutive XYZ samples.
-        self.pkt.load_gen_data(packed)
+        self._load_gen_data(packed)
         self.spi.flush()
         start_rsp = self.pkt.transaction(CMD_GEN_START, timeout=1.0)
         accepted = start_rsp is not None
@@ -1997,7 +1997,7 @@ class OLSDeviceSPI:
         """Send one prepared external write and return its physical ACK bits."""
         frame = bytes(frame)
         symbols = bit_bang.i2c_symbols(frame)
-        self.pkt.load_gen_data(bit_bang.pack_symbols(symbols))
+        self._load_gen_data(bit_bang.pack_symbols(symbols))
         self.spi.flush()
         if not self._start_gen_accepted(timeout=0.05, confirm_timeout=0.05):
             raise RuntimeError("External I2C generator did not start")
@@ -2054,7 +2054,7 @@ class OLSDeviceSPI:
         """
         if not self._wait_gen_idle(timeout=0.25):
             return False
-        self.pkt.load_gen_data(packed_symbols)
+        self._load_gen_data(packed_symbols)
         return self._start_gen_accepted(timeout=0.5)
 
     def _start_gen_accepted(self, timeout=1.0, confirm_timeout=0.25,
@@ -2153,7 +2153,7 @@ class OLSDeviceSPI:
         self.pkt.write_register(REG_GEN_PROTO, 0)
         self._pins(tx_pin=g["tx_pin"], scl_pin=g["scl_pin"])
         self.pkt.write_register(REG_GEN_BAUD, g["div"])
-        self.pkt.load_gen_data(g["packed"])
+        self._load_gen_data(g["packed"])
         self.spi.flush()
         self.start_gen()
         return True
@@ -2200,6 +2200,22 @@ class OLSDeviceSPI:
 
     # Compatibility name for older scripts; it now drives Bit_Engine PWM and
     # does not access the retired debug register addresses.
+    def _load_gen_data(self, data):
+        """Load the generator FIFO, or stop the generator and raise.
+
+        load_gen_data() falls back to byte-by-byte register writes and stops
+        at the first one that fails, leaving part of the burst in the FIFO;
+        every loader used to ignore that and send a short burst.
+        """
+        if self.pkt.load_gen_data(data):
+            return True
+        try:
+            self.pkt.transaction(CMD_GEN_STOP, timeout=0.5)
+        except Exception:  # noqa: BLE001 - best effort; the raise matters
+            pass
+        raise RuntimeError("generator FIFO load failed: the FPGA did not "
+                           "acknowledge the data")
+
     def set_debug_ch0(self, enable=True, freq_hz=None, duty_pct=None):
         # Capture setup resets the Bit Engine and then calls this compatibility
         # hook again without arguments. Preserve the requested waveform and
@@ -3717,14 +3733,14 @@ class OLSDeviceSPI:
         packed = bit_bang.pack_symbols(
             bit_bang.uart_symbols(bytes(data_bytes) * reps))
         self.spi.flush()
-        self.pkt.load_gen_data(packed)
+        self._load_gen_data(packed)
         time.sleep(0.005)
         started = self._start_gen_accepted(timeout=1.0)
         if not started:
             time.sleep(0.01)
             self.pkt.transaction(CMD_ABORT_CAPTURE, timeout=0.5)
             self._wait_gen_idle(timeout=0.5)
-            self.pkt.load_gen_data(packed)
+            self._load_gen_data(packed)
             time.sleep(0.005)
             started = self._start_gen_accepted(timeout=1.0)
         if not started:
@@ -3888,7 +3904,7 @@ class OLSDeviceSPI:
         self._pins(tx_pin=tx_pin, scl_pin=scl_pin)
         self.pkt.write_register(REG_GEN_BAUD,
                                 int(symbol_div) & self.gen_div_mask)
-        self.pkt.load_gen_data(packed)
+        self._load_gen_data(packed)
         self.spi.flush()
         restore_mode = self.readback_compression_mode
         try:
@@ -3955,7 +3971,7 @@ class OLSDeviceSPI:
         self._pins(tx_pin=tx_pin, scl_pin=scl_pin)
         self.pkt.write_register(REG_GEN_BAUD,
                                 int(symbol_div) & self.gen_div_mask)
-        self.pkt.load_gen_data(packed)
+        self._load_gen_data(packed)
 
         restore_mode = self.readback_compression_mode
         # The FPGA stages a full bounded burst before acknowledging it. Larger
@@ -4458,7 +4474,7 @@ class OLSDeviceSPI:
         self.pkt.write_register(REG_GEN_PROTO, 0)
         self._pins(tx_pin=tx_pin, scl_pin=scl_pin)
         self.pkt.write_register(REG_GEN_BAUD, div & self.gen_div_mask)
-        self.pkt.load_gen_data(packed)
+        self._load_gen_data(packed)
         self.spi.flush()
         self.start_gen()
         return len(symbols)
@@ -4693,7 +4709,7 @@ class OLSDeviceSPI:
             raw_div = max(1, int(round(
                 self.sys_clk / max(1, int(raw_symbol_rate)) - 1.25)))
             self.pkt.write_register(REG_GEN_BAUD, raw_div & self.gen_div_mask)
-            self.pkt.load_gen_data(bit_bang.pack_symbols(raw_symbols))
+            self._load_gen_data(bit_bang.pack_symbols(raw_symbols))
         elif self._gen_data is not None:
             self._set_gen_capture_aux()
             # UART has no second output: park the SCL overlay on the TX lane
@@ -5022,7 +5038,7 @@ class OLSDeviceSPI:
             bit_bang.i2c_symbols(bytes([dev_w, reg_addr])))
         self.pkt.write_register(
             REG_GEN_BAUD, max(1, self.sys_clk // (4 * i2c_speed)) & self.gen_div_mask)
-        self.pkt.load_gen_data(i2c_packed)
+        self._load_gen_data(i2c_packed)
         self.spi.flush()
 
         buf = b''
@@ -5032,7 +5048,7 @@ class OLSDeviceSPI:
             # One-shot Bit_Engine: reload the encoded frame each cycle and use
             # the atomic gen-capture FSM (host arm + CMD_GEN_START loses the
             # race against the capture window).
-            self.pkt.load_gen_data(i2c_packed)
+            self._load_gen_data(i2c_packed)
             self.spi.flush()
             self.pkt.transaction(CMD_GEN_CAPTURE, timeout=1.0)
 
@@ -5211,7 +5227,7 @@ class OLSDeviceSPI:
                     # hardware overlaps the burst with the capture window.
                     # Plain arm + host-issued CMD_GEN_START loses the race:
                     # the window expires during the SPI round trips.
-                    self.pkt.load_gen_data(gen_packed)
+                    self._load_gen_data(gen_packed)
                     self.pkt.transaction(CMD_GEN_CAPTURE, timeout=1.0)
                 else:
                     self.pkt.arm_capture()

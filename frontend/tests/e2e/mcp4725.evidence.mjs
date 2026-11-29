@@ -10,6 +10,11 @@ const evidence = path.resolve(process.cwd(), '../docs/evidence/mcp4725-2026-09-2
 await fs.mkdir(evidence, { recursive: true });
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage({ viewport: { width: 1440, height: 1200 }, deviceScaleFactor: 1 });
+// The backend needs its access token (backend/app/security.py): pair this
+// page first so its cookie covers both page loads and page.request calls.
+const token = (process.env.MSA_TOKEN || (await fs.readFile(
+  path.resolve(import.meta.dirname, '..', '..', '..', 'data', 'access_token'), 'utf8'))).trim();
+await page.goto(`${base}/pair?token=${encodeURIComponent(token)}`, { waitUntil: 'domcontentloaded' });
 page.setDefaultTimeout(30_000);
 const records = [];
 let card;

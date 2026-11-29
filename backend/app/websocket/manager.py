@@ -28,6 +28,11 @@ ACCELEROMETER_SEND_TIMEOUT_S = 0.01
 # the packet in the kernel immediately, while a genuinely blocked socket is
 # isolated by this deadline.
 BINARY_WAVEFORM_SEND_TIMEOUT_S = 0.01
+# Status, capture, log and session topics: small messages, not latency
+# critical, but sent to each client in turn. One stalled client (a phone that
+# went to sleep with its TCP window full) used to hold the send, and so every
+# other client, indefinitely. Give each send this long, then evict it.
+BROADCAST_SEND_TIMEOUT_S = 0.5
 
 
 if hasattr(asyncio, "timeout"):
@@ -176,11 +181,12 @@ class ConnectionManager:
         dead = []
         for ws in list(self._topics.get(topic, ())):
             try:
-                await ws.send_text(msg)
+                await _send_within(ws.send_text(msg), BROADCAST_SEND_TIMEOUT_S)
             except Exception:
                 dead.append(ws)
         for ws in dead:
             self._topics[topic].discard(ws)
+            self._schedule_socket_close(ws)
 
     async def _broadcast_accelerometer(self, msg: str, topic: str = "accelerometer") -> None:
         """Fan out live samples without letting one socket block the rest."""

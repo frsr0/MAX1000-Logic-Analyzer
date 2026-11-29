@@ -232,7 +232,7 @@ begin
        x"40", x"0D", x"03", x"00",   -- 200000 kHz, little-endian
        x"0F",                        -- transport feature flags
        x"BF",                        -- IMAGE_FEATURES2
-       x"09"));                      -- IMAGE_GENERATION
+       x"0A"));                      -- IMAGE_GENERATION
 
     -- ── READ_REG: 4 bytes little-endian, two distinct sources ──────────
     regadr(0) := REG_PRODUCER_INDEX;

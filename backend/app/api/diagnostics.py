@@ -13,6 +13,7 @@ from ..capture.sample_format import WaveformData, payload_to_digital
 from ..capture.session import (CaptureSettings, DecoderInstance, Session,
                                default_digital_channels, new_id)
 from ..config import APP_NAME, APP_VERSION, PORT
+from ..security import pairing_url
 from ..diagnostics.debug_bundle import build_debug_bundle
 from ..diagnostics.logger import get_logs
 from ..decoders.base import DecodeContext
@@ -44,7 +45,9 @@ def diagnostics():
 
 
 @router.post("/api/diagnostics/debug-bundle")
-def debug_bundle():
+def debug_bundle(client_id: str = Depends(client_id_header)):
+    # reads the device's debug registers and bundles logs: control holder only
+    require_control(client_id)
     data = build_debug_bundle(capture_manager)
     fname = f"debug_bundle_{time.strftime('%Y%m%d_%H%M%S')}.zip"
     return Response(content=data, media_type="application/zip", headers={
@@ -222,7 +225,7 @@ def mock_capture(req: MockCaptureRequest,
 
 def _lan_urls():
     import socket
-    urls = [f"http://localhost:{PORT}"]
+    urls = [f"http://127.0.0.1:{PORT}"]  # not localhost: see security._pair
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.connect(("8.8.8.8", 80))
@@ -236,10 +239,11 @@ def _lan_urls():
 
 @router.get("/api/qr")
 def qr_code():
-    """QR code pointing at the LAN URL — scan from a phone/tablet.
-    PNG when Pillow is available, SVG otherwise."""
+    """QR code with the LAN pairing link — scan from a phone/tablet to open
+    the app already signed in. Only a paired browser can fetch it (it carries
+    the access token). PNG when Pillow is available, SVG otherwise."""
     urls = _lan_urls()
-    url = urls[-1]
+    url = pairing_url(urls[-1])
     try:
         import qrcode
     except ImportError:
@@ -270,7 +274,7 @@ display:flex;flex-direction:column;align-items:center;padding-top:8vh}}
 a{{color:#8ab4f8;font-size:20px}}img{{margin:24px;border:8px solid #fff;
 border-radius:8px}}</style></head><body>
 <h1>{APP_NAME}</h1>
-<p>Scan to open on a phone or tablet on the same network:</p>
+<p>Scan to open on a phone or tablet on the same network (the code signs the device in; keep it private):</p>
 <img src="/api/qr" width="240" height="240" alt="QR code">
 <a href="{lan}">{lan}</a>
 </body></html>"""

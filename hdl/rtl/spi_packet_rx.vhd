@@ -111,15 +111,20 @@ begin
             when GET_LEN_H =>
               len_vec(15 downto 8) <= rx_byte;
               cnt <= 0;
-              plen <= to_integer(unsigned(rx_byte & len_vec(7 downto 0)));
               crc_int := crc16_int(to_integer(unsigned(rx_byte)), crc_int);
+              -- Check before storing: plen's range is 0..MAX_RX_PAYLOAD_BYTES,
+              -- so assigning a longer LEN first was an out-of-range assignment
+              -- (a range-check failure in simulation, an undefined value in
+              -- synthesis) instead of a clean oversize error.
               if to_integer(unsigned(rx_byte & len_vec(7 downto 0))) > MAX_RX_PAYLOAD_BYTES then
                 err_oversize <= '1';
                 packet_err_int <= '1';
                 state <= WAIT_SYNC0;
               elsif to_integer(unsigned(rx_byte & len_vec(7 downto 0))) = 0 then
+                plen <= 0;
                 state <= GET_CRC_L;
               else
+                plen <= to_integer(unsigned(rx_byte & len_vec(7 downto 0)));
                 state <= GET_PAYLOAD;
               end if;
 

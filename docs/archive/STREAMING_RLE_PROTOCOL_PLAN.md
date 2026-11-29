@@ -56,8 +56,8 @@ This document turns that direction into an implementation target.
 
 Relevant code:
 
-- [host/driver/spi_protocol.py](C:/Users/Fraser/Documents/GitHub/OLS_Logic_Analyzer_Clean/host/driver/spi_protocol.py)
-- [hdl/rtl/OLS_Interface.vhd](C:/Users/Fraser/Documents/GitHub/OLS_Logic_Analyzer_Clean/hdl/rtl/OLS_Interface.vhd)
+- [host/driver/spi_protocol.py](../../host/driver/spi_protocol.py)
+- [hdl/rtl/OLS_Interface.vhd](../../hdl/rtl/OLS_Interface.vhd)
 
 ### Compressed path that exists today
 
@@ -71,8 +71,8 @@ Relevant code:
 
 Relevant code:
 
-- [hdl/rtl/rle_compressor.vhd](C:/Users/Fraser/Documents/GitHub/OLS_Logic_Analyzer_Clean/hdl/rtl/rle_compressor.vhd)
-- [host/driver/spi_protocol.py](C:/Users/Fraser/Documents/GitHub/OLS_Logic_Analyzer_Clean/host/driver/spi_protocol.py)
+- [hdl/rtl/rle_compressor.vhd](../../hdl/rtl/rle_compressor.vhd)
+- [host/driver/spi_protocol.py](../../host/driver/spi_protocol.py)
 
 ## Recommendation
 

@@ -24,6 +24,14 @@ def get_waveform_or_404(session_id: str):
     return wf
 
 
+def require_decoder(session: Session, decoder_id: str) -> str:
+    """A decoder id the client named must be one of this session's decoders
+    (it becomes a file name in the session store)."""
+    if not any(d.id == decoder_id for d in session.decoders):
+        raise HTTPException(404, f"Decoder not found in session: {decoder_id}")
+    return decoder_id
+
+
 def client_id_header(x_client_id: Optional[str] = Header(default=None)) -> str:
     return x_client_id or "anonymous"
 

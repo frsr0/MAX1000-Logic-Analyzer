@@ -2052,7 +2052,7 @@ def test_mil_emulator_protocol_errors_and_helpers():
     assert line.tolist() == [3, 3, 1, 3, 1, 3, 3, 3]
 
 
-def test_mil_emulator_register_and_preset_file_branches(tmp_path):
+def test_mil_emulator_register_and_preset_file_branches(tmp_path, monkeypatch):
     from app.mil.model import MilConfig, MilRegister
     emulator = MilEmulator()
     cfg = MilConfig(name="inline", registers=[
@@ -2068,10 +2068,25 @@ def test_mil_emulator_register_and_preset_file_branches(tmp_path):
     assert emulator.handle_transaction(MilTransactionRequest(request_hex="030002")).action == "read"
     emulator.stop()
 
-    path = tmp_path / "preset.json"
+    import app.mil.service as mil_service
+    preset_dir = tmp_path / "mil"
+    preset_dir.mkdir()
+    monkeypatch.setattr(mil_service, "PRESET_DIR", preset_dir)
+    path = preset_dir / "preset.json"
     path.write_text('{"name":"file", "protocol":"uart"}', encoding="utf-8")
     loaded = MilEmulator().load(MilLoadRequest(path=str(path)))
     assert loaded.config.name == "file"
+    # by bare name, and by the full path the preset listing reports
+    by_name = MilEmulator().load(MilLoadRequest(preset_id="preset.json"))
+    assert by_name.config.name == "file" and by_name.preset_id == str(path.resolve())
+    # only files inside PRESET_DIR: the backend is on the LAN
+    outside = tmp_path / "outside.json"
+    outside.write_text('{"name":"x", "protocol":"uart"}', encoding="utf-8")
+    for raw in (str(outside), "../outside.json", str(preset_dir)):
+        with pytest.raises(ValueError, match="must be in"):
+            MilEmulator().load(MilLoadRequest(path=raw))
+    with pytest.raises(ValueError, match="must be in"):
+        MilEmulator().load(MilLoadRequest(preset_id=str(outside)))
     with pytest.raises(ValueError, match="\\.json"):
         MilEmulator()._load_file(tmp_path / "bad.txt")
 
@@ -2399,7 +2414,7 @@ def test_diagnostics_lan_failure_and_missing_qrcode_package(monkeypatch):
     class BrokenSocket:
         def __init__(self, *args, **kwargs): raise OSError("network unavailable")
     monkeypatch.setattr(socket, "socket", BrokenSocket)
-    assert diagnostics_api._lan_urls() == ["http://localhost:8000"]
+    assert diagnostics_api._lan_urls() == ["http://127.0.0.1:8000"]
     monkeypatch.setitem(sys.modules, "qrcode", None)
     with pytest.raises(HTTPException, match="qrcode package not installed"):
         diagnostics_api.qr_code()
@@ -2440,7 +2455,8 @@ def test_diagnostics_qrcode_png_success_without_optional_image_backend(monkeypat
 
     response = diagnostics_api.qr_code()
 
-    qr.make.assert_called_once_with("http://192.0.2.10:8000")
+    # the QR code is the pairing link, so a phone opens the app signed in
+    qr.make.assert_called_once_with("http://192.0.2.10:8000/pair?token=test-token")
     assert response.media_type == "image/png" and response.body == b"png"
 
 
@@ -2675,7 +2691,8 @@ def test_api_error_mapping_and_import_branches(monkeypatch):
     doc = __import__("json").loads(text)
     doc["decoder_events"] = {"dec": []}
     from app.api.sessions import SessionImport, import_session
-    imported = import_session(SessionImport(json_text=__import__("json").dumps(doc)))
+    imported = import_session(SessionImport(json_text=__import__("json").dumps(doc)),
+                              client_id="test-client")
     assert imported["name"].endswith("(imported)")
 
     monkeypatch.setattr(capture_manager, "device", None)
@@ -2974,7 +2991,8 @@ def test_storage_measurement_generator_and_report_fallbacks(monkeypatch, tmp_pat
     inst2 = MeasurementInstance(id="m2", type="proto_packet_count", channels=[],
                                 settings={"decoder_instance": "missing"})
     measurements_api._compute(session, wf, inst2)
-    assert inst2.result is not None
+    assert inst2.result is None
+    assert inst2.error == "Decoder not found in session: missing"
     manager = CaptureManager(SessionStore(tmp_path / "manager"))
     fake = MockDevice()
     manager.device = fake
