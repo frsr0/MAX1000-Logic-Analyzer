@@ -26,9 +26,10 @@ import tokenize
 from pathlib import Path
 
 TEXT_SUFFIXES = {
-    ".py", ".vhd", ".vhdl", ".v", ".sv", ".tcl", ".sdc", ".qsf", ".ps1",
-    ".sh", ".md", ".ts", ".tsx", ".js", ".mjs", ".cjs", ".css", ".html",
-    ".json", ".yml", ".yaml", ".toml", ".txt", ".ini", ".cfg",
+    ".py", ".vhd", ".vhdl", ".v", ".sv", ".tcl", ".sdc", ".qsf", ".qpf",
+    ".ps1", ".bat", ".cmd", ".sh", ".md", ".ts", ".tsx", ".js", ".jsx",
+    ".mjs", ".cjs", ".css", ".html", ".json", ".yml", ".yaml", ".toml",
+    ".txt", ".csv", ".ini", ".cfg",
 }
 ALLOWED_CONTROL = {"\t", "\n", "\r"}
 JOIN_GAP = 8
@@ -90,8 +91,11 @@ def check_file(path: Path, data: bytes) -> list[str]:
 
 
 def tracked_files(root: Path) -> list[Path]:
-    out = subprocess.run(["git", "ls-files", "-z"], cwd=root, check=True,
-                         capture_output=True).stdout
+    """Tracked files plus untracked ones git does not ignore: a damaged new
+    file should fail here before it is committed, not after."""
+    out = subprocess.run(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        cwd=root, check=True, capture_output=True).stdout
     return [Path(p) for p in out.decode("utf-8").split("\0")
             if p and Path(p).suffix.lower() in TEXT_SUFFIXES]
 

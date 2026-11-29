@@ -4,7 +4,26 @@ Hardware validation runs against the FPGA image flashed on the MAX1000. These
 tests exercise register writes, capture timing, SDRAM readback, SPI transport,
 and lossless decompression on the real board.
 
-## Current exact-image result — 2026-11-28 (fitter seed 5, generation 9)
+## Current exact-image result — 2026-11-28 (fitter seed 3, generation 10)
+
+The board runs the code-review image (8952601), built and flashed 2026-11-28
+with Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed `3`. POF
+SHA-256 `73D7D1A1D4BDFE3418BEFC7865CF5515F759B2E4BDECF34ED1B0A4C26E9CD7B5`; Programmer checksum `0x01D501DB`. Utilisation is 7,736/8,064 logic
+elements (96%). Slow 85 C setup slack is `sys_clk` +0.308 ns, `fast_clk` +0.143 ns, `sdram_core_clk` +0.344 ns; all 66 timing checks pass (of
+7 seeds swept, 3 and 8 closed). `CMD_GET_METADATA` ends `BF 0A`.
+
+| Check | Result |
+|---|---|
+| `flash_and_verify` cut-short probe | pass |
+| `python -m app.hw_validation codec` | 46/46, three times |
+| Full board suite | 450/450 passed, 0 failed, 4 skipped: Test 12c's mixed-lane identity check on AIN3 and AIN1, which nothing drives on this bench (as on generation 9) |
+| Browser | `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2` and `PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5 (matrix 48/48 cases); `hardware.spec.ts` 35/35 live |
+
+The fixed races (a FIFO count updated twice in one cycle, a sample offered in
+the one cycle the compressor cannot take it) cannot be produced on cue on the
+bench; the new GHDL benches cover them and fail on the old RTL.
+
+## Previous exact-image result — 2026-11-28 (fitter seed 5, generation 9, superseded)
 
 The board runs the level-trigger image (5298a3e), built and flashed 2026-11-28
 with Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed `5`. POF

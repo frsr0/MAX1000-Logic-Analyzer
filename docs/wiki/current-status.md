@@ -1,84 +1,24 @@
-The board now runs the 2026-11-28 generation-9 image (fitter seed **5**; POF
-SHA-256 `D9E8F53AE7ED09FDCB9ABD5B216F02CE9982B6FCC31E09DDFA3D5B2A0F68A54D`,
-Programmer checksum `0x01D476F2`). Its level trigger (`REG_TRIGGER_MASK` mode 00: the
-`high`, `low`, `pattern` and `bus_value` triggers) compares one real sample: the
-masked compare runs in `level_match_cdc` on the coherent 200 MHz capture word and
-only the result crosses into sys_clk. Before, the 16 pins crossed one by one, so
-two channels changing together could be seen half old, half new and start a
-capture on a state that never existed (metadata `BF 09`). It uses 7,668/8,064
-logic elements (95%); slow 85 C setup slack is `sys_clk` +0.108 ns, `fast_clk`
-+0.169 ns, `sdram_core_clk` +0.147 ns (2 of 15 seeds closed: 5 and 7). Board
-evidence (2026-11-28): codec 46/46 three times; full suite 450/450 passed, 4 skipped (Test 12c now judges mixed-lane identity only on driven inputs; AIN3 and AIN1 float here; before that change 453/454); browser `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2` and `PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5 (matrix 48/48 cases, now including two-channel analog single and Live); `hardware.spec.ts` 35/35 live, 33 passed + 2 skipped mock. Software gates: GHDL 80 (new
-`tb_level_match_cdc`), host 1,646 (100% coverage). See
+The board now runs the 2026-11-28 generation-10 image (fitter seed **3**; POF
+SHA-256 `73D7D1A1D4BDFE3418BEFC7865CF5515F759B2E4BDECF34ED1B0A4C26E9CD7B5`,
+Programmer checksum `0x01D501DB`). It carries fixes from a code review: the `Bit_Engine` FIFO counts stay exact when the host reads or writes during a burst, `spi_packet_rx` checks LEN before storing it, `capture_compressor` never accepts a sample it would drop, and `spi_packet_tx` keeps a build request that arrives as a send ends
+(metadata `BF 0A`). It uses 7,736/8,064 logic elements (96%); slow 85 C setup
+slack is `sys_clk` +0.308 ns, `fast_clk` +0.143 ns, `sdram_core_clk` +0.344 ns (2 of 7 seeds closed: 3 and 8). Board evidence (2026-11-28):
+codec 46/46 three times; full suite 450/450 passed, 4 skipped (Test 12c mixed-lane identity on the floating AIN3 and AIN1, as on generation 9); browser `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2` and `PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5 (matrix 48/48 cases); `hardware.spec.ts` 35/35 live. Software gates: GHDL 83, backend 1,048, host 1,613, frontend 552 unit tests (all at 100% coverage). See
 [hardware-validation](hardware-validation.md).
 
-The previous 2026-11-28 generation-8 image (fitter seed **4**; POF
-SHA-256 `8860B553AACFF6D56F842687E7FAB13F67ED2FD44F8B33748390214F78FAB996`,
-Programmer checksum `0x01DA86D2`). It adds a two-channel analog source
-(`REG_FLAGS` bit 7, Packed_Pair: the packed sweep converts lanes A, B, A, B; bits
-9:8 name lane A and bits 11:10 lane B) at 496,040 S/s per channel, and fixes the
-packed analog path: deltas were saturated to signed 11 bits (-1024..+1023), so a
-step over 1023 codes between two samples of one lane decoded wrong for up to three
-samples; they now wrap modulo 4096 as a signed 12-bit value (block width 0..12) and
-every step decodes exactly (metadata `BF 08`). It uses 7,769/8,064 logic elements
-(96%); slow 85 C setup slack is `sys_clk` +0.600 ns, `fast_clk` +0.174 ns,
-`sdram_core_clk` +0.360 ns (of seeds 8, 9 and 4 only seed 4 closed). Board
-evidence (2026-11-28): backend soak 300 s each at `analog_pair_continuous` 496,040
-Hz per channel and `analog_all_continuous` 248,020 Hz per lane, 0 gaps, 0 dropped,
-observed 1.000; a 30 s soak of all nine Live modes at observed 1.000; browser 5/5
-and 35/35; full suite 449/449 passed, 0 skipped. Software gates: backend 977 passed, host
-1,639, frontend 542 unit tests, GHDL 79. Analog accuracy: a one-channel input reads
-the same at 992 and 99.2 kS/s and a full-scale edge settles within one sample; in
-any multi-channel sweep AIN4 reads about 10 codes (about 0.25% of full scale) lower
-while AIN6 is high (analog coupling between inputs, not a data error); input
-bandwidth beyond these steps is not characterised. Live with the app open used
-to lose samples (digital rolling 84-95% observed): the page refetched the status, the whole session list and the session JSON for every Live chunk (about 50 requests a second), and that work delayed the host-paced USB reader enough for the SDRAM ring to overrun. Fixed in b7e5a8b: those refreshes are throttled to once a second (leading + trailing) and `/api/status` counts sessions without sorting them; with the page open all nine Live modes kept 100% (30 s each; rolling, digital_narrow and analog_pair_continuous 180 s each). See
-[hardware-validation](hardware-validation.md).
+The web app now needs the per-install access token on every API, WebSocket and
+MCP request; a browser pairs once through the banner link or the Diagnostics QR
+code. See WEBAPP.md, "Access token".
 
-The previous 2026-11-27 generation-7 image (fitter seed **8**; POF
-SHA-256 `DF798F3B98BD0E5CDC96111042C97D4EDF982F5CB21C1B515484E1C4CCBAB1F1`,
-Programmer checksum `0x01D7AB13`). The ADC converts at 992,080 conversions/s
-(it was 99,400): PLL c3 is 9.92 MHz with the ADC IP's divide-by-10 setting, and
-`ADC_Controller` keeps the next command waiting while a conversion runs. One-channel
-analog runs at 992.08 kS/s, mixed at 496.04 kframes/s and four-channel analog at
-248.02 kS/s per lane; `REG_FLAGS` bits 31:24 add an analog frame decimation for
-lower rates (metadata `BF 07`). It uses 7,699/8,064 logic elements (95%); slow 85 C
-setup slack is `sys_clk` +0.418 ns, `fast_clk` +0.350 ns, `sdram_core_clk`
-+0.148 ns. Board evidence (2026-11-27): ring-producer probe 992,183 frames/s one
-channel, 496,030 mixed; backend soak 300 s each at `analog_continuous` 992,080 Hz,
-`mixed_continuous` 248,020 Hz and `analog_all_continuous` 248,020 Hz per lane, all
-with 0 gaps, 0 dropped and observed 1.000; a 60 s soak of all eight Live modes at
-observed 1.000; full suite 449/449 with 0 skipped; browser 5/5 and 35/35.
-Software gates: backend 964 passed, host 1,630, frontend 539 unit tests, GHDL
-78. See [hardware-validation](hardware-validation.md).
-
-The previous 2026-11-27 generation-6 image (fitter seed **4**; POF SHA-256
-`9386EEC263A706EEF538A6619067898452781B3456409D52A81C1F2770267111`, Programmer
-checksum `0x01D469FE`) added `REG_FLAGS` bit 23, "packed analog only" (metadata
-`BF 06`), so four-channel analog Live streams the ring without gaps; it ran the
-ADC at 99,400 conversions/s. Its board evidence (2026-11-27): packed stream
-60,925 words/s with 0 gaps, each lane 24,852 samples/s; 449/449 full suite.
-
-The previous 2026-11-27 generation-5 image (fitter seed **8**, from a
-clean database; POF SHA-256
-`0EF63792F7CA75B3DB178830F0E0955726ABC6F87573502E4264C9F81119168D`, Programmer
-checksum `0x01D3A01A`). It adds multi-channel narrow mode: narrow packs 16 / L
-samples of L = 1, 2, 4 or 8 adjacent channels per word (`REG_FLAGS` bits 22:21,
-metadata `BF 05`, feature bit 7). It uses 7,640/8,064 logic elements (95%) and
-4,593 registers; slow 85 C setup slack is `sys_clk` +0.152 ns, `fast_clk`
-+0.189 ns, `sdram_core_clk` +0.312 ns. Gap-free Live ceilings are now 20 MHz /
-lanes for narrow (20, 10, 5, 2.5 MHz for 1, 2, 4, 8 channels) and 1.25 MHz for
-16 channels. Board evidence (2026-11-27): the packed lane probe ran 20.04,
-10.02, 5.01 and 2.505 MS/s at 1.25 M words/s with 0 gaps and 0 overruns, and the
-backend soak (`narrow_2`, `narrow_4`, `narrow_8`, 300 s each) had 0 dropped and 0
-gaps. Software gates: backend 944 passed, host 1,615, frontend 536 unit tests,
-GHDL 78. See [hardware-validation](hardware-validation.md) and
-[docs/fpga-images.md](../fpga-images.md). The sections below that quote seed 6
-(2026-11-26) describe the previous image.
+Every earlier image (generation 9 back to the 2026-09-28 build), with its
+timing, hashes and board evidence, is in [docs/fpga-images.md](../fpga-images.md).
+Sections below that quote seed 6 (2026-11-26) or seed 10 (2026-09-09) describe
+older images.
 
 The full-device reference signoff below describes the 2026-09-09 seed-10 image
-(kept as a historical benchmark). The board runs the current checked-in RTL,
-built 2026-11-26 with Quartus fitter seed **6** from a clean database. The POF
+(kept as a historical benchmark). The notes from here on describe the
+2026-11-26 image, built with Quartus fitter seed **6** from a clean database
+(superseded; the current image is described at the top). The POF
 SHA-256 is `017AA139D79569A69A5800B17EC636241A8C9DB380168973648BC732F1884333`
 and the Programmer checksum is `0x01D61500`. The fit uses **7,676/8,064** logic
 elements (95%) and 4,573 registers. All 66 setup/hold/recovery/removal/pulse checks

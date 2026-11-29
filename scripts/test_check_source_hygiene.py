@@ -73,3 +73,13 @@ def test_main_on_explicit_paths(tmp_path, capsys):
     assert hyg.main([str(good)]) == 0
     assert hyg.main([str(bad)]) == 1
     assert "lost line continuation" in capsys.readouterr().out
+
+
+def test_tracked_files_includes_new_unignored_files(tmp_path):
+    import subprocess
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / ".gitignore").write_text("ignored.py\n", encoding="utf-8")
+    for name in ("new.py", "ignored.py", "proj.qpf", "data.csv", "blob.bin"):
+        (tmp_path / name).write_text("x = 1\n", encoding="utf-8")
+    names = sorted(p.name for p in hyg.tracked_files(tmp_path))
+    assert names == ["data.csv", "new.py", "proj.qpf"]

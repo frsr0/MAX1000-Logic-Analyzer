@@ -36,10 +36,10 @@ gate without a one-off path override.
 
 ## Current result
 
-The current signoff run reports:
+The current signoff run (2026-11-28, generation 10) reports:
 
 ```text
-HDL TB SUMMARY: 57 passed, 0 expected failures, 0 failed
+HDL TB SUMMARY: 83 passed, 0 expected failures, 0 failed
 Excluded orphaned TBs:
 Excluded toolchain-blocked TBs:
 Tracked by SUITE=known-failures:
@@ -69,17 +69,25 @@ The previous eight XFAILs are now ordinary required tests:
 
 | Area | Required benches |
 |---|---|
-| SPI/CRC | `tb_crc`, `tb_crc2`, `tb_spi_slave`, `tb_spi_protocol`, `tb_spi_packet_tx`, `tb_spi_packet_link`, `tb_ols_interface`, `tb_ols_capture_contract` |
-| Capture/readout | `tb_minimal_capture`, `tb_capture_path`, `tb_capture_compressor`, `tb_batched_reads`, `tb_core_batched_reads`, `tb_core_stream`, `tb_repeated_blockreads`, `tb_stream_readout`, `tb_stream_tput`, `tb_raw_stream_teardown`, `tb_ols_rle_raw_stream`, `tb_top` |
+| SPI/CRC | `tb_crc`, `tb_crc2`, `tb_spi_slave`, `tb_spi_protocol`, `tb_spi_packet_tx`, `tb_spi_rx_oversize`, `tb_spi_packet_link`, `tb_ols_interface`, `tb_ols_capture_contract` |
+| Capture/readout | `tb_minimal_capture`, `tb_capture_path`, `tb_capture_compressor`, `tb_delta_rle_backpressure`, `tb_batched_reads`, `tb_core_batched_reads`, `tb_core_stream`, `tb_repeated_blockreads`, `tb_stream_readout`, `tb_stream_tput`, `tb_raw_stream_teardown`, `tb_ols_rle_raw_stream`, `tb_top` |
 | FAST/continuous | `tb_fast_analyzer`, `tb_fast_capture_budget`, `tb_fast_capture_elastic_buffer`, `tb_continuous`, `tb_continuous_rate1`, `tb_continuous_wedge`, `tb_fifo_bridge`, `tb_fla_drop`, `tb_flush_path`, `tb_pump_tput` |
 | Packed/MSO/compression | `tb_analog_packer`, `tb_analog_wrap`, `tb_analog_preamble`, `tb_mso_capture_probe`, `tb_mso_full_roundtrip`, `tb_rle_compressor`, `tb_delta_rle_compressor`, `tb_digital_rle_exactly_once`, `tb_packed_continuous_renew` |
-| Generator/trigger | `tb_signal_gen`, `tb_gen_full`, `tb_gen_loopback`, `tb_gen_start`, `tb_gen_start_sim`, `tb_gen_spi_decode`, `tb_gen_uart_decode`, `tb_gen_uart_repeat_decode`, `tb_bit_engine_repeat`, `tb_bit_engine_div24`, `tb_protocol_trigger`, `tb_level_match_cdc` |
+| Generator/trigger | `tb_signal_gen`, `tb_gen_full`, `tb_gen_loopback`, `tb_gen_start`, `tb_gen_start_sim`, `tb_gen_spi_decode`, `tb_gen_uart_decode`, `tb_gen_uart_repeat_decode`, `tb_bit_engine_repeat`, `tb_bit_engine_div24`, `tb_bit_engine_fifo_counts`, `tb_protocol_trigger`, `tb_level_match_cdc` |
 | Peripheral/control | `tb_adc_controller`, `tb_uart_interface`, `tb_sdram_controller`, `tb_sdram_interface`, `tb_led_controller` |
 | Diagnostic/seams | `tb_probe_core`, `tb_probe_run`, `tb_tiny` |
 
 `tb_analog_wrap` (generation 8) checks that the packed delta coding round-trips exactly: 256 samples each of a full-scale square wave, a wrapping +1500 ramp and random codes, at block widths 3..12. `tb_analog_packer` is now 12-bit and `tb_spi_rsp_bytes` expected `BF 08` then.
 
-`tb_level_match_cdc` (generation 9) checks the level-trigger compare on the coherent fast_clk word: bits 1:0 swap 01 <-> 10 400 times (the trigger state 11 never exists) while bits 15:2 change at random; a model of the old per-bit path (bit 0 reaching sys_clk 6 ns late) fires on it, `level_match_cdc` never does, with sys_clk on the fast_clk edges and 3 ns off them. A 11 that lasts one 5 ns sample is caught from either fast edge phase within 4 sys cycles, and the mask and value select the match. `tb_spi_rsp_bytes` expects `BF 09`; the GHDL suite is 80 passed.
+`tb_level_match_cdc` (generation 9) checks the level-trigger compare on the coherent fast_clk word: bits 1:0 swap 01 <-> 10 400 times (the trigger state 11 never exists) while bits 15:2 change at random; a model of the old per-bit path (bit 0 reaching sys_clk 6 ns late) fires on it, `level_match_cdc` never does, with sys_clk on the fast_clk edges and 3 ns off them. A 11 that lasts one 5 ns sample is caught from either fast edge phase within 4 sys cycles, and the mask and value select the match. The GHDL suite was 80 passed at generation 9.
+
+Generation 10 adds three benches for code-review fixes; each passes on the new RTL and fails on the old:
+
+- `tb_spi_rx_oversize`: a packet whose LEN is longer than `MAX_RX_PAYLOAD_BYTES` gives a clean oversize error with no payload bytes, the next good packet is received, and LEN equal to the limit is accepted (the old RTL stored LEN before checking it, an out-of-range assignment).
+- `tb_bit_engine_fifo_counts`: host TX writes during a burst load and RX reads during a push keep both FIFO counts equal to the pointer distance every cycle, raise no false RX overflow, and the burst sends every loaded byte (the old RTL assigned a count twice in one cycle and lost an update).
+- `tb_delta_rle_backpressure`: a feeder that offers a sample every cycle, honouring `in_ready`, pushes 4,000 samples and gets all 3,000 expected output words back; the output FIFO peaked at 3 of its 16 words (the old RTL accepted a sample while a block's 16th waited and lost it).
+
+`tb_spi_rsp_bytes` expects `BF 0A`; the GHDL suite is 83 passed.
 
 `tb_adc_controller` Test 4 runs against a modular-ADC model that follows the IP handshake (acknowledge at conversion end, results one conversion late, slow path when no command waits; channel-tagged data through `adc_model_tagged` in `sim_pkg`). It checks 400 conversions in 400 slots with every result on its channel and none lost.
 

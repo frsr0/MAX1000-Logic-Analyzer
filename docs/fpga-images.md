@@ -1,6 +1,6 @@
 # FPGA Image History
 
-This page keeps the history of each FPGA image, oldest first. The README only carries the current image. Each section gives the build date, the Quartus seed, and the timing, resource, hash and validation results for that image. Each image is rebuilt with `.\compile.ps1 -Seed <n>` from `hdl\proj`.
+This page keeps the history of each FPGA image and is the full record for each one: builds up to 2026-11-23 are listed oldest first, and from 2026-11-24 on newest first, so the current image is the first of those. The README and the wiki only summarise the current image. Each section gives the build date, the Quartus seed, and the timing, resource, hash and validation results for that image. Each image is rebuilt with `.\compile.ps1 -Seed <n>` from `hdl\proj`.
 
 ## 2026-09-28 final build (seed 7)
 
@@ -182,7 +182,52 @@ times in a row (rle readback 5.06-5.33 MS/s against raw 1.18 MS/s; no live case
 stalled in 396), the hardware validation suite 431/431 (8 jumper checks
 skipped), and the 75-testbench GHDL regression.
 
-## 2026-11-28 build (seed 5, generation 9)
+## 2026-11-28 build (seed 3, generation 10)
+
+Code-review fixes (image commit 8952601).
+
+- `Bit_Engine`: a host TX write during a burst load, or an RX read during a
+  push, assigned the FIFO count twice in one cycle, so one update was lost: the
+  TX FIFO could look empty with bytes left (the burst ended early) and the RX
+  FIFO could look full when it was not (captured bytes dropped). Each count now
+  gets one net update per cycle.
+- `spi_packet_rx`: LEN was stored before it was checked, so a LEN over
+  `MAX_RX_PAYLOAD_BYTES` was an out-of-range assignment (a range failure in
+  simulation, an undefined value in hardware). It is now checked first and is a
+  clean oversize error.
+- `capture_compressor`: it reported ready in the cycle a block's 16th sample
+  waited in its pipeline, and a sample accepted then was lost. It is now not
+  ready in that cycle. The OLS drains feed it several cycles apart and never hit
+  this; a back-to-back feeder did.
+- `spi_packet_tx`: a build request that arrived in the SEND_DONE cycle was
+  dropped; SEND_DONE now goes idle only when no build is pending.
+- `OLS_SDRAM_Top`: duplicate and overridden ADC select assignments (one of
+  them an out-of-range `analog_channel + 1`) removed; behaviour is unchanged.
+
+`CMD_GET_METADATA` bytes 10 and 11 are now `BF 0A`; the host needs no change.
+
+Built and flashed 2026-11-28 with Quartus Prime Lite 25.1, full mixed-signal
+profile. Slow 1200 mV 85 °C setup slack `sys_clk` +0.308 ns, `fast_clk` +0.143 ns, `sdram_core_clk` +0.344 ns; all 66 timing checks pass.
+7,736 of 8,064 logic elements (96%). POF SHA-256 `73D7D1A1D4BDFE3418BEFC7865CF5515F759B2E4BDECF34ED1B0A4C26E9CD7B5`, Programmer checksum
+`0x01D501DB`. `seed_sweep_parallel.ps1` ran seeds 7, 5, 2, 8, 3, 9 and 1 and stopped
+once seed 3 passed the 0.05 ns target; seeds 3 (+0.143) and 8 (+0.017) closed,
+2 (-0.007) and 5 (-0.016) came next. `compile.ps1` now defaults to seed 3 (it
+was 5).
+
+```powershell
+cd hdl\proj
+.\compile.ps1          # default seed 3
+.\flash_and_verify.ps1 -ExpectedChecksum 0x01D501DB
+```
+
+On the attached board (2026-11-28): `flash_and_verify` cut-short probe pass,
+codec 46/46 three times; full suite 450/450 passed, 4 skipped (Test 12c mixed-lane identity on the floating AIN3 and AIN1, as on generation 9); the board reports metadata `BF 0A`. Browser: `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2` and `PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5 (matrix 48/48 cases); `hardware.spec.ts` 35/35 live.
+
+Simulation: new benches `tb_spi_rx_oversize`, `tb_bit_engine_fifo_counts` and
+`tb_delta_rle_backpressure`, each failing on the old RTL; `tb_spi_rsp_bytes`
+expects `BF 0A`. Full GHDL suite 83 passed.
+
+## 2026-11-28 build (seed 5, generation 9, superseded 2026-11-28)
 
 Level trigger compares one real sample (image commit 5298a3e).
 
