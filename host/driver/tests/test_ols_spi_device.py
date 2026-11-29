@@ -3723,6 +3723,61 @@ class TestDirectLiveCapture:
         assert kwargs['packed_tokens'] is False
         assert 'sparse_packed' not in kwargs
 
+    def test_stopping_framed_stream_releases_spi_link_lock(self, device_spi):
+        """The held-CS stream takes the link lock on the reader thread; a
+        consumer-side close used to raise and leave the lock held forever."""
+        import threading
+        from driver.spi_protocol import _LINK_LOCK, _serialised_generator
+
+        @_serialised_generator
+        def stream(_self, **_kwargs):
+            while True:
+                yield bytes([0x09, 0x0A])
+
+        self.setup_device(device_spi, continuous=True)
+        device_spi.pkt.start_live_stream_continuous = (
+            lambda **kwargs: stream(None, **kwargs))
+        gen = device_spi._continuous_live_capture_with_repeating_symbols(
+            rate_hz=1_000_000, chunk_nsamp=2, stop_evt=threading.Event(),
+            packed_symbols=b'\x12', symbol_div=10, tx_pin=3, scl_pin=1)
+
+        assert len(next(gen)[0]) == 4
+        gen.close()
+
+        result = []
+
+        def try_lock():
+            got = _LINK_LOCK.acquire(timeout=2.0)
+            result.append(got)
+            if got:
+                _LINK_LOCK.release()
+
+        probe = threading.Thread(target=try_lock)
+        probe.start()
+        probe.join()
+        assert result == [True]
+
+    def test_framed_stream_close_failure_reaches_consumer(self, device_spi):
+        import threading
+
+        stop = threading.Event()
+
+        def stream():
+            try:
+                yield bytes([0x09, 0x0A])
+                stop.set()
+                yield b''
+            finally:
+                raise OSError("CS release failed")
+
+        self.setup_device(device_spi, continuous=True)
+        device_spi.pkt.start_live_stream_continuous.return_value = stream()
+
+        with pytest.raises(OSError, match="CS release failed"):
+            list(device_spi._continuous_live_capture_with_repeating_symbols(
+                rate_hz=1_000_000, chunk_nsamp=2, stop_evt=stop,
+                packed_symbols=b'\x12', symbol_div=10, tx_pin=3, scl_pin=1))
+
     @pytest.mark.parametrize('speed_hz', [None, 30_000_000])
     def test_fixed_packed_stream_handles_unmodified_spi_speed(
             self, device_spi, speed_hz):

@@ -356,7 +356,12 @@ def _serialised_generator(method):
     lock is held from the first next() until the generator finishes or is
     closed, so no other thread can put a packet into the held-CS stream.
     (Plain _serialised would release it as soon as the generator object is
-    returned, before any byte moves.)"""
+    returned, before any byte moves.)
+
+    The lock is an RLock, owned by the thread that first iterates the
+    generator, so that same thread must finish or close it: a close from
+    another thread raises RuntimeError and leaves the lock held. An abandoned,
+    unclosed generator also keeps the lock until it is garbage-collected."""
     @functools.wraps(method)
     def wrapper(self, *args, **kwargs):
         with _LINK_LOCK:

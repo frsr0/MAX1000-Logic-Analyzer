@@ -155,7 +155,9 @@ def narrow_digital_flags(channel: int, lanes: int = 1) -> int:
     """
     if lanes not in NARROW_LANE_COUNTS:
         raise ValueError(f"narrow lanes must be one of {NARROW_LANE_COUNTS}")
-    ch = max(0, min(15, int(channel)))
+    ch = int(channel)
+    if not 0 <= ch <= 15:
+        raise ValueError(f"narrow channel {channel} is outside 0..15")
     width = NARROW_LANE_COUNTS.index(lanes)
     return MODE_NARROW_DIGITAL | (ch << 14) | (width << NARROW_WIDTH_SHIFT)
 
@@ -242,6 +244,8 @@ def apply_glitch_filter(data: bytes, threshold: int,
 
     A channel transition is accepted only after *threshold* consecutive
     samples show the new level. Returns filtered bytes (same length).
+    *threshold* is clamped to 0..7, the range of the FPGA's 3-bit filter
+    field this mirrors.
     """
     threshold = max(0, min(7, int(threshold)))
     if threshold <= 0 or not data:
