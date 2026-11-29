@@ -108,6 +108,95 @@ def test_broadcast_evicts_a_stalled_client_and_serves_the_rest(monkeypatch):
     assert Stalled.closed
 
 
+def test_broadcast_sends_to_all_clients_at_once(monkeypatch):
+    """Several stalled clients cost the healthy one nothing, not one
+    timeout each."""
+    from app.websocket import manager as ws_mod
+
+    sent_at = []
+
+    class Fast:
+        async def send_text(self, msg):
+            sent_at.append(asyncio.get_running_loop().time())
+
+    class Stalled:
+        async def send_text(self, msg):
+            await asyncio.sleep(10)
+
+        async def close(self, code=1000, reason=""):
+            pass
+
+    class OrderedClients(list):
+        """Keeps the stalled clients ahead of the healthy one."""
+
+        def discard(self, ws):
+            if ws in self:
+                self.remove(ws)
+
+    monkeypatch.setattr(ws_mod, "BROADCAST_SEND_TIMEOUT_S", 0.1)
+
+    async def run():
+        m = ws_mod.ConnectionManager()
+        m.set_loop(asyncio.get_running_loop())
+        stalled = [Stalled() for _ in range(5)]
+        m._topics["status"] = OrderedClients([*stalled, Fast()])
+        start = asyncio.get_running_loop().time()
+        await m.broadcast("status", "status", {"x": 1})
+        took = asyncio.get_running_loop().time() - start
+        m._topics["status"] = set()
+        return start, took
+
+    start, took = asyncio.run(run())
+    assert len(sent_at) == 1 and sent_at[0] - start < 0.05
+    assert took < 0.3                     # one timeout, not five
+
+
+def test_websocket_connections_are_capped(monkeypatch):
+    from app.websocket import manager as ws_mod
+
+    class Ws:
+        def __init__(self):
+            self.accepted = False
+            self.closed_with = None
+
+        async def accept(self):
+            self.accepted = True
+
+        async def close(self, code=1000, reason=""):
+            self.closed_with = code
+
+    monkeypatch.setattr(ws_mod, "MAX_WS_CLIENTS", 2)
+
+    async def run():
+        m = ws_mod.ConnectionManager()
+        first, second, third = Ws(), Ws(), Ws()
+        assert await m.connect(first, "status")
+        assert await m.connect(second, "logs")
+        assert not await m.connect(third, "status")
+        m.disconnect(first, "status")
+        assert await m.connect(Ws(), "status")
+        return third
+
+    third = asyncio.run(run())
+    assert not third.accepted and third.closed_with == 1013
+
+
+def test_a_refused_websocket_is_never_served(monkeypatch):
+    from fastapi.testclient import TestClient
+    from starlette.websockets import WebSocketDisconnect
+
+    from app.main import app
+    from app.websocket import manager as ws_mod
+
+    monkeypatch.setattr(ws_mod, "MAX_WS_CLIENTS", 0)
+    c = TestClient(app, base_url="http://localhost:8000",
+                   headers={"Authorization": "Bearer test-token"})
+    with pytest.raises(WebSocketDisconnect) as exc:
+        with c.websocket_connect("/ws/status") as ws:
+            ws.receive_json()
+    assert exc.value.code == 1013
+
+
 def test_finished_capture_jobs_are_capped(tmp_path, monkeypatch):
     from app.capture import capture_manager as cm_mod
     from app.capture.capture_manager import CaptureManager

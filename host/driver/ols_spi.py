@@ -118,8 +118,12 @@ class OLS:
             if q > 0:
                 try:
                     chunk = self.dev.read(min(q, n - len(raw)))
-                except Exception:
-                    return raw
+                except Exception as exc:
+                    # Bytes the FTDI clocked in may be lost, so a short
+                    # result here would be misaligned, not merely late (a
+                    # timeout's late bytes stay queued in order). Fail loudly.
+                    raise IOError(
+                        f"FTDI read failed after {len(raw)} of {n} bytes") from exc
                 if isinstance(chunk, (bytes, bytearray)):
                     raw += bytes(chunk)
                     continue

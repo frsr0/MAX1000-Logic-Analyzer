@@ -149,6 +149,22 @@ test.beforeEach(async ({ page }) => {
       const res = await fetch('/api/connect', { method: 'POST', headers, body: JSON.stringify({ device_id: 'hardware' }) });
       if (!res.ok) throw new Error(await res.text());
     }
+    // A running MIL emulator or LIS3DH worker takes over digital Live
+    // requests on the shared backend (capture_manager.start_capture), so a
+    // leftover one from an earlier suite or a manual session would make the
+    // matrix validate a synthetic stream instead of the board. Stop both and
+    // refuse to continue if either is still running.
+    if ((await fetch('/api/mil/status').then((r) => r.json())).running) {
+      await fetch('/api/mil/stop', { method: 'POST', headers });
+    }
+    if ((await fetch('/api/mil/accelerometer/status').then((r) => r.json())).running) {
+      await fetch('/api/mil/accelerometer/stop', { method: 'POST', headers });
+    }
+    const mil = await fetch('/api/mil/status').then((r) => r.json());
+    const accel = await fetch('/api/mil/accelerometer/status').then((r) => r.json());
+    if (mil.running || accel.running) {
+      throw new Error(`Live would not reach the board: MIL emulator running=${mil.running}, accelerometer running=${accel.running}`);
+    }
   });
   await page.reload();
 });

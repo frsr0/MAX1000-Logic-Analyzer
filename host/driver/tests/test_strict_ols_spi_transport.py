@@ -72,11 +72,14 @@ def test_read_helpers_preserve_partial_data_and_reject_bad_driver_values(monkeyp
 
     dev.getQueueStatus.return_value = 2
     dev.read.side_effect = OSError("read failed")
-    assert instance._read_n(2) == b""
+    with pytest.raises(IOError, match="after 0 of 2 bytes"):
+        instance._read_n(2)
 
+    # A failed read mid-transfer may have lost bytes: no misaligned prefix.
     dev.read.side_effect = [b"a", OSError("read failed")]
     dev.getQueueStatus.side_effect = [1, 1]
-    assert instance._read_n(2) == b"a"
+    with pytest.raises(IOError, match="after 1 of 2 bytes"):
+        instance._read_n(2)
 
     dev.getQueueStatus.side_effect = None
     dev.getQueueStatus.return_value = 1

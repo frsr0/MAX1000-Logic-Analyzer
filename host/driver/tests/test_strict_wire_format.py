@@ -108,6 +108,10 @@ def test_narrow_flags_and_lane_helpers():
         assert wire.narrow_samples_per_word(f) == 16 // lanes
     with pytest.raises(ValueError):
         wire.narrow_digital_flags(0, lanes=3)
+    # Same contract as unpack_narrow_digital_words: refuse, never clamp.
+    for bad in (-1, 16):
+        with pytest.raises(ValueError, match="outside 0..15"):
+            wire.narrow_digital_flags(bad)
     with pytest.raises(ValueError):
         wire.unpack_narrow_digital_words(b"\x00\x00", lanes=16)
 

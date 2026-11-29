@@ -330,6 +330,17 @@ test.afterEach(async ({ page }) => {
         'X-Client-Id': clientId,
       },
     }).catch(() => {});
+    // A listening MIL emulator takes over every digital Live request on this
+    // backend (served as a synthetic session at 16x its baud), so a suite run
+    // after this one would silently test the emulator instead of the board.
+    // Stop it while this client still holds control.
+    await fetch('/api/mil/stop', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Client-Id': clientId,
+      },
+    }).catch(() => {});
     await fetch('/api/control/release', {
       method: 'POST',
       headers: {

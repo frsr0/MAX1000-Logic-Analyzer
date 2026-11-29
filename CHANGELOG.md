@@ -1,5 +1,57 @@
 # Changelog
 
+## 2026-11-29 - Re-review fixes: CORS preflight, live-stream lock, payload parser
+
+Fixes from the re-review of the first four post-review commits (it covered
+`9e2f883..1b25e3b`, so its HDL and docs items were already fixed by the
+generation 10 commits).
+
+- Backend: a CORS preflight from an `MSA_CORS_ORIGINS` origin got 401 from
+  the access guard, which runs outside CORS, so an opted-in cross-origin
+  client never worked. Preflights from an allowed origin now reach CORS; the
+  real request still needs the token. The 128 MiB body cap is also counted as
+  the body arrives, so a chunked request without `Content-Length` gets 413. An
+  unknown `Host` re-reads the machine's names (at most every 30 s) before a
+  421, so a changed LAN address works without a restart. The LAN probe socket
+  is closed when its connect fails. Broadcasts send to all clients at once,
+  and at most 64 WebSockets are open at a time (more get close code 1013).
+- Host: stopping the held-CS live stream closed it from the consumer thread,
+  but its SPI link lock was taken on the reader thread. The close raised and
+  left the lock held, which would block every later SPI transaction from
+  another thread. The reader now closes the stream itself. A failed FTDI read
+  raises instead of returning a short (possibly misaligned) result.
+  `narrow_digital_flags` refuses a channel outside 0..15 instead of clamping.
+- Frontend: the waveform payload parser checks every length, count, dtype
+  and alignment, and a bad payload gets "Bad waveform payload: <reason>"
+  instead of a raw `RangeError`.
+- Checked and left unchanged:
+  - The delta stream tail is whole 16-bit words that come after the last
+    whole block. It is appended at the end, so it cannot shift earlier
+    samples. The FPGA only flushes on a block boundary, so normally there is
+    no tail at all.
+  - The packed-MSO decoder dropping a partial tail block, and an empty digital
+    slice, are documented limits of a decoder used only for analog-only packed
+    captures.
+  - `apply_glitch_filter` clamps to 0..7 because it mirrors the FPGA's 3-bit
+    field; this is now said in its docstring.
+  - The pairing token in a cookie and a URL, the 128 MiB request size, and the
+    loose API bounds (the device adapters apply the exact limits) stay as they
+    are.
+- Verification: backend 1,055 passed, host 1,615, frontend 562 unit tests, all
+  at 100% coverage. Board on the generation 10 image: 450/450 passed, 4 skipped
+  (the floating AIN3 and AIN1, as before). Browser: `hardware.spec.ts` 35/35
+  live; `hardware-features.spec.ts` matrix 5/5 on a freshly started backend.
+- Browser tests: when the matrix ran right after `hardware.spec.ts` on the
+  same backend, narrow-channel Live at 10 kHz and 100 kHz recorded 307.2 kHz.
+  `hardware.spec.ts` started the MIL emulator (Modbus demo, 19,200 baud) and
+  never stopped it. A listening emulator serves every digital Live request
+  as a synthetic session at 16x its baud (by design, and the Capture page
+  says so), so those matrix cases, and the rolling ones that happened to
+  pass, never reached the board. `hardware.spec.ts` now stops the emulator
+  after each test. The matrix stops a leftover emulator or LIS3DH worker
+  before it starts, and fails if either is still running. Same order, one
+  backend: `hardware.spec.ts` 35/35, then the matrix 5/5.
+
 ## 2026-11-28 - Code-review fixes: access token, input limits, host and FPGA (generation 10)
 
 Fixes from the review of 9e2f883.

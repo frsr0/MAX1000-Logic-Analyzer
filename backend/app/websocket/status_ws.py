@@ -27,7 +27,8 @@ WEBSOCKET_MAX_MISSED_HEARTBEATS = 3
 
 
 async def _serve(ws: WebSocket, topic: str, hello: dict | None = None) -> None:
-    await manager.connect(ws, topic)
+    if not await manager.connect(ws, topic):
+        return
     try:
         if hello is not None:
             await ws.send_text(json.dumps(hello))

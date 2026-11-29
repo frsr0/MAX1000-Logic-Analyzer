@@ -33,6 +33,10 @@ BINARY_WAVEFORM_SEND_TIMEOUT_S = 0.01
 # went to sleep with its TCP window full) used to hold the send, and so every
 # other client, indefinitely. Give each send this long, then evict it.
 BROADCAST_SEND_TIMEOUT_S = 0.5
+# Open WebSockets across all topics. The app opens about eight per browser
+# tab, so this allows several tabs and phones while bounding what one paired
+# client can hold open.
+MAX_WS_CLIENTS = 64
 
 
 if hasattr(asyncio, "timeout"):
@@ -107,10 +111,19 @@ class ConnectionManager:
         """Return whether a topic currently has a live consumer."""
         return bool(self._topics.get(topic))
 
-    async def connect(self, ws: WebSocket, topic: str) -> None:
+    async def connect(self, ws: WebSocket, topic: str) -> bool:
+        """Accept and register a client; False (socket closed with 1013,
+        "try again later") once MAX_WS_CLIENTS are connected. The token gates
+        who may connect; this bounds how many sockets they can hold open."""
+        if self.client_count >= MAX_WS_CLIENTS:
+            log.warning("ws refused topic=%s: %d clients connected",
+                        topic, self.client_count)
+            await ws.close(code=1013)
+            return False
         await ws.accept()
         self._topics[topic].add(ws)
         log.info("ws connect topic=%s clients=%d", topic, self.client_count)
+        return True
 
     def disconnect(self, ws: WebSocket, topic: str) -> None:
         self._topics[topic].discard(ws)
@@ -178,12 +191,17 @@ class ConnectionManager:
         if topic in ("accelerometer", "accelerometer_pose", "accelerometer_waveform"):
             await self._broadcast_accelerometer(msg, topic)
             return
-        dead = []
-        for ws in list(self._topics.get(topic, ())):
-            try:
-                await _send_within(ws.send_text(msg), BROADCAST_SEND_TIMEOUT_S)
-            except Exception:
-                dead.append(ws)
+        clients = list(self._topics.get(topic, ()))
+        # Send to every client at once, each under its own deadline, so a
+        # stalled client delays the others by nothing rather than by up to
+        # BROADCAST_SEND_TIMEOUT_S each. Each client still gets messages in
+        # order: the next broadcast starts after this one returns.
+        results = await asyncio.gather(
+            *(_send_within(ws.send_text(msg), BROADCAST_SEND_TIMEOUT_S)
+              for ws in clients),
+            return_exceptions=True)
+        dead = [ws for ws, result in zip(clients, results)
+                if isinstance(result, BaseException)]
         for ws in dead:
             self._topics[topic].discard(ws)
             self._schedule_socket_close(ws)

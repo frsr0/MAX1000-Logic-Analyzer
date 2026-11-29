@@ -4107,6 +4107,15 @@ class OLSDeviceSPI:
                     except BaseException as exc:  # propagate on consumer thread
                         reader_error.append(exc)
                     finally:
+                        # Close the stream on this thread: its first next()
+                        # took the SPI link lock here, and only the owning
+                        # thread can release it (a close from the consumer
+                        # raised and left the lock held, stalling every later
+                        # SPI transaction). Closing also raises CS.
+                        try:
+                            wire_stream.close()
+                        except BaseException as exc:
+                            reader_error.append(exc)
                         reader_done.set()
 
                 reader = threading.Thread(
@@ -4149,15 +4158,12 @@ class OLSDeviceSPI:
                     if reader_error:
                         raise reader_error[0]
                 finally:
-                    # Closing a generator from the consumer while the reader
-                    # thread is blocked inside its next USB chunk raises
-                    # ``ValueError: generator already executing``. Signal
-                    # the reader first, let it unwind its own iterator, then
-                    # close any remaining stream state after the join.
+                    # Never close the stream from this thread: the reader
+                    # owns it (and the SPI link lock it holds) and closes it
+                    # as it unwinds. Signal the reader and wait for it.
                     reader_stop_evt.set()
                     if reader.is_alive():
                         reader.join(timeout=1.0)
-                    wire_stream.close()
                 if reader_error:
                     raise reader_error[0]
                 return

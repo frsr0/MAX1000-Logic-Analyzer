@@ -5,7 +5,7 @@ import asyncio
 import builtins
 import runpy
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 
@@ -16,12 +16,22 @@ from app.mcp import server as mcp_server
 
 
 def test_lan_ip_success_closes_probe_socket(monkeypatch):
-    probe = Mock()
+    probe = MagicMock()
+    probe.__enter__.return_value = probe
     probe.getsockname.return_value = ("192.168.1.25", 54321)
     monkeypatch.setattr(main.socket, "socket", Mock(return_value=probe))
     assert main.lan_ip() == "192.168.1.25"
     probe.connect.assert_called_once_with(("8.8.8.8", 80))
-    probe.close.assert_called_once_with()
+    probe.__exit__.assert_called_once()
+
+
+def test_lan_ip_closes_probe_socket_when_connect_fails(monkeypatch):
+    probe = MagicMock()
+    probe.__enter__.return_value = probe
+    probe.connect.side_effect = OSError("network unreachable")
+    monkeypatch.setattr(main.socket, "socket", Mock(return_value=probe))
+    assert main.lan_ip() is None
+    probe.__exit__.assert_called_once()
 
 
 def test_lifespan_without_mcp_initialises_and_always_stops_services(monkeypatch, capsys):
