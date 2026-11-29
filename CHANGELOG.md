@@ -41,10 +41,16 @@ generation 10 commits).
   at 100% coverage. Board on the generation 10 image: 450/450 passed, 4 skipped
   (the floating AIN3 and AIN1, as before). Browser: `hardware.spec.ts` 35/35
   live; `hardware-features.spec.ts` matrix 5/5 on a freshly started backend.
-- Found, not fixed (also on master): when the matrix runs right after
-  `hardware.spec.ts` on the same backend, narrow-channel Live at 10 kHz and
-  100 kHz records 307.2 kHz (the direct live floor) instead of the requested
-  rate. On a freshly started backend it passes.
+- Browser tests: when the matrix ran right after `hardware.spec.ts` on the
+  same backend, narrow-channel Live at 10 kHz and 100 kHz recorded 307.2 kHz.
+  `hardware.spec.ts` started the MIL emulator (Modbus demo, 19,200 baud) and
+  never stopped it. A listening emulator serves every digital Live request
+  as a synthetic session at 16x its baud (by design, and the Capture page
+  says so), so those matrix cases, and the rolling ones that happened to
+  pass, never reached the board. `hardware.spec.ts` now stops the emulator
+  after each test. The matrix stops a leftover emulator or LIS3DH worker
+  before it starts, and fails if either is still running. Same order, one
+  backend: `hardware.spec.ts` 35/35, then the matrix 5/5.
 
 ## 2026-11-28 - Code-review fixes: access token, input limits, host and FPGA (generation 10)
 
