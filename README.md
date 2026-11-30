@@ -56,7 +56,7 @@ pin-map change.
 Latest validation baseline (2026-11-28, generation 10 image, seed 3; every image's results are in [docs/fpga-images.md](docs/fpga-images.md)):
 
 - `backend/app/tests`: `1,056` passed at 100% statement/branch coverage (software counts as of 2026-11-30)
-- Host unit tests: `1,626` passed with the 100% branch-coverage gate
+- Host unit tests: `1,628` passed with the 100% branch-coverage gate
 - `frontend`: `565` unit tests passed at 100% statement/branch/function/line coverage
 - Connected-fixture hardware regression (`python -m app.hw_validation`, run from `host/`): **450/450 passed, 0 failed, 4 skipped** (the 4 skips are Test 12c's mixed-lane identity check on AIN3 and AIN1, which nothing drives on this bench; D1-D2 jumper fitted, run with `HW_VALIDATION_JUMPER_PRESENT=1`; without the variable a fitted jumper makes Test 15b fail, and on a bench without the jumper the jumper-dependent checks skip, where `--allow-skips` makes the run exit 0)
 - Codec suite (`python -m app.hw_validation codec`): **46/46**, three consecutive runs

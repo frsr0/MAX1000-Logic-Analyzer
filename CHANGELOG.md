@@ -13,8 +13,12 @@ Fixes from the re-review of merge 1777ddd.
   exchanges (the classic and raw transactions) treat it as a lost reply:
   partial buffer dropped, FTDI queue resynced, cached registers forgotten,
   then the existing poll runs; a request whose echo was lost is polled for,
-  never resent. A batched block read redoes the batch once, then reads block
-  by block, without feeding the loss into its slot-size or latency guesses.
+  never resent. The fast transaction and the command batch, which already
+  fall back on any link failure, now log and resync a `LinkReadError` first
+  instead of swallowing it. A batched block read redoes the batch once, then
+  reads block by block, without feeding the loss into its slot-size or
+  latency guesses; a single block read whose narrow window was lost to the
+  link does not count the wider retry's success as a latency increase.
   The warning is logged at most once a second with a count, so a failing
   link polled every 0.5 ms cannot flood the log. Raw streams still raise,
   since they cannot be retried part-way.
@@ -36,7 +40,7 @@ Fixes from the re-review of merge 1777ddd.
   emulator running, instead of swallowing a failed stop.
 - Docs: README and the wiki status page quote the current test counts; the
   README says its screenshots are from the generation 9 image.
-- Verification: backend 1,056, host 1,626, frontend 565 unit tests, all at
+- Verification: backend 1,056, host 1,628, frontend 565 unit tests, all at
   100% coverage. Board on the generation 10 image: 450/450 passed, 4 skipped
   (the floating AIN3 and AIN1, as before), with no link-read warnings logged.
   Browser on one backend: `hardware.spec.ts` 35/35, then the hardware matrix
