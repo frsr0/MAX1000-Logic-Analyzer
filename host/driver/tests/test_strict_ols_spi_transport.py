@@ -231,6 +231,28 @@ def test_bulk_write_returns_late_bytes_after_three_invalid_attempts(monkeypatch)
     assert instance.dev.write.call_count == 3
 
 
+def test_bulk_write_retries_a_failed_read_and_raises_only_the_last(monkeypatch):
+    instance = _ols_with()
+    instance._drain = MagicMock()
+    instance._read_all = MagicMock()
+    monkeypatch.setattr(ols_spi.time, "sleep", lambda _: None)
+    # a failed read is retried like an empty one, and a later good reply wins
+    instance._read_n = MagicMock(side_effect=[IOError("lost"), b"ok"])
+    assert instance._xfer_write_bulk(b"ab") == b"ok"
+    assert instance.dev.write.call_count == 2
+    # three failed reads: the error, not a silent late-byte drain
+    instance.dev.write.reset_mock()
+    instance._read_n = MagicMock(side_effect=IOError("lost"))
+    with pytest.raises(IOError, match="lost"):
+        instance._xfer_write_bulk(b"ab")
+    assert instance.dev.write.call_count == 3
+    instance._read_all.assert_not_called()
+    # an earlier failure followed by empty replies is not reported
+    instance._read_n = MagicMock(side_effect=[IOError("lost"), b"", b""])
+    instance._read_all.return_value = b"late"
+    assert instance._xfer_write_bulk(b"ab") == b"late"
+
+
 def test_command_transfer_retries_a_short_response(monkeypatch):
     instance = _ols_with()
     instance._drain = MagicMock()
@@ -542,6 +564,18 @@ def test_chunk_generator_overlap_mode_propagates_writer_failures():
     with pytest.raises(OSError, match="clock write failed"):
         next(gen)
     assert instance._stream_open is False
+
+
+def test_stream_payload_reraises_a_failed_read_from_its_reader_thread():
+    dev = MagicMock()
+    dev.getQueueStatus.return_value = 4
+    dev.read.side_effect = OSError("USB read failed")
+    instance = _ols_with(dev)
+    instance._drain = MagicMock()
+    # the reader thread's IOError reaches the caller instead of a silent b''
+    with pytest.raises(IOError, match="FTDI read failed after 0 of 4 bytes"):
+        instance.stream_payload(b"\x01\x02\x03\x04")
+    assert instance._pending_reader is None
 
 
 def test_stream_payload_raises_if_reader_does_not_finish(monkeypatch):

@@ -88,6 +88,11 @@ MIXED_ADC_LANE_RAW12 = 1
 # hidden live-history queue, and it must not turn a transport stall into
 # seconds of pose latency before the FPGA reports an overrun.
 DIRECT_LIVE_DECODE_QUEUE_CHUNKS = 8
+# How long stopping a held-CS live stream waits for its reader thread. The
+# reader checks its stop flag after every wire chunk, and each chunk read is
+# itself bounded by the link's read timeout, so it normally exits well inside
+# this; one still running holds the SPI link lock.
+LIVE_READER_STOP_TIMEOUT_S = 5.0
 
 
 def direct_live_capture_divider(sample_clk_hz: float,
@@ -3992,6 +3997,7 @@ class OLSDeviceSPI:
         direct_chunk = max(1, min(4094, int(chunk_nsamp)))
         div = direct_live_capture_divider(self.sample_clk, rate_hz)
         restore_spi_speed = None
+        live_reader = None
         try:
             # The direct FIFO is always raw 16-bit capture-tap words. Keep the
             # capture config's codec bits consistent with that contract.
@@ -4121,6 +4127,7 @@ class OLSDeviceSPI:
                 reader = threading.Thread(
                     target=read_live_wire, daemon=True,
                     name="ols-live-wire-reader")
+                live_reader = reader
                 reader.start()
 
                 def emit(data):
@@ -4163,7 +4170,7 @@ class OLSDeviceSPI:
                     # as it unwinds. Signal the reader and wait for it.
                     reader_stop_evt.set()
                     if reader.is_alive():
-                        reader.join(timeout=1.0)
+                        reader.join(timeout=LIVE_READER_STOP_TIMEOUT_S)
                 if reader_error:
                     raise reader_error[0]
                 return
@@ -4208,6 +4215,14 @@ class OLSDeviceSPI:
                 else:
                     yield data, total, direct_chunk, 0
         finally:
+            if live_reader is not None and live_reader.is_alive():
+                # The reader still holds the SPI link lock, so every cleanup
+                # transaction below would block on it indefinitely. Fail
+                # loudly instead; the stop commands were not sent.
+                raise RuntimeError(
+                    "direct live reader did not stop within "
+                    f"{LIVE_READER_STOP_TIMEOUT_S:g} s; the SPI link is still "
+                    "held, so the generator stop was not sent")
             try:
                 self.pkt.transaction(CMD_GEN_STOP, timeout=0.5)
             finally:

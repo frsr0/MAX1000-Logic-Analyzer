@@ -917,3 +917,51 @@ def test_a_lost_reply_forgets_cached_register_values(monkeypatch):
     assert dev._reg_shadow == {0x20: 5}
     assert dev.transaction(protocol.CMD_GET_STATUS, timeout=0.0) is None
     assert dev._reg_shadow == {}
+
+
+def test_a_failed_link_read_is_a_lost_reply_not_an_escape(monkeypatch, caplog):
+    """An FTDI read error now raises from the link; a packet exchange must
+    treat it like a lost reply (resync, forget registers, poll on) rather
+    than let it skip the retry machinery."""
+    monkeypatch.setattr(protocol.time, "sleep", lambda _s: None)
+    seq = 0
+    spi = MagicMock()
+    del spi.stream_payload                      # classic request/poll path
+    # the request's echo is lost, the first poll fails, the next one answers
+    spi.tx_bytes.side_effect = IOError("FTDI read failed after 3 of 12 bytes")
+    spi.tx_read.side_effect = [IOError("FTDI read failed after 0 of 132 bytes"),
+                               b"\x00" + _response(seq=seq, payload=b"ok")]
+    dev = protocol.SPIDevice(spi)
+    dev._rx_buf = b"\xaa\x55partial"
+    dev.note_register_written(0x20, 5)
+    with caplog.at_level("WARNING", logger=protocol.__name__):
+        parsed = dev.transaction(protocol.CMD_GET_STATUS, timeout=1.0)
+    assert parsed is not None and parsed[2] == b"ok"
+    assert spi.tx_bytes.call_count == 1          # polled, never resent
+    assert dev._reg_shadow == {}                 # may have missed a reload
+    assert spi._drain.call_count == 2            # resynced after each failure
+    assert "SPI link read failed" in caplog.text
+
+
+def test_raw_transaction_survives_failed_link_reads(monkeypatch):
+    monkeypatch.setattr(protocol.time, "sleep", lambda _s: None)
+    spi = MagicMock(speed_hz=30_000_000)
+    spi.stream_command.side_effect = IOError("lost")
+    spi.tx_bytes.side_effect = IOError("lost")
+    spi._drain.side_effect = RuntimeError("drain failed too")   # still recovers
+    dev = protocol.SPIDevice(spi)
+    seq = dev._seq
+    spi.tx_read.side_effect = [IOError("lost"),
+                               b"\x00" + _response(seq=seq, payload=b"blk")]
+    parsed = dev._transaction_raw(protocol.CMD_READ_STREAM_BLOCK, b"", 16,
+                                  timeout=1.0)
+    assert parsed is not None and parsed[2] == b"blk"
+
+
+def test_capture_batch_read_error_falls_back_to_per_block_reads():
+    spi = MagicMock()
+    spi.stream_payload.side_effect = IOError("FTDI read failed after 9 of 2400 bytes")
+    dev = protocol.SPIDevice(spi)
+    dev.read_capture_block = MagicMock(side_effect=[b"A" * 4, b"B" * 4])
+    assert dev.read_capture_blocks([0, 1024]) == [b"A" * 4, b"B" * 4]
+    assert dev.read_capture_block.call_count == 2

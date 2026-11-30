@@ -3757,6 +3757,35 @@ class TestDirectLiveCapture:
         probe.join()
         assert result == [True]
 
+    def test_a_reader_stuck_in_a_wire_read_fails_loudly_on_stop(
+            self, device_spi, monkeypatch):
+        """If the reader still holds the link after the stop timeout, the
+        cleanup commands would block on the lock forever: raise instead."""
+        import threading
+        import driver.ols_spi_device as device_module
+
+        monkeypatch.setattr(device_module, "LIVE_READER_STOP_TIMEOUT_S", 0.05)
+        release = threading.Event()
+
+        def stream():
+            yield bytes([0x09, 0x0A])
+            release.wait(5.0)              # a wire read that never returns
+            yield b''
+
+        self.setup_device(device_spi, continuous=True)
+        device_spi.pkt.start_live_stream_continuous.return_value = stream()
+        gen = device_spi._continuous_live_capture_with_repeating_symbols(
+            rate_hz=1_000_000, chunk_nsamp=2, stop_evt=threading.Event(),
+            packed_symbols=b'\x12', symbol_div=10, tx_pin=3, scl_pin=1)
+        assert len(next(gen)[0]) == 4
+        device_spi.pkt.transaction.reset_mock()
+        try:
+            with pytest.raises(RuntimeError, match="did not stop within 0.05 s"):
+                gen.close()
+            device_spi.pkt.transaction.assert_not_called()
+        finally:
+            release.set()
+
     def test_framed_stream_close_failure_reaches_consumer(self, device_spi):
         import threading
 

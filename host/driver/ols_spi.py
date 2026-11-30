@@ -415,6 +415,7 @@ class OLS:
         if not data:
             return b''
         n = len(data)
+        last_error = None
         for retry in range(3):
             self._drain()
             buf = bytes([0x80, GPIO_CS_LO, PIN_DIR])
@@ -424,11 +425,21 @@ class OLS:
             buf += bytes([0x80, GPIO_CS_HI, PIN_DIR])
             buf += bytes([0x87])
             self.dev.write(buf)
-            r = self._read_n(n)
+            try:
+                r = self._read_n(n)
+            except IOError as exc:
+                # A failed read gets the same drain-and-resend as an empty
+                # one; only the last attempt's error reaches the caller.
+                last_error = exc
+                r = b''
+            else:
+                last_error = None
             if r and r != b'\xff' * n:
                 return r
             self._drain()
             time.sleep(SLEEP_TICK)
+        if last_error is not None:
+            raise last_error
         return self._read_all()
 
     def _xfer_read_only(self, nbytes):
@@ -900,9 +911,18 @@ class OLS:
         buf += bytes([0x87, 0x80, GPIO_CS_HI, PIN_DIR, 0x87])
         timeout = max(0.5, len(payload) / max(self.speed_hz / 8, 1) + 0.5)
         result = []
-        reader = threading.Thread(
-            target=lambda: result.append(self._read_n(len(payload), timeout=timeout)),
-            daemon=True)
+        error = []
+
+        def read_reply():
+            # An exception would otherwise die with this thread and the
+            # caller would see b'' -- the silent short read _read_n raises
+            # to prevent. Hand it to the caller instead.
+            try:
+                result.append(self._read_n(len(payload), timeout=timeout))
+            except BaseException as exc:
+                error.append(exc)
+
+        reader = threading.Thread(target=read_reply, daemon=True)
         self._pending_reader = reader
         reader.start()
         self.dev.write(buf)
@@ -914,4 +934,6 @@ class OLS:
             # transaction.
             raise RuntimeError("SPI stream read did not finish; reader still running")
         self._pending_reader = None
+        if error:
+            raise error[0]
         return result[0] if result else b''

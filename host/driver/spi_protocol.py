@@ -19,9 +19,12 @@ Response (FPGA → host):
 """
 
 import functools
+import logging
 import struct
 import threading
 import time
+
+log = logging.getLogger(__name__)
 
 SYNC_REQ = bytes([0x55, 0xAA])
 SYNC_RSP = bytes([0xAA, 0x55])
@@ -616,8 +619,10 @@ class SPIDevice:
                 # never resend ARM/START; only look for a late reply
                 return self._reply_or_forget(self._poll_reply(seq, timeout))
 
-        # Phase 1: Send request (separate CS transaction)
-        first = self.spi.tx_bytes(req)
+        # Phase 1: Send request (separate CS transaction). A failed read
+        # means the request went out but its echo was lost: poll, never
+        # resend.
+        first = self._link_read(self.spi.tx_bytes, req)
         if first:
             self._rx_buf += first[1:] if len(first) > 1 else first
             parsed = self._pop_response(seq)
@@ -626,6 +631,29 @@ class SPIDevice:
 
         # Phase 2: read the response (separate CS transactions)
         return self._reply_or_forget(self._poll_reply(seq, timeout))
+
+    def _link_read(self, read, *args, **kwargs):
+        """Run one SPI link read; a failed FTDI read counts as no reply.
+
+        The link raises IOError when bytes may have been lost (a short read
+        would be misaligned). For a packet exchange the recovery is the one a
+        lost reply already gets: drop the partial receive buffer, resync the
+        FTDI queue, stop trusting remembered register values, and let the
+        caller poll again, retry the block, or report None. It is logged so
+        the failure is not silent. Raw streams do not use this: they cannot
+        be retried part-way through, so their errors still propagate.
+        """
+        try:
+            return read(*args, **kwargs)
+        except IOError as exc:
+            log.warning("SPI link read failed, resyncing: %s", exc)
+            self._rx_buf = b''
+            self._reg_shadow.clear()
+            try:
+                self.spi._drain()
+            except Exception:
+                pass
+            return b''
 
     def _reply_or_forget(self, parsed):
         """A command that got no reply may mean the FPGA was reloaded or
@@ -654,7 +682,7 @@ class SPIDevice:
             time.sleep(0.0005)
             # preamble + SYNC_RSP + status + seq + len + payload + crc: 132
             # bytes covers every short reply
-            r = self.spi.tx_read(132)
+            r = self._link_read(self.spi.tx_read, 132)
             polls += 1
             if r:
                 self._rx_buf += r[1:] if len(r) > 1 else r   # drop preamble
@@ -773,7 +801,10 @@ class SPIDevice:
             payload.extend(b"\xff" * (gap + rsp_pad))
         seq_index = {s: i for i, s in enumerate(seqs)}
         try:
-            raw = self.spi.stream_payload(bytes(payload), stop_evt=stop_evt)
+            # A failed read loses the whole batch; every block then takes
+            # the batch redo or the per-block retry below.
+            raw = self._link_read(self.spi.stream_payload, bytes(payload),
+                                  stop_evt=stop_evt)
 
             blocks = {}
             starved_replies = 0
@@ -901,7 +932,8 @@ class SPIDevice:
             # Packet responses can begin noticeably after the nominal
             # request+ack guard window, so over-read enough clocks to
             # include the full response frame and trailing CRC.
-            raw = self.spi.stream_command(
+            raw = self._link_read(
+                self.spi.stream_command,
                 req,
                 max(132, read_extra + extra_clocks),
                 ack_pad=self._default_ack_pad(),
@@ -912,7 +944,7 @@ class SPIDevice:
                 if parsed:
                     return parsed
 
-        first = self.spi.tx_bytes(req)
+        first = self._link_read(self.spi.tx_bytes, req)
         if first:
             self._rx_buf += first[1:] if len(first) > 1 else first
             parsed = self._pop_response(seq)
@@ -923,7 +955,7 @@ class SPIDevice:
         read_n = max(132, read_extra + 8)
         while time.time() < deadline:
             time.sleep(0.0005)
-            r = self.spi.tx_read(read_n)
+            r = self._link_read(self.spi.tx_read, read_n)
             if not r:
                 continue
             data = r[1:] if len(r) > 1 else r
