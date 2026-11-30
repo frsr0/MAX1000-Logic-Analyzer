@@ -1,5 +1,54 @@
 # Changelog
 
+## 2026-11-30 - Second re-review fixes: FTDI error paths, WS cap, parser
+
+Fixes from the re-review of merge 1777ddd.
+
+- Host: `stream_payload` read the reply on a thread whose exception died
+  with it, so a failed FTDI read came back as `b''`, the silent short read
+  that `_read_n` now raises to prevent (introduced by the previous fix). The
+  reader now hands its error to the caller. Packet exchanges (the classic
+  transaction, the raw transaction and batched block reads) treat a failed
+  link read as a lost reply: logged, partial buffer dropped, FTDI queue
+  resynced, cached registers forgotten, then the existing poll, batch redo
+  or per-block retry runs. A request whose echo was lost is polled for, never
+  resent. Raw streams still raise, since they cannot be retried part-way.
+  `_xfer_write_bulk` retries a failed read like an empty one and raises only
+  after the last attempt. Stopping the held-CS live stream waits up to 5 s
+  for its reader; if the reader still holds the SPI link, it raises instead
+  of sending cleanup commands that would block on the lock.
+- Backend: the WebSocket cap is exact. Handshakes still in `accept()` hold a
+  reserved slot, so two racing at the limit can no longer both get in.
+  `MSA_CORS_ORIGINS` entries are lowercased, so an origin configured with
+  capitals matches the browser's lowercase `Origin` in the guard and in
+  CORSMiddleware.
+- Frontend: the waveform parser reports bad magic as `Bad waveform payload:
+  magic is not MSAW`, and refuses a header not padded to 4 bytes (which
+  would mis-slice even a `u1` array), a repeated array name, and a body the
+  arrays do not exactly account for. The backend writer pads both header and
+  arrays, so real payloads are unaffected.
+- Browser tests: `hardware.spec.ts` now fails a test that leaves the MIL
+  emulator running, instead of swallowing a failed stop.
+- Docs: README and the wiki status page quote the current test counts; the
+  README says its screenshots are from the generation 9 image.
+- Verification: backend 1,056, host 1,621, frontend 565 unit tests, all at
+  100% coverage. Board on the generation 10 image: 450/450 passed, 4 skipped
+  (the floating AIN3 and AIN1, as before), with no link-read warnings logged.
+  Browser on one backend: `hardware.spec.ts` 35/35, then the hardware matrix
+  5/5.
+- Checked and left unchanged:
+  - The preflight exemption is not narrower than `origin_allowed()`. Both
+    accept only `MSA_CORS_ORIGINS` or an Origin equal to the request's Host,
+    so a page on `localhost` calling `127.0.0.1` fails both. Browsers never
+    preflight a same-origin request, and the CORS middleware exists only for
+    the listed origins.
+  - The deferred HDL items (config CDC, SDRAM `Reset` in the real build, the
+    simulation-only delta-RLE tripwire, `capture_compressor`'s FLUSH
+    contract, the `Num_Syms` off-by-one) stay deferred. One more assumption
+    is now recorded: the continuous-mode budget reload outside the
+    `cfg_valid_edge` window relies on the host never rewriting `Samples`
+    during a run (the review's point; not re-checked here).
+
 ## 2026-11-29 - Re-review fixes: CORS preflight, live-stream lock, payload parser
 
 Fixes from the re-review of the first four post-review commits (it covered

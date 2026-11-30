@@ -349,6 +349,14 @@ test.afterEach(async ({ page }) => {
       },
     }).catch(() => {});
   }).catch(() => {});
+  // The stops above are best-effort, but a leftover emulator is not: fail
+  // this test loudly rather than let it hijack the next suite's Live
+  // captures. (null means the page or backend could not be asked at all.)
+  const milRunning = await page.evaluate(async () => (
+    (await fetch('/api/mil/status').then((res) => res.json())).running as boolean
+  )).catch(() => null);
+  expect(milRunning, 'the MIL emulator is still running after this test')
+    .not.toBe(true);
 });
 
 test('hardware-aligned device page', async ({ page }) => {
