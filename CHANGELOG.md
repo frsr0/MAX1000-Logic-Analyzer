@@ -7,12 +7,17 @@ Fixes from the re-review of merge 1777ddd.
 - Host: `stream_payload` read the reply on a thread whose exception died
   with it, so a failed FTDI read came back as `b''`, the silent short read
   that `_read_n` now raises to prevent (introduced by the previous fix). The
-  reader now hands its error to the caller. Packet exchanges (the classic
-  transaction, the raw transaction and batched block reads) treat a failed
-  link read as a lost reply: logged, partial buffer dropped, FTDI queue
-  resynced, cached registers forgotten, then the existing poll, batch redo
-  or per-block retry runs. A request whose echo was lost is polled for, never
-  resent. Raw streams still raise, since they cannot be retried part-way.
+  reader now hands its error to the caller. That error is now its own type,
+  `LinkReadError` (an `IOError`), so it can be told apart from a failed write
+  or a vanished device, which still reach the caller unchanged. Packet
+  exchanges (the classic and raw transactions) treat it as a lost reply:
+  partial buffer dropped, FTDI queue resynced, cached registers forgotten,
+  then the existing poll runs; a request whose echo was lost is polled for,
+  never resent. A batched block read redoes the batch once, then reads block
+  by block, without feeding the loss into its slot-size or latency guesses.
+  The warning is logged at most once a second with a count, so a failing
+  link polled every 0.5 ms cannot flood the log. Raw streams still raise,
+  since they cannot be retried part-way.
   `_xfer_write_bulk` retries a failed read like an empty one and raises only
   after the last attempt. Stopping the held-CS live stream waits up to 5 s
   for its reader; if the reader still holds the SPI link, it raises instead

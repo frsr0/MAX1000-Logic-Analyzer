@@ -18,6 +18,36 @@ def _ols_with(dev=None):
     return instance
 
 
+def test_transport_still_imports_as_a_top_level_module(monkeypatch):
+    """Old diagnostics put host/driver on sys.path and `import ols_spi`,
+    where the `driver` package is not importable."""
+    import importlib
+    import importlib.abc
+    from pathlib import Path
+
+    class NoDriverPackage(importlib.abc.MetaPathFinder):
+        def find_spec(self, name, path=None, target=None):
+            if name == "driver" or name.startswith("driver."):
+                raise ImportError(f"no {name} here")
+            return None
+
+    for name in ("ols_spi", "spi_protocol"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    monkeypatch.syspath_prepend(str(Path(ols_spi.__file__).parent))
+    monkeypatch.setattr(sys, "meta_path", [NoDriverPackage(), *sys.meta_path])
+    saved = {k: v for k, v in sys.modules.items()
+             if k == "driver" or k.startswith("driver.")}
+    for name in saved:
+        monkeypatch.delitem(sys.modules, name)
+    try:
+        legacy = importlib.import_module("ols_spi")
+        assert legacy.LinkReadError is sys.modules["spi_protocol"].LinkReadError
+        assert issubclass(legacy.LinkReadError, IOError)
+    finally:
+        sys.modules.pop("ols_spi", None)
+        sys.modules.pop("spi_protocol", None)
+
+
 def test_set_speed_requires_open_device_and_programs_clock_divider():
     instance = _ols_with()
     instance.dev = None
@@ -72,13 +102,13 @@ def test_read_helpers_preserve_partial_data_and_reject_bad_driver_values(monkeyp
 
     dev.getQueueStatus.return_value = 2
     dev.read.side_effect = OSError("read failed")
-    with pytest.raises(IOError, match="after 0 of 2 bytes"):
+    with pytest.raises(protocol.LinkReadError, match="after 0 of 2 bytes"):
         instance._read_n(2)
 
     # A failed read mid-transfer may have lost bytes: no misaligned prefix.
     dev.read.side_effect = [b"a", OSError("read failed")]
     dev.getQueueStatus.side_effect = [1, 1]
-    with pytest.raises(IOError, match="after 1 of 2 bytes"):
+    with pytest.raises(protocol.LinkReadError, match="after 1 of 2 bytes"):
         instance._read_n(2)
 
     dev.getQueueStatus.side_effect = None
@@ -237,18 +267,19 @@ def test_bulk_write_retries_a_failed_read_and_raises_only_the_last(monkeypatch):
     instance._read_all = MagicMock()
     monkeypatch.setattr(ols_spi.time, "sleep", lambda _: None)
     # a failed read is retried like an empty one, and a later good reply wins
-    instance._read_n = MagicMock(side_effect=[IOError("lost"), b"ok"])
+    lost = protocol.LinkReadError
+    instance._read_n = MagicMock(side_effect=[lost("lost"), b"ok"])
     assert instance._xfer_write_bulk(b"ab") == b"ok"
     assert instance.dev.write.call_count == 2
     # three failed reads: the error, not a silent late-byte drain
     instance.dev.write.reset_mock()
-    instance._read_n = MagicMock(side_effect=IOError("lost"))
-    with pytest.raises(IOError, match="lost"):
+    instance._read_n = MagicMock(side_effect=lost("lost"))
+    with pytest.raises(lost, match="lost"):
         instance._xfer_write_bulk(b"ab")
     assert instance.dev.write.call_count == 3
     instance._read_all.assert_not_called()
     # an earlier failure followed by empty replies is not reported
-    instance._read_n = MagicMock(side_effect=[IOError("lost"), b"", b""])
+    instance._read_n = MagicMock(side_effect=[lost("lost"), b"", b""])
     instance._read_all.return_value = b"late"
     assert instance._xfer_write_bulk(b"ab") == b"late"
 
@@ -572,8 +603,9 @@ def test_stream_payload_reraises_a_failed_read_from_its_reader_thread():
     dev.read.side_effect = OSError("USB read failed")
     instance = _ols_with(dev)
     instance._drain = MagicMock()
-    # the reader thread's IOError reaches the caller instead of a silent b''
-    with pytest.raises(IOError, match="FTDI read failed after 0 of 4 bytes"):
+    # the reader thread's error reaches the caller instead of a silent b''
+    with pytest.raises(protocol.LinkReadError,
+                       match="FTDI read failed after 0 of 4 bytes"):
         instance.stream_payload(b"\x01\x02\x03\x04")
     assert instance._pending_reader is None
 

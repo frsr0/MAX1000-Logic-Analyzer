@@ -26,6 +26,18 @@ import time
 
 log = logging.getLogger(__name__)
 
+
+class LinkReadError(IOError):
+    """An FTDI read failed part-way, so bytes may have been lost and a short
+    result would be misaligned. Raised by the transport (ols_spi._read_n);
+    packet exchanges here treat it as a lost reply. Other OSErrors (a failed
+    write, a vanished device) are not this and still reach the caller."""
+
+
+# Report repeated link read failures at most this often (a failing link
+# polled every 0.5 ms would otherwise log thousands of lines).
+LINK_WARN_INTERVAL_S = 1.0
+
 SYNC_REQ = bytes([0x55, 0xAA])
 SYNC_RSP = bytes([0xAA, 0x55])
 GEN_FIFO_DEPTH = 256
@@ -632,28 +644,43 @@ class SPIDevice:
         # Phase 2: read the response (separate CS transactions)
         return self._reply_or_forget(self._poll_reply(seq, timeout))
 
+    # Failures since the last warning, and when that warning was logged
+    # (class defaults so a bare instance works too).
+    _link_failures = 0
+    _link_warned_at = float("-inf")
+
     def _link_read(self, read, *args, **kwargs):
         """Run one SPI link read; a failed FTDI read counts as no reply.
 
-        The link raises IOError when bytes may have been lost (a short read
-        would be misaligned). For a packet exchange the recovery is the one a
-        lost reply already gets: drop the partial receive buffer, resync the
-        FTDI queue, stop trusting remembered register values, and let the
-        caller poll again, retry the block, or report None. It is logged so
-        the failure is not silent. Raw streams do not use this: they cannot
+        The link raises LinkReadError when bytes may have been lost (a short
+        read would be misaligned). For a packet exchange the recovery is the
+        one a lost reply already gets: see _link_failed, then the caller
+        polls again or reports None. Raw streams do not use this: they cannot
         be retried part-way through, so their errors still propagate.
         """
         try:
             return read(*args, **kwargs)
-        except IOError as exc:
-            log.warning("SPI link read failed, resyncing: %s", exc)
-            self._rx_buf = b''
-            self._reg_shadow.clear()
-            try:
-                self.spi._drain()
-            except Exception:
-                pass
+        except LinkReadError as exc:
+            self._link_failed(exc)
             return b''
+
+    def _link_failed(self, exc):
+        """Recover from a LinkReadError: drop the partial receive buffer,
+        resync the FTDI queue, stop trusting remembered register values, and
+        log it (rate-limited) so the failure is not silent."""
+        self._rx_buf = b''
+        self._reg_shadow.clear()
+        try:
+            self.spi._drain()
+        except Exception:
+            pass
+        self._link_failures += 1
+        now = time.monotonic()
+        if now - self._link_warned_at >= LINK_WARN_INTERVAL_S:
+            log.warning("SPI link read failed (%d since the last report), "
+                        "resyncing: %s", self._link_failures, exc)
+            self._link_failures = 0
+            self._link_warned_at = now
 
     def _reply_or_forget(self, parsed):
         """A command that got no reply may mean the FPGA was reloaded or
@@ -801,10 +828,26 @@ class SPIDevice:
             payload.extend(b"\xff" * (gap + rsp_pad))
         seq_index = {s: i for i, s in enumerate(seqs)}
         try:
-            # A failed read loses the whole batch; every block then takes
-            # the batch redo or the per-block retry below.
-            raw = self._link_read(self.spi.stream_payload, bytes(payload),
-                                  stop_evt=stop_evt)
+            try:
+                raw = self.spi.stream_payload(bytes(payload), stop_evt=stop_evt)
+            except LinkReadError as exc:
+                # The whole batch is lost to the link, not to the slot size
+                # or latency, so keep it out of those guesses below: redo the
+                # batch once, then fall back to single-block reads.
+                self._link_failed(exc)
+                self.last_read_starved = False
+                stopped = stop_evt is not None and stop_evt.is_set()
+                if not _retried and not stopped:
+                    return self.read_capture_blocks(
+                        byte_addrs, stop_evt=stop_evt, compressed=compressed,
+                        _retried=True)
+                result = []
+                for addr in byte_addrs:
+                    pl = None
+                    if stop_evt is None or not stop_evt.is_set():
+                        pl = self.read_capture_block(addr, compressed=compressed)
+                    result.append(pl or b'')
+                return result
 
             blocks = {}
             starved_replies = 0

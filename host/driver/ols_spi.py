@@ -6,6 +6,13 @@ import threading
 import time
 from queue import Empty, Full, Queue
 
+try:
+    from driver.spi_protocol import LinkReadError
+except ImportError:
+    # Old diagnostics (hdl/hw_test/diag_gen_*.py, host/debug/debug_i2c_direct.py)
+    # import this file as a top-level module from inside host/driver.
+    from spi_protocol import LinkReadError
+
 # ftd2xx wraps the native FTDI D2XX library and is only needed to talk to real
 # hardware. Import it lazily so the module (and the pure helpers that pull it in
 # transitively) can be imported in CI / on machines without the driver.
@@ -122,7 +129,7 @@ class OLS:
                     # Bytes the FTDI clocked in may be lost, so a short
                     # result here would be misaligned, not merely late (a
                     # timeout's late bytes stay queued in order). Fail loudly.
-                    raise IOError(
+                    raise LinkReadError(
                         f"FTDI read failed after {len(raw)} of {n} bytes") from exc
                 if isinstance(chunk, (bytes, bytearray)):
                     raw += bytes(chunk)
@@ -427,7 +434,7 @@ class OLS:
             self.dev.write(buf)
             try:
                 r = self._read_n(n)
-            except IOError as exc:
+            except LinkReadError as exc:
                 # A failed read gets the same drain-and-resend as an empty
                 # one; only the last attempt's error reaches the caller.
                 last_error = exc
