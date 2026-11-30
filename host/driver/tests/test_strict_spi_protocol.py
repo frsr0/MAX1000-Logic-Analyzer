@@ -755,6 +755,22 @@ def test_fast_transaction_returns_none_when_the_link_raises():
     assert _fast_pkt(spi)._fast_transaction(b"\x00", 1) is None
 
 
+def test_fast_paths_log_and_resync_a_lost_bytes_read(caplog):
+    """The fast transaction and the batch fall back on any link failure; a
+    LinkReadError must still be logged and resynced, not swallowed."""
+    spi = MagicMock()
+    spi.stream_payload.side_effect = protocol.LinkReadError("lost")
+    dev = _fast_pkt(spi)
+    dev.note_register_written(0x20, 5)
+    with caplog.at_level("WARNING", logger=protocol.__name__):
+        assert dev._fast_transaction(b"\x00", 1) is None
+        dev._link_warned_at = float("-inf")       # next one reports too
+        assert dev.batch([(protocol.CMD_GET_STATUS, b"")]) == [None]
+    assert dev._reg_shadow == {}
+    assert spi._drain.call_count == 2
+    assert sum("SPI link read failed" in r.message for r in caplog.records) == 2
+
+
 def test_batch_edge_cases_on_the_classic_and_failing_links():
     dev = protocol.SPIDevice(MagicMock())
     assert dev.batch([]) == []

@@ -573,6 +573,9 @@ class SPIDevice:
     def _fast_transaction(self, req, seq):
         try:
             raw = self.spi.stream_payload(req + b"\xff" * self.FAST_REPLY_PAD)
+        except LinkReadError as exc:
+            self._link_failed(exc)       # logged; the classic path retries
+            return None
         except Exception:
             return None
         return self._find_reply(raw, seq) if raw else None
@@ -604,6 +607,9 @@ class SPIDevice:
         frame += b"\xff" * 16
         try:
             raw = self.spi.stream_payload(bytes(frame))
+        except LinkReadError as exc:
+            self._link_failed(exc)
+            raw = b""
         except Exception:
             raw = b""
         out = []
@@ -644,10 +650,12 @@ class SPIDevice:
         # Phase 2: read the response (separate CS transactions)
         return self._reply_or_forget(self._poll_reply(seq, timeout))
 
-    # Failures since the last warning, and when that warning was logged
-    # (class defaults so a bare instance works too).
+    # Failures since the last warning, and when that warning was logged; and
+    # every failure ever, so a caller can tell whether one happened during
+    # its exchange (class defaults so a bare instance works too).
     _link_failures = 0
     _link_warned_at = float("-inf")
+    _link_errors = 0
 
     def _link_read(self, read, *args, **kwargs):
         """Run one SPI link read; a failed FTDI read counts as no reply.
@@ -674,6 +682,7 @@ class SPIDevice:
             self.spi._drain()
         except Exception:
             pass
+        self._link_errors += 1
         self._link_failures += 1
         now = time.monotonic()
         if now - self._link_warned_at >= LINK_WARN_INTERVAL_S:
@@ -730,13 +739,17 @@ class SPIDevice:
         # timeout. The first window is the learned one, so a steady session pays
         # nothing for this.
         windows = [self.single_read_extra, 1024, 2048]
+        link_errors_before = self._link_errors
         for i, extra in enumerate(windows):
             last = i == len(windows) - 1
             result = self._transaction_raw(
                 CMD_READ_CAPTURE, payload, need,
                 timeout if last else min(timeout, 0.05), extra_clocks=extra)
             if result and result[0] == ST_OK:
-                if extra > self.single_read_extra:
+                # A narrower window lost to the link says nothing about the
+                # latency, so only a clean miss widens the learned value.
+                if (extra > self.single_read_extra
+                        and self._link_errors == link_errors_before):
                     # the wide window was needed: the latency has grown
                     self._block_latency = max(
                         self._block_latency or 0,
