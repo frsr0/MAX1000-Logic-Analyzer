@@ -133,8 +133,15 @@ def host_allowed(host_header: Optional[str]) -> bool:
 
 
 def extra_origins() -> list[str]:
+    # An origin's scheme and host are case-insensitive and browsers send them
+    # in lowercase, so a configured "http://Dev.example:5173" must match too
+    # (here and in CORSMiddleware, which compares against this list exactly).
     raw = os.environ.get("MSA_CORS_ORIGINS", "")
-    return [o.strip().rstrip("/") for o in raw.split(",") if o.strip()]
+    return [o.strip().rstrip("/").lower() for o in raw.split(",") if o.strip()]
+
+
+def is_extra_origin(origin: Optional[str]) -> bool:
+    return bool(origin) and origin.rstrip("/").lower() in extra_origins()
 
 
 def origin_allowed(origin: Optional[str], host_header: Optional[str]) -> bool:
@@ -142,7 +149,7 @@ def origin_allowed(origin: Optional[str], host_header: Optional[str]) -> bool:
     must be this backend itself or an explicitly allowed extra origin."""
     if not origin:
         return True
-    if origin.rstrip("/") in extra_origins():
+    if is_extra_origin(origin):
         return True
     if origin == "null":
         return False
@@ -214,13 +221,15 @@ class AccessGuard:
         if length.isdigit() and int(length) > MAX_REQUEST_BYTES:
             await self._deny(kind, send, 413, "Request body too large")
             return
-        origin = headers.get("origin")
         if (method == "OPTIONS" and kind == "http"
                 and "access-control-request-method" in headers
-                and origin and origin.rstrip("/") in extra_origins()):
+                and is_extra_origin(headers.get("origin"))):
             # A CORS preflight never carries credentials. Let the CORS
             # middleware (inside this guard) answer it for an origin the
             # operator allowed; the real request still needs the token.
+            # Only MSA_CORS_ORIGINS qualify: the CORS middleware exists only
+            # for them, and the backend's own origin is same-origin, which
+            # browsers never preflight.
             await self.app(scope, receive, send)
             return
         if is_protected(path) and not token_matches(request_token(headers)):

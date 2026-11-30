@@ -181,7 +181,8 @@ def test_extra_origins_enable_credentialed_cors(monkeypatch):
     middleware (inside the guard) for an allowed origin instead of a 401."""
     import app.main as main
     dev = "http://dev.example:5173"
-    monkeypatch.setenv("MSA_CORS_ORIGINS", dev)
+    # configured with capitals and a slash; browsers send the lowercase form
+    monkeypatch.setenv("MSA_CORS_ORIGINS", "http://Dev.Example:5173/")
     try:
         reloaded = importlib.reload(main)
         names = [m.cls.__name__ for m in reloaded.app.user_middleware]

@@ -73,6 +73,8 @@ class ConnectionManager:
         self._topics: Dict[str, Set[WebSocket]] = defaultdict(set)
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._client_count = 0
+        # Handshakes past the cap check but not yet registered (see connect).
+        self._connecting = 0
         # High-rate sensor topics use one FIFO mailbox per topic. The capture
         # decoder has already validated each sample; replacing queued values
         # here would turn a healthy live stream into an accidental decimator.
@@ -115,12 +117,20 @@ class ConnectionManager:
         """Accept and register a client; False (socket closed with 1013,
         "try again later") once MAX_WS_CLIENTS are connected. The token gates
         who may connect; this bounds how many sockets they can hold open."""
-        if self.client_count >= MAX_WS_CLIENTS:
+        # Count handshakes still in accept() too: the check and the
+        # registration are split by an await, so without the reservation two
+        # handshakes racing at the limit could both pass. The check and the
+        # increment run with no await between them (one event loop thread).
+        if self.client_count + self._connecting >= MAX_WS_CLIENTS:
             log.warning("ws refused topic=%s: %d clients connected",
-                        topic, self.client_count)
+                        topic, self.client_count + self._connecting)
             await ws.close(code=1013)
             return False
-        await ws.accept()
+        self._connecting += 1
+        try:
+            await ws.accept()
+        finally:
+            self._connecting -= 1
         self._topics[topic].add(ws)
         log.info("ws connect topic=%s clients=%d", topic, self.client_count)
         return True
