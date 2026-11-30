@@ -18,9 +18,11 @@ def _ols_with(dev=None):
     return instance
 
 
-def test_transport_still_imports_as_a_top_level_module(monkeypatch):
+@pytest.mark.parametrize("missing", ["driver", "some_dependency"])
+def test_transport_still_imports_as_a_top_level_module(monkeypatch, missing):
     """Old diagnostics put host/driver on sys.path and `import ols_spi`,
-    where the `driver` package is not importable."""
+    where the `driver` package is not importable: fall back. Any other
+    missing module is a real error and must surface as itself."""
     import importlib
     import importlib.abc
     from pathlib import Path
@@ -28,7 +30,8 @@ def test_transport_still_imports_as_a_top_level_module(monkeypatch):
     class NoDriverPackage(importlib.abc.MetaPathFinder):
         def find_spec(self, name, path=None, target=None):
             if name == "driver" or name.startswith("driver."):
-                raise ImportError(f"no {name} here")
+                raise ModuleNotFoundError(f"No module named {missing!r}",
+                                          name=missing)
             return None
 
     for name in ("ols_spi", "spi_protocol"):
@@ -40,6 +43,12 @@ def test_transport_still_imports_as_a_top_level_module(monkeypatch):
     for name in saved:
         monkeypatch.delitem(sys.modules, name)
     try:
+        if missing != "driver":
+            with pytest.raises(ModuleNotFoundError) as info:
+                importlib.import_module("ols_spi")
+            assert info.value.name == missing
+            assert "spi_protocol" not in sys.modules
+            return
         legacy = importlib.import_module("ols_spi")
         assert legacy.LinkReadError is sys.modules["spi_protocol"].LinkReadError
         assert issubclass(legacy.LinkReadError, IOError)

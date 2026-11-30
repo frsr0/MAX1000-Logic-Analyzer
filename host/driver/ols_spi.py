@@ -8,9 +8,13 @@ from queue import Empty, Full, Queue
 
 try:
     from driver.spi_protocol import LinkReadError
-except ImportError:
+except ModuleNotFoundError as exc:
     # Old diagnostics (hdl/hw_test/diag_gen_*.py, host/debug/debug_i2c_direct.py)
-    # import this file as a top-level module from inside host/driver.
+    # import this file as a top-level module from inside host/driver, where
+    # the `driver` package does not exist. Any other import failure inside
+    # spi_protocol is a real error and must surface as itself.
+    if exc.name != "driver":
+        raise
     from spi_protocol import LinkReadError
 
 # ftd2xx wraps the native FTDI D2XX library and is only needed to talk to real

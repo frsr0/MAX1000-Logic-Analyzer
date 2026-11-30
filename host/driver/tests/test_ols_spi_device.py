@@ -3350,6 +3350,21 @@ class TestGeneratorRxRead:
         assert device_spi.gen_rx_read(2) == b'\x12\x34'
         assert device_spi.pkt.read_register.call_count == 2
 
+    def test_batched_link_read_loss_is_warned_then_drains_the_rest(
+            self, device_spi, caplog):
+        """The batch popped FIFO bytes before its read failed: the burst is
+        incomplete, which must be said at warning level, not debug."""
+        from driver.spi_protocol import LinkReadError
+        device_spi.pkt = MagicMock()
+        device_spi.pkt._next_seq.side_effect = [40, 41]
+        device_spi.spi.stream_payload = MagicMock(
+            side_effect=LinkReadError('FTDI read failed after 9 of 400 bytes'))
+        device_spi.pkt.read_register.side_effect = [0x0156, 0x0000]
+        with caplog.at_level("WARNING", logger="ols_spi_device"):
+            assert device_spi.gen_rx_read(2) == b'\x56'
+        assert any("RX burst is incomplete" in r.getMessage()
+                   for r in caplog.records)
+
     def test_single_read_path_stops_on_empty_or_error(self, device_spi):
         device_spi.pkt = MagicMock()
         device_spi.pkt.read_register.side_effect = [0x0012]
@@ -3758,7 +3773,7 @@ class TestDirectLiveCapture:
         assert result == [True]
 
     def test_a_reader_stuck_in_a_wire_read_fails_loudly_on_stop(
-            self, device_spi, monkeypatch):
+            self, device_spi, monkeypatch, caplog):
         """If the reader still holds the link after the stop timeout, the
         cleanup commands would block on the lock forever: raise instead."""
         import threading
@@ -3780,9 +3795,13 @@ class TestDirectLiveCapture:
         assert len(next(gen)[0]) == 4
         device_spi.pkt.transaction.reset_mock()
         try:
-            with pytest.raises(RuntimeError, match="did not stop within 0.05 s"):
+            with caplog.at_level("ERROR", logger="ols_spi_device"), \
+                    pytest.raises(RuntimeError, match="did not stop within 0.05 s"):
                 gen.close()
             device_spi.pkt.transaction.assert_not_called()
+            # logged too: the accelerometer worker swallows close() errors
+            assert any("did not stop within" in r.getMessage()
+                       for r in caplog.records)
         finally:
             release.set()
 

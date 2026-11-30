@@ -35,7 +35,7 @@ from .wire_format import (
 )
 from driver.ols_spi import OLS as OLS_SPI
 from driver.spi_protocol import (
-    SPIDevice,
+    SPIDevice, LinkReadError,
     CMD_ABORT_CAPTURE, CMD_ACK_CAPTURE_DONE, CMD_START_STREAM,
     CMD_GEN_START, CMD_GEN_STOP, CMD_GEN_LOAD, CMD_GEN_CAPTURE, CMD_GEN_STATUS,
     CMD_READ_REG, SYNC_RSP, MAX_PAYLOAD, build_packet, parse_response,
@@ -1501,6 +1501,13 @@ class OLSDeviceSPI:
                     if used == 1:
                         break
                 return bytes(out)
+            except LinkReadError as exc:
+                # Not a compatibility fallback: the batch reached the FPGA,
+                # and each RX_DATA read pops a FIFO byte, so the bytes it
+                # drained are gone and this burst will decode short. Say so;
+                # the single reads below still drain what is left.
+                LOG.warning("batched generator RX read lost bytes on the "
+                            "link; this RX burst is incomplete: %s", exc)
             except Exception:
                 # Keep compatibility with old/non-streaming adapters and
                 # preserve the proven single-read path when batching fails.
@@ -4218,11 +4225,15 @@ class OLSDeviceSPI:
             if live_reader is not None and live_reader.is_alive():
                 # The reader still holds the SPI link lock, so every cleanup
                 # transaction below would block on it indefinitely. Fail
-                # loudly instead; the stop commands were not sent.
-                raise RuntimeError(
-                    "direct live reader did not stop within "
-                    f"{LIVE_READER_STOP_TIMEOUT_S:g} s; the SPI link is still "
-                    "held, so the generator stop was not sent")
+                # loudly instead; the stop commands were not sent. Log it as
+                # well: the accelerometer worker closes this stream inside
+                # `except Exception: pass`, and a generator dropped without
+                # close() reports its error only as "Exception ignored".
+                message = ("direct live reader did not stop within "
+                           f"{LIVE_READER_STOP_TIMEOUT_S:g} s; the SPI link is "
+                           "still held, so the generator stop was not sent")
+                LOG.error(message)
+                raise RuntimeError(message)
             try:
                 self.pkt.transaction(CMD_GEN_STOP, timeout=0.5)
             finally:
