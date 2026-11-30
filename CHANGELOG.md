@@ -23,9 +23,16 @@ Fixes from the re-review of merge 1777ddd.
   link polled every 0.5 ms cannot flood the log. Raw streams still raise,
   since they cannot be retried part-way.
   `_xfer_write_bulk` retries a failed read like an empty one and raises only
-  after the last attempt. Stopping the held-CS live stream waits up to 5 s
-  for its reader; if the reader still holds the SPI link, it raises instead
-  of sending cleanup commands that would block on the lock.
+  after the last attempt. The accelerometer's batched RX read (`gen_rx_read`)
+  logs a `LinkReadError` as a warning: its reads pop the RX FIFO, so that
+  burst decodes short (other batch failures stay a quiet fallback). Stopping
+  the held-CS live stream waits up to 5 s for its reader; if the reader
+  still holds the SPI link, it logs an error and raises instead of sending
+  cleanup commands that would block on the lock (logged because the
+  accelerometer worker closes the stream inside `except Exception: pass`).
+  `ols_spi` still imports as a top-level module for old diagnostics that put
+  `host/driver` on `sys.path`, falling back only when the `driver` package
+  itself is missing.
 - Backend: the WebSocket cap is exact. Handshakes still in `accept()` hold a
   reserved slot, so two racing at the limit can no longer both get in.
   `MSA_CORS_ORIGINS` entries are lowercased, so an origin configured with
@@ -40,7 +47,7 @@ Fixes from the re-review of merge 1777ddd.
   emulator running, instead of swallowing a failed stop.
 - Docs: README and the wiki status page quote the current test counts; the
   README says its screenshots are from the generation 9 image.
-- Verification: backend 1,056, host 1,628, frontend 565 unit tests, all at
+- Verification: backend 1,056, host 1,630, frontend 565 unit tests, all at
   100% coverage. Board on the generation 10 image: 450/450 passed, 4 skipped
   (the floating AIN3 and AIN1, as before), with no link-read warnings logged.
   Browser on one backend: `hardware.spec.ts` 35/35, then the hardware matrix
