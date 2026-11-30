@@ -36,7 +36,7 @@ Fixes from the re-review of merge 1777ddd.
   emulator running, instead of swallowing a failed stop.
 - Docs: README and the wiki status page quote the current test counts; the
   README says its screenshots are from the generation 9 image.
-- Verification: backend 1,056, host 1,621, frontend 565 unit tests, all at
+- Verification: backend 1,056, host 1,626, frontend 565 unit tests, all at
   100% coverage. Board on the generation 10 image: 450/450 passed, 4 skipped
   (the floating AIN3 and AIN1, as before), with no link-read warnings logged.
   Browser on one backend: `hardware.spec.ts` 35/35, then the hardware matrix
