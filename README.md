@@ -55,9 +55,9 @@ pin-map change.
 
 Latest validation baseline (2026-11-28, generation 10 image, seed 3; every image's results are in [docs/fpga-images.md](docs/fpga-images.md)):
 
-- `backend/app/tests`: `1,048` passed at 100% statement/branch coverage
-- Host unit tests: `1,613` passed with the 100% branch-coverage gate
-- `frontend`: `552` unit tests passed at 100% statement/branch/function/line coverage
+- `backend/app/tests`: `1,056` passed at 100% statement/branch coverage (software counts as of 2026-11-30)
+- Host unit tests: `1,621` passed with the 100% branch-coverage gate
+- `frontend`: `565` unit tests passed at 100% statement/branch/function/line coverage
 - Connected-fixture hardware regression (`python -m app.hw_validation`, run from `host/`): **450/450 passed, 0 failed, 4 skipped** (the 4 skips are Test 12c's mixed-lane identity check on AIN3 and AIN1, which nothing drives on this bench; D1-D2 jumper fitted, run with `HW_VALIDATION_JUMPER_PRESENT=1`; without the variable a fitted jumper makes Test 15b fail, and on a bench without the jumper the jumper-dependent checks skip, where `--allow-skips` makes the run exit 0)
 - Codec suite (`python -m app.hw_validation codec`): **46/46**, three consecutive runs
 - Release gate: `hdl\proj\flash_and_verify.ps1` flashes the POF, checks the programmer checksum, then runs the cut-short probe, the codec suite three times and the full suite
@@ -170,7 +170,8 @@ Main storage paths:
 ## UI Screenshots
 
 The capture screenshots below were regenerated on 2026-11-28 from the attached
-MAX1000 running the generation-9 image (seed 5), by the hardware matrix
+MAX1000 running the generation-9 image (seed 5); they were not regenerated for
+generation 10, whose changes do not alter the UI. They come from the hardware matrix
 (`hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, 48/48 cases)
 and the live `hardware.spec.ts` suite (35/35). The MCP4725 screenshot was
 recorded separately on 2026-09-28. The browser tests require the named session

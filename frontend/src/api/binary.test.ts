@@ -23,7 +23,8 @@ describe('parseWaveformPayload', () => {
   it('rejects payloads without the MSAW magic', () => {
     const payload = buildWaveformPayload('bad');
     new Uint8Array(payload)[0] = 0;
-    expect(() => parseWaveformPayload(payload)).toThrow('Bad waveform payload magic');
+    expect(() => parseWaveformPayload(payload)).toThrow(
+      'Bad waveform payload: magic is not MSAW');
   });
 
   // A payload with a hand-written header (padded to 4 bytes) and body.
@@ -54,21 +55,28 @@ describe('parseWaveformPayload', () => {
       'bad count for x'],
     ['an array longer than the body', raw({ arrays: [{ name: 'x', dtype: 'u4', count: 3 }] }, 8),
       'x is truncated'],
+    ['a repeated array name', raw({ arrays: [{ name: 'x', dtype: 'u1', count: 4 },
+      { name: 'x', dtype: 'u1', count: 4 }] }, 8), 'duplicate array x'],
+    ['bytes after the last array', raw({ arrays: [{ name: 'x', dtype: 'u1', count: 4 }] }, 12),
+      'arrays end at byte \\d+ but the payload is \\d+ bytes'],
+    ['a body shorter than the last array padding',
+      raw({ arrays: [{ name: 'x', dtype: 'u1', count: 3 }] }, 3),
+      'arrays end at byte \\d+ but the payload is \\d+ bytes'],
   ])('rejects %s with a clear error', (_label, payload, message) => {
     expect(() => parseWaveformPayload(payload as ArrayBuffer)).toThrow(
       new RegExp(`^Bad waveform payload: .*${message}`));
   });
 
-  it('rejects a misaligned array instead of throwing a RangeError', () => {
-    const header = { arrays: [{ name: 'x', dtype: 'u4', count: 1 }] };
+  it('rejects an unpadded header, which would mis-slice even a u1 array', () => {
+    const header = { arrays: [{ name: 'x', dtype: 'u1', count: 4 }] };
     const payload = raw(header, 8);
     // Claim a header two bytes longer (two more spaces, still valid JSON), so
-    // the u4 array starts two bytes off its alignment.
+    // the array would start two bytes off the 4-byte boundary.
     const dv = new DataView(payload);
     const hlen = dv.getUint32(4, true);
     dv.setUint32(4, hlen + 2, true);
     new Uint8Array(payload).fill(0x20, 8 + hlen, 8 + hlen + 2);
     expect(() => parseWaveformPayload(payload)).toThrow(
-      'Bad waveform payload: x is misaligned');
+      `Bad waveform payload: header length ${hlen + 2} is not padded to 4 bytes`);
   });
 });
