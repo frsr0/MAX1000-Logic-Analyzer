@@ -1504,10 +1504,11 @@ class OLSDeviceSPI:
             except LinkReadError as exc:
                 # Not a compatibility fallback: the batch reached the FPGA,
                 # and each RX_DATA read pops a FIFO byte, so the bytes it
-                # drained are gone and this burst will decode short. Say so;
-                # the single reads below still drain what is left.
-                LOG.warning("batched generator RX read lost bytes on the "
-                            "link; this RX burst is incomplete: %s", exc)
+                # drained are gone and this burst will decode short. Resync
+                # and say so (rate-limited, like every other link loss); the
+                # single reads below still drain what is left.
+                self.pkt._link_failed(
+                    exc, "a generator RX burst is incomplete")
             except Exception:
                 # Keep compatibility with old/non-streaming adapters and
                 # preserve the proven single-read path when batching fails.

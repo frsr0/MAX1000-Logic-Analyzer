@@ -978,6 +978,17 @@ def test_link_read_warnings_are_rate_limited(monkeypatch, caplog):
     assert "(5 since the last report)" in messages[1]
 
 
+def test_link_read_warning_says_what_the_caller_lost(caplog):
+    dev = protocol.SPIDevice(MagicMock())
+    with caplog.at_level("WARNING", logger=protocol.__name__):
+        dev._link_failed(protocol.LinkReadError("lost"),
+                         "a generator RX burst is incomplete")
+    assert caplog.records[0].getMessage() == (
+        "SPI link read failed (1 since the last report), resyncing; "
+        "a generator RX burst is incomplete: lost")
+    assert dev._link_errors == 1                 # counted like any other loss
+
+
 def test_other_os_errors_still_reach_the_caller(monkeypatch):
     """Only a lost-bytes read is a lost reply: a failed write or a vanished
     device must not be polled away as silence."""

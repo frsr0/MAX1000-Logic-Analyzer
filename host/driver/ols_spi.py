@@ -909,6 +909,13 @@ class OLS:
         if stop_evt is not None and stop_evt.is_set():
             return b""
         self._drain()
+        stalled = self._pending_reader
+        if stalled is not None and stalled.is_alive():
+            # An earlier stream's reader is stuck in a device read past its
+            # deadline. A second reader would split the queue's bytes with
+            # it and misalign both replies, so refuse until it finishes.
+            raise RuntimeError("SPI stream read did not finish; "
+                               "previous reader still running")
         buf = bytes([0x80, GPIO_CS_LO, PIN_DIR])
         remaining = len(payload)
         pos = 0
@@ -936,14 +943,24 @@ class OLS:
         reader = threading.Thread(target=read_reply, daemon=True)
         self._pending_reader = reader
         reader.start()
-        self.dev.write(buf)
+        try:
+            self.dev.write(buf)
+        except BaseException:
+            # The reader is already polling the queue. Wait out its deadline
+            # so the next transaction does not read beside it; if it is stuck
+            # in a device read, keep it pending so the next call refuses.
+            reader.join(timeout + 1.0)
+            if not reader.is_alive():
+                self._pending_reader = None
+            raise
         reader.join(timeout + 1.0)
         if reader.is_alive():
             # The reader stops at its own deadline, so this means the device
             # stopped answering mid-read. Do not hand back a partial result
             # while that thread may still be consuming bytes behind the next
             # transaction.
-            raise RuntimeError("SPI stream read did not finish; reader still running")
+            raise RuntimeError("SPI stream read did not finish; reader still running") \
+                from (error[0] if error else None)
         self._pending_reader = None
         if error:
             raise error[0]

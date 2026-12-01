@@ -3350,20 +3350,20 @@ class TestGeneratorRxRead:
         assert device_spi.gen_rx_read(2) == b'\x12\x34'
         assert device_spi.pkt.read_register.call_count == 2
 
-    def test_batched_link_read_loss_is_warned_then_drains_the_rest(
-            self, device_spi, caplog):
+    def test_batched_link_read_loss_is_resynced_then_drains_the_rest(
+            self, device_spi):
         """The batch popped FIFO bytes before its read failed: the burst is
-        incomplete, which must be said at warning level, not debug."""
+        incomplete. It goes through the protocol's link-failure recovery
+        (resync, counted, rate-limited warning saying so), not debug."""
         from driver.spi_protocol import LinkReadError
         device_spi.pkt = MagicMock()
         device_spi.pkt._next_seq.side_effect = [40, 41]
-        device_spi.spi.stream_payload = MagicMock(
-            side_effect=LinkReadError('FTDI read failed after 9 of 400 bytes'))
+        lost = LinkReadError('FTDI read failed after 9 of 400 bytes')
+        device_spi.spi.stream_payload = MagicMock(side_effect=lost)
         device_spi.pkt.read_register.side_effect = [0x0156, 0x0000]
-        with caplog.at_level("WARNING", logger="ols_spi_device"):
-            assert device_spi.gen_rx_read(2) == b'\x56'
-        assert any("RX burst is incomplete" in r.getMessage()
-                   for r in caplog.records)
+        assert device_spi.gen_rx_read(2) == b'\x56'
+        device_spi.pkt._link_failed.assert_called_once_with(
+            lost, "a generator RX burst is incomplete")
 
     def test_single_read_path_stops_on_empty_or_error(self, device_spi):
         device_spi.pkt = MagicMock()
