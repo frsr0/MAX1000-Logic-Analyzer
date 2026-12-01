@@ -17,15 +17,23 @@
   numbers in serialised inline styles, so one transform check compares the
   angle numerically.
 - Backend: mcp 2 (`FastMCP` is now `MCPServer`; the Streamable HTTP options
-  move to `streamable_http_app()`). Tools are unchanged. A new test does a
-  real in-process client round trip. An environment still on mcp 1.x starts
+  move to `streamable_http_app()`). Tool schemas are unchanged. mcp 2 shows
+  the agent only a `ToolError`'s message and turns any other exception into
+  a bare "Error executing tool <name>", which hid the tools' own guidance
+  ("Session not found", "control lock is held by another client; call
+  acquire_analyser_control(force=true) only if ..."). Tools now register
+  through a wrapper that passes `ValueError`, `HardwareError`,
+  `RuntimeError`, `OSError` and `HTTPException` messages through as
+  `ToolError`; other exceptions are bugs and stay generic, with the
+  traceback logged. New tests do real client round trips, including both
+  error cases, and stdio mode was checked by hand. An environment still on mcp 1.x starts
   with MCP disabled, so reinstall `backend/requirements.txt` after pulling;
   the "MCP support is unavailable" warning now includes the import error.
 - Node.js: Vitest 5 and jsdom 31 need Node.js 22.22+ (or 24.15+). The
   README (which said 18+), the desktop build notes and script (20+) and the
   frontend's `engines` field now say so. FastAPI 0.165, Starlette 1.10
   and uvicorn 0.55 come in through the existing open-ended requirements.
-- Verification: backend 1,056 passed, host 1,615, frontend 562 unit tests
+- Verification: backend 1,058 passed, host 1,615, frontend 562 unit tests
   (30 consecutive runs clean), all at 100% coverage; mock E2E 33 passed.
   Live `/mcp/` on the running backend lists 31 tools and answers a call.
   Board: 450/450 passed, 4 skipped. Browser: `hardware.spec.ts` 35/35, then
