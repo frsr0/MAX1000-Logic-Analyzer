@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { DashboardPanel } from './DashboardPanel';
 import { useApp } from '../state/appStore';
 import { waveformView } from '../state/waveformStore';
@@ -43,13 +43,18 @@ it('renders protocol health, heatmap, event and timing navigation from server re
 });
 
 it('shows empty outcomes and handles unavailable dashboard and timing services', async () => {
-  vi.stubGlobal('fetch', vi.fn()
+  const fetcher = vi.fn()
     .mockResolvedValueOnce(Response.json({ event_count: 0, error_count: 0, events_per_second: 0,
       by_type: {}, timeline: [], error_timeline: [], bus_health: { can: { frames: 0 } } }))
-    .mockRejectedValueOnce(new Error('timing unavailable')));
+    .mockRejectedValueOnce(new Error('timing unavailable'));
+  vi.stubGlobal('fetch', fetcher);
   useApp.setState({ activeSession: session('timing-failure', { channels: [{ id: 'd0', type: 'digital' }] as never[] }) });
   const { rerender } = render(<DashboardPanel />);
   expect(await screen.findByText('No decoded transactions available.')).toBeTruthy();
+  // The empty-suspects text is also the initial render, so first make sure
+  // the timing request was made and its failure has been handled.
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+  await act(async () => { await Promise.resolve(); });
   expect(screen.getByText('No out-of-family pulse widths detected.')).toBeTruthy();
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
   useApp.setState({ activeSession: session('broken') });

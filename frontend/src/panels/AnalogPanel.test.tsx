@@ -200,6 +200,8 @@ it('plots XY data for whole/cursor ranges and rejects missing or empty arrays', 
   await waitFor(() => expect(screen.getByLabelText('Analog channel')).toHaveProperty('value', 'a0'));
   fireEvent.click(screen.getByRole('button', { name: 'XY scope' }));
 
+  // Only strokes from the XY plot itself count below.
+  draw.mockClear();
   fireEvent.click(screen.getByRole('button', { name: 'Plot XY' }));
   await waitFor(() => expect(worker.fetchWindow).toHaveBeenNthCalledWith(1, 'mixed', 0, 100, 2000, ['a0', 'a1']));
   await waitFor(() => expect(draw.mock.calls.some(([method]) => method === 'stroke')).toBe(true));

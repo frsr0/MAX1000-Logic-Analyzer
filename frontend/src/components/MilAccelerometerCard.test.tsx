@@ -504,9 +504,11 @@ it('does not let an older REST response overwrite a newer stream pose', async ()
   // its USB axis (CSS X), not around the header axis (CSS Y).
   // jsdom (31+) rounds numbers when it serialises an inline style, so
   // compare the angle, not the string.
-  const pitch = /rotateX\((-?[\d.]+)deg\)/.exec(freshTransform);
-  expect(Number(pitch?.[1])).toBeCloseTo(-53.1301, 3);
-  expect(freshTransform).toMatch(/rotateY\(-?0deg\)/);
+  const pose = /^perspective\(520px\) rotateX\((-?[\d.]+)deg\) rotateY\((-?[\d.]+)deg\)$/
+    .exec(freshTransform);
+  expect(pose).not.toBeNull();
+  expect(Number(pose![1])).toBeCloseTo(-53.1301, 3);
+  expect(Number(pose![2])).toBeCloseTo(0, 6);
 
   const stale = sample();
   stale.sample = { ...stale.sample!, x_g: 0, y_g: 0, z_g: 1, timestamp: 100 };
@@ -661,7 +663,8 @@ it('offers retry and reconnect after an accelerometer I/O failure', async () => 
   fireEvent.click(retry);
 
   await waitFor(() => expect(reconnect).toHaveBeenCalledOnce());
-  expect(screen.getByRole('button', { name: 'Stop tracking' })).toBeTruthy();
+  // The reply's status renders after the call resolves.
+  expect(await screen.findByRole('button', { name: 'Stop tracking' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Start tracking' })).toBeNull();
 });
 
@@ -718,7 +721,8 @@ it('reports a structured start failure instead of claiming tracking began', asyn
   render(<MilAccelerometerCard />);
   await clickWhenEnabled('Start tracking');
   await waitFor(() => expect(toast).toHaveBeenCalledWith('error', 'accelerometer is not connected'));
-  expect(screen.getAllByRole('alert').some((alert) => alert.textContent === 'accelerometer is not connected')).toBe(true);
+  // toast() runs before React commits the error state.
+  await waitFor(() => expect(screen.getAllByRole('alert').some((alert) => alert.textContent === 'accelerometer is not connected')).toBe(true));
   expect(screen.queryByText('Accelerometer tracking started')).toBeNull();
 });
 
@@ -730,7 +734,7 @@ it('uses clear fallback messages when a structured command cannot complete', asy
   render(<MilAccelerometerCard />);
   await clickWhenEnabled('Start tracking');
   await waitFor(() => expect(toast).toHaveBeenCalledWith('error', 'Accelerometer tracking did not start'));
-  expect(screen.getAllByRole('alert').some((alert) => alert.textContent === 'Accelerometer tracking did not start')).toBe(true);
+  await waitFor(() => expect(screen.getAllByRole('alert').some((alert) => alert.textContent === 'Accelerometer tracking did not start')).toBe(true));
   expect(start).toHaveBeenCalledOnce();
 
   cleanup();
