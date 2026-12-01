@@ -52,6 +52,13 @@
   app code, mcp 2, CI and packaging, tests, security and supply chain) found
   the LAN 421, the stale Node.js notes and the test gaps above; `npm audit`
   and OSV lookups found no advisories.
+- Desktop build: `desktop/build-windows.ps1` builds with PyInstaller 6.22.3
+  and Electron 39.8. The bundled `ols-backend.exe`, started as the desktop
+  shell starts it, starts in 5 s with MCP enabled. It serves the frontend and
+  requires the token on `/api`. It lists 31 MCP tools, answers calls, passes
+  tool errors through, runs a mock capture, accepts a LAN Host and refuses an
+  unknown one. The portable app starts the bundled backend, which answers
+  REST and MCP with the token the app created, and closing the app stops it.
 
 ## 2026-11-29 - Re-review fixes: CORS preflight, live-stream lock, payload parser
 
