@@ -23,7 +23,7 @@ For an installer instead:
 .\desktop\build-windows.ps1 -Installer
 ```
 
-The build machine needs Node.js 20+, Python 3.10+, and the backend's Python
+The build machine needs Node.js 22.22+ (or 24.15+), Python 3.10+, and the backend's Python
 dependencies. `-SkipFrontend`, `-SkipBackend`, and `-SkipDesktopInstall` are
 available for incremental builds after the relevant artifact already exists.
 

@@ -3,7 +3,7 @@ SHA-256 `73D7D1A1D4BDFE3418BEFC7865CF5515F759B2E4BDECF34ED1B0A4C26E9CD7B5`,
 Programmer checksum `0x01D501DB`). It carries fixes from a code review: the `Bit_Engine` FIFO counts stay exact when the host reads or writes during a burst, `spi_packet_rx` checks LEN before storing it, `capture_compressor` never accepts a sample it would drop, and `spi_packet_tx` keeps a build request that arrives as a send ends
 (metadata `BF 0A`). It uses 7,736/8,064 logic elements (96%); slow 85 C setup
 slack is `sys_clk` +0.308 ns, `fast_clk` +0.143 ns, `sdram_core_clk` +0.344 ns (2 of 7 seeds closed: 3 and 8). Board evidence (2026-11-28):
-codec 46/46 three times; full suite 450/450 passed, 4 skipped (Test 12c mixed-lane identity on the floating AIN3 and AIN1, as on generation 9); browser `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2` and `PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5 (matrix 48/48 cases); `hardware.spec.ts` 35/35 live. Software gates: GHDL 83, backend 1,056, host 1,630, frontend 565 unit tests as of 2026-11-30 (all at 100% coverage). See
+codec 46/46 three times; full suite 450/450 passed, 4 skipped (Test 12c mixed-lane identity on the floating AIN3 and AIN1, as on generation 9); browser `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2` and `PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5 (matrix 48/48 cases); `hardware.spec.ts` 35/35 live. Software gates: GHDL 83, backend 1,064, host 1,630, frontend 565 unit tests as of 2026-12-01 (all at 100% coverage). See
 [hardware-validation](hardware-validation.md).
 
 The web app now needs the per-install access token on every API, WebSocket and

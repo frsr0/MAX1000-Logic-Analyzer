@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from fastapi.testclient import TestClient
+import asyncio
+import json
 import pytest
 import socket
 import subprocess
@@ -14,9 +16,114 @@ from app.serial.virtual_bridge import VirtualComManager
 
 def test_mcp_server_is_mounted_with_core_tools():
     assert MCP_SERVER is not None
-    names = {tool.name for tool in MCP_SERVER._tool_manager.list_tools()}
+    names = {tool.name for tool in asyncio.run(MCP_SERVER.list_tools())}
     assert {"analyser_status", "capture", "get_waveform_raw",
             "send_generator", "serial_interface_layout"} <= names
+
+
+def test_mcp_client_lists_and_calls_tools_in_process():
+    # A real client round trip (handshake, tools/list, tools/call) against
+    # the server object, without the HTTP mount's single-use session manager.
+    from mcp import Client
+
+    async def round_trip():
+        async with Client(MCP_SERVER, raise_exceptions=True) as client:
+            listed = await client.list_tools()
+            result = await client.call_tool("serial_interface_layout", {})
+            return listed, result
+
+    listed, result = asyncio.run(round_trip())
+    assert "serial_interface_layout" in {tool.name for tool in listed.tools}
+    assert result.is_error is False
+    # Untyped `-> dict` tools reply with JSON text (as they did on mcp 1.x).
+    assert json.loads(result.content[0].text)["extra_hardware_com_ports"] is False
+
+
+def _call_tool(name, arguments):
+    from mcp import Client
+
+    async def call():
+        async with Client(MCP_SERVER) as client:
+            return await client.call_tool(name, arguments)
+
+    return asyncio.run(call())
+
+
+def test_mcp_tool_failures_the_agent_can_act_on_keep_their_message():
+    # mcp 2 shows the model only a ToolError's text; the tools' own errors
+    # (ValueError here, HTTPException from the REST helpers) are converted so
+    # the agent still learns what went wrong.
+    missing = _call_tool("get_session", {"session_id": "absent"})
+    assert missing.is_error is True
+    assert "Session not found: absent" in missing.content[0].text
+    dashboard = _call_tool("session_dashboard", {"session_id": "absent"})
+    assert dashboard.is_error is True
+    assert "Session not found: absent" in dashboard.content[0].text
+
+
+def test_mcp_http_accepts_a_lan_host_header():
+    # mcp's default transport guard allows only loopback Host headers, which
+    # refused LAN clients with 421; AccessGuard checks the Host instead. A
+    # throwaway server keeps the app's single-use session manager untouched.
+    from mcp.server.mcpserver import MCPServer
+    from app.mcp.server import HTTP_APP_OPTIONS
+
+    initialize = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                  "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                             "clientInfo": {"name": "lan-test", "version": "1"}}}
+    headers = {"Host": "192.168.1.50:8000",
+               "Accept": "application/json, text/event-stream"}
+
+    def status(**options):
+        server = MCPServer("lan-host-check")
+        with TestClient(server.streamable_http_app(**options)) as client:
+            return client.post("/", json=initialize, headers=headers).status_code
+
+    defaults = {k: v for k, v in HTTP_APP_OPTIONS.items()
+                if k != "transport_security"}
+    assert status(**defaults) == 421          # what 1.x and 2.x do by default
+    assert status(**HTTP_APP_OPTIONS) == 200
+
+
+def _expected_errors():
+    from fastapi import HTTPException
+    from app.hardware.base import HardwareError
+    return [
+        (HardwareError("No device connected"), "No device connected"),
+        (RuntimeError("com0com is not installed"), "com0com is not installed"),
+        (OSError("bridge port COM9 is busy"), "bridge port COM9 is busy"),
+        (HTTPException(409, "Capture already running"), "Capture already running"),
+    ]
+
+
+@pytest.mark.parametrize("error, message", _expected_errors(),
+                         ids=["HardwareError", "RuntimeError", "OSError",
+                              "HTTPException"])
+def test_mcp_each_expected_error_type_reaches_the_agent(monkeypatch, error, message):
+    from app.mcp import server
+
+    def failing():
+        raise error
+
+    monkeypatch.setattr(server.capture_manager, "status", failing)
+    result = _call_tool("analyser_status", {})
+    assert result.is_error is True
+    assert message in result.content[0].text
+
+
+def test_mcp_tool_bug_stays_generic_for_the_agent(monkeypatch):
+    # A programming error is a crash: the model sees only the tool name (the
+    # server logs the traceback), not the exception text.
+    from app.mcp import server
+
+    def broken():
+        raise TypeError("internal detail")
+
+    monkeypatch.setattr(server.capture_manager, "status", broken)
+    result = _call_tool("analyser_status", {})
+    assert result.is_error is True
+    assert "analyser_status" in result.content[0].text
+    assert "internal detail" not in result.content[0].text
 
 
 def test_serial_layout_preserves_jtag_and_mpsse_roles():
@@ -29,7 +136,7 @@ def test_serial_layout_preserves_jtag_and_mpsse_roles():
 
 
 def test_mcp_route_redirect_and_serial_api():
-    # Avoid starting FastMCP's single-use session manager in the shared
+    # Avoid starting the MCP SDK's single-use session manager in the shared
     # multi-module pytest app.  The live Streamable HTTP handshake is covered
     # by the running-server smoke command/documented endpoint.
     client = TestClient(app, base_url="http://localhost:8000",

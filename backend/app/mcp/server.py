@@ -7,10 +7,14 @@ server can also be launched over stdio with ``python -m app.mcp.server``.
 """
 from __future__ import annotations
 
+import functools
 import time
 from typing import Any, Optional
 
-from mcp.server.fastmcp import FastMCP
+from fastapi import HTTPException
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
 
 from ..api import exports as exports_api
 from ..api import sessions as sessions_api
@@ -21,6 +25,7 @@ from ..config import APP_NAME, APP_VERSION
 from ..decoders import registry
 from ..decoders.service import decoder_service
 from ..generator.controller import loopback_self_test, validate_generator_payload
+from ..hardware.base import HardwareError
 from ..hardware.device_models import GeneratorConfig
 from ..serial import (ftdi_interface_layout, list_ftdi_devices,
                       list_serial_ports, virtual_com_manager)
@@ -29,7 +34,7 @@ from ..state import capture_manager, store
 
 MCP_CLIENT_ID = "mcp-agent"
 
-mcp = FastMCP(
+mcp = MCPServer(
     "MAX1000 Mixed-Signal Analyser",
     instructions=(
         "Use these tools to operate a MAX1000 logic/mixed-signal analyser. "
@@ -38,10 +43,46 @@ mcp = FastMCP(
         "decode it, and use measurements or waveform queries for evidence. "
         "Hardware-changing tools require explicit control acquisition."
     ),
-    stateless_http=True,
-    json_response=True,
-    streamable_http_path="/",
 )
+# Streamable HTTP settings (mcp 2 takes these where the app is built, not in
+# the constructor): no per-client sessions, plain JSON replies, and the
+# endpoint at the mount root so app.main serves /mcp/ rather than /mcp/mcp.
+#
+# mcp's own DNS-rebinding guard is off: left on, it allows only loopback Host
+# headers, so an MCP client on the LAN got 421 even with the token (1.x did
+# the same). app.security.AccessGuard runs first and already checks the Host
+# (including the machine's LAN names), refuses cross-origin writes and
+# requires the token on /mcp.
+HTTP_APP_OPTIONS = {
+    "stateless_http": True,
+    "json_response": True,
+    "streamable_http_path": "/",
+    "transport_security": TransportSecuritySettings(
+        enable_dns_rebinding_protection=False),
+}
+
+# Failures a tool expects (no session, no device, control held elsewhere,
+# com0com missing, a bad argument). mcp 2 shows the model the message of a
+# ToolError only; any other exception reaches it as a bare "Error executing
+# tool <name>". These messages tell the agent what to do next, as they did
+# on mcp 1.x, so pass them through. Anything else (TypeError, KeyError, ...)
+# is a bug: it stays generic for the model and is logged with a traceback.
+_EXPECTED_ERRORS = (ValueError, HardwareError, RuntimeError, OSError)
+
+
+def _tool():
+    """Register a tool like ``@mcp.tool()``, reporting expected failures."""
+    def register(fn):
+        @functools.wraps(fn)
+        def run(*args, **kwargs):
+            try:
+                return fn(*args, **kwargs)
+            except HTTPException as exc:
+                raise ToolError(str(exc.detail)) from exc
+            except _EXPECTED_ERRORS as exc:
+                raise ToolError(str(exc)) from exc
+        return mcp.tool()(run)
+    return register
 
 
 def _claim_control(force: bool = False) -> dict:
@@ -75,39 +116,39 @@ def _waveform(session_id: str):
     return waveform
 
 
-@mcp.tool()
+@_tool()
 def analyser_status() -> dict:
     """Return app, hardware, capture, lock, and session status."""
     return capture_manager.status()
 
 
-@mcp.tool()
+@_tool()
 def list_devices() -> dict:
     """List the mock and real MAX1000 device backends and availability."""
     return {"devices": capture_manager.list_devices()}
 
 
-@mcp.tool()
+@_tool()
 def acquire_analyser_control(force: bool = False) -> dict:
     """Acquire the analyser control lock before hardware-changing actions."""
     return {"acquired": True, **_claim_control(force)}
 
 
-@mcp.tool()
+@_tool()
 def release_analyser_control() -> dict:
     """Release the MCP agent's analyser control lock."""
     return {"released": capture_manager.control.release(MCP_CLIENT_ID),
             **capture_manager.control.info()}
 
 
-@mcp.tool()
+@_tool()
 def connect_analyser(device_id: str = "hardware", force_control: bool = False) -> dict:
     """Connect ``mock`` for synthetic work or ``hardware`` for a MAX1000 board."""
     _claim_control(force_control)
     return {"connected": True, "metadata": capture_manager.connect(device_id)}
 
 
-@mcp.tool()
+@_tool()
 def disconnect_analyser(force_control: bool = False) -> dict:
     """Stop capture and disconnect the current analyser device."""
     _claim_control(force_control)
@@ -115,7 +156,7 @@ def disconnect_analyser(force_control: bool = False) -> dict:
     return {"connected": False}
 
 
-@mcp.tool()
+@_tool()
 def capture(
     sample_rate: float = 1_000_000.0,
     num_samples: int = 10_000,
@@ -151,7 +192,7 @@ def capture(
     return capture_manager.submit_capture_job(settings, name)
 
 
-@mcp.tool()
+@_tool()
 def wait_for_capture(job_id: str, timeout_s: float = 30.0) -> dict:
     """Poll a queued capture until it finishes or the timeout expires."""
     deadline = time.time() + max(0.1, min(timeout_s, 300.0))
@@ -166,7 +207,7 @@ def wait_for_capture(job_id: str, timeout_s: float = 30.0) -> dict:
             "job": capture_manager.job_status(job_id)}
 
 
-@mcp.tool()
+@_tool()
 def stop_capture(force_control: bool = False) -> dict:
     """Request cancellation of the active capture."""
     _claim_control(force_control)
@@ -174,7 +215,7 @@ def stop_capture(force_control: bool = False) -> dict:
     return {"stopping": stopped, "state": capture_manager.capture_state}
 
 
-@mcp.tool()
+@_tool()
 def generator_capabilities() -> dict:
     """List the connected device's UART/RS-485/I2C/SPI/SWD routes."""
     device = capture_manager.require_device()
@@ -184,7 +225,7 @@ def generator_capabilities() -> dict:
             "status": device.generator_status().model_dump()}
 
 
-@mcp.tool()
+@_tool()
 def send_generator(config: dict[str, Any], capture: bool = False,
                    capture_rate: float = 2_000_000,
                    capture_samples: int = 4_000,
@@ -210,7 +251,7 @@ def send_generator(config: dict[str, Any], capture: bool = False,
     return {"sent": True, "captured": False, "config": cfg.model_dump()}
 
 
-@mcp.tool()
+@_tool()
 def generator_self_test(protocol: str = "uart", data_hex: str = "48656c6c6f21",
                         baud: int = 115200, tx_pin: int = 3,
                         scl_pin: int = 1, force_control: bool = False) -> dict:
@@ -222,7 +263,7 @@ def generator_self_test(protocol: str = "uart", data_hex: str = "48656c6c6f21",
     return outcome.model_dump()
 
 
-@mcp.tool()
+@_tool()
 def list_sessions(search: str = "", offset: int = 0, limit: int = 100) -> dict:
     """List saved capture sessions, newest/available according to the store."""
     sessions = store.list_sessions()
@@ -237,13 +278,13 @@ def list_sessions(search: str = "", offset: int = 0, limit: int = 100) -> dict:
             "total": len(sessions), "offset": offset, "limit": limit}
 
 
-@mcp.tool()
+@_tool()
 def get_session(session_id: str) -> dict:
     """Return complete session metadata, decoder state, markers, and measurements."""
     return _session(session_id).model_dump()
 
 
-@mcp.tool()
+@_tool()
 def get_waveform_raw(session_id: str, start: int = 0, end: int = -1,
                      channels: Optional[list[str]] = None) -> dict:
     """Return a bounded raw waveform window as JSON (maximum 8192 samples)."""
@@ -254,7 +295,7 @@ def get_waveform_raw(session_id: str, start: int = 0, end: int = -1,
     return query.raw_window(session_id, start, end, channels=channels)
 
 
-@mcp.tool()
+@_tool()
 def get_waveform_edges(session_id: str, channel: str, start: int = 0,
                        end: int = -1, kind: str = "any",
                        limit: int = 5000) -> dict:
@@ -278,7 +319,7 @@ def get_waveform_edges(session_id: str, channel: str, start: int = 0,
             "times": [float(e / waveform.sample_rate) for e in edges]}
 
 
-@mcp.tool()
+@_tool()
 def get_waveform_value(session_id: str, sample: int,
                        channels: list[str]) -> dict:
     """Read digital, analog, derived, and bus values at one sample."""
@@ -299,19 +340,19 @@ def get_waveform_value(session_id: str, sample: int,
             "values": values, "buses": buses}
 
 
-@mcp.tool()
+@_tool()
 def session_dashboard(session_id: str, bins: int = 32) -> dict:
     """Summarise protocol activity, errors, and bus health for a session."""
     return sessions_api.session_dashboard(session_id, bins=bins)
 
 
-@mcp.tool()
+@_tool()
 def list_decoders() -> dict:
     """List available protocol decoders and their channel/settings schemas."""
     return {"decoders": registry.list_decoders()}
 
 
-@mcp.tool()
+@_tool()
 def add_decoder(session_id: str, decoder_id: str, channels: dict[str, str],
                 settings: Optional[dict[str, Any]] = None,
                 name: str = "", region: Optional[list[int]] = None,
@@ -331,7 +372,7 @@ def add_decoder(session_id: str, decoder_id: str, channels: dict[str, str],
     return instance.model_dump()
 
 
-@mcp.tool()
+@_tool()
 def get_decoder_events(session_id: str, decoder_id: Optional[str] = None,
                        start: int = 0, end: int = -1,
                        limit: int = 5000) -> dict:
@@ -358,7 +399,7 @@ def get_decoder_events(session_id: str, decoder_id: Optional[str] = None,
             "events": events[:limit]}
 
 
-@mcp.tool()
+@_tool()
 def get_measurements(session_id: str, cursor_a: Optional[int] = None,
                      cursor_b: Optional[int] = None) -> dict:
     """Recompute and return all configured measurements for a session."""
@@ -366,7 +407,7 @@ def get_measurements(session_id: str, cursor_a: Optional[int] = None,
     return measurement_results(session_id, cursor_a=cursor_a, cursor_b=cursor_b)
 
 
-@mcp.tool()
+@_tool()
 def export_session(session_id: str, format: str = "json",
                    include_raw: bool = False,
                    decoder_instance: Optional[str] = None,
@@ -411,19 +452,19 @@ def export_session(session_id: str, format: str = "json",
     raise ValueError("format must be json, csv, vcd, or report")
 
 
-@mcp.tool()
+@_tool()
 def serial_ports() -> dict:
     """List OS-visible COM/tty ports without opening or changing them."""
     return list_serial_ports()
 
 
-@mcp.tool()
+@_tool()
 def ftdi_devices() -> dict:
     """Inspect FTDI D2XX endpoints, COM assignment, and channel hints."""
     return list_ftdi_devices()
 
 
-@mcp.tool()
+@_tool()
 def debugger_status() -> dict:
     """Combine analyser status with COM-port, FTDI, and active-device debug info."""
     result: dict[str, Any] = {
@@ -442,19 +483,19 @@ def debugger_status() -> dict:
     return result
 
 
-@mcp.tool()
+@_tool()
 def serial_interface_layout() -> dict:
     """Explain fixed FTDI roles and whether extra COM interfaces are possible."""
     return ftdi_interface_layout()
 
 
-@mcp.tool()
+@_tool()
 def virtual_serial_status() -> dict:
     """Return virtual-COM driver and active software SWD-bridge status."""
     return virtual_com_manager.status()
 
 
-@mcp.tool()
+@_tool()
 def create_virtual_com_pair(port_a: str = "COM20", port_b: str = "COM21",
                             force_control: bool = False) -> dict:
     """Create a host-only paired COM port through com0com, if installed.
@@ -465,7 +506,7 @@ def create_virtual_com_pair(port_a: str = "COM20", port_b: str = "COM21",
     return virtual_com_manager.create_com_pair(port_a, port_b)
 
 
-@mcp.tool()
+@_tool()
 def start_swd_bridge(transport: str = "tcp", app_port: str = "",
                      baud: int = 115200, force_control: bool = False) -> dict:
     """Start the app-only JSON-lines SWD bridge over TCP or a virtual COM port."""
@@ -473,7 +514,7 @@ def start_swd_bridge(transport: str = "tcp", app_port: str = "",
     return virtual_com_manager.start(transport, MCP_CLIENT_ID, app_port, baud)
 
 
-@mcp.tool()
+@_tool()
 def stop_swd_bridge(force_control: bool = False) -> dict:
     """Stop the active app-only SWD bridge."""
     _claim_control(force_control)

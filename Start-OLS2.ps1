@@ -47,7 +47,7 @@ function Run-Step {
 Require-Command -Name "python" -InstallHint "Install Python 3.10 or newer."
 
 if ($Install) {
-    Require-Command -Name "npm" -InstallHint "Install Node.js 18 or newer."
+    Require-Command -Name "npm" -InstallHint "Install Node.js 22.22 or newer (or 24.15+)."
 
     Run-Step "Installing backend dependencies" {
         Push-Location $Backend
@@ -81,7 +81,7 @@ elseif (-not (Test-Path $NodeModules)) {
 $NeedsBuild = -not $SkipBuild -and ($Build -or -not (Test-Path (Join-Path $FrontendDist "index.html")))
 
 if ($NeedsBuild -or $Dev) {
-    Require-Command -Name "npm" -InstallHint "Install Node.js 18 or newer."
+    Require-Command -Name "npm" -InstallHint "Install Node.js 22.22 or newer (or 24.15+)."
 }
 
 if ($NeedsBuild) {
