@@ -19,8 +19,11 @@
 - Backend: mcp 2 (`FastMCP` is now `MCPServer`; the Streamable HTTP options
   move to `streamable_http_app()`). Tools are unchanged. A new test does a
   real in-process client round trip. An environment still on mcp 1.x starts
-  with MCP disabled ("MCP support is unavailable"), so reinstall
-  `backend/requirements.txt` after pulling. FastAPI 0.165, Starlette 1.10
+  with MCP disabled, so reinstall `backend/requirements.txt` after pulling;
+  the "MCP support is unavailable" warning now includes the import error.
+- Node.js: Vitest 5 and jsdom 31 need Node.js 22.22+ (or 24.15+). The
+  README (which said 18+), the desktop build notes and script (20+) and the
+  frontend's `engines` field now say so. FastAPI 0.165, Starlette 1.10
   and uvicorn 0.55 come in through the existing open-ended requirements.
 - Verification: backend 1,056 passed, host 1,615, frontend 562 unit tests
   (30 consecutive runs clean), all at 100% coverage; mock E2E 33 passed.
