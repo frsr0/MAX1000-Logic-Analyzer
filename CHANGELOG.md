@@ -53,12 +53,20 @@
   the LAN 421, the stale Node.js notes and the test gaps above; `npm audit`
   and OSV lookups found no advisories.
 - Desktop build: `desktop/build-windows.ps1` builds with PyInstaller 6.22.3
-  and Electron 39.8. The bundled `ols-backend.exe`, started as the desktop
-  shell starts it, starts in 5 s with MCP enabled. It serves the frontend and
-  requires the token on `/api`. It lists 31 MCP tools, answers calls, passes
-  tool errors through, runs a mock capture, accepts a LAN Host and refuses an
-  unknown one. The portable app starts the bundled backend, which answers
-  REST and MCP with the token the app created, and closing the app stops it.
+  and Electron 39.8.
+  - `backend/ols_backend.spec` fix: it put `host/` ahead of `backend/` on the
+    import path. Both have an `app` package, so collecting "app" picked up
+    the host's GUI modules (4 "Hidden import not found" errors). Collecting
+    "driver" also took its 28 test modules, which bundled pytest. The spec now
+    puts `backend/` first and leaves test packages and modules out. The bundle
+    drops from 49.7 MB to 46.7 MB, and the build log has no errors.
+  - The bundled `ols-backend.exe`, started as the desktop shell starts it,
+    starts with MCP enabled. It serves the frontend and requires the token on
+    `/api`. It lists 31 MCP tools, answers calls and passes tool errors
+    through. It accepts a LAN Host and refuses an unknown one. It runs a
+    capture on the mock device and on a real MAX1000 board.
+  - The portable app starts the bundled backend, which answers REST and MCP
+    with the token the app created. Closing the app stops it.
 
 ## 2026-11-29 - Re-review fixes: CORS preflight, live-stream lock, payload parser
 

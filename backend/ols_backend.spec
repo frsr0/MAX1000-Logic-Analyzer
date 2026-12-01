@@ -12,14 +12,23 @@ HOST = ROOT / "host"
 FRONTEND_DIST = ROOT / "frontend" / "dist"
 
 # collect_submodules runs in an isolated interpreter, so make the source
-# packages visible there as well as in Analysis.pathex below.
-sys.path.insert(0, str(BACKEND))
+# packages visible there as well as in Analysis.pathex below. host/ has its
+# own `app` package (the desktop GUI tools), so backend/ must come first or
+# "app" below collects the host's modules instead of the backend's.
 sys.path.insert(0, str(HOST))
+sys.path.insert(0, str(BACKEND))
+
+
+def _not_a_test(name):
+    """Leave test packages and modules out of the bundle (and pytest with them)."""
+    leaf = name.rsplit(".", 1)[-1]
+    return leaf not in ("tests", "conftest") and not leaf.startswith("test_")
+
 
 hiddenimports = []
 for package in ("app", "driver", "uvicorn"):
     try:
-        hiddenimports.extend(collect_submodules(package))
+        hiddenimports.extend(collect_submodules(package, filter=_not_a_test))
     except (ImportError, ModuleNotFoundError):
         pass
 
