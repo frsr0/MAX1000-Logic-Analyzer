@@ -7,6 +7,8 @@ from unittest.mock import Mock
 import numpy as np
 import pytest
 
+from mcp.server.mcpserver.exceptions import ToolError
+
 from app.capture.sample_format import WaveformData
 from app.capture.session import ChannelInfo, DecoderInstance, Session, default_digital_channels
 from app.generator.model import GeneratorSelfTestResult
@@ -119,7 +121,7 @@ def test_device_control_and_capture_tools_forward_validated_inputs(monkeypatch):
 def test_wait_for_capture_handles_missing_terminal_and_timeout(monkeypatch):
     monkeypatch.setattr(server.capture_manager, "job_status", Mock(return_value=None))
     monkeypatch.setattr(server.time, "time", Mock(side_effect=[0.0, 0.1]))
-    with pytest.raises(ValueError, match="job not found"):
+    with pytest.raises(ToolError, match="job not found"):
         server.wait_for_capture("missing", timeout_s=1)
 
     server.capture_manager.job_status.reset_mock()
@@ -186,7 +188,7 @@ def test_session_listing_waveform_queries_and_bus_value_are_bounded(mcp_session)
     assert edges == {
         "channel": "d0", "kind": "any", "count": 2, "truncated": True,
         "edges": [2, 4], "times": [0.2, 0.4]}
-    with pytest.raises(ValueError, match="unknown digital channel"):
+    with pytest.raises(ToolError, match="unknown digital channel"):
         server.get_waveform_edges(session.id, "missing")
 
     value = server.get_waveform_value(session.id, 2, ["d0", "bus0"])
@@ -197,7 +199,7 @@ def test_session_listing_waveform_queries_and_bus_value_are_bounded(mcp_session)
 def test_decoder_tools_add_run_filter_sort_and_truncate(monkeypatch, mcp_session):
     session, _ = mcp_session
     monkeypatch.setattr(server.registry, "get", lambda decoder_id: object() if decoder_id == "uart" else None)
-    with pytest.raises(ValueError, match="Unknown decoder type"):
+    with pytest.raises(ToolError, match="Unknown decoder type"):
         server.add_decoder(session.id, "unknown", {})
 
     run = Mock()
@@ -211,7 +213,7 @@ def test_decoder_tools_add_run_filter_sort_and_truncate(monkeypatch, mcp_session
     assert idle["name"] == "UART"
     assert run.call_count == 1
 
-    with pytest.raises(ValueError, match="Decoder instance not found"):
+    with pytest.raises(ToolError, match="Decoder instance not found"):
         server.get_decoder_events(session.id, decoder_id="absent")
     all_done = server.get_decoder_events(session.id, start=0, end=6, limit=1)
     assert all_done == {
@@ -235,9 +237,9 @@ def test_export_tools_cover_all_text_formats_and_limits(monkeypatch, mcp_session
     assert server.exports_api.samples_csv.call_args.args[2:4] == (0, waveform.num_samples)
     assert server.export_session(session.id, "vcd")["content"] == "AB"
     assert server.export_session(session.id, "report")["content"] == "REPORT"
-    with pytest.raises(ValueError, match="limited to 50,000 samples"):
+    with pytest.raises(ToolError, match="limited to 50,000 samples"):
         server.export_session(session.id, "csv", start=0, end=50_001)
-    with pytest.raises(ValueError, match="format must be"):
+    with pytest.raises(ToolError, match="format must be"):
         server.export_session(session.id, "pdf")
 
 

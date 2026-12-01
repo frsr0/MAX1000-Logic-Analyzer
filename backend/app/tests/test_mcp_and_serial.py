@@ -39,6 +39,42 @@ def test_mcp_client_lists_and_calls_tools_in_process():
     assert json.loads(result.content[0].text)["extra_hardware_com_ports"] is False
 
 
+def _call_tool(name, arguments):
+    from mcp import Client
+
+    async def call():
+        async with Client(MCP_SERVER) as client:
+            return await client.call_tool(name, arguments)
+
+    return asyncio.run(call())
+
+
+def test_mcp_tool_failures_the_agent_can_act_on_keep_their_message():
+    # mcp 2 shows the model only a ToolError's text; the tools' own errors
+    # (ValueError here, HTTPException from the REST helpers) are converted so
+    # the agent still learns what went wrong.
+    missing = _call_tool("get_session", {"session_id": "absent"})
+    assert missing.is_error is True
+    assert "Session not found: absent" in missing.content[0].text
+    dashboard = _call_tool("session_dashboard", {"session_id": "absent"})
+    assert dashboard.is_error is True
+    assert "Session not found: absent" in dashboard.content[0].text
+
+
+def test_mcp_tool_bug_stays_generic_for_the_agent(monkeypatch):
+    # A programming error is a crash: the model sees only the tool name (the
+    # server logs the traceback), not the exception text.
+    from app.mcp import server
+
+    def broken():
+        raise TypeError("internal detail")
+
+    monkeypatch.setattr(server.capture_manager, "status", broken)
+    result = _call_tool("analyser_status", {})
+    assert result.is_error is True
+    assert result.content[0].text == "Error executing tool analyser_status"
+
+
 def test_serial_layout_preserves_jtag_and_mpsse_roles():
     layout = serial_interface_layout()
     assert layout["extra_hardware_com_ports"] is False
