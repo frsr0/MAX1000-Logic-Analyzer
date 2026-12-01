@@ -40,8 +40,10 @@ inside the read-only packaged executable.
 ## Validation
 
 The packaged app uses the same production frontend and backend covered by the
-repository gates. As of 2026-09-07 those suites pass at literal 100% source
-coverage (541 backend tests and 277 frontend tests), while the live browser
-suite passes 33/33 against the attached MAX1000. Packaging still needs a
-Windows launch smoke check because source coverage does not prove a generated
+repository gates (backend, host and frontend unit tests at 100% coverage; the
+main README quotes the current counts). On 2026-12-01 a portable build was
+smoke-checked on Windows: the bundled backend started with MCP enabled,
+served the frontend, required the token, ran captures on the mock device and
+a real MAX1000, and stopped when the app closed. Each new build still needs
+that launch check, because source coverage does not prove a generated
 installer or local FTDI driver installation.
