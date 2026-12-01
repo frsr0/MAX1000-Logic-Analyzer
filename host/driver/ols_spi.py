@@ -6,6 +6,17 @@ import threading
 import time
 from queue import Empty, Full, Queue
 
+try:
+    from driver.spi_protocol import LinkReadError
+except ModuleNotFoundError as exc:
+    # Old diagnostics (hdl/hw_test/diag_gen_*.py, host/debug/debug_i2c_direct.py)
+    # import this file as a top-level module from inside host/driver, where
+    # the `driver` package does not exist. Any other import failure inside
+    # spi_protocol is a real error and must surface as itself.
+    if exc.name != "driver":
+        raise
+    from spi_protocol import LinkReadError
+
 # ftd2xx wraps the native FTDI D2XX library and is only needed to talk to real
 # hardware. Import it lazily so the module (and the pure helpers that pull it in
 # transitively) can be imported in CI / on machines without the driver.
@@ -122,7 +133,7 @@ class OLS:
                     # Bytes the FTDI clocked in may be lost, so a short
                     # result here would be misaligned, not merely late (a
                     # timeout's late bytes stay queued in order). Fail loudly.
-                    raise IOError(
+                    raise LinkReadError(
                         f"FTDI read failed after {len(raw)} of {n} bytes") from exc
                 if isinstance(chunk, (bytes, bytearray)):
                     raw += bytes(chunk)
@@ -415,6 +426,7 @@ class OLS:
         if not data:
             return b''
         n = len(data)
+        last_error = None
         for retry in range(3):
             self._drain()
             buf = bytes([0x80, GPIO_CS_LO, PIN_DIR])
@@ -424,11 +436,21 @@ class OLS:
             buf += bytes([0x80, GPIO_CS_HI, PIN_DIR])
             buf += bytes([0x87])
             self.dev.write(buf)
-            r = self._read_n(n)
+            try:
+                r = self._read_n(n)
+            except LinkReadError as exc:
+                # A failed read gets the same drain-and-resend as an empty
+                # one; only the last attempt's error reaches the caller.
+                last_error = exc
+                r = b''
+            else:
+                last_error = None
             if r and r != b'\xff' * n:
                 return r
             self._drain()
             time.sleep(SLEEP_TICK)
+        if last_error is not None:
+            raise last_error
         return self._read_all()
 
     def _xfer_read_only(self, nbytes):
@@ -900,9 +922,18 @@ class OLS:
         buf += bytes([0x87, 0x80, GPIO_CS_HI, PIN_DIR, 0x87])
         timeout = max(0.5, len(payload) / max(self.speed_hz / 8, 1) + 0.5)
         result = []
-        reader = threading.Thread(
-            target=lambda: result.append(self._read_n(len(payload), timeout=timeout)),
-            daemon=True)
+        error = []
+
+        def read_reply():
+            # An exception would otherwise die with this thread and the
+            # caller would see b'' -- the silent short read _read_n raises
+            # to prevent. Hand it to the caller instead.
+            try:
+                result.append(self._read_n(len(payload), timeout=timeout))
+            except BaseException as exc:
+                error.append(exc)
+
+        reader = threading.Thread(target=read_reply, daemon=True)
         self._pending_reader = reader
         reader.start()
         self.dev.write(buf)
@@ -914,4 +945,6 @@ class OLS:
             # transaction.
             raise RuntimeError("SPI stream read did not finish; reader still running")
         self._pending_reader = None
+        if error:
+            raise error[0]
         return result[0] if result else b''

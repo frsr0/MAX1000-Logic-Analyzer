@@ -18,6 +18,45 @@ def _ols_with(dev=None):
     return instance
 
 
+@pytest.mark.parametrize("missing", ["driver", "some_dependency"])
+def test_transport_still_imports_as_a_top_level_module(monkeypatch, missing):
+    """Old diagnostics put host/driver on sys.path and `import ols_spi`,
+    where the `driver` package is not importable: fall back. Any other
+    missing module is a real error and must surface as itself."""
+    import importlib
+    import importlib.abc
+    from pathlib import Path
+
+    class NoDriverPackage(importlib.abc.MetaPathFinder):
+        def find_spec(self, name, path=None, target=None):
+            if name == "driver" or name.startswith("driver."):
+                raise ModuleNotFoundError(f"No module named {missing!r}",
+                                          name=missing)
+            return None
+
+    for name in ("ols_spi", "spi_protocol"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    monkeypatch.syspath_prepend(str(Path(ols_spi.__file__).parent))
+    monkeypatch.setattr(sys, "meta_path", [NoDriverPackage(), *sys.meta_path])
+    saved = {k: v for k, v in sys.modules.items()
+             if k == "driver" or k.startswith("driver.")}
+    for name in saved:
+        monkeypatch.delitem(sys.modules, name)
+    try:
+        if missing != "driver":
+            with pytest.raises(ModuleNotFoundError) as info:
+                importlib.import_module("ols_spi")
+            assert info.value.name == missing
+            assert "spi_protocol" not in sys.modules
+            return
+        legacy = importlib.import_module("ols_spi")
+        assert legacy.LinkReadError is sys.modules["spi_protocol"].LinkReadError
+        assert issubclass(legacy.LinkReadError, IOError)
+    finally:
+        sys.modules.pop("ols_spi", None)
+        sys.modules.pop("spi_protocol", None)
+
+
 def test_set_speed_requires_open_device_and_programs_clock_divider():
     instance = _ols_with()
     instance.dev = None
@@ -72,13 +111,13 @@ def test_read_helpers_preserve_partial_data_and_reject_bad_driver_values(monkeyp
 
     dev.getQueueStatus.return_value = 2
     dev.read.side_effect = OSError("read failed")
-    with pytest.raises(IOError, match="after 0 of 2 bytes"):
+    with pytest.raises(protocol.LinkReadError, match="after 0 of 2 bytes"):
         instance._read_n(2)
 
     # A failed read mid-transfer may have lost bytes: no misaligned prefix.
     dev.read.side_effect = [b"a", OSError("read failed")]
     dev.getQueueStatus.side_effect = [1, 1]
-    with pytest.raises(IOError, match="after 1 of 2 bytes"):
+    with pytest.raises(protocol.LinkReadError, match="after 1 of 2 bytes"):
         instance._read_n(2)
 
     dev.getQueueStatus.side_effect = None
@@ -229,6 +268,29 @@ def test_bulk_write_returns_late_bytes_after_three_invalid_attempts(monkeypatch)
     monkeypatch.setattr(ols_spi.time, "sleep", lambda _: None)
     assert instance._xfer_write_bulk(b"ab") == b"late"
     assert instance.dev.write.call_count == 3
+
+
+def test_bulk_write_retries_a_failed_read_and_raises_only_the_last(monkeypatch):
+    instance = _ols_with()
+    instance._drain = MagicMock()
+    instance._read_all = MagicMock()
+    monkeypatch.setattr(ols_spi.time, "sleep", lambda _: None)
+    # a failed read is retried like an empty one, and a later good reply wins
+    lost = protocol.LinkReadError
+    instance._read_n = MagicMock(side_effect=[lost("lost"), b"ok"])
+    assert instance._xfer_write_bulk(b"ab") == b"ok"
+    assert instance.dev.write.call_count == 2
+    # three failed reads: the error, not a silent late-byte drain
+    instance.dev.write.reset_mock()
+    instance._read_n = MagicMock(side_effect=lost("lost"))
+    with pytest.raises(lost, match="lost"):
+        instance._xfer_write_bulk(b"ab")
+    assert instance.dev.write.call_count == 3
+    instance._read_all.assert_not_called()
+    # an earlier failure followed by empty replies is not reported
+    instance._read_n = MagicMock(side_effect=[lost("lost"), b"", b""])
+    instance._read_all.return_value = b"late"
+    assert instance._xfer_write_bulk(b"ab") == b"late"
 
 
 def test_command_transfer_retries_a_short_response(monkeypatch):
@@ -542,6 +604,19 @@ def test_chunk_generator_overlap_mode_propagates_writer_failures():
     with pytest.raises(OSError, match="clock write failed"):
         next(gen)
     assert instance._stream_open is False
+
+
+def test_stream_payload_reraises_a_failed_read_from_its_reader_thread():
+    dev = MagicMock()
+    dev.getQueueStatus.return_value = 4
+    dev.read.side_effect = OSError("USB read failed")
+    instance = _ols_with(dev)
+    instance._drain = MagicMock()
+    # the reader thread's error reaches the caller instead of a silent b''
+    with pytest.raises(protocol.LinkReadError,
+                       match="FTDI read failed after 0 of 4 bytes"):
+        instance.stream_payload(b"\x01\x02\x03\x04")
+    assert instance._pending_reader is None
 
 
 def test_stream_payload_raises_if_reader_does_not_finish(monkeypatch):

@@ -181,6 +181,44 @@ def test_websocket_connections_are_capped(monkeypatch):
     assert not third.accepted and third.closed_with == 1013
 
 
+def test_websocket_handshakes_racing_at_the_cap_cannot_both_pass(monkeypatch):
+    from app.websocket import manager as ws_mod
+
+    class SlowWs:
+        """accept() yields to the loop, like a real handshake does."""
+        def __init__(self, fail=False):
+            self.accepted = False
+            self.closed_with = None
+            self.fail = fail
+
+        async def accept(self):
+            await asyncio.sleep(0)
+            if self.fail:
+                raise RuntimeError("handshake dropped")
+            self.accepted = True
+
+        async def close(self, code=1000, reason=""):
+            self.closed_with = code
+
+    monkeypatch.setattr(ws_mod, "MAX_WS_CLIENTS", 1)
+
+    async def run():
+        m = ws_mod.ConnectionManager()
+        a, b = SlowWs(), SlowWs()
+        results = await asyncio.gather(m.connect(a, "status"),
+                                       m.connect(b, "status"))
+        assert sorted(results) == [False, True]
+        assert m.client_count == 1
+        # a handshake that fails in accept() gives its reserved slot back
+        m.disconnect(a if a.accepted else b, "status")
+        with pytest.raises(RuntimeError, match="handshake dropped"):
+            await m.connect(SlowWs(fail=True), "status")
+        assert m._connecting == 0
+        assert await m.connect(SlowWs(), "status")
+
+    asyncio.run(run())
+
+
 def test_a_refused_websocket_is_never_served(monkeypatch):
     from fastapi.testclient import TestClient
     from starlette.websockets import WebSocketDisconnect

@@ -755,6 +755,22 @@ def test_fast_transaction_returns_none_when_the_link_raises():
     assert _fast_pkt(spi)._fast_transaction(b"\x00", 1) is None
 
 
+def test_fast_paths_log_and_resync_a_lost_bytes_read(caplog):
+    """The fast transaction and the batch fall back on any link failure; a
+    LinkReadError must still be logged and resynced, not swallowed."""
+    spi = MagicMock()
+    spi.stream_payload.side_effect = protocol.LinkReadError("lost")
+    dev = _fast_pkt(spi)
+    dev.note_register_written(0x20, 5)
+    with caplog.at_level("WARNING", logger=protocol.__name__):
+        assert dev._fast_transaction(b"\x00", 1) is None
+        dev._link_warned_at = float("-inf")       # next one reports too
+        assert dev.batch([(protocol.CMD_GET_STATUS, b"")]) == [None]
+    assert dev._reg_shadow == {}
+    assert spi._drain.call_count == 2
+    assert sum("SPI link read failed" in r.message for r in caplog.records) == 2
+
+
 def test_batch_edge_cases_on_the_classic_and_failing_links():
     dev = protocol.SPIDevice(MagicMock())
     assert dev.batch([]) == []
@@ -917,3 +933,120 @@ def test_a_lost_reply_forgets_cached_register_values(monkeypatch):
     assert dev._reg_shadow == {0x20: 5}
     assert dev.transaction(protocol.CMD_GET_STATUS, timeout=0.0) is None
     assert dev._reg_shadow == {}
+
+
+def test_a_failed_link_read_is_a_lost_reply_not_an_escape(monkeypatch, caplog):
+    """An FTDI read error now raises from the link; a packet exchange must
+    treat it like a lost reply (resync, forget registers, poll on) rather
+    than let it skip the retry machinery."""
+    monkeypatch.setattr(protocol.time, "sleep", lambda _s: None)
+    lost = protocol.LinkReadError
+    seq = 0
+    spi = MagicMock()
+    del spi.stream_payload                      # classic request/poll path
+    # the request's echo is lost, the first poll fails, the next one answers
+    spi.tx_bytes.side_effect = lost("FTDI read failed after 3 of 12 bytes")
+    spi.tx_read.side_effect = [lost("FTDI read failed after 0 of 132 bytes"),
+                               b"\x00" + _response(seq=seq, payload=b"ok")]
+    dev = protocol.SPIDevice(spi)
+    dev._rx_buf = b"\xaa\x55partial"
+    dev.note_register_written(0x20, 5)
+    with caplog.at_level("WARNING", logger=protocol.__name__):
+        parsed = dev.transaction(protocol.CMD_GET_STATUS, timeout=1.0)
+    assert parsed is not None and parsed[2] == b"ok"
+    assert spi.tx_bytes.call_count == 1          # polled, never resent
+    assert dev._reg_shadow == {}                 # may have missed a reload
+    assert spi._drain.call_count == 2            # resynced after each failure
+    # two failures inside one interval: one warning, and it counts them
+    warnings = [r for r in caplog.records if "SPI link read failed" in r.message]
+    assert len(warnings) == 1
+    assert dev._link_failures == 1               # the second awaits the next report
+
+
+def test_link_read_warnings_are_rate_limited(monkeypatch, caplog):
+    clock = {"now": 100.0}
+    monkeypatch.setattr(protocol.time, "monotonic", lambda: clock["now"])
+    dev = protocol.SPIDevice(MagicMock())
+    with caplog.at_level("WARNING", logger=protocol.__name__):
+        for _ in range(5):
+            dev._link_failed(protocol.LinkReadError("lost"))
+        clock["now"] += protocol.LINK_WARN_INTERVAL_S
+        dev._link_failed(protocol.LinkReadError("lost"))
+    messages = [r.getMessage() for r in caplog.records]
+    assert len(messages) == 2
+    assert "(1 since the last report)" in messages[0]
+    assert "(5 since the last report)" in messages[1]
+
+
+def test_other_os_errors_still_reach_the_caller(monkeypatch):
+    """Only a lost-bytes read is a lost reply: a failed write or a vanished
+    device must not be polled away as silence."""
+    monkeypatch.setattr(protocol.time, "sleep", lambda _s: None)
+    spi = MagicMock()
+    del spi.stream_payload
+    spi.tx_bytes.side_effect = OSError("device write failed")
+    with pytest.raises(OSError, match="device write failed"):
+        protocol.SPIDevice(spi).transaction(protocol.CMD_GET_STATUS)
+    spi = MagicMock()
+    spi.stream_payload.side_effect = OSError("device gone")
+    with pytest.raises(OSError, match="device gone"):
+        protocol.SPIDevice(spi).read_capture_blocks([0])
+
+
+def test_raw_transaction_survives_failed_link_reads(monkeypatch):
+    monkeypatch.setattr(protocol.time, "sleep", lambda _s: None)
+    lost = protocol.LinkReadError
+    spi = MagicMock(speed_hz=30_000_000)
+    spi.stream_command.side_effect = lost("lost")
+    spi.tx_bytes.side_effect = lost("lost")
+    spi._drain.side_effect = RuntimeError("drain failed too")   # still recovers
+    dev = protocol.SPIDevice(spi)
+    seq = dev._seq
+    spi.tx_read.side_effect = [lost("lost"),
+                               b"\x00" + _response(seq=seq, payload=b"blk")]
+    parsed = dev._transaction_raw(protocol.CMD_READ_STREAM_BLOCK, b"", 16,
+                                  timeout=1.0)
+    assert parsed is not None and parsed[2] == b"blk"
+
+
+def test_capture_batch_link_error_redoes_the_batch_without_tuning_it():
+    """A lost batch says nothing about the slot or the latency: redo it once
+    with the same sizes, leaving the learned values alone."""
+    spi = MagicMock()
+    dev = protocol.SPIDevice(spi)
+    dev._block_latency = 200
+    dev._compressed_slot = 300
+    first_seq = dev._seq
+    good = (_response(seq=(first_seq + 2) & 0xFF, payload=b"A")
+            + _response(seq=(first_seq + 3) & 0xFF, payload=b"B"))
+    spi.stream_payload.side_effect = [protocol.LinkReadError("lost"), good]
+    dev.read_capture_block = MagicMock()
+    assert dev.read_capture_blocks([0, 1024], compressed=True) == [b"A", b"B"]
+    dev.read_capture_block.assert_not_called()
+    assert spi.stream_payload.call_count == 2
+    assert dev._block_latency == 200
+    assert dev.last_read_starved is False
+
+
+def test_capture_batch_read_error_twice_falls_back_to_per_block_reads():
+    spi = MagicMock()
+    spi.stream_payload.side_effect = protocol.LinkReadError(
+        "FTDI read failed after 9 of 2400 bytes")
+    dev = protocol.SPIDevice(spi)
+    dev.read_capture_block = MagicMock(side_effect=[b"A" * 4, None])
+    assert dev.read_capture_blocks([0, 1024]) == [b"A" * 4, b""]
+    assert spi.stream_payload.call_count == 2    # the batch and one redo
+    assert dev.read_capture_block.call_count == 2
+
+
+def test_capture_batch_read_error_after_stop_reads_nothing_more():
+    import threading
+    stop = threading.Event()
+    stop.set()
+    spi = MagicMock()
+    spi.stream_payload.side_effect = protocol.LinkReadError("lost")
+    dev = protocol.SPIDevice(spi)
+    dev.read_capture_block = MagicMock()
+    assert dev.read_capture_blocks([0, 1024], stop_evt=stop) == [b"", b""]
+    assert spi.stream_payload.call_count == 1
+    dev.read_capture_block.assert_not_called()

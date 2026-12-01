@@ -89,6 +89,23 @@ def test_cut_off_reply_is_retried_wider_not_returned_short():
     assert pkt.batch_gap_pad > 160 + (252 - 197) + 20
 
 
+def test_a_window_lost_to_the_link_does_not_widen_the_latency():
+    """The first window failed on an FTDI read, not on the latency: the wide
+    retry's success must not be learned as a latency increase."""
+    pkt = SPIDevice(object())
+    pkt.note_block_latency(252)
+    replies = [None, (ST_OK, 0, b"d" * 1024)]
+
+    def fake(cmd, payload, need, timeout, extra_clocks=128):
+        if len(replies) == 2:
+            pkt._link_errors += 1                     # as _link_failed does
+        return replies.pop(0)
+
+    pkt._transaction_raw = fake
+    assert pkt.read_capture_block(0) == b"d" * 1024
+    assert pkt._block_latency == 252
+
+
 def test_reply_never_arrives_gives_empty_after_three_windows():
     pkt = SPIDevice(object())
     calls = _scripted(pkt, [])

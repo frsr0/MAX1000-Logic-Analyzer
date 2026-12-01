@@ -52,5 +52,5 @@ it.each([new Error('offline'), 'offline'])('reports transport failures without l
 it('rejects a malformed binary payload instead of transferring corrupt samples', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response(new Uint8Array(8))));
   await receive(new MessageEvent('message', { data: { type: 'overview', id: 'bad', sessionId: 's' } }));
-  expect(post.mock.calls).toEqual([[{ id: 'bad', error: 'Bad waveform payload magic' }]]);
+  expect(post.mock.calls).toEqual([[{ id: 'bad', error: 'Bad waveform payload: magic is not MSAW' }]]);
 });
