@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from fastapi.testclient import TestClient
+import asyncio
+import json
 import pytest
 import socket
 import subprocess
@@ -14,9 +16,27 @@ from app.serial.virtual_bridge import VirtualComManager
 
 def test_mcp_server_is_mounted_with_core_tools():
     assert MCP_SERVER is not None
-    names = {tool.name for tool in MCP_SERVER._tool_manager.list_tools()}
+    names = {tool.name for tool in asyncio.run(MCP_SERVER.list_tools())}
     assert {"analyser_status", "capture", "get_waveform_raw",
             "send_generator", "serial_interface_layout"} <= names
+
+
+def test_mcp_client_lists_and_calls_tools_in_process():
+    # A real client round trip (handshake, tools/list, tools/call) against
+    # the server object, without the HTTP mount's single-use session manager.
+    from mcp import Client
+
+    async def round_trip():
+        async with Client(MCP_SERVER, raise_exceptions=True) as client:
+            listed = await client.list_tools()
+            result = await client.call_tool("serial_interface_layout", {})
+            return listed, result
+
+    listed, result = asyncio.run(round_trip())
+    assert "serial_interface_layout" in {tool.name for tool in listed.tools}
+    assert result.is_error is False
+    # Untyped `-> dict` tools reply with JSON text (as they did on mcp 1.x).
+    assert json.loads(result.content[0].text)["extra_hardware_com_ports"] is False
 
 
 def test_serial_layout_preserves_jtag_and_mpsse_roles():
@@ -29,7 +49,7 @@ def test_serial_layout_preserves_jtag_and_mpsse_roles():
 
 
 def test_mcp_route_redirect_and_serial_api():
-    # Avoid starting FastMCP's single-use session manager in the shared
+    # Avoid starting the MCP SDK's single-use session manager in the shared
     # multi-module pytest app.  The live Streamable HTTP handshake is covered
     # by the running-server smoke command/documented endpoint.
     client = TestClient(app, base_url="http://localhost:8000",

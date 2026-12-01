@@ -10,7 +10,7 @@ from __future__ import annotations
 import time
 from typing import Any, Optional
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 from ..api import exports as exports_api
 from ..api import sessions as sessions_api
@@ -29,7 +29,7 @@ from ..state import capture_manager, store
 
 MCP_CLIENT_ID = "mcp-agent"
 
-mcp = FastMCP(
+mcp = MCPServer(
     "MAX1000 Mixed-Signal Analyser",
     instructions=(
         "Use these tools to operate a MAX1000 logic/mixed-signal analyser. "
@@ -38,10 +38,15 @@ mcp = FastMCP(
         "decode it, and use measurements or waveform queries for evidence. "
         "Hardware-changing tools require explicit control acquisition."
     ),
-    stateless_http=True,
-    json_response=True,
-    streamable_http_path="/",
 )
+# Streamable HTTP settings (mcp 2 takes these where the app is built, not in
+# the constructor): no per-client sessions, plain JSON replies, and the
+# endpoint at the mount root so app.main serves /mcp/ rather than /mcp/mcp.
+HTTP_APP_OPTIONS = {
+    "stateless_http": True,
+    "json_response": True,
+    "streamable_http_path": "/",
+}
 
 
 def _claim_control(force: bool = False) -> dict:
