@@ -1,5 +1,73 @@
 # Changelog
 
+## 2026-12-01 - Package updates: React 19, TypeScript 7, mcp 2
+
+- CI: `actions/checkout`, `setup-node`, `setup-python` and
+  `upload-artifact` move to v7, which run on Node.js 24 (v4/v5 drew a
+  Node.js 20 deprecation warning). The self-hosted matrix runner needs
+  runner 2.327.1 or newer.
+- Frontend: React 19, zustand 5, TypeScript 7, Vitest 5, jsdom 31,
+  jest-dom 8, plus minor updates (Vite 8.4, Playwright 1.65). The app
+  source needed no changes; `src/vite-env.d.ts` adds Vite's client types
+  because TypeScript 6+ checks the `global.css` side-effect import. React 19
+  renders a state update made after an awaited request on a later tick,
+  which exposed tests that checked too early. Tests now wait for the result
+  they check (the canvas redraw, the reply's text or button, an enabled
+  button before clicking) in AnalogPanel, EyePanel, the accelerometer card,
+  MachineInLoopPage and SessionsPage. A DashboardPanel test that passed on
+  the initial render now waits for the failed timing request first. jsdom 31
+  rounds numbers in serialised inline styles, so the board-pose transform
+  check parses the angles.
+- Backend: mcp 2 (`FastMCP` is now `MCPServer`; the Streamable HTTP options
+  move to `streamable_http_app()`). Tool schemas are unchanged. FastAPI
+  0.165, Starlette 1.10 and uvicorn 0.55 come in through the existing
+  open-ended requirements.
+  - mcp 2 shows the agent only a `ToolError`'s message and turns any other
+    exception into a bare "Error executing tool <name>", which hid the
+    tools' own guidance ("Session not found", "control lock is held by
+    another client; call acquire_analyser_control(force=true) only if ...").
+    Tools now register through a wrapper that passes `ValueError`,
+    `HardwareError`, `RuntimeError`, `OSError` and `HTTPException` messages
+    through as `ToolError`; other exceptions are bugs and stay generic, with
+    the traceback logged. Tests cover each type through a real client.
+  - MCP over the LAN got 421 "Invalid Host header" even with the token: the
+    SDK's own DNS-rebinding guard (also in mcp 1.30) allows only loopback
+    Host headers. It is off for the mount; `AccessGuard` already checks the
+    Host, the Origin and the token on `/mcp`.
+  - Sync tools now run in a worker thread (mcp 1.x ran them on the event
+    loop), so a long `wait_for_capture` no longer stalls the rest of the
+    backend.
+  - An environment still on mcp 1.x starts with MCP disabled, so reinstall
+    `backend/requirements.txt` after pulling; the "MCP support is
+    unavailable" warning now includes the import error.
+- Node.js: Vitest 5 and jsdom 31 need Node.js 22.22+ (or 24.15+). README.md
+  (which said 18+), WEBAPP.md (18+), `Start-OLS2.ps1` (18+), the desktop
+  build notes and script (20+) and the frontend's `engines` field now say
+  so.
+- Verification: backend 1,063 passed, host 1,615, frontend 562 unit tests,
+  all at 100% coverage; mock E2E 33 passed. Live `/mcp/` on the running
+  backend lists 31 tools and answers a call; stdio mode checked by hand.
+  Board: 450/450 passed, 4 skipped. Browser: `hardware.spec.ts` 35/35, then
+  the hardware matrix 5/5, on the same backend. A subagent review (frontend
+  app code, mcp 2, CI and packaging, tests, security and supply chain) found
+  the LAN 421, the stale Node.js notes and the test gaps above; `npm audit`
+  and OSV lookups found no advisories.
+- Desktop build: `desktop/build-windows.ps1` builds with PyInstaller 6.22.3
+  and Electron 39.8.
+  - `backend/ols_backend.spec` fix: it put `host/` ahead of `backend/` on the
+    import path. Both have an `app` package, so collecting "app" picked up
+    the host's GUI modules (4 "Hidden import not found" errors). Collecting
+    "driver" also took its 28 test modules, which bundled pytest. The spec now
+    puts `backend/` first and leaves test packages and modules out. The bundle
+    drops from 49.7 MB to 46.7 MB, and the build log has no errors.
+  - The bundled `ols-backend.exe`, started as the desktop shell starts it,
+    starts with MCP enabled. It serves the frontend and requires the token on
+    `/api`. It lists 31 MCP tools, answers calls and passes tool errors
+    through. It accepts a LAN Host and refuses an unknown one. It runs a
+    capture on the mock device and on a real MAX1000 board.
+  - The portable app starts the bundled backend, which answers REST and MCP
+    with the token the app created. Closing the app stops it.
+
 ## 2026-11-29 - Re-review fixes: CORS preflight, live-stream lock, payload parser
 
 Fixes from the re-review of the first four post-review commits (it covered

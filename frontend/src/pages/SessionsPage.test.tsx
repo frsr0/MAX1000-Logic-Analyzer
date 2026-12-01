@@ -140,7 +140,7 @@ it('compares sessions with automatic and explicit alignment and renders all diff
   fireEvent.change(screen.getByPlaceholderText('auto'), { target: { value: '-2' } });
   fireEvent.click(screen.getByRole('button', { name: 'Recompare' }));
   await waitFor(() => expect(api.compareSessions).toHaveBeenLastCalledWith('a', 'b', -2));
-  expect(screen.getByText('yes')).toBeTruthy();
+  expect(await screen.findByText('yes')).toBeTruthy();
   expect(screen.getByText(/no digital divergence/)).toBeTruthy();
   vi.mocked(api.compareSessions).mockRejectedValueOnce(new Error('compare failed'));
   fireEvent.click(screen.getByRole('button', { name: 'Recompare' }));

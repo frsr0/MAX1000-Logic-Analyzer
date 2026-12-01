@@ -33,13 +33,18 @@ from .websocket import status_ws
 from .websocket.manager import manager
 
 try:
+    from .mcp.server import HTTP_APP_OPTIONS as MCP_HTTP_OPTIONS
     from .mcp.server import mcp as MCP_SERVER
-except ImportError:  # MCP remains optional for lightweight API-only installs.
+except ImportError as exc:  # MCP stays optional for API-only installs.
     MCP_SERVER = None
+    # Keep the reason: an outdated mcp (1.x has no mcp.server.mcpserver)
+    # fails here exactly like a missing one.
+    MCP_IMPORT_ERROR = str(exc)
 
 log = logging.getLogger("msa")
 if MCP_SERVER is None:
-    log.warning("MCP support is unavailable; install backend requirements to enable /mcp/")
+    log.warning("MCP support is unavailable (%s); install backend/requirements.txt "
+                "(mcp 2.x) to enable /mcp/", MCP_IMPORT_ERROR)
 
 
 def lan_ip() -> str | None:
@@ -118,7 +123,7 @@ app.include_router(status_ws.router)
 # configured as "/" so the public endpoint is /mcp/ rather than /mcp/mcp when
 # mounted into this existing FastAPI application.
 if MCP_SERVER is not None:
-    app.mount("/mcp", MCP_SERVER.streamable_http_app())
+    app.mount("/mcp", MCP_SERVER.streamable_http_app(**MCP_HTTP_OPTIONS))
 
     @app.api_route("/mcp", methods=["GET", "POST", "DELETE"],
                    include_in_schema=False)

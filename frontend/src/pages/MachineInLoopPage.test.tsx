@@ -128,16 +128,17 @@ it('loads preset IDs and paths, starts/stops, and reports lifecycle failures', a
   fireEvent.change(screen.getByLabelText('Device / protocol file'), { target: { value: 'uart-demo' } });
   fireEvent.click(screen.getByRole('button', { name: 'Load' }));
   await waitFor(() => expect(load).toHaveBeenNthCalledWith(1, { preset_id: 'uart-demo' }));
-  expect(screen.getByText('rs485 modbus')).toBeTruthy();
+  // Replies render after the call resolves: wait for them, not the call.
+  expect(await screen.findByText('rs485 modbus')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Start emulator' }));
   await waitFor(() => expect(start).toHaveBeenCalledOnce());
-  fireEvent.click(screen.getByRole('button', { name: 'Stop emulator' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Stop emulator' }));
   await waitFor(() => expect(stop).toHaveBeenCalledOnce());
 
   fireEvent.change(screen.getByLabelText('Preset path (.json)'), { target: { value: 'empty.json' } });
   fireEvent.click(screen.getByRole('button', { name: 'Load' }));
   await waitFor(() => expect(load).toHaveBeenNthCalledWith(2, { path: 'empty.json' }));
-  expect(screen.getByText('Load a preset to inspect registers.')).toBeTruthy();
+  expect(await screen.findByText('Load a preset to inspect registers.')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Load' }));
   await waitFor(() => expect(useApp.getState().toast).toHaveBeenCalledWith('error', 'load failed'));
 

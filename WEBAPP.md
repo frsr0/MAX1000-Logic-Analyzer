@@ -20,7 +20,7 @@ backend (FastAPI)  ──  sessions / LOD / decoders / measurements / exports
 
 ## Install
 
-Requirements: Python ≥ 3.10, Node ≥ 18 (only to build the frontend),
+Requirements: Python ≥ 3.10, Node ≥ 22.22 (or 24.15+; only to build the frontend),
 and for real hardware the FTDI D2XX driver + `ftd2xx` Python package.
 
 ```bash
