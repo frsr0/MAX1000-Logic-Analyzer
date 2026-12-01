@@ -493,7 +493,11 @@ it('does not let an older REST response overwrite a newer stream pose', async ()
   // U4 is mounted with LIS3DH +X toward the lower board edge.  In the
   // USB-right top view, an X-only sample therefore rotates the board around
   // its USB axis (CSS X), not around the header axis (CSS Y).
-  expect(freshTransform).toContain('rotateX(-53.13010235415598deg)');
+  // jsdom (31+) rounds numbers when it serialises an inline style, so
+  // compare the angle, not the string.
+  const pitch = /rotateX\((-?[\d.]+)deg\)/.exec(freshTransform);
+  expect(Number(pitch?.[1])).toBeCloseTo(-53.1301, 3);
+  expect(freshTransform).toMatch(/rotateY\(-?0deg\)/);
 
   const stale = sample();
   stale.sample = { ...stale.sample!, x_g: 0, y_g: 0, z_g: 1, timestamp: 100 };
