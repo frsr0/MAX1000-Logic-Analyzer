@@ -44,10 +44,11 @@ it('requests the selected line and draws a normalized eye-density grid', async (
   fireEvent.click(screen.getByRole('button', { name: 'Compute eye diagram' }));
   expect(await screen.findByText('1,234 folded traces · 8.50 samples/UI')).toBeTruthy();
   expect(fetcher).toHaveBeenCalledWith('/api/sessions/s/eye?channel=f0&baud=1', expect.anything());
+  // The canvas is drawn in an effect after the result text renders.
   const canvas = screen.getByLabelText('Eye diagram') as HTMLCanvasElement;
+  await waitFor(() => expect(draw.mock.calls).toContainEqual(['moveTo', 240, 0]));
   expect([canvas.width, canvas.height, canvas.style.width]).toEqual([960, 560, '480px']);
   expect(draw.mock.calls.filter(([method]) => method === 'fillRect')).toHaveLength(4);
-  expect(draw.mock.calls).toContainEqual(['moveTo', 240, 0]);
 });
 
 it('shows busy state, reports analysis errors, and safely accepts an empty grid', async () => {
@@ -68,7 +69,7 @@ it('shows busy state, reports analysis errors, and safely accepts an empty grid'
   Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 0 });
   fireEvent.click(screen.getByRole('button', { name: 'Compute eye diagram' }));
   expect(await screen.findByText('0 folded traces · 0.00 samples/UI')).toBeTruthy();
-  expect((canvas as HTMLCanvasElement).width).toBe(480);
+  await waitFor(() => expect((canvas as HTMLCanvasElement).width).toBe(480));
 });
 
 it('does not show an old analysis result after the user changes sessions', async () => {

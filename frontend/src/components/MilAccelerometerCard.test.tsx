@@ -7,6 +7,15 @@ import { useApp } from '../state/appStore';
 import { waveformView } from '../state/waveformStore';
 import { MilAccelerometerCard } from './MilAccelerometerCard';
 
+// The control buttons render before the first status reply and stay
+// disabled until it arrives; React 19 may render that reply after a click
+// sent on first appearance, so wait for the button to be enabled first.
+async function clickWhenEnabled(name: string | RegExp) {
+  const button = await screen.findByRole('button', { name });
+  await waitFor(() => expect(button).toHaveProperty('disabled', false));
+  fireEvent.click(button);
+}
+
 const POLL_INTERVAL_MS = 100;
 const IDLE_POLL_INTERVAL_MS = 1000;
 
@@ -707,7 +716,7 @@ it('reports a structured start failure instead of claiming tracking began', asyn
     ...sample(), running: false, last_error: 'accelerometer is not connected',
   });
   render(<MilAccelerometerCard />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Start tracking' }));
+  await clickWhenEnabled('Start tracking');
   await waitFor(() => expect(toast).toHaveBeenCalledWith('error', 'accelerometer is not connected'));
   expect(screen.getAllByRole('alert').some((alert) => alert.textContent === 'accelerometer is not connected')).toBe(true);
   expect(screen.queryByText('Accelerometer tracking started')).toBeNull();
@@ -719,7 +728,7 @@ it('uses clear fallback messages when a structured command cannot complete', asy
   vi.spyOn(api, 'milAccelerometerStatus').mockResolvedValue(sample());
   const start = vi.spyOn(api, 'milAccelerometerStart').mockResolvedValue({ ...sample(), last_error: null });
   render(<MilAccelerometerCard />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Start tracking' }));
+  await clickWhenEnabled('Start tracking');
   await waitFor(() => expect(toast).toHaveBeenCalledWith('error', 'Accelerometer tracking did not start'));
   expect(screen.getAllByRole('alert').some((alert) => alert.textContent === 'Accelerometer tracking did not start')).toBe(true);
   expect(start).toHaveBeenCalledOnce();
@@ -730,7 +739,7 @@ it('uses clear fallback messages when a structured command cannot complete', asy
   vi.spyOn(api, 'milAccelerometerStatus').mockResolvedValue({ ...sample(), running: true });
   vi.spyOn(api, 'milAccelerometerStop').mockResolvedValue({ ...sample(), running: true, last_error: null });
   render(<MilAccelerometerCard />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Stop tracking' }));
+  await clickWhenEnabled('Stop tracking');
   await waitFor(() => expect(stopToast).toHaveBeenCalledWith('error', 'Accelerometer tracking did not stop'));
 });
 
@@ -760,7 +769,7 @@ it('surfaces unknown polling and command failures with safe messages', async () 
     .mockRejectedValueOnce(new Error('start failed'))
     .mockRejectedValueOnce('unknown start failure');
   render(<MilAccelerometerCard />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Start tracking' }));
+  await clickWhenEnabled('Start tracking');
   await waitFor(() => expect(toast).toHaveBeenCalledWith('error', 'start failed'));
   fireEvent.click(screen.getByRole('button', { name: 'Start tracking' }));
   await waitFor(() => expect(toast).toHaveBeenCalledWith('error', 'Accelerometer command failed'));
@@ -1052,7 +1061,7 @@ it('falls back when the module worker fails and reports unknown recovery errors'
   expect(FailingWorker.instances[0].terminate).toHaveBeenCalledOnce();
   expect(FallbackSocket.instances[0].url).toContain('/ws/accelerometer/pose');
 
-  fireEvent.click(await screen.findByRole('button', { name: /Retry \/ reconnect/i }));
+  await clickWhenEnabled(/Retry \/ reconnect/i);
   await waitFor(() => expect(reconnect).toHaveBeenCalledOnce());
   expect(toast).toHaveBeenCalledWith('error', 'Accelerometer reconnect failed');
 
@@ -1164,7 +1173,7 @@ it('uses the constructor fallback and handles a reconnect response that is not r
   const toast = vi.fn();
   useApp.setState({ toast });
   render(<MilAccelerometerCard />);
-  fireEvent.click(await screen.findByRole('button', { name: /Retry \/ reconnect/i }));
+  await clickWhenEnabled(/Retry \/ reconnect/i);
   await waitFor(() => expect(reconnect).toHaveBeenCalledOnce());
   expect(toast).toHaveBeenCalledWith('error', 'Accelerometer reconnect did not start tracking');
 

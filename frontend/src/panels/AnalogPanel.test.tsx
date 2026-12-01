@@ -81,15 +81,17 @@ it('uses a real digital channel and an accurate action label for event correlati
   fireEvent.click(screen.getByRole('button', { name: 'Correlate events' }));
   await waitFor(() => expect(eventCorrelation).toHaveBeenCalledWith('mixed', 'a0', 'derived'));
   resize([], {} as ResizeObserver);
-  expect(draw.mock.calls).toContainEqual(['fillText', 'paired edges: 2', 12, 60]);
-  expect(draw.mock.calls.some(([method]) => method === 'lineTo')).toBe(true);
+  await waitFor(() => expect(draw.mock.calls).toContainEqual(['fillText', 'paired edges: 2', 12, 60]));
+  await waitFor(() => expect(draw.mock.calls.some(([method]) => method === 'lineTo')).toBe(true));
   const canvas = document.querySelector('canvas')!;
   Object.defineProperty(canvas, 'parentElement', { configurable: true, value: null });
   Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 0 });
   fireEvent.click(screen.getByRole('button', { name: 'Correlate events' }));
   await waitFor(() => expect(eventCorrelation).toHaveBeenCalledTimes(2));
+  // The redraw runs after the reply's state update renders; check the
+  // canvas size once that redraw has happened.
+  await waitFor(() => expect(draw.mock.calls).toContainEqual(['fillText', 'paired edges: 0', 12, 60]));
   expect((canvas as HTMLCanvasElement).width).toBe(480);
-  expect(draw.mock.calls).toContainEqual(['fillText', 'paired edges: 0', 12, 60]);
 });
 
 it.each([
@@ -115,7 +117,7 @@ it('computes spectra for the whole capture and a reversed selection', async () =
   fireEvent.click(screen.getByRole('button', { name: 'Compute spectrum' }));
   expect(await screen.findByText('Peaks: 1.50 kHz')).toBeTruthy();
   expect(spectrum).toHaveBeenNthCalledWith(1, 'mixed', 'a0', 0, -1);
-  expect(draw.mock.calls).toContainEqual(['fillText', '1.0 kHz', 410, 256]);
+  await waitFor(() => expect(draw.mock.calls).toContainEqual(['fillText', '1.0 kHz', 410, 256]));
 
   waveformView.selectionStart = 9.2; waveformView.selectionEnd = 2.8;
   fireEvent.click(screen.getByRole('checkbox'));
@@ -151,7 +153,7 @@ it('draws spectrogram, correlation, envelope, and threshold results', async () =
   fireEvent.click(screen.getByRole('button', { name: 'Spectrogram' }));
   fireEvent.click(screen.getByRole('button', { name: 'Compute spectrogram' }));
   await waitFor(() => expect(api.spectrogram).toHaveBeenCalledOnce());
-  expect(draw.mock.calls).toContainEqual(['fillText', '2.0 kHz', 4, 12]);
+  await waitFor(() => expect(draw.mock.calls).toContainEqual(['fillText', '2.0 kHz', 4, 12]));
   fireEvent.click(screen.getByRole('button', { name: 'Compute spectrogram' }));
   await waitFor(() => expect(api.spectrogram).toHaveBeenCalledTimes(2));
   waveformView.cursorA = 4; waveformView.cursorB = null;
@@ -163,10 +165,10 @@ it('draws spectrogram, correlation, envelope, and threshold results', async () =
   fireEvent.click(screen.getByRole('button', { name: 'Correlation' }));
   fireEvent.click(screen.getByRole('button', { name: 'Correlate channels' }));
   await waitFor(() => expect(api.correlation).toHaveBeenNthCalledWith(1, 'mixed', 'a0', 'a1', 20, 80));
-  expect(draw.mock.calls).toContainEqual(['fillText', 'delay: n/a', 12, 80]);
+  await waitFor(() => expect(draw.mock.calls).toContainEqual(['fillText', 'delay: n/a', 12, 80]));
   fireEvent.click(screen.getByRole('button', { name: 'Correlate channels' }));
   await waitFor(() => expect(api.correlation).toHaveBeenCalledTimes(2));
-  expect(draw.mock.calls).toContainEqual(['fillText', 'delay: 2.000 µs', 12, 80]);
+  await waitFor(() => expect(draw.mock.calls).toContainEqual(['fillText', 'delay: 2.000 µs', 12, 80]));
   fireEvent.click(screen.getByRole('checkbox'));
   fireEvent.click(screen.getByRole('button', { name: 'Correlate channels' }));
   await waitFor(() => expect(api.correlation).toHaveBeenNthCalledWith(3, 'mixed', 'a0', 'a1', 0, -1));
@@ -182,7 +184,7 @@ it('draws spectrogram, correlation, envelope, and threshold results', async () =
   await waitFor(() => expect(api.thresholdSweep).toHaveBeenCalledOnce());
   fireEvent.click(screen.getByRole('button', { name: 'Sweep thresholds' }));
   await waitFor(() => expect(api.thresholdSweep).toHaveBeenCalledTimes(2));
-  expect(draw.mock.calls.some((call) => String(call[1]).includes('12.50 Hz'))).toBe(true);
+  await waitFor(() => expect(draw.mock.calls.some((call) => String(call[1]).includes('12.50 Hz'))).toBe(true));
 });
 
 it('plots XY data for whole/cursor ranges and rejects missing or empty arrays', async () => {
@@ -200,7 +202,7 @@ it('plots XY data for whole/cursor ranges and rejects missing or empty arrays', 
 
   fireEvent.click(screen.getByRole('button', { name: 'Plot XY' }));
   await waitFor(() => expect(worker.fetchWindow).toHaveBeenNthCalledWith(1, 'mixed', 0, 100, 2000, ['a0', 'a1']));
-  expect(draw.mock.calls.some(([method]) => method === 'stroke')).toBe(true);
+  await waitFor(() => expect(draw.mock.calls.some(([method]) => method === 'stroke')).toBe(true));
 
   waveformView.cursorA = 70; waveformView.cursorB = 10;
   fireEvent.click(screen.getByRole('checkbox'));
@@ -239,7 +241,7 @@ it('draws envelope and event-correlation edge cases without spreading arrays', a
   fireEvent.click(screen.getByRole('button', { name: 'Event correlation' }));
   fireEvent.click(screen.getByRole('button', { name: 'Correlate events' }));
   await waitFor(() => expect(api.eventCorrelation).toHaveBeenCalledOnce());
-  expect(draw.mock.calls).toContainEqual(['fillText', 'paired edges: 4', 12, 60]);
+  await waitFor(() => expect(draw.mock.calls).toContainEqual(['fillText', 'paired edges: 4', 12, 60]));
 });
 
 it('shows busy/errors and suppresses stale success and failure after a session change', async () => {
