@@ -122,6 +122,22 @@ def test_cross_origin_writes_are_refused_even_with_the_token():
                  ).status_code == 200
 
 
+@pytest.mark.parametrize("path", ["/mcp", "/mcp/"])
+def test_cross_origin_mcp_reads_are_refused_too(path):
+    """The MCP SDK's Origin check is off (it refuses LAN Hosts), so the
+    guard checks Origin on MCP GETs (the event stream) as well as writes."""
+    r = client(headers=AUTH).get(path, headers={"Origin": "http://evil.example"},
+                                 follow_redirects=False)
+    assert r.status_code == 403
+    # Same-origin and script (no Origin) requests still reach the MCP app.
+    from starlette.responses import PlainTextResponse
+    reached = TestClient(security.AccessGuard(PlainTextResponse("mcp")),
+                         base_url="http://localhost:8000", headers=AUTH)
+    for headers in ({"Origin": "http://localhost:8000"}, {}):
+        r = reached.get(path, headers=headers)
+        assert (r.status_code, r.text) == (200, "mcp"), headers
+
+
 def test_pairing_sets_a_strict_http_only_cookie_and_redirects():
     c = TestClient(app, base_url="http://127.0.0.1:8000")
     r = c.get("/pair?token=test-token", follow_redirects=False)

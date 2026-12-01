@@ -72,7 +72,6 @@ class ConnectionManager:
     def __init__(self) -> None:
         self._topics: Dict[str, Set[WebSocket]] = defaultdict(set)
         self._loop: Optional[asyncio.AbstractEventLoop] = None
-        self._client_count = 0
         # Handshakes past the cap check but not yet registered (see connect).
         self._connecting = 0
         # High-rate sensor topics use one FIFO mailbox per topic. The capture
