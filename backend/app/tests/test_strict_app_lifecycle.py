@@ -112,7 +112,7 @@ def test_spa_returns_existing_asset_or_index(monkeypatch, tmp_path):
     assert Path(asyncio.run(main.spa("../escape.txt")).path) == index
 
 
-def test_main_module_loads_api_fallback_when_optional_mcp_import_fails(monkeypatch):
+def test_main_module_loads_api_fallback_when_optional_mcp_import_fails(monkeypatch, caplog):
     original_import = builtins.__import__
 
     def import_without_mcp(name, globals=None, locals=None, fromlist=(), level=0):
@@ -122,9 +122,12 @@ def test_main_module_loads_api_fallback_when_optional_mcp_import_fails(monkeypat
         return original_import(name, globals, locals, fromlist, level)
 
     monkeypatch.setattr(builtins, "__import__", import_without_mcp)
-    with pytest.warns(RuntimeWarning, match="found in sys.modules"):
+    with caplog.at_level("WARNING", logger="msa"), \
+            pytest.warns(RuntimeWarning, match="found in sys.modules"):
         namespace = runpy.run_module("app.main", run_name="app._main_without_mcp")
     assert namespace["MCP_SERVER"] is None
+    # The warning says why, so an outdated mcp is not mistaken for a missing one.
+    assert "MCP support is unavailable (MCP intentionally unavailable)" in caplog.text
     assert "mcp_root_redirect" not in namespace
     assert "spa" in namespace
 

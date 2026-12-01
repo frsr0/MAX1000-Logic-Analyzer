@@ -245,7 +245,7 @@ contains seven screenshots and raw browser results.
 
 ### Browser App
 
-Requirements: Python 3.10+, Node.js 18+, and, for real hardware, the FTDI
+Requirements: Python 3.10+, Node.js 22.22+ (or 24.15+), and, for real hardware, the FTDI
 D2XX driver plus the Python `ftd2xx` package. From a fresh checkout:
 
 ```powershell
