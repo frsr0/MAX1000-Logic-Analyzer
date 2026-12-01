@@ -25,7 +25,7 @@ function Run-Step {
     & $Step
 }
 
-Require-Command "node" "Install Node.js 20 or newer."
+Require-Command "node" "Install Node.js 22.22 or newer (or 24.15+)."
 Require-Command "npm" "Install Node.js 22.22 or newer (or 24.15+)."
 Require-Command "python" "Install Python 3.10 or newer."
 

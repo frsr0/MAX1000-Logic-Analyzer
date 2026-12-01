@@ -148,7 +148,7 @@ def test_main_module_exposes_api_root_when_frontend_is_not_built(monkeypatch, tm
     assert "spa" not in namespace
 
 
-def test_mcp_stdio_entrypoint_invokes_fastmcp_run(monkeypatch):
+def test_mcp_stdio_entrypoint_invokes_mcp_run(monkeypatch):
     run = Mock()
     monkeypatch.setattr(type(mcp_server.mcp), "run", run)
     with pytest.warns(RuntimeWarning, match="found in sys.modules"):
