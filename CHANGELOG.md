@@ -11,33 +11,47 @@
   source needed no changes; `src/vite-env.d.ts` adds Vite's client types
   because TypeScript 6+ checks the `global.css` side-effect import. React 19
   renders a state update made after an awaited request on a later tick,
-  which exposed tests that checked too early: the AnalogPanel and EyePanel
-  tests now wait for the canvas redraw, and the accelerometer card tests
-  wait for a button to be enabled before clicking it. jsdom 31 rounds
-  numbers in serialised inline styles, so one transform check compares the
-  angle numerically.
+  which exposed tests that checked too early. Tests now wait for the result
+  they check (the canvas redraw, the reply's text or button, an enabled
+  button before clicking) in AnalogPanel, EyePanel, the accelerometer card,
+  MachineInLoopPage and SessionsPage. A DashboardPanel test that passed on
+  the initial render now waits for the failed timing request first. jsdom 31
+  rounds numbers in serialised inline styles, so the board-pose transform
+  check parses the angles.
 - Backend: mcp 2 (`FastMCP` is now `MCPServer`; the Streamable HTTP options
-  move to `streamable_http_app()`). Tool schemas are unchanged. mcp 2 shows
-  the agent only a `ToolError`'s message and turns any other exception into
-  a bare "Error executing tool <name>", which hid the tools' own guidance
-  ("Session not found", "control lock is held by another client; call
-  acquire_analyser_control(force=true) only if ..."). Tools now register
-  through a wrapper that passes `ValueError`, `HardwareError`,
-  `RuntimeError`, `OSError` and `HTTPException` messages through as
-  `ToolError`; other exceptions are bugs and stay generic, with the
-  traceback logged. New tests do real client round trips, including both
-  error cases, and stdio mode was checked by hand. An environment still on mcp 1.x starts
-  with MCP disabled, so reinstall `backend/requirements.txt` after pulling;
-  the "MCP support is unavailable" warning now includes the import error.
-- Node.js: Vitest 5 and jsdom 31 need Node.js 22.22+ (or 24.15+). The
-  README (which said 18+), the desktop build notes and script (20+) and the
-  frontend's `engines` field now say so. FastAPI 0.165, Starlette 1.10
-  and uvicorn 0.55 come in through the existing open-ended requirements.
-- Verification: backend 1,058 passed, host 1,615, frontend 562 unit tests
-  (30 consecutive runs clean), all at 100% coverage; mock E2E 33 passed.
-  Live `/mcp/` on the running backend lists 31 tools and answers a call.
+  move to `streamable_http_app()`). Tool schemas are unchanged. FastAPI
+  0.165, Starlette 1.10 and uvicorn 0.55 come in through the existing
+  open-ended requirements.
+  - mcp 2 shows the agent only a `ToolError`'s message and turns any other
+    exception into a bare "Error executing tool <name>", which hid the
+    tools' own guidance ("Session not found", "control lock is held by
+    another client; call acquire_analyser_control(force=true) only if ...").
+    Tools now register through a wrapper that passes `ValueError`,
+    `HardwareError`, `RuntimeError`, `OSError` and `HTTPException` messages
+    through as `ToolError`; other exceptions are bugs and stay generic, with
+    the traceback logged. Tests cover each type through a real client.
+  - MCP over the LAN got 421 "Invalid Host header" even with the token: the
+    SDK's own DNS-rebinding guard (also in mcp 1.30) allows only loopback
+    Host headers. It is off for the mount; `AccessGuard` already checks the
+    Host, the Origin and the token on `/mcp`.
+  - Sync tools now run in a worker thread (mcp 1.x ran them on the event
+    loop), so a long `wait_for_capture` no longer stalls the rest of the
+    backend.
+  - An environment still on mcp 1.x starts with MCP disabled, so reinstall
+    `backend/requirements.txt` after pulling; the "MCP support is
+    unavailable" warning now includes the import error.
+- Node.js: Vitest 5 and jsdom 31 need Node.js 22.22+ (or 24.15+). README.md
+  (which said 18+), WEBAPP.md (18+), `Start-OLS2.ps1` (18+), the desktop
+  build notes and script (20+) and the frontend's `engines` field now say
+  so.
+- Verification: backend 1,063 passed, host 1,615, frontend 562 unit tests,
+  all at 100% coverage; mock E2E 33 passed. Live `/mcp/` on the running
+  backend lists 31 tools and answers a call; stdio mode checked by hand.
   Board: 450/450 passed, 4 skipped. Browser: `hardware.spec.ts` 35/35, then
-  the hardware matrix 5/5, on the same backend.
+  the hardware matrix 5/5, on the same backend. A subagent review (frontend
+  app code, mcp 2, CI and packaging, tests, security and supply chain) found
+  the LAN 421, the stale Node.js notes and the test gaps above; `npm audit`
+  and OSV lookups found no advisories.
 
 ## 2026-11-29 - Re-review fixes: CORS preflight, live-stream lock, payload parser
 
