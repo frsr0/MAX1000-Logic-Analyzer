@@ -14,6 +14,7 @@ from typing import Any, Optional
 from fastapi import HTTPException
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
 
 from ..api import exports as exports_api
 from ..api import sessions as sessions_api
@@ -46,10 +47,18 @@ mcp = MCPServer(
 # Streamable HTTP settings (mcp 2 takes these where the app is built, not in
 # the constructor): no per-client sessions, plain JSON replies, and the
 # endpoint at the mount root so app.main serves /mcp/ rather than /mcp/mcp.
+#
+# mcp's own DNS-rebinding guard is off: left on, it allows only loopback Host
+# headers, so an MCP client on the LAN got 421 even with the token (1.x did
+# the same). app.security.AccessGuard runs first and already checks the Host
+# (including the machine's LAN names), refuses cross-origin writes and
+# requires the token on /mcp.
 HTTP_APP_OPTIONS = {
     "stateless_http": True,
     "json_response": True,
     "streamable_http_path": "/",
+    "transport_security": TransportSecuritySettings(
+        enable_dns_rebinding_protection=False),
 }
 
 # Failures a tool expects (no session, no device, control held elsewhere,

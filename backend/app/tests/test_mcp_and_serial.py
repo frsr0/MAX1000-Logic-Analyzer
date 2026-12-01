@@ -61,6 +61,30 @@ def test_mcp_tool_failures_the_agent_can_act_on_keep_their_message():
     assert "Session not found: absent" in dashboard.content[0].text
 
 
+def test_mcp_http_accepts_a_lan_host_header():
+    # mcp's default transport guard allows only loopback Host headers, which
+    # refused LAN clients with 421; AccessGuard checks the Host instead. A
+    # throwaway server keeps the app's single-use session manager untouched.
+    from mcp.server.mcpserver import MCPServer
+    from app.mcp.server import HTTP_APP_OPTIONS
+
+    initialize = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                  "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                             "clientInfo": {"name": "lan-test", "version": "1"}}}
+    headers = {"Host": "192.168.1.50:8000",
+               "Accept": "application/json, text/event-stream"}
+
+    def status(**options):
+        server = MCPServer("lan-host-check")
+        with TestClient(server.streamable_http_app(**options)) as client:
+            return client.post("/", json=initialize, headers=headers).status_code
+
+    defaults = {k: v for k, v in HTTP_APP_OPTIONS.items()
+                if k != "transport_security"}
+    assert status(**defaults) == 421          # what 1.x and 2.x do by default
+    assert status(**HTTP_APP_OPTIONS) == 200
+
+
 def test_mcp_tool_bug_stays_generic_for_the_agent(monkeypatch):
     # A programming error is a crash: the model sees only the tool name (the
     # server logs the traceback), not the exception text.
