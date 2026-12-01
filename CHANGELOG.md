@@ -1,5 +1,33 @@
 # Changelog
 
+## 2026-12-01 - Package updates: React 19, TypeScript 7, mcp 2
+
+- CI: `actions/checkout`, `setup-node`, `setup-python` and
+  `upload-artifact` move to v7, which run on Node.js 24 (v4/v5 drew a
+  Node.js 20 deprecation warning). The self-hosted matrix runner needs
+  runner 2.327.1 or newer.
+- Frontend: React 19, zustand 5, TypeScript 7, Vitest 5, jsdom 31,
+  jest-dom 8, plus minor updates (Vite 8.4, Playwright 1.65). The app
+  source needed no changes; `src/vite-env.d.ts` adds Vite's client types
+  because TypeScript 6+ checks the `global.css` side-effect import. React 19
+  renders a state update made after an awaited request on a later tick,
+  which exposed tests that checked too early: the AnalogPanel and EyePanel
+  tests now wait for the canvas redraw, and the accelerometer card tests
+  wait for a button to be enabled before clicking it. jsdom 31 rounds
+  numbers in serialised inline styles, so one transform check compares the
+  angle numerically.
+- Backend: mcp 2 (`FastMCP` is now `MCPServer`; the Streamable HTTP options
+  move to `streamable_http_app()`). Tools are unchanged. A new test does a
+  real in-process client round trip. An environment still on mcp 1.x starts
+  with MCP disabled ("MCP support is unavailable"), so reinstall
+  `backend/requirements.txt` after pulling. FastAPI 0.165, Starlette 1.10
+  and uvicorn 0.55 come in through the existing open-ended requirements.
+- Verification: backend 1,056 passed, host 1,615, frontend 562 unit tests
+  (30 consecutive runs clean), all at 100% coverage; mock E2E 33 passed.
+  Live `/mcp/` on the running backend lists 31 tools and answers a call.
+  Board: 450/450 passed, 4 skipped. Browser: `hardware.spec.ts` 35/35, then
+  the hardware matrix 5/5, on the same backend.
+
 ## 2026-11-29 - Re-review fixes: CORS preflight, live-stream lock, payload parser
 
 Fixes from the re-review of the first four post-review commits (it covered
