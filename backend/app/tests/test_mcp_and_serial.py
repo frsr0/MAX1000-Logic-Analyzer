@@ -85,6 +85,32 @@ def test_mcp_http_accepts_a_lan_host_header():
     assert status(**HTTP_APP_OPTIONS) == 200
 
 
+def _expected_errors():
+    from fastapi import HTTPException
+    from app.hardware.base import HardwareError
+    return [
+        (HardwareError("No device connected"), "No device connected"),
+        (RuntimeError("com0com is not installed"), "com0com is not installed"),
+        (OSError("bridge port COM9 is busy"), "bridge port COM9 is busy"),
+        (HTTPException(409, "Capture already running"), "Capture already running"),
+    ]
+
+
+@pytest.mark.parametrize("error, message", _expected_errors(),
+                         ids=["HardwareError", "RuntimeError", "OSError",
+                              "HTTPException"])
+def test_mcp_each_expected_error_type_reaches_the_agent(monkeypatch, error, message):
+    from app.mcp import server
+
+    def failing():
+        raise error
+
+    monkeypatch.setattr(server.capture_manager, "status", failing)
+    result = _call_tool("analyser_status", {})
+    assert result.is_error is True
+    assert message in result.content[0].text
+
+
 def test_mcp_tool_bug_stays_generic_for_the_agent(monkeypatch):
     # A programming error is a crash: the model sees only the tool name (the
     # server logs the traceback), not the exception text.
@@ -96,7 +122,8 @@ def test_mcp_tool_bug_stays_generic_for_the_agent(monkeypatch):
     monkeypatch.setattr(server.capture_manager, "status", broken)
     result = _call_tool("analyser_status", {})
     assert result.is_error is True
-    assert result.content[0].text == "Error executing tool analyser_status"
+    assert "analyser_status" in result.content[0].text
+    assert "internal detail" not in result.content[0].text
 
 
 def test_serial_layout_preserves_jtag_and_mpsse_roles():

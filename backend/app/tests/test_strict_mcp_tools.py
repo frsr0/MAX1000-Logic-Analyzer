@@ -121,8 +121,9 @@ def test_device_control_and_capture_tools_forward_validated_inputs(monkeypatch):
 def test_wait_for_capture_handles_missing_terminal_and_timeout(monkeypatch):
     monkeypatch.setattr(server.capture_manager, "job_status", Mock(return_value=None))
     monkeypatch.setattr(server.time, "time", Mock(side_effect=[0.0, 0.1]))
-    with pytest.raises(ToolError, match="job not found"):
+    with pytest.raises(ToolError, match="job not found") as raised:
         server.wait_for_capture("missing", timeout_s=1)
+    assert isinstance(raised.value.__cause__, ValueError)
 
     server.capture_manager.job_status.reset_mock()
     server.capture_manager.job_status.return_value = {"id": "done", "state": "done"}
@@ -188,8 +189,9 @@ def test_session_listing_waveform_queries_and_bus_value_are_bounded(mcp_session)
     assert edges == {
         "channel": "d0", "kind": "any", "count": 2, "truncated": True,
         "edges": [2, 4], "times": [0.2, 0.4]}
-    with pytest.raises(ToolError, match="unknown digital channel"):
+    with pytest.raises(ToolError, match="unknown digital channel") as raised:
         server.get_waveform_edges(session.id, "missing")
+    assert isinstance(raised.value.__cause__, ValueError)
 
     value = server.get_waveform_value(session.id, 2, ["d0", "bus0"])
     assert value["values"]["d0"] == 1
@@ -199,8 +201,9 @@ def test_session_listing_waveform_queries_and_bus_value_are_bounded(mcp_session)
 def test_decoder_tools_add_run_filter_sort_and_truncate(monkeypatch, mcp_session):
     session, _ = mcp_session
     monkeypatch.setattr(server.registry, "get", lambda decoder_id: object() if decoder_id == "uart" else None)
-    with pytest.raises(ToolError, match="Unknown decoder type"):
+    with pytest.raises(ToolError, match="Unknown decoder type") as raised:
         server.add_decoder(session.id, "unknown", {})
+    assert isinstance(raised.value.__cause__, ValueError)
 
     run = Mock()
     monkeypatch.setattr(server.decoder_service, "run", run)
@@ -213,8 +216,9 @@ def test_decoder_tools_add_run_filter_sort_and_truncate(monkeypatch, mcp_session
     assert idle["name"] == "UART"
     assert run.call_count == 1
 
-    with pytest.raises(ToolError, match="Decoder instance not found"):
+    with pytest.raises(ToolError, match="Decoder instance not found") as raised:
         server.get_decoder_events(session.id, decoder_id="absent")
+    assert isinstance(raised.value.__cause__, ValueError)
     all_done = server.get_decoder_events(session.id, start=0, end=6, limit=1)
     assert all_done == {
         "count": 2, "truncated": True,
@@ -237,10 +241,12 @@ def test_export_tools_cover_all_text_formats_and_limits(monkeypatch, mcp_session
     assert server.exports_api.samples_csv.call_args.args[2:4] == (0, waveform.num_samples)
     assert server.export_session(session.id, "vcd")["content"] == "AB"
     assert server.export_session(session.id, "report")["content"] == "REPORT"
-    with pytest.raises(ToolError, match="limited to 50,000 samples"):
+    with pytest.raises(ToolError, match="limited to 50,000 samples") as raised:
         server.export_session(session.id, "csv", start=0, end=50_001)
-    with pytest.raises(ToolError, match="format must be"):
+    assert isinstance(raised.value.__cause__, ValueError)
+    with pytest.raises(ToolError, match="format must be") as raised:
         server.export_session(session.id, "pdf")
+    assert isinstance(raised.value.__cause__, ValueError)
 
 
 def test_service_wrappers_and_debugger_report_success_and_device_error(monkeypatch, mcp_session):
