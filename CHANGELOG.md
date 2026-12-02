@@ -23,10 +23,11 @@ Fixes from the re-review of merges 5cee73a and 38f8f61.
   42.9 MB).
 - Verification: backend 1,066 passed, host 1,635, frontend 565 (unchanged),
   all at 100% coverage. The rebuilt `ols-backend.exe` passes the bundle
-  checks on the mock device (MCP enabled, token required, 31 tools, LAN Host
-  accepted, unknown Host refused, capture done), and the portable app starts
-  and stops it. Not run on the board: the MAX1000 was not connected, so the
-  host fix is covered by unit tests only.
+  checks on the mock device and on the MAX1000 (MCP enabled, token
+  required, 31 tools, LAN Host accepted, unknown Host refused, capture
+  done), and the portable app starts and stops it. Board on the generation
+  10 image: 450/450 passed, 4 skipped (the floating AIN3 and AIN1, as
+  before), with no link-read warnings logged.
 - Docs: WEBAPP.md notes the Origin rule and the MCP SDK's own 4 MiB request
   limit; the desktop README no longer quotes 2026-09 test counts and records
   the 2026-12-01 smoke check; `hardware-matrix.yml` lists the runner version
