@@ -103,9 +103,12 @@ class OLS:
         if reader is not None:
             reader.join(timeout)
             if reader.is_alive():
-                # Still reading: draining now would take its bytes. Leave the
-                # queue to it; the next drain tries again.
-                return
+                # It is past its own deadline, stuck in a device read. Every
+                # transaction drains first, so refusing here keeps them all
+                # (fallback paths included) from reading beside it and
+                # splitting the queue's bytes. The next drain tries again.
+                raise RuntimeError("SPI stream read did not finish; "
+                                   "previous reader still running")
             self._pending_reader = None
         deadline = time.time() + timeout
         while time.time() < deadline:
@@ -908,14 +911,7 @@ class OLS:
             return b""
         if stop_evt is not None and stop_evt.is_set():
             return b""
-        self._drain()
-        stalled = self._pending_reader
-        if stalled is not None and stalled.is_alive():
-            # An earlier stream's reader is stuck in a device read past its
-            # deadline. A second reader would split the queue's bytes with
-            # it and misalign both replies, so refuse until it finishes.
-            raise RuntimeError("SPI stream read did not finish; "
-                               "previous reader still running")
+        self._drain()          # refuses while an earlier reader is stuck
         buf = bytes([0x80, GPIO_CS_LO, PIN_DIR])
         remaining = len(payload)
         pos = 0

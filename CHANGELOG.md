@@ -7,8 +7,11 @@ Fixes from the re-review of merges 5cee73a and 38f8f61.
 - Host: `stream_payload` could start a second reader thread while an earlier
   one was still polling the FTDI queue, and the two would split its bytes
   between two replies (present since 2026-10-12). A failed write now waits
-  out its reader's deadline before raising, and a call made while a reader
-  is stuck in a device read raises instead of starting another. A stuck
+  out its reader's deadline before raising, and while a reader is stuck in a
+  device read every transfer refuses with an error instead of reading beside
+  it: the check is in `_drain`, which each transfer runs first, so the
+  classic paths that callers fall back to when a stream fails refuse too
+  (before, `_drain` returned quietly and they read on). A stuck
   reader's error, if it stored one, is chained to the timeout error. The
   batched generator RX read now recovers from a lost read like the packet
   paths do (resync, counted, rate-limited warning saying the burst is
@@ -21,13 +24,15 @@ Fixes from the re-review of merges 5cee73a and 38f8f61.
 - Desktop: the bundle leaves `host/`'s tests and bytecode caches out of its
   data files too, not only out of the collected modules (46.7 MB to
   42.9 MB).
-- Verification: backend 1,066 passed, host 1,635, frontend 565 (unchanged),
+- Verification: backend 1,066 passed, host 1,640, frontend 565 (unchanged),
   all at 100% coverage. The rebuilt `ols-backend.exe` passes the bundle
   checks on the mock device and on the MAX1000 (MCP enabled, token
   required, 31 tools, LAN Host accepted, unknown Host refused, capture
-  done), and the portable app starts and stops it. Board on the generation
-  10 image: 450/450 passed, 4 skipped (the floating AIN3 and AIN1, as
-  before), with no link-read warnings logged.
+  done), and the portable app starts and stops it (that build predates the
+  `_drain` refusal; the board run below includes it). Board on the
+  generation 10 image: 450/450 passed, 4 skipped (the floating AIN3 and
+  AIN1, as before), with no link-read warnings logged, before and after the
+  `_drain` change.
 - Docs: WEBAPP.md notes the Origin rule and the MCP SDK's own 4 MiB request
   limit; the desktop README no longer quotes 2026-09 test counts and records
   the 2026-12-01 smoke check; `hardware-matrix.yml` lists the runner version

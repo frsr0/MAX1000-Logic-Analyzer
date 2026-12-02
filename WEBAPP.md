@@ -83,8 +83,9 @@ access token. The token is created on first start in `data/access_token`
 Without the token, `/api`, `/ws`, `/mcp`, `/connect` and the API docs answer
 401 (WebSockets close with code 4401). The backend also refuses requests whose
 Host header is not one of this machine's names or addresses (421) and writes,
-WebSockets or any `/mcp` request whose Origin is another site (403), so a web page elsewhere
-cannot drive the board through your browser. CORS is same-origin; add
+WebSockets or any `/mcp` request whose Origin is another site (403), so a
+web page elsewhere cannot drive the board through your browser. CORS is
+same-origin; add
 origins with `MSA_CORS_ORIGINS` and host names with `MSA_ALLOWED_HOSTS`
 (comma-separated) only if you need them. Keep the token private: anyone
 with it on your network can use the analyser. Delete `data/access_token` and
