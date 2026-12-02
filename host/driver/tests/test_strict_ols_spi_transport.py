@@ -640,12 +640,101 @@ def test_stream_payload_raises_if_reader_does_not_finish(monkeypatch):
     with pytest.raises(RuntimeError, match="reader still running"):
         instance.stream_payload(b"payload")
     # The stalled reader is retained so the next _drain waits for it (and
-    # leaves the queue alone while it is still reading).
+    # refuses, leaving the queue alone, while it is still reading).
     assert instance._pending_reader is not None
     instance._drain = ols_spi.OLS._drain.__get__(instance)
     instance.dev.getQueueStatus.reset_mock()
-    instance._drain(timeout=0.0)
+    with pytest.raises(RuntimeError, match="previous reader still running"):
+        instance._drain(timeout=0.0)
     instance.dev.getQueueStatus.assert_not_called()
+
+
+class _StuckReader:
+    def join(self, timeout):
+        pass
+
+    def is_alive(self):
+        return True
+
+
+@pytest.mark.parametrize("call", [
+    lambda ols: ols.stream_payload(b"payload"),
+    # The paths callers fall back to when a stream fails must refuse too,
+    # or the fallback reads beside the stuck reader instead.
+    lambda ols: ols.tx_bytes(b"\x55\xaa"),
+    lambda ols: ols.tx(0x11),
+    lambda ols: ols.bulk_write(b"\x01\x02"),
+    lambda ols: ols.stream_read(8),
+], ids=["stream_payload", "tx_bytes", "tx", "bulk_write", "stream_read"])
+def test_every_transfer_refuses_while_a_previous_reader_is_still_running(
+        monkeypatch, call):
+    instance = _ols_with()
+    stalled = _StuckReader()
+    instance._pending_reader = stalled
+    monkeypatch.setattr(ols_spi.threading, "Thread", MagicMock(
+        side_effect=AssertionError("a second reader was started")))
+    # Two readers on one queue would split its bytes between two replies.
+    with pytest.raises(RuntimeError, match="previous reader still running"):
+        call(instance)
+    instance.dev.write.assert_not_called()
+    instance.dev.read.assert_not_called()
+    assert instance._pending_reader is stalled
+
+
+@pytest.mark.parametrize("stuck", [False, True])
+def test_stream_payload_write_failure_waits_for_its_reader(monkeypatch, stuck):
+    joined = []
+
+    class Reader:
+        def __init__(self, target, daemon):
+            self.target = target
+
+        def start(self):
+            pass
+
+        def join(self, timeout):
+            joined.append(timeout)
+
+        def is_alive(self):
+            return stuck
+
+    instance = _ols_with()
+    instance._drain = MagicMock()
+    instance.dev.write.side_effect = OSError("USB write failed")
+    monkeypatch.setattr(ols_spi.threading, "Thread", Reader)
+    with pytest.raises(OSError, match="USB write failed"):
+        instance.stream_payload(b"\x01\x02\x03\x04")
+    # The write error surfaces only after the reader had its deadline.
+    assert len(joined) == 1 and joined[0] >= 1.5
+    if stuck:
+        # Still in a device read: kept, so the next call refuses.
+        assert isinstance(instance._pending_reader, Reader)
+    else:
+        assert instance._pending_reader is None
+
+
+def test_stream_payload_stalled_reader_error_is_chained(monkeypatch):
+    class StalledAfterError:
+        def __init__(self, target, daemon):
+            self.target = target
+
+        def start(self):
+            pass
+
+        def join(self, timeout):
+            # The reader stored its error but is somehow still alive.
+            self.target()
+
+        def is_alive(self):
+            return True
+
+    instance = _ols_with()
+    instance._drain = MagicMock()
+    instance._read_n = MagicMock(side_effect=protocol.LinkReadError("lost"))
+    monkeypatch.setattr(ols_spi.threading, "Thread", StalledAfterError)
+    with pytest.raises(RuntimeError, match="reader still running") as info:
+        instance.stream_payload(b"payload")
+    assert isinstance(info.value.__cause__, protocol.LinkReadError)
 
 
 def test_drain_joins_and_clears_finished_pending_reader():
@@ -672,26 +761,28 @@ def test_drain_joins_and_clears_finished_pending_reader():
     assert instance._pending_reader is None
 
 
-def test_drain_keeps_live_pending_reader():
-    class LiveThread:
-        def __init__(self, target, daemon):
-            self.target = target
+def test_fast_transaction_fallback_does_not_read_beside_a_stuck_reader():
+    """A refused fast transaction falls back to the classic path, which must
+    refuse too and say so, not read beside the stuck reader."""
+    instance = _ols_with()
+    instance._pending_reader = _StuckReader()
+    dev = protocol.SPIDevice(instance)
+    dev.fast_transactions = True
+    with pytest.raises(RuntimeError, match="previous reader still running"):
+        dev.transaction(protocol.CMD_GET_STATUS)
+    instance.dev.write.assert_not_called()
+    instance.dev.read.assert_not_called()
 
-        def start(self):
-            pass
 
-        def join(self, timeout):
-            pass
-
-        def is_alive(self):
-            return True
-
+def test_drain_refuses_and_keeps_live_pending_reader():
     instance = _ols_with()
     instance.dev.getQueueStatus.return_value = 0
-    live = LiveThread(lambda: None, daemon=True)
+    live = _StuckReader()
     instance._pending_reader = live
-    instance._drain(timeout=0.1)
+    with pytest.raises(RuntimeError, match="previous reader still running"):
+        instance._drain(timeout=0.1)
     assert instance._pending_reader is live
+    instance.dev.getQueueStatus.assert_not_called()
 
 
 def test_merged_first_chunk_is_one_write_and_one_read_then_normal_rounds():

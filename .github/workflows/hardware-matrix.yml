@@ -40,7 +40,8 @@ jobs:
     # Self-hosted runner labeled `max1000` with a MAX1000 board attached and
     # the native FTDI D2XX driver preinstalled.  GitHub-hosted runners cannot
     # satisfy these labels; the runner must also have `python`, `node`,
-    # `curl`, and the host/requirements.txt packages available under bash.
+    # `curl`, and the host/requirements.txt packages available under bash,
+    # and be runner version 2.327.1 or newer (the v7 actions run on Node 24).
     runs-on: [self-hosted, max1000]
     timeout-minutes: 90
     defaults:

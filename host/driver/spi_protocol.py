@@ -672,10 +672,11 @@ class SPIDevice:
             self._link_failed(exc)
             return b''
 
-    def _link_failed(self, exc):
+    def _link_failed(self, exc, consequence=""):
         """Recover from a LinkReadError: drop the partial receive buffer,
         resync the FTDI queue, stop trusting remembered register values, and
-        log it (rate-limited) so the failure is not silent."""
+        log it (rate-limited) so the failure is not silent. ``consequence``
+        says what the caller lost, for the log."""
         self._rx_buf = b''
         self._reg_shadow.clear()
         try:
@@ -687,7 +688,8 @@ class SPIDevice:
         now = time.monotonic()
         if now - self._link_warned_at >= LINK_WARN_INTERVAL_S:
             log.warning("SPI link read failed (%d since the last report), "
-                        "resyncing: %s", self._link_failures, exc)
+                        "resyncing%s: %s", self._link_failures,
+                        f"; {consequence}" if consequence else "", exc)
             self._link_failures = 0
             self._link_warned_at = now
 

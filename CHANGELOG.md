@@ -1,5 +1,58 @@
 # Changelog
 
+## 2026-12-01 - Third re-review fixes: stream reader, MCP Origin
+
+Fixes from the re-review of merges 5cee73a and 38f8f61.
+
+- Host: `stream_payload` could start a second reader thread while an earlier
+  one was still polling the FTDI queue, and the two would split its bytes
+  between two replies (present since 2026-10-12). A failed write now waits
+  out its reader's deadline before raising, and while a reader is stuck in a
+  device read every transfer refuses with an error instead of reading beside
+  it: the check is in `_drain`, which each transfer runs first, so the
+  classic paths that callers fall back to when a stream fails refuse too
+  (before, `_drain` returned quietly and they read on). A stuck
+  reader's error, if it stored one, is chained to the timeout error. The
+  batched generator RX read now recovers from a lost read like the packet
+  paths do (resync, counted, rate-limited warning saying the burst is
+  incomplete) instead of only logging.
+- Backend: `/mcp` requests from another site's Origin get 403 on every
+  method. Turning off the MCP SDK's DNS-rebinding guard (it refused LAN
+  Hosts) also turned off its Origin check, and `AccessGuard` checked Origin
+  only on writes, so the GET event stream was left to the token alone.
+  Removed an unused `_client_count` from the WebSocket manager.
+- Desktop: the bundle leaves `host/`'s tests and bytecode caches out of its
+  data files too, not only out of the collected modules (46.7 MB to
+  42.9 MB).
+- Verification: backend 1,066 passed, host 1,640, frontend 565 (unchanged),
+  all at 100% coverage. The rebuilt `ols-backend.exe` passes the bundle
+  checks on the mock device and on the MAX1000 (MCP enabled, token
+  required, 31 tools, LAN Host accepted, unknown Host refused, capture
+  done), and the portable app starts and stops it (that build predates the
+  `_drain` refusal; the board run below includes it). Board on the
+  generation 10 image: 450/450 passed, 4 skipped (the floating AIN3 and
+  AIN1, as before), with no link-read warnings logged, before and after the
+  `_drain` change.
+- Docs: WEBAPP.md notes the Origin rule and the MCP SDK's own 4 MiB request
+  limit; the desktop README no longer quotes 2026-09 test counts and records
+  the 2026-12-01 smoke check; `hardware-matrix.yml` lists the runner version
+  (2.327.1+) with its other prerequisites.
+- Corrections to the 2026-11-30 entry:
+  - A lost reply is not always poll-only. The classic transaction's request
+    is never resent, but a failed fast transaction falls back to the classic
+    one (except ARM and GEN_START), and the raw transaction retries with
+    `tx_bytes`. Both resend the same sequence number, so a late first reply
+    still matches; ARM and GEN_START, which must not run twice, never take
+    the fallback.
+  - The preflight exemption is narrower than `origin_allowed()`: it does not
+    exempt an Origin equal to the request's Host. That only matters for a
+    same-origin preflight, which browsers never send.
+- Checked and left unchanged: the link-error counters are class defaults
+  that each instance shadows on first write, so instances never share them;
+  `_xfer_write_bulk` dropping an earlier read error after a later empty
+  reply is intended and tested; tools still pass `RuntimeError` messages to
+  MCP clients, since the hardware layer uses them for guidance.
+
 ## 2026-12-01 - Package updates: React 19, TypeScript 7, mcp 2
 
 - CI: `actions/checkout`, `setup-node`, `setup-python` and

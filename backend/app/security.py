@@ -210,7 +210,12 @@ class AccessGuard:
             await self._deny(kind, send, 421, "Unknown host")
             return
         method = scope.get("method", "GET")
-        unsafe = kind == "websocket" or method not in ("GET", "HEAD", "OPTIONS")
+        # MCP's own Origin check (part of its DNS-rebinding guard) is off
+        # because it refuses LAN Hosts, so check Origin here on every MCP
+        # request, its GET event stream included, not only on writes.
+        mcp = path == "/mcp" or path.startswith("/mcp/")
+        unsafe = (kind == "websocket" or mcp
+                  or method not in ("GET", "HEAD", "OPTIONS"))
         if unsafe and not origin_allowed(headers.get("origin"), host):
             await self._deny(kind, send, 403, "Cross-origin request refused")
             return

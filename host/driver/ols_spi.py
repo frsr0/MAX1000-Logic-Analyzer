@@ -94,6 +94,9 @@ class OLS:
         for the full read timeout — with ftd2xx's default 0 ms that is
         forever, freezing every SPI command and hanging the app. Poll the
         queue with a deadline instead and only read what is available.
+
+        Raises RuntimeError while an earlier stream reader is still stuck in
+        a device read; every transfer drains first, so none reads beside it.
         """
         if not self.dev:
             return
@@ -103,9 +106,12 @@ class OLS:
         if reader is not None:
             reader.join(timeout)
             if reader.is_alive():
-                # Still reading: draining now would take its bytes. Leave the
-                # queue to it; the next drain tries again.
-                return
+                # It is past its own deadline, stuck in a device read. Every
+                # transaction drains first, so refusing here keeps them all
+                # (fallback paths included) from reading beside it and
+                # splitting the queue's bytes. The next drain tries again.
+                raise RuntimeError("SPI stream read did not finish; "
+                                   "previous reader still running")
             self._pending_reader = None
         deadline = time.time() + timeout
         while time.time() < deadline:
@@ -908,7 +914,7 @@ class OLS:
             return b""
         if stop_evt is not None and stop_evt.is_set():
             return b""
-        self._drain()
+        self._drain()          # refuses while an earlier reader is stuck
         buf = bytes([0x80, GPIO_CS_LO, PIN_DIR])
         remaining = len(payload)
         pos = 0
@@ -936,14 +942,24 @@ class OLS:
         reader = threading.Thread(target=read_reply, daemon=True)
         self._pending_reader = reader
         reader.start()
-        self.dev.write(buf)
+        try:
+            self.dev.write(buf)
+        except BaseException:
+            # The reader is already polling the queue. Wait out its deadline
+            # so the next transaction does not read beside it; if it is stuck
+            # in a device read, keep it pending so the next call refuses.
+            reader.join(timeout + 1.0)
+            if not reader.is_alive():
+                self._pending_reader = None
+            raise
         reader.join(timeout + 1.0)
         if reader.is_alive():
             # The reader stops at its own deadline, so this means the device
             # stopped answering mid-read. Do not hand back a partial result
             # while that thread may still be consuming bytes behind the next
             # transaction.
-            raise RuntimeError("SPI stream read did not finish; reader still running")
+            raise RuntimeError("SPI stream read did not finish; reader still running") \
+                from (error[0] if error else None)
         self._pending_reader = None
         if error:
             raise error[0]

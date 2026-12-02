@@ -82,9 +82,10 @@ access token. The token is created on first start in `data/access_token`
 
 Without the token, `/api`, `/ws`, `/mcp`, `/connect` and the API docs answer
 401 (WebSockets close with code 4401). The backend also refuses requests whose
-Host header is not one of this machine's names or addresses (421) and writes
-or WebSockets whose Origin is another site (403), so a web page elsewhere
-cannot drive the board through your browser. CORS is same-origin; add
+Host header is not one of this machine's names or addresses (421) and writes,
+WebSockets or any `/mcp` request whose Origin is another site (403), so a
+web page elsewhere cannot drive the board through your browser. CORS is
+same-origin; add
 origins with `MSA_CORS_ORIGINS` and host names with `MSA_ALLOWED_HOSTS`
 (comma-separated) only if you need them. Keep the token private: anyone
 with it on your network can use the analyser. Delete `data/access_token` and
@@ -108,7 +109,9 @@ The MCP tools cover device status and control, captures, sessions, bounded raw
 waveform/edge/value queries, protocol decoders, measurements, text exports,
 generator routes (UART, RS-485, I²C, SPI, and SWD), COM-port/FTDI inspection,
 virtual-port status/pair creation, SWD bridge control, and debugger status.
-Mutating hardware tools use the analyser control lock.
+Mutating hardware tools use the analyser control lock. The MCP SDK refuses
+request bodies over 4 MiB with 413, a tighter limit than the backend's
+128 MiB; tool arguments are small, so only a malformed client gets near it.
 
 The board's two FTDI interfaces are fixed: Channel A is JTAG/programming and
 Channel B is the analyser's MPSSE/SPI transport. The app will not rewrite the
