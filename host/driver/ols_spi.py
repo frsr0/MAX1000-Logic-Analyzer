@@ -94,6 +94,9 @@ class OLS:
         for the full read timeout — with ftd2xx's default 0 ms that is
         forever, freezing every SPI command and hanging the app. Poll the
         queue with a deadline instead and only read what is available.
+
+        Raises RuntimeError while an earlier stream reader is still stuck in
+        a device read; every transfer drains first, so none reads beside it.
         """
         if not self.dev:
             return
