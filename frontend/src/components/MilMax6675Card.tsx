@@ -165,7 +165,6 @@ export function MilMax6675Card() {
   const pollingRef = useRef(false);
   const alertsRef = useRef(desktopAlerts);
   const alarmSeenRef = useRef<number | null>(null);
-  const busTouchedRef = useRef(false);
 
   const running = Boolean(status?.running);
   const windowS = windowValue === 'all' ? null : Number(windowValue);
@@ -226,7 +225,6 @@ export function MilMax6675Card() {
   const syncStatus = (next: Max6675Status) => {
     setStatus(next);
     setLatest(next.channels.map((channel) => channel.last));
-    if (!busTouchedRef.current) setBus(next.bus ?? null);
     absorbDropped(next.dropped_rows);
     announceAlarms(next.alarm_events ?? []);
   };
@@ -250,6 +248,7 @@ export function MilMax6675Card() {
         syncStatus(next);
         setIntervalS(next.interval_s);
         setChannels(next.channels.map(channelConfig));
+        setBus(next.bus ?? null);
         setStopAfter(next.stop_after_s ?? null);
         setAutoResume(next.auto_resume ?? true);
         setAutoReconnect(next.auto_reconnect ?? true);
@@ -320,7 +319,6 @@ export function MilMax6675Card() {
     setChannels((prev) => prev.map((channel, i) => (i === index ? { ...channel, ...patch } : channel)));
 
   const toggleBus = (on: boolean) => {
-    busTouchedRef.current = true;
     if (on) {
       const first = channels.find((channel) => channel.enabled) ?? channels[0];
       setBus({ so_pin: first.so_pin, sck_pin: first.sck_pin });

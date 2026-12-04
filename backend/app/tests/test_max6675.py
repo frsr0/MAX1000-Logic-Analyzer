@@ -237,6 +237,12 @@ class ConfigValidationTests(unittest.TestCase):
         for channel_config in config.channels:
             self.assertEqual((channel_config.so_pin, channel_config.sck_pin), (10, 11))
 
+    def test_bus_leaves_the_callers_channel_objects_unchanged(self):
+        channels = four_channels(True, True)
+        before = [(item.so_pin, item.sck_pin) for item in channels]
+        Max6675Config(channels=channels, bus=Max6675Bus(so_pin=10, sck_pin=11))
+        self.assertEqual([(item.so_pin, item.sck_pin) for item in channels], before)
+
     def test_bus_so_and_sck_must_differ(self):
         with self.assertRaisesRegex(ValueError, "Bus SO and SCK must be different pins"):
             Max6675Bus(so_pin=15, sck_pin=15)

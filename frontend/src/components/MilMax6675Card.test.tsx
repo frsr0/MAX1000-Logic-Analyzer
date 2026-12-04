@@ -998,3 +998,11 @@ it('shows a non-blocking pull-up warning for three sensors on one SO line', asyn
   expect(screen.getByText(/fit 10 kΩ pull-ups/)).toBeTruthy();
   expect(button('Read once').disabled).toBe(false);
 });
+
+it('keeps a bus pin edit through the idle refresh when the bus was loaded on', async () => {
+  vi.mocked(api.milMax6675Status).mockResolvedValue(statusOf({ bus: { so_pin: 10, sck_pin: 11 } }));
+  await mount();
+  fireEvent.change(select('Bus SO'), { target: { value: '12' } });
+  await tick(5000);
+  expect(select('Bus SO').value).toBe('12');
+});

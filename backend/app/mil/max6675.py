@@ -117,9 +117,9 @@ class Max6675Config(BaseModel):
     @model_validator(mode="after")
     def check_enabled_pins(self):
         if self.bus is not None:
-            for channel in self.channels:
-                channel.so_pin = self.bus.so_pin
-                channel.sck_pin = self.bus.sck_pin
+            # Copies, so channel objects the caller passed in are left unchanged.
+            pins = {"so_pin": self.bus.so_pin, "sck_pin": self.bus.sck_pin}
+            self.channels = [channel.model_copy(update=pins) for channel in self.channels]
         enabled = [channel for channel in self.channels if channel.enabled]
         for channel in enabled:
             if len({channel.so_pin, channel.cs_pin, channel.sck_pin}) != 3:
