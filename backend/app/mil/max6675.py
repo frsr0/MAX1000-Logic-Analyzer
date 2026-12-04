@@ -61,6 +61,17 @@ def decode_frame(raw: int, clocks: int) -> dict:
     return {"temp_c": ((raw >> 3) & 0x0FFF) * 0.25, "status": "ok"}
 
 
+class Max6675Bus(BaseModel):
+    so_pin: int = Field(ge=0, le=22)
+    sck_pin: int = Field(ge=0, le=22)
+
+    @model_validator(mode="after")
+    def check_distinct_pins(self):
+        if self.so_pin == self.sck_pin:
+            raise ValueError("Bus SO and SCK must be different pins")
+        return self
+
+
 class Max6675Channel(BaseModel):
     name: str = Field(min_length=1, max_length=32)
     enabled: bool
@@ -98,12 +109,17 @@ class Max6675Config(BaseModel):
     channels: list[Max6675Channel] = Field(
         default_factory=_default_channels, min_length=CHANNEL_COUNT,
         max_length=CHANNEL_COUNT)
+    bus: Optional[Max6675Bus] = None
     stop_after_s: Optional[float] = Field(default=None, ge=60, le=2_592_000)
     auto_resume: bool = True
     auto_reconnect: bool = True
 
     @model_validator(mode="after")
     def check_enabled_pins(self):
+        if self.bus is not None:
+            for channel in self.channels:
+                channel.so_pin = self.bus.so_pin
+                channel.sck_pin = self.bus.sck_pin
         enabled = [channel for channel in self.channels if channel.enabled]
         for channel in enabled:
             if len({channel.so_pin, channel.cs_pin, channel.sck_pin}) != 3:
@@ -252,6 +268,21 @@ def _optional_number(value: Any) -> Optional[float]:
     if not _is_number(value):
         raise ValueError("expected a number")
     return float(value)
+
+
+def _hold_pin(channels: list, index: int) -> Optional[int]:
+    """CS pin of another enabled channel on the same SO line, held high during a read.
+
+    A PMOD pin (15..22, no FPGA pull-up) is preferred over a D pin; among equals
+    the first channel wins. The reading channel's own pins are never returned.
+    """
+    so_pin = channels[index].so_pin
+    candidates = [channel.cs_pin for other_index, channel in enumerate(channels)
+                  if other_index != index and channel.enabled and channel.so_pin == so_pin]
+    if not candidates:
+        return None
+    pmod = [pin for pin in candidates if 15 <= pin <= 22]
+    return pmod[0] if pmod else candidates[0]
 
 
 class Max6675Logger:
@@ -455,6 +486,9 @@ class Max6675Logger:
         return {
             "running": self.running,
             "interval_s": self.config.interval_s,
+            "bus": (None if self.config.bus is None
+                    else {"so_pin": self.config.bus.so_pin,
+                          "sck_pin": self.config.bus.sck_pin}),
             "stop_after_s": self.config.stop_after_s,
             "auto_resume": self.config.auto_resume,
             "auto_reconnect": self.config.auto_reconnect,
@@ -552,7 +586,13 @@ class Max6675Logger:
                 readings.append(_make_reading({"temp_c": None, "status": "error"}, 0.0))
             else:
                 try:
-                    frame = device.max6675_read(channel.so_pin, channel.cs_pin, channel.sck_pin)
+                    hold = _hold_pin(channels, index)
+                    if hold is None:
+                        frame = device.max6675_read(channel.so_pin, channel.cs_pin,
+                                                    channel.sck_pin)
+                    else:
+                        frame = device.max6675_read(channel.so_pin, channel.cs_pin,
+                                                    channel.sck_pin, hold_cs_pin=hold)
                     decoded = decode_frame(frame["raw"], frame["clocks"])
                     readings.append(_make_reading(decoded, channel.offset_c))
                 except Exception as exc:

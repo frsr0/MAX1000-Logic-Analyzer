@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from app.api import mil as mil_api
 from app.hardware.base import HardwareError
-from app.mil.max6675 import (Max6675Busy, Max6675Channel, Max6675Config,
+from app.mil.max6675 import (Max6675Bus, Max6675Busy, Max6675Channel, Max6675Config,
                              Max6675Logger, Max6675NoteRequest, decode_frame)
 
 
@@ -231,6 +231,22 @@ class ConfigValidationTests(unittest.TestCase):
         config_with(four, interval=2.0)
         config_with(four_channels(), interval=0.5)
 
+    def test_bus_pins_are_copied_into_every_channel(self):
+        config = Max6675Config(channels=four_channels(True, True),
+                               bus=Max6675Bus(so_pin=10, sck_pin=11))
+        for channel_config in config.channels:
+            self.assertEqual((channel_config.so_pin, channel_config.sck_pin), (10, 11))
+
+    def test_bus_so_and_sck_must_differ(self):
+        with self.assertRaisesRegex(ValueError, "Bus SO and SCK must be different pins"):
+            Max6675Bus(so_pin=15, sck_pin=15)
+
+    def test_bus_pin_may_not_clash_with_a_channel_cs(self):
+        channels = four_channels(True)
+        channels[0] = channel("Channel 1", True, 15, 16, 17)
+        with self.assertRaisesRegex(ValueError, "Channel 1: SO, CS and SCK"):
+            Max6675Config(channels=channels, bus=Max6675Bus(so_pin=16, sck_pin=11))
+
     def test_shared_sck_and_shared_so_are_allowed(self):
         config = config_with([
             channel("Channel 1", True, 15, 16, 17),
@@ -253,7 +269,7 @@ class LoggerStatusAndConfigTests(unittest.TestCase):
     def test_status_shape_and_empty_last_readings(self):
         status = make_logger().status()
         self.assertEqual(set(status), {
-            "running", "interval_s", "stop_after_s", "auto_resume", "auto_reconnect",
+            "running", "interval_s", "bus", "stop_after_s", "auto_resume", "auto_reconnect",
             "paused_reason", "stopped_reason", "last_error", "started_at", "stop_at",
             "row_count", "dropped_rows", "next_seq", "persistent", "corrupt_lines",
             "alarm_events", "channels"})
@@ -265,6 +281,12 @@ class LoggerStatusAndConfigTests(unittest.TestCase):
                           "alarm_high_c", "alarm_low_c", "alarm_on_fault", "alarm",
                           "alarm_since", "last"})
         self.assertTrue(all(ch["last"] is None for ch in status["channels"]))
+
+    def test_status_reports_bus_pins(self):
+        logger = make_logger()
+        self.assertIsNone(logger.status()["bus"])
+        logger.set_config(Max6675Config(bus=Max6675Bus(so_pin=10, sck_pin=11)))
+        self.assertEqual(logger.status()["bus"], {"so_pin": 10, "sck_pin": 11})
 
     def test_set_config_resets_last_readings_but_keeps_rows(self):
         logger = make_logger()
@@ -330,6 +352,66 @@ class ReadOnceTests(unittest.TestCase):
     def test_default_accelerometer_probe_is_idle(self):
         logger = make_logger(FakeManager(mock_device()))
         self.assertIsNone(logger._busy_reason(False, mock_device()))
+
+
+class HoldPinTests(unittest.TestCase):
+    """A shared SO line holds one other enabled channel's CS high during each read."""
+
+    def test_hold_pin_prefers_a_pmod_cs_and_uses_channel_order(self):
+        device = real_device()
+        logger = make_logger(FakeManager(device))
+        logger.set_config(config_with([
+            channel("Channel 1", True, 15, 2, 17),
+            channel("Channel 2", True, 15, 5, 17),
+            channel("Channel 3", True, 15, 16, 17),
+            channel("Channel 4", False, 15, 20, 17),
+        ], interval=2.0))
+        logger.read_once()
+        calls = device.max6675_read.call_args_list
+        self.assertEqual(calls[0].args, (15, 2, 17))
+        self.assertEqual(calls[0].kwargs, {"hold_cs_pin": 16})
+        self.assertEqual(calls[1].kwargs, {"hold_cs_pin": 16})
+        self.assertEqual(calls[2].kwargs, {"hold_cs_pin": 2})
+
+    def test_hold_pin_uses_a_d_cs_in_channel_order_without_a_pmod(self):
+        device = real_device()
+        logger = make_logger(FakeManager(device))
+        logger.set_config(config_with([
+            channel("Channel 1", True, 15, 2, 17),
+            channel("Channel 2", True, 15, 5, 17),
+            channel("Channel 3", True, 15, 4, 17),
+            channel("Channel 4", False, 15, 20, 17),
+        ], interval=2.0))
+        logger.read_once()
+        calls = device.max6675_read.call_args_list
+        self.assertEqual(calls[0].kwargs, {"hold_cs_pin": 5})
+        self.assertEqual(calls[2].kwargs, {"hold_cs_pin": 2})
+
+    def test_no_hold_pin_when_no_other_enabled_channel_shares_the_so_line(self):
+        device = real_device()
+        logger = make_logger(FakeManager(device))
+        logger.set_config(config_with([
+            channel("Channel 1", True, 15, 16, 17),
+            channel("Channel 2", True, 10, 18, 12),
+            channel("Channel 3", False, 15, 19, 17),
+            channel("Channel 4", False, 15, 20, 17),
+        ]))
+        logger.read_once()
+        self.assertEqual([call.args for call in device.max6675_read.call_args_list],
+                         [(15, 16, 17), (10, 18, 12)])
+        self.assertTrue(all(call.kwargs == {} for call in device.max6675_read.call_args_list))
+
+    def test_disabled_channels_are_never_held(self):
+        device = real_device()
+        logger = make_logger(FakeManager(device))
+        logger.set_config(config_with([
+            channel("Channel 1", True, 15, 16, 17),
+            channel("Channel 2", False, 15, 3, 5),
+            channel("Channel 3", False, 15, 19, 17),
+            channel("Channel 4", False, 15, 20, 17),
+        ]))
+        logger.read_once()
+        device.max6675_read.assert_called_once_with(15, 16, 17)
 
 
 def generator_device(running=True, raises=False):

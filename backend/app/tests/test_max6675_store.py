@@ -9,7 +9,7 @@ from fastapi.responses import StreamingResponse
 
 from app.api import mil as mil_api
 from app.mil.max6675 import (CONFIG_LOAD_ERROR, RESUME_ENDED_REASON, SHUTDOWN_JOIN_S,
-                             STATE_LOAD_ERROR, Max6675Channel, Max6675Config,
+                             STATE_LOAD_ERROR, Max6675Bus, Max6675Channel, Max6675Config,
                              Max6675Logger)
 from app.tests.test_max6675 import (EXPORT_BASE, FakeManager, FakeThreads, FakeTime,
                                     api_env, config_with, four_channels, mock_device,
@@ -226,6 +226,27 @@ def test_invalid_config_values_fall_back_to_defaults(tmp_path):
 def test_missing_config_uses_defaults_without_a_message(tmp_path):
     logger = store_logger(tmp_path / "max6675")
     assert logger.config == Max6675Config()
+    assert logger.status()["last_error"] is None
+
+
+def test_bus_config_is_saved_and_reloaded(tmp_path):
+    store = tmp_path / "max6675"
+    logger = store_logger(store)
+    logger.set_config(Max6675Config(bus=Max6675Bus(so_pin=10, sck_pin=11)))
+    assert read_json(store / "config.json")["bus"] == {"so_pin": 10, "sck_pin": 11}
+    reloaded = store_logger(store)
+    assert reloaded.config.bus == Max6675Bus(so_pin=10, sck_pin=11)
+    assert reloaded.status()["bus"] == {"so_pin": 10, "sck_pin": 11}
+
+
+def test_config_without_bus_key_loads_with_bus_none(tmp_path):
+    store = tmp_path / "max6675"
+    store.mkdir()
+    saved = Max6675Config().model_dump()
+    saved.pop("bus")
+    (store / "config.json").write_text(json.dumps(saved), encoding="utf-8")
+    logger = store_logger(store)
+    assert logger.config.bus is None
     assert logger.status()["last_error"] is None
 
 
