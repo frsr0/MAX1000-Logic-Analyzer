@@ -1,5 +1,91 @@
 # Changelog
 
+## 2026-12-04 - FastAPI telemetry off
+
+- Backend: CI's backend job failed with a TypeError on every API request.
+  FastAPI instruments requests with OpenTelemetry by default, and
+  opentelemetry-api 1.46.0 (a FastAPI dependency) changed `get_logger()` in a
+  way FastAPI 0.165's instrumentation does not handle. The app exports no
+  telemetry, so `main.py` now builds the app with tracing, metrics and logs
+  off, and requests skip FastAPI's telemetry middleware. `fastapi>=0.142`,
+  the first release with the `telemetry` setting. No version pin is needed.
+- Verification: backend 1,104 passed, 1 skipped, 100% coverage on FastAPI
+  0.165.1 with opentelemetry-api 1.46.0 (locally and in a fresh venv built
+  from requirements.txt); API, lifecycle and MAX6675 tests also pass on
+  FastAPI 0.142.0; host 1,640 passed, 100%; MAX6675 e2e 1 passed; source
+  hygiene 19 passed.
+
+## 2026-12-04 - MAX6675 reads hold two CS lines
+
+- Hardware: `max6675_read` takes `hold_cs_pins` (zero, one or two pins). With
+  two, the read sensor's CS must be on D0-D14: the auxiliary CS route drives it
+  low, the generator data output (TX, symbol bit 0 always 1) holds one other CS
+  high and the DE route holds the second. The two-pin frame is 8 SCK-low guard
+  symbols, 16 clocks and 4 low tail symbols (44 symbols, about 22 ms; the tail
+  is 4 so the generator's idle padding cannot add a 17th clock) captured over
+  1000 samples at 10 kHz. Because TX never falls, the decode is framed by the
+  auxiliary CS capture lane; a shared decode helper serves both modes.
+- Backend: the logger now holds up to two other enabled CS pins on the same SO
+  line (PMOD pins first, then D pins in channel order) when the read sensor's
+  CS is on D0-D14, and one as before for a PMOD CS. Reads with no candidate
+  keep the three-argument call.
+- Card: the shared-SO warning now warns only when a read cannot hold every
+  other PMOD CS (two or more other PMODs for a PMOD-CS sensor, three or more
+  for a D0-D14-CS sensor); the hint describes both hold limits.
+- Docs: `max6675.md` describes both read modes and the new limit, and notes
+  that no PMOD 2 pull-up is needed on the four-sensor bench.
+- Review fix: with no conversion preamble, a two-pin read that started less
+  than a conversion time after the same sensor's last read aborted the
+  conversion and returned the previous value (12 of 12 back-to-back reads on
+  the bench). The adapter now records when each CS pin's read ended and a
+  two-pin read waits until 0.25 s have passed (3 of 12 afterwards, the noise
+  level). The logger reads each sensor once per sweep, so it was not hit in
+  practice. The docs' "about 22 ms" read time was the generator pattern; the
+  whole read takes 0.17 to 0.19 s.
+- Board (four sensors, CS PMOD 1, PMOD 2, D3, D4): captured pin levels show
+  the read sensor's D pin low only during the run and the other D pin and the
+  DE-held PMOD 1 high; both modes read the same values; 10 single reads and
+  30 logged rows at 2 s through the API, all `ok` on every channel, no gaps.
+- Verification (after the review fix): backend 1,103 passed, 1 skipped, 100%
+  coverage; host 1,640 passed, 100%; frontend 578 passed, 1 skipped, coverage
+  gate passed; MAX6675 e2e 1 passed; source hygiene 19 passed.
+
+## 2026-12-04 - MAX6675 shared SPI bus
+
+- Hardware (3e2bf0a): `max6675_read` takes `hold_cs_pin`, and the SPI
+  generator capture drives it high through the DE route for the whole read, so
+  a second sensor sharing SO cannot drive the line while another is clocked.
+- Backend: a new `bus` setting (SO and SCK pins) is copied into every channel
+  at validation time, saved with the config and reported in status; saved
+  configs without `bus` still load with it off. Each read now holds one other
+  enabled channel's CS high, preferring a PMOD pin (15-22, no FPGA pull-up)
+  over a D pin, and disabled channels are never held. Reads with no other
+  enabled channel on the SO line keep the old three-argument call.
+- Card: a **Shared SPI bus** switch sets Bus SO and Bus SCK once and leaves
+  only the CS pin per channel; turning it off copies the bus pins back so no
+  pin jumps. The card validates the bus pins, mirrors the backend rule and
+  shows a non-blocking warning when two or more other PMOD chip-selects share
+  a channel's SO line. Hint text matches the new hold and pull-up rules.
+- Docs: `max6675.md` gains a shared-bus section with two-sensor bench wiring,
+  the one-held-CS limit and the 10 kΩ pull-up rule.
+- Review fixes: with the bus loaded on, a Bus SO or SCK edit reverted at the
+  card's next 5 s idle refresh (the bus now loads once on mount, like the
+  channel pins); the bus validator wrote into the caller's channel objects,
+  even when validation then failed (it now copies them); the bus row gets
+  the same field widths as the options row.
+- Board (two sensors, CS PMOD 1 and 2, SCK PMOD 3, SO PMOD 4): without the
+  hold, 5 of 20 reads were bad frames and the rest read a wrong 16.0 to
+  17.5 °C on both channels; with it,
+  10 single reads and 30 logged rows at 1 s through the API, all `ok`, no
+  gaps, 51.5 to 53.5 °C and 25.0 to 26.25 °C. Then four sensors (3 and 4
+  with CS on D3 and D4): 10 single reads and 30 rows at 2 s, all `ok` on
+  every channel, no gaps; sensor 3 or 4 reads leave sensor 2's PMOD CS
+  floating, which did not disturb the test, and the guide gives the pull-up
+  that closes it.
+- Verification: backend 1,085 passed, 1 skipped, 100% coverage; host 1,640
+  passed, 100%; frontend 575 passed, 1 skipped, coverage gate passed; MAX6675
+  e2e 1 passed; source hygiene 19 passed.
+
 ## 2026-12-01 - Third re-review fixes: stream reader, MCP Origin
 
 Fixes from the re-review of merges 5cee73a and 38f8f61.

@@ -13,6 +13,7 @@ from app.hardware.existing_host_adapter import (
     DIGITAL_SDRAM_WORDS,
     ExistingHostAdapter,
     _MAX6675_FRAME_SYMBOLS,
+    _MAX6675_TWO_PIN_FRAME_SYMBOLS,
 )
 from app.triggers.hardware_support import to_register_config, to_register_mask
 
@@ -1792,6 +1793,42 @@ def _max6675_capture_bytes(bits, stray_pulses=False):
     return b"".join(word.to_bytes(2, "little") for word in samples)
 
 
+TWO_PIN_TX_LANE = 2
+TWO_PIN_SCLK_LANE = 1
+TWO_PIN_CS_LANE = 0
+TWO_PIN_MISO_LANE = 3
+
+
+def _max6675_two_pin_capture_bytes(bits, stray_pulses=False):
+    """Pack a two-pin MAX6675 frame as capture words.
+
+    The generator data output (TX) is high in every sample and the auxiliary
+    CS lane is high outside the busy window and low inside it, where each bit
+    gets two SCK-low samples and four SCK-high samples. With ``stray_pulses``
+    set, two extra SCK pulses are driven while the auxiliary CS is high.
+    """
+    tx = 1 << TWO_PIN_TX_LANE
+    sclk = 1 << TWO_PIN_SCLK_LANE
+    cs = 1 << TWO_PIN_CS_LANE
+    idle = tx | cs
+    samples = [idle | sclk]
+
+    def pulse(miso, cs_low):
+        base = tx if cs_low else idle
+        samples.extend([base | miso] * 2)
+        samples.extend([base | sclk | miso] * 4)
+
+    stray_miso = 1 << TWO_PIN_MISO_LANE
+    if stray_pulses:
+        pulse(stray_miso, cs_low=False)
+    for bit in bits:
+        pulse(bit << TWO_PIN_MISO_LANE, cs_low=True)
+    if stray_pulses:
+        pulse(stray_miso, cs_low=False)
+    samples.append(idle | sclk)
+    return b"".join(word.to_bytes(2, "little") for word in samples)
+
+
 def _max6675_adapter(raw=None, side_effect=None):
     adapter = ExistingHostAdapter()
     dev = FakeHostDevice()
@@ -1820,7 +1857,7 @@ def test_max6675_good_frame_decodes_and_cleans_up():
     dev.capture_with_gen.assert_called_once_with(
         rate_hz=10_000, nsamples=3000, timeout=6, proto="SPI",
         spi_mosi_pin=5, spi_sclk_pin=6, spi_clk_div=50_000,
-        spi_cs_pin=None, spi_miso_pin=4,
+        spi_cs_pin=None, spi_miso_pin=4, spi_de_pin=None,
         spi_miso_channel=MAX6675_MISO_LANE,
         spi_symbols=_MAX6675_FRAME_SYMBOLS,
         fast_mode=False, reset_board=False)
@@ -1886,6 +1923,42 @@ def test_max6675_frame_symbol_layout():
     assert _MAX6675_FRAME_SYMBOLS[-1] == 0b11
 
 
+def test_max6675_holds_another_cs_pin_high_through_the_de_route():
+    adapter, dev = _max6675_adapter(_max6675_capture_bytes(_bits(0x02A8)))
+
+    result = adapter.max6675_read(4, 5, 6, hold_cs_pins=(16,))
+
+    assert result == {"raw": 0x02A8, "clocks": 16}
+    kwargs = dev.capture_with_gen.call_args.kwargs
+    assert kwargs["spi_de_pin"] == 16
+    assert kwargs["spi_cs_pin"] is None
+    assert "spi_cs_channel" not in kwargs
+    assert kwargs["nsamples"] == 3000
+    dev._aux_pins.assert_called_once_with()
+
+
+@pytest.mark.parametrize("hold, message", [
+    ((16, 15, 14), "At most two held CS pins"),
+    (16, "tuple or list of pin numbers"),
+    (1.0, "tuple or list of pin numbers"),
+    (True, "tuple or list of pin numbers"),
+    ((True,), "external digital pins"),
+    ((1.0,), "external digital pins"),
+    ((-1,), "external digital pins"),
+    ((23,), "external digital pins"),
+    ((16, 16), "must not repeat or match"),
+    ((4,), "must not repeat or match"),
+    ((5,), "must not repeat or match"),
+    ((6,), "must not repeat or match"),
+])
+def test_max6675_rejects_invalid_held_cs_pins(hold, message):
+    adapter, dev = _max6675_adapter(b"")
+
+    with pytest.raises(HardwareError, match=message):
+        adapter.max6675_read(4, 5, 6, hold_cs_pins=hold)
+    dev.capture_with_gen.assert_not_called()
+
+
 @pytest.mark.parametrize("pins", [(4, 4, 6), (4, 6, 6), (23, 5, 6),
                                   (4, -1, 6), (4, 5, 23)])
 def test_max6675_rejects_equal_or_out_of_range_pins(pins):
@@ -1921,6 +1994,129 @@ def test_max6675_cleanup_failure_does_not_mask_the_decoded_result():
     dev._aux_pins = Mock(side_effect=RuntimeError("aux stuck"))
 
     assert adapter.max6675_read(4, 5, 6) == {"raw": 0x0123, "clocks": 16}
+    dev._set_gen_capture_aux.assert_not_called()
+
+
+def test_max6675_two_pin_frame_symbol_layout():
+    symbols = _MAX6675_TWO_PIN_FRAME_SYMBOLS
+
+    assert len(symbols) == 8 + 32 + 4
+    assert all(symbol & 0b01 for symbol in symbols)
+    rising = sum(1 for previous, current in zip(symbols, symbols[1:])
+                 if not previous & 0b10 and current & 0b10)
+    assert rising == 16
+    assert symbols[:8] == [0b01] * 8
+    assert symbols[-4:] == [0b01] * 4
+
+
+def test_max6675_two_pin_read_holds_two_cs_pins_high():
+    adapter, dev = _max6675_adapter(
+        _max6675_two_pin_capture_bytes(_bits(0x02A8)))
+
+    result = adapter.max6675_read(4, 3, 6, hold_cs_pins=(16, 15))
+
+    assert result == {"raw": 0x02A8, "clocks": 16}
+    dev._gen_capture_output_channels.assert_called_once_with(16, 6)
+    dev.capture_with_gen.assert_called_once_with(
+        rate_hz=10_000, nsamples=1000, timeout=6, proto="SPI",
+        spi_mosi_pin=16, spi_sclk_pin=6, spi_clk_div=50_000,
+        spi_cs_pin=3, spi_miso_pin=4, spi_de_pin=15,
+        spi_cs_channel=TWO_PIN_CS_LANE,
+        spi_miso_channel=TWO_PIN_MISO_LANE,
+        spi_symbols=_MAX6675_TWO_PIN_FRAME_SYMBOLS,
+        fast_mode=False, reset_board=False)
+    dev._aux_pins.assert_called_once_with()
+    dev._set_gen_capture_aux.assert_called_once_with()
+
+
+def _fake_clock(monkeypatch, times):
+    import app.hardware.existing_host_adapter as module
+    sleeps = []
+    monkeypatch.setattr(module.time, "monotonic", Mock(side_effect=times))
+    monkeypatch.setattr(module.time, "sleep", sleeps.append)
+    return sleeps
+
+
+def test_max6675_two_pin_read_waits_out_the_conversion_after_a_recent_read(monkeypatch):
+    adapter, dev = _max6675_adapter(_max6675_capture_bytes(_bits(0x02A8)))
+    # One-pin read ends at 100.0; the two-pin read starts at 100.1, so it
+    # waits the remaining 0.15 s, then ends at 100.4.
+    sleeps = _fake_clock(monkeypatch, [100.0, 100.1, 100.4])
+
+    adapter.max6675_read(4, 3, 6, hold_cs_pins=(16,))
+    dev.capture_with_gen.return_value = _max6675_two_pin_capture_bytes(_bits(0x02A8))
+    assert adapter.max6675_read(4, 3, 6, hold_cs_pins=(16, 15)) == {
+        "raw": 0x02A8, "clocks": 16}
+
+    assert sleeps == [pytest.approx(0.15)]
+    assert adapter._max6675_read_end == {3: 100.4}
+
+
+def test_max6675_two_pin_read_does_not_wait_when_the_conversion_is_done(monkeypatch):
+    adapter, dev = _max6675_adapter(_max6675_two_pin_capture_bytes(_bits(0x02A8)))
+    sleeps = _fake_clock(monkeypatch, [100.0, 100.3, 100.4, 100.5])
+
+    adapter.max6675_read(4, 3, 6, hold_cs_pins=(16, 15))
+    adapter.max6675_read(4, 3, 6, hold_cs_pins=(16, 15))
+    # A different CS pin has no previous read, so it never waits.
+    adapter.max6675_read(4, 5, 6, hold_cs_pins=(16, 15))
+
+    assert sleeps == []
+    assert adapter._max6675_read_end == {3: 100.4, 5: 100.5}
+
+
+def test_max6675_records_the_read_end_even_when_the_capture_fails(monkeypatch):
+    adapter, _dev = _max6675_adapter(side_effect=RuntimeError("boom"))
+    _fake_clock(monkeypatch, [7.0])
+
+    with pytest.raises(HardwareError, match="boom"):
+        adapter.max6675_read(4, 5, 6)
+    assert adapter._max6675_read_end == {5: 7.0}
+
+
+def test_max6675_two_pin_decode_ignores_sck_edges_outside_the_busy_window():
+    adapter, _dev = _max6675_adapter(
+        _max6675_two_pin_capture_bytes(_bits(0x02A8), stray_pulses=True))
+
+    assert adapter.max6675_read(4, 3, 6, hold_cs_pins=(16, 15)) == {
+        "raw": 0x02A8, "clocks": 16}
+
+
+@pytest.mark.parametrize("cs_pin", [15, 22])
+def test_max6675_rejects_two_holds_when_the_read_cs_is_on_a_pmod_pin(cs_pin):
+    adapter, dev = _max6675_adapter(b"")
+
+    with pytest.raises(HardwareError, match="Holding two CS lines needs"):
+        adapter.max6675_read(4, cs_pin, 6, hold_cs_pins=(16, 17))
+    dev.capture_with_gen.assert_not_called()
+
+
+def test_max6675_two_hold_cs_check_precedes_the_image_check():
+    adapter, dev = _max6675_adapter(b"")
+    del dev.gen_capture_unlimited
+
+    with pytest.raises(HardwareError, match="Holding two CS lines needs"):
+        adapter.max6675_read(4, 15, 6, hold_cs_pins=(16, 17))
+    dev.capture_with_gen.assert_not_called()
+
+
+def test_max6675_two_pin_propagates_hardware_error_and_still_cleans_up():
+    adapter, dev = _max6675_adapter(
+        side_effect=HardwareError("device busy"))
+
+    with pytest.raises(HardwareError, match="device busy"):
+        adapter.max6675_read(4, 3, 6, hold_cs_pins=(16, 15))
+    dev._aux_pins.assert_called_once_with()
+    dev._set_gen_capture_aux.assert_called_once_with()
+
+
+def test_max6675_two_pin_cleanup_failure_does_not_mask_the_result():
+    adapter, dev = _max6675_adapter(
+        _max6675_two_pin_capture_bytes(_bits(0x0123)))
+    dev._aux_pins = Mock(side_effect=RuntimeError("aux stuck"))
+
+    assert adapter.max6675_read(4, 3, 6, hold_cs_pins=(16, 15)) == {
+        "raw": 0x0123, "clocks": 16}
     dev._set_gen_capture_aux.assert_not_called()
 
 

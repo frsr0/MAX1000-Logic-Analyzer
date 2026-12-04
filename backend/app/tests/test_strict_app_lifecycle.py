@@ -154,3 +154,11 @@ def test_mcp_stdio_entrypoint_invokes_mcp_run(monkeypatch):
     with pytest.warns(RuntimeWarning, match="found in sys.modules"):
         runpy.run_module("app.mcp.server", run_name="__main__")
     run.assert_called_once_with(transport="stdio")
+
+
+def test_fastapi_telemetry_is_off_so_requests_skip_its_middleware():
+    # FastAPI's telemetry middleware raised TypeError on every request with
+    # opentelemetry-api 1.46.0; with every signal off it never runs.
+    assert {key: main.app._telemetry[key] for key in ("tracing", "metrics", "logs")} == {
+        "tracing": False, "metrics": False, "logs": False}
+    assert main.app._native_telemetry.enabled() is False

@@ -30,7 +30,7 @@ const statusOf = (overrides: Partial<Max6675Status> = {}): Max6675Status => ({
   row_count: 0, dropped_rows: 0, next_seq: 0,
   channels: [channel('Boiler', true, 16), channel('Oven', true, 18),
     channel('Spare', false, 19), channel('Chamber', false, 20)],
-  stop_after_s: null, auto_resume: true, auto_reconnect: true,
+  bus: null, stop_after_s: null, auto_resume: true, auto_reconnect: true,
   alarm_events: [], stop_at: null, stopped_reason: null, persistent: false, corrupt_lines: 0,
   ...overrides,
 });
@@ -648,7 +648,7 @@ it('warns that a steady 0 °C usually means the SCK pin is wrong', async () => {
     row(4, 1004, [ok(0), ok(40), null, null]), row(5, 1005, [ok(0), ok(40), null, null]),
   ] });
   await mount();
-  expect(screen.getAllByText('A steady 0.00 °C usually means the SCK pin is wrong.')).toHaveLength(1);
+  expect(screen.getAllByText('A steady 0.00 °C usually means SCK is on the wrong pin, or SO and SCK are swapped.')).toHaveLength(1);
 });
 
 it('reports the rate of change in the stats table', async () => {
@@ -908,4 +908,102 @@ it('edits channel settings and sends them with the next save', async () => {
     name: 'Chamber', enabled: true, so_pin: 14, cs_pin: 19, sck_pin: 13,
     offset_c: 0, alarm_high_c: null, alarm_low_c: null, alarm_on_fault: true,
   });
+});
+
+it('loads the shared bus from the status and hides per-channel SO and SCK', async () => {
+  vi.mocked(api.milMax6675Status).mockResolvedValueOnce(statusOf({ bus: { so_pin: 10, sck_pin: 11 } }));
+  await mount();
+  expect(input('Shared SPI bus').checked).toBe(true);
+  expect(select('Bus SO').value).toBe('10');
+  expect(select('Bus SCK').value).toBe('11');
+  expect(screen.queryByLabelText('Channel 1 SO')).toBeNull();
+  expect(screen.queryByLabelText('Channel 1 SCK')).toBeNull();
+  expect(select('Channel 1 CS').value).toBe('16');
+});
+
+it('treats a missing bus from an older backend as off', async () => {
+  const legacy = { ...statusOf() } as unknown as Record<string, unknown>;
+  delete legacy.bus;
+  vi.mocked(api.milMax6675Status).mockResolvedValueOnce(legacy as unknown as Max6675Status);
+  await mount();
+  expect(input('Shared SPI bus').checked).toBe(false);
+  expect(select('Channel 1 SO').value).toBe('15');
+});
+
+it('starts the bus from the first enabled channel and copies its pins back when turned off', async () => {
+  vi.mocked(api.milMax6675Status).mockResolvedValueOnce(statusOf({
+    channels: [
+      channel('Boiler', false, 16, null, { so_pin: 10, sck_pin: 11 }),
+      channel('Oven', true, 18, null, { so_pin: 12, sck_pin: 13 }),
+      channel('Spare', false, 19), channel('Chamber', false, 20),
+    ],
+  }));
+  await mount();
+  fireEvent.click(input('Shared SPI bus'));
+  expect(select('Bus SO').value).toBe('12');
+  expect(select('Bus SCK').value).toBe('13');
+  expect(screen.queryByLabelText('Channel 1 SO')).toBeNull();
+  expect(select('Channel 1 CS').value).toBe('16');
+  await tick(5000);
+  expect(input('Shared SPI bus').checked).toBe(true);
+
+  fireEvent.click(input('Shared SPI bus'));
+  expect(input('Shared SPI bus').checked).toBe(false);
+  expect(select('Channel 1 SO').value).toBe('12');
+  expect(select('Channel 1 SCK').value).toBe('13');
+  expect(select('Channel 2 SO').value).toBe('12');
+});
+
+it('starts the bus from channel 1 when no channel is enabled', async () => {
+  vi.mocked(api.milMax6675Status).mockResolvedValueOnce(statusOf({
+    channels: [
+      channel('Boiler', false, 16, null, { so_pin: 10, sck_pin: 11 }),
+      channel('Oven', false, 18, null, { so_pin: 12, sck_pin: 13 }),
+      channel('Spare', false, 19), channel('Chamber', false, 20),
+    ],
+  }));
+  await mount();
+  fireEvent.click(input('Shared SPI bus'));
+  expect(select('Bus SO').value).toBe('10');
+  expect(select('Bus SCK').value).toBe('11');
+});
+
+it('sends the bus pins and copies them into every channel', async () => {
+  await mount();
+  fireEvent.click(input('Shared SPI bus'));
+  fireEvent.change(select('Bus SO'), { target: { value: '10' } });
+  fireEvent.change(select('Bus SCK'), { target: { value: '11' } });
+  fireEvent.click(button('Read once'));
+  await flush();
+
+  expect(lastSaved().bus).toEqual({ so_pin: 10, sck_pin: 11 });
+  expect(lastSaved().channels.every((next) => next.so_pin === 10 && next.sck_pin === 11)).toBe(true);
+});
+
+it('rejects equal bus pins and blocks the buttons', async () => {
+  await mount();
+  fireEvent.click(input('Shared SPI bus'));
+  fireEvent.change(select('Bus SCK'), { target: { value: '15' } });
+  expect(screen.getByText('Bus SO and SCK must be different pins')).toBeTruthy();
+  expect(button('Read once').disabled).toBe(true);
+});
+
+it('shows a non-blocking pull-up warning for three sensors on one SO line', async () => {
+  vi.mocked(api.milMax6675Status).mockResolvedValueOnce(statusOf({
+    channels: [channel('Boiler', true, 16), channel('Oven', true, 18), channel('Spare', true, 19),
+      channel('Chamber', false, 20)],
+  }));
+  await mount();
+  fireEvent.change(input('Interval (s)'), { target: { value: '2' } });
+  expect(screen.getByText(/holds other sensors' CS high/)).toBeTruthy();
+  expect(screen.getByText(/fit 10 kΩ pull-ups/)).toBeTruthy();
+  expect(button('Read once').disabled).toBe(false);
+});
+
+it('keeps a bus pin edit through the idle refresh when the bus was loaded on', async () => {
+  vi.mocked(api.milMax6675Status).mockResolvedValue(statusOf({ bus: { so_pin: 10, sck_pin: 11 } }));
+  await mount();
+  fireEvent.change(select('Bus SO'), { target: { value: '12' } });
+  await tick(5000);
+  expect(select('Bus SO').value).toBe('12');
 });

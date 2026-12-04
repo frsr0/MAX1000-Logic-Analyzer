@@ -4600,7 +4600,7 @@ class OLSDeviceSPI:
                          i2c_read_len=0, i2c_dev_r=None,
                          spi_mosi_pin=3, spi_sclk_pin=1, spi_clk_div=100,
                          rs485_b_pin=3, rs485_a_pin=1, rs485_de_pin=None,
-                         spi_cs_pin=None, spi_miso_pin=None,
+                         spi_cs_pin=None, spi_miso_pin=None, spi_de_pin=None,
                          spi_cs_channel=None, spi_miso_channel=15,
                          spi_symbols=None,
                          swd_ops=None, swd_clk_hz=1000000,
@@ -4710,7 +4710,8 @@ class OLSDeviceSPI:
             self._pins(tx_pin=spi_mosi_pin, scl_pin=spi_sclk_pin)
             # Always rewrite the auxiliary route register so a prior SPI
             # capture cannot leave a stale CS output enabled.
-            self._aux_pins(cs_pin=spi_cs_pin, miso_pin=spi_miso_pin)
+            self._aux_pins(de_pin=spi_de_pin, cs_pin=spi_cs_pin,
+                           miso_pin=spi_miso_pin)
             self._set_gen_capture_aux(
                 cs_channel=spi_cs_channel if spi_cs_pin is not None else None,
                 miso_channel=spi_miso_channel if spi_miso_pin is not None else None)

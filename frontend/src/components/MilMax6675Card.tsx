@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { api, max6675ExportUrl } from '../api/client';
 import type {
-  Max6675AlarmEvent, Max6675ChannelConfig, Max6675ChannelStatus, Max6675Config, Max6675Data, Max6675Note,
+  Max6675AlarmEvent, Max6675Bus, Max6675ChannelConfig, Max6675ChannelStatus, Max6675Config, Max6675Data, Max6675Note,
   Max6675Reading, Max6675ReadingStatus, Max6675Row, Max6675Status,
 } from '../api/types';
 import { useApp } from '../state/appStore';
@@ -11,6 +11,7 @@ import {
   ALARM_LABEL, CHANNEL_COLOURS, PLOT, VIEW, aggregateRows, alarmSummary, axisLabels, channelPaths, channelStats,
   displayDelta, displayTemp, formatClock, inSpan, isSteadyZero, nearestIndex, ratePerMinute, spanOf, storedDelta,
   storedTemp, timeAtPointer, timeText, unitSymbol, validateMax6675Config, visibleRows, xFor, yFor, yRange,
+  max6675BusWarnings,
 } from './max6675Chart';
 import type { TempUnit } from './max6675Chart';
 
@@ -145,6 +146,7 @@ export function MilMax6675Card() {
   const [pollError, setPollError] = useState<string | null>(null);
   const [intervalS, setIntervalS] = useState(1);
   const [channels, setChannels] = useState<Max6675ChannelConfig[]>(DEFAULT_CHANNELS);
+  const [bus, setBus] = useState<Max6675Bus | null>(null);
   const [stopAfter, setStopAfter] = useState<number | null>(null);
   const [autoResume, setAutoResume] = useState(true);
   const [autoReconnect, setAutoReconnect] = useState(true);
@@ -168,9 +170,13 @@ export function MilMax6675Card() {
   const windowS = windowValue === 'all' ? null : Number(windowValue);
   const symbol = unitSymbol(unit);
   const config = (): Max6675Config => ({
-    interval_s: intervalS, channels, stop_after_s: stopAfter, auto_resume: autoResume, auto_reconnect: autoReconnect,
+    interval_s: intervalS,
+    channels: bus ? channels.map((channel) => ({ ...channel, so_pin: bus.so_pin, sck_pin: bus.sck_pin })) : channels,
+    bus,
+    stop_after_s: stopAfter, auto_resume: autoResume, auto_reconnect: autoReconnect,
   });
   const problems = validateMax6675Config(config());
+  const busWarnings = max6675BusWarnings(config());
   const valid = problems.length === 0;
   const enabledChannels = channels.flatMap((channel, index) => (channel.enabled ? [index] : []));
   const visible = useMemo(() => visibleRows(rows, windowS), [rows, windowS]);
@@ -242,6 +248,7 @@ export function MilMax6675Card() {
         syncStatus(next);
         setIntervalS(next.interval_s);
         setChannels(next.channels.map(channelConfig));
+        setBus(next.bus ?? null);
         setStopAfter(next.stop_after_s ?? null);
         setAutoResume(next.auto_resume ?? true);
         setAutoReconnect(next.auto_reconnect ?? true);
@@ -311,6 +318,18 @@ export function MilMax6675Card() {
   const updateChannel = (index: number, patch: Partial<Max6675ChannelConfig>) =>
     setChannels((prev) => prev.map((channel, i) => (i === index ? { ...channel, ...patch } : channel)));
 
+  const toggleBus = (on: boolean) => {
+    if (on) {
+      const first = channels.find((channel) => channel.enabled) ?? channels[0];
+      setBus({ so_pin: first.so_pin, sck_pin: first.sck_pin });
+    } else {
+      // The checkbox only turns off when a bus is set, so the pins always exist here.
+      const pins = bus as Max6675Bus;
+      setChannels((prev) => prev.map((channel) => ({ ...channel, so_pin: pins.so_pin, sck_pin: pins.sck_pin })));
+      setBus(null);
+    }
+  };
+
   const chooseUnit = (value: TempUnit) => {
     setUnit(value);
     writeStored(UNIT_KEY, value);
@@ -375,7 +394,7 @@ export function MilMax6675Card() {
         generator is using the hardware.
       </p>
       <p className="hint">
-        Sharing one SO line between sensors needs a pull-up on each CS line (D0–D14 have one; the PMOD pins do not).
+        On a shared SO line a read holds other sensors' CS high: two when the read sensor's CS is on D0–D14, one when it is on a PMOD pin. Any other PMOD CS on the line needs a 10 kΩ pull-up to 3.3 V.
       </p>
       {loadError && <div className="finding error" role="alert">{loadError}</div>}
       {pollError && (
@@ -449,6 +468,33 @@ export function MilMax6675Card() {
           <p className="hint" data-testid="max6675-alert-hint">{ALERT_HINTS[permission]}</p>
         )}
       </div>
+      <div className="max6675-bus">
+        <label className="field checkbox">
+          <input type="checkbox" checked={bus !== null} disabled={running}
+            onChange={(event) => toggleBus(event.target.checked)} />
+          <span>Shared SPI bus</span>
+        </label>
+        {bus !== null && (
+          <>
+            <label className="field"><span>Bus SO</span>
+              <select value={bus.so_pin} disabled={running}
+                onChange={(event) => setBus({ ...bus, so_pin: Number(event.target.value) })}>
+                {PIN_OPTIONS.map((option) => (
+                  <option key={option.pin} value={option.pin}>{option.label}</option>
+                ))}
+              </select>
+            </label>
+            <label className="field"><span>Bus SCK</span>
+              <select value={bus.sck_pin} disabled={running}
+                onChange={(event) => setBus({ ...bus, sck_pin: Number(event.target.value) })}>
+                {PIN_OPTIONS.map((option) => (
+                  <option key={option.pin} value={option.pin}>{option.label}</option>
+                ))}
+              </select>
+            </label>
+          </>
+        )}
+      </div>
       <div className="max6675-channels">
         {channels.map((channel, index) => {
           const number = index + 1;
@@ -465,14 +511,16 @@ export function MilMax6675Card() {
                 <input type="text" value={channel.name} disabled={running}
                   onChange={(event) => updateChannel(index, { name: event.target.value })} />
               </label>
-              <label className="field"><span>{`Channel ${number} SO`}</span>
-                <select value={channel.so_pin} disabled={running}
-                  onChange={(event) => updateChannel(index, { so_pin: Number(event.target.value) })}>
-                  {PIN_OPTIONS.map((option) => (
-                    <option key={option.pin} value={option.pin}>{option.label}</option>
-                  ))}
-                </select>
-              </label>
+              {bus === null && (
+                <label className="field"><span>{`Channel ${number} SO`}</span>
+                  <select value={channel.so_pin} disabled={running}
+                    onChange={(event) => updateChannel(index, { so_pin: Number(event.target.value) })}>
+                    {PIN_OPTIONS.map((option) => (
+                      <option key={option.pin} value={option.pin}>{option.label}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <label className="field"><span>{`Channel ${number} CS`}</span>
                 <select value={channel.cs_pin} disabled={running}
                   onChange={(event) => updateChannel(index, { cs_pin: Number(event.target.value) })}>
@@ -481,14 +529,16 @@ export function MilMax6675Card() {
                   ))}
                 </select>
               </label>
-              <label className="field"><span>{`Channel ${number} SCK`}</span>
-                <select value={channel.sck_pin} disabled={running}
-                  onChange={(event) => updateChannel(index, { sck_pin: Number(event.target.value) })}>
-                  {PIN_OPTIONS.map((option) => (
-                    <option key={option.pin} value={option.pin}>{option.label}</option>
-                  ))}
-                </select>
-              </label>
+              {bus === null && (
+                <label className="field"><span>{`Channel ${number} SCK`}</span>
+                  <select value={channel.sck_pin} disabled={running}
+                    onChange={(event) => updateChannel(index, { sck_pin: Number(event.target.value) })}>
+                    {PIN_OPTIONS.map((option) => (
+                      <option key={option.pin} value={option.pin}>{option.label}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <div className="field">
                 <span>Latest reading</span>
                 <span>
@@ -499,12 +549,17 @@ export function MilMax6675Card() {
                 </span>
               </div>
               {isSteadyZero(rows, index) && (
-                <p className="hint max6675-steady">A steady 0.00 °C usually means the SCK pin is wrong.</p>
+                <p className="hint max6675-steady">A steady 0.00 °C usually means SCK is on the wrong pin, or SO and SCK are swapped.</p>
               )}
             </div>
           );
         })}
       </div>
+      {busWarnings.length > 0 && (
+        <div className="finding warning" role="status">
+          {busWarnings.map((warning, index) => <div key={index}>{warning}</div>)}
+        </div>
+      )}
       {problems.length > 0 && (
         <div className="finding warning">
           {problems.map((problem, index) => <div key={index}>{problem}</div>)}

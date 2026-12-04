@@ -839,6 +839,7 @@ export async function installMockApp(page: Page, options: { mockDevice?: boolean
   const max6675 = {
     interval_s: 1,
     running: false,
+    bus: null as Json,
     stopAfter: null as number | null,
     autoResume: true,
     autoReconnect: true,
@@ -873,6 +874,7 @@ export async function installMockApp(page: Page, options: { mockDevice?: boolean
       return { ...channel, last: max6675.last[index], alarm, alarm_since: alarm ? 1_700_000_000 : null };
     }),
     stop_after_s: max6675.stopAfter, auto_resume: max6675.autoResume, auto_reconnect: max6675.autoReconnect,
+    bus: max6675.bus,
     alarm_events: max6675.alarmEvents.slice(-100), stop_at: null, stopped_reason: null,
     persistent: false, corrupt_lines: 0,
   });
@@ -1132,9 +1134,10 @@ export async function installMockApp(page: Page, options: { mockDevice?: boolean
     if (matches('GET', req, '/api/mil/max6675/status')) return route.fulfill(okJson(max6675Status()));
     if (matches('PUT', req, '/api/mil/max6675/config')) {
       if (max6675.running) return route.fulfill(okJson({ detail: 'Stop logging before changing the MAX6675 configuration' }, 409));
-      const body = req.postDataJSON() as { interval_s: number; channels: Json[]; stop_after_s?: number | null; auto_resume?: boolean; auto_reconnect?: boolean };
+      const body = req.postDataJSON() as { interval_s: number; channels: Json[]; bus?: Json; stop_after_s?: number | null; auto_resume?: boolean; auto_reconnect?: boolean };
       max6675.interval_s = body.interval_s;
       max6675.channels = body.channels;
+      max6675.bus = body.bus ?? null;
       max6675.stopAfter = body.stop_after_s ?? null;
       max6675.autoResume = body.auto_resume ?? true;
       max6675.autoReconnect = body.auto_reconnect ?? true;

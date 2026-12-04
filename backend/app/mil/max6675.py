@@ -1,9 +1,11 @@
 """MAX6675 thermocouple datalogger: frame decoding, pin rules, polling and export.
 
-Each enabled channel read takes about 0.4 s per sweep (chip-select is held high
-for the sensor's conversion time), so the configured interval must be at least
-0.5 s per enabled channel. The logger holds manager._cap_lock for a whole sweep,
-so a capture start can wait up to about 1.6 s with four channels enabled.
+A read that holds chip-select high for the sensor's conversion time takes about
+0.4 s. A read of a sensor whose CS is on D0-D14 with two other CS lines held
+needs no conversion preamble (that sensor converts while its pulled-up CS is
+high between reads) and took 0.17 to 0.19 s on the bench. The configured interval must still be at least 0.5 s per
+enabled channel. The logger holds manager._cap_lock for a whole sweep, so a
+capture start can wait up to about 1.6 s with four channels enabled.
 
 When a store directory is given, config, run state, rows, alarm events and notes
 are kept on disk so a long run survives a backend restart and the CSV export
@@ -61,6 +63,17 @@ def decode_frame(raw: int, clocks: int) -> dict:
     return {"temp_c": ((raw >> 3) & 0x0FFF) * 0.25, "status": "ok"}
 
 
+class Max6675Bus(BaseModel):
+    so_pin: int = Field(ge=0, le=22)
+    sck_pin: int = Field(ge=0, le=22)
+
+    @model_validator(mode="after")
+    def check_distinct_pins(self):
+        if self.so_pin == self.sck_pin:
+            raise ValueError("Bus SO and SCK must be different pins")
+        return self
+
+
 class Max6675Channel(BaseModel):
     name: str = Field(min_length=1, max_length=32)
     enabled: bool
@@ -98,12 +111,17 @@ class Max6675Config(BaseModel):
     channels: list[Max6675Channel] = Field(
         default_factory=_default_channels, min_length=CHANNEL_COUNT,
         max_length=CHANNEL_COUNT)
+    bus: Optional[Max6675Bus] = None
     stop_after_s: Optional[float] = Field(default=None, ge=60, le=2_592_000)
     auto_resume: bool = True
     auto_reconnect: bool = True
 
     @model_validator(mode="after")
     def check_enabled_pins(self):
+        if self.bus is not None:
+            # Copies, so channel objects the caller passed in are left unchanged.
+            pins = {"so_pin": self.bus.so_pin, "sck_pin": self.bus.sck_pin}
+            self.channels = [channel.model_copy(update=pins) for channel in self.channels]
         enabled = [channel for channel in self.channels if channel.enabled]
         for channel in enabled:
             if len({channel.so_pin, channel.cs_pin, channel.sck_pin}) != 3:
@@ -252,6 +270,26 @@ def _optional_number(value: Any) -> Optional[float]:
     if not _is_number(value):
         raise ValueError("expected a number")
     return float(value)
+
+
+def _hold_pins(channels: list, index: int) -> tuple:
+    """CS pins of other enabled channels on the same SO line, held during a read.
+
+    A read sensor whose CS is on D0..D14 (FPGA weak pull-ups) can hold two
+    CS lines, one through the generator data output and one through the DE
+    route. A PMOD-CS sensor (15..22, no pull-up) holds one, because the
+    generator data output must drive its own CS low. PMOD candidates come
+    first in channel order, then D candidates; the reading channel's own pins
+    are never returned.
+    """
+    channel = channels[index]
+    candidates = [other.cs_pin for other_index, other in enumerate(channels)
+                  if other_index != index and other.enabled
+                  and other.so_pin == channel.so_pin]
+    pmod = [pin for pin in candidates if 15 <= pin <= 22]
+    d_pins = [pin for pin in candidates if pin <= 14]
+    limit = 2 if channel.cs_pin <= 14 else 1
+    return tuple((pmod + d_pins)[:limit])
 
 
 class Max6675Logger:
@@ -455,6 +493,9 @@ class Max6675Logger:
         return {
             "running": self.running,
             "interval_s": self.config.interval_s,
+            "bus": (None if self.config.bus is None
+                    else {"so_pin": self.config.bus.so_pin,
+                          "sck_pin": self.config.bus.sck_pin}),
             "stop_after_s": self.config.stop_after_s,
             "auto_resume": self.config.auto_resume,
             "auto_reconnect": self.config.auto_reconnect,
@@ -552,7 +593,14 @@ class Max6675Logger:
                 readings.append(_make_reading({"temp_c": None, "status": "error"}, 0.0))
             else:
                 try:
-                    frame = device.max6675_read(channel.so_pin, channel.cs_pin, channel.sck_pin)
+                    hold = _hold_pins(channels, index)
+                    if hold:
+                        frame = device.max6675_read(channel.so_pin, channel.cs_pin,
+                                                    channel.sck_pin,
+                                                    hold_cs_pins=hold)
+                    else:
+                        frame = device.max6675_read(channel.so_pin, channel.cs_pin,
+                                                    channel.sck_pin)
                     decoded = decode_frame(frame["raw"], frame["clocks"])
                     readings.append(_make_reading(decoded, channel.offset_c))
                 except Exception as exc:

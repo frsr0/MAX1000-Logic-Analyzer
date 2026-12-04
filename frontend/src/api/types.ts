@@ -540,6 +540,7 @@ export interface MilAccelerometerStatus {
 
 export type Max6675ReadingStatus = 'ok' | 'open' | 'bad_frame' | 'skipped' | 'error';
 export interface Max6675Reading { temp_c: number | null; raw_temp_c?: number | null; status: Max6675ReadingStatus; }   // temp_c includes the offset
+export interface Max6675Bus { so_pin: number; sck_pin: number; }
 export interface Max6675ChannelConfig {
   name: string; enabled: boolean; so_pin: number; cs_pin: number; sck_pin: number;
   offset_c: number;                            // -20..20
@@ -548,6 +549,7 @@ export interface Max6675ChannelConfig {
 }
 export interface Max6675Config {
   interval_s: number; channels: Max6675ChannelConfig[];   // always 4 channels
+  bus?: Max6675Bus | null;                                 // shared SO/SCK when set
   stop_after_s: number | null; auto_resume: boolean; auto_reconnect: boolean;
 }
 export type Max6675AlarmKind = 'high' | 'low' | 'fault' | 'clear';
@@ -561,6 +563,7 @@ export interface Max6675Status {
   running: boolean; interval_s: number; paused_reason: string | null; last_error: string | null;
   started_at: number | null; row_count: number; dropped_rows: number; next_seq: number;
   channels: Max6675ChannelStatus[];            // always 4 entries
+  bus: Max6675Bus | null;
   stop_after_s: number | null; auto_resume: boolean; auto_reconnect: boolean;
   alarm_events: Max6675AlarmEvent[];           // newest 100, oldest first
   stop_at: number | null; stopped_reason: string | null;

@@ -91,7 +91,14 @@ async def lifespan(app: FastAPI):
     log.info("Backend stopped")
 
 
-app = FastAPI(title=APP_NAME, version=APP_VERSION, lifespan=lifespan)
+# FastAPI instruments every request with OpenTelemetry by default. This app
+# exports no telemetry, and the instrumentation broke every request when
+# opentelemetry-api 1.46.0 changed get_logger() under FastAPI 0.165 (2026-12-04),
+# so it is turned off: requests then skip FastAPI's telemetry middleware.
+TELEMETRY_OFF = {"tracing": False, "metrics": False, "logs": False}
+
+app = FastAPI(title=APP_NAME, version=APP_VERSION, lifespan=lifespan,
+              telemetry=TELEMETRY_OFF)
 
 # The backend listens on the LAN, so every /api, /ws and /mcp request must
 # carry the install's access token (security.py). CORS is same-origin: the app
