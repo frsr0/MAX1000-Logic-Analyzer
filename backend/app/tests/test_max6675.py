@@ -361,7 +361,7 @@ class ReadOnceTests(unittest.TestCase):
 
 
 class HoldPinTests(unittest.TestCase):
-    """A shared SO line holds one other enabled channel's CS high during each read."""
+    """A shared SO line holds up to two other enabled channels' CS high during each read."""
 
     def test_hold_pin_prefers_a_pmod_cs_and_uses_channel_order(self):
         device = real_device()
@@ -375,11 +375,11 @@ class HoldPinTests(unittest.TestCase):
         logger.read_once()
         calls = device.max6675_read.call_args_list
         self.assertEqual(calls[0].args, (15, 2, 17))
-        self.assertEqual(calls[0].kwargs, {"hold_cs_pin": 16})
-        self.assertEqual(calls[1].kwargs, {"hold_cs_pin": 16})
-        self.assertEqual(calls[2].kwargs, {"hold_cs_pin": 2})
+        self.assertEqual(calls[0].kwargs, {"hold_cs_pins": (16, 5)})
+        self.assertEqual(calls[1].kwargs, {"hold_cs_pins": (16, 2)})
+        self.assertEqual(calls[2].kwargs, {"hold_cs_pins": (2,)})
 
-    def test_hold_pin_uses_a_d_cs_in_channel_order_without_a_pmod(self):
+    def test_hold_pins_use_d_cs_pins_in_channel_order_without_a_pmod(self):
         device = real_device()
         logger = make_logger(FakeManager(device))
         logger.set_config(config_with([
@@ -390,8 +390,37 @@ class HoldPinTests(unittest.TestCase):
         ], interval=2.0))
         logger.read_once()
         calls = device.max6675_read.call_args_list
-        self.assertEqual(calls[0].kwargs, {"hold_cs_pin": 5})
-        self.assertEqual(calls[2].kwargs, {"hold_cs_pin": 2})
+        self.assertEqual(calls[0].kwargs, {"hold_cs_pins": (5, 4)})
+        self.assertEqual(calls[2].kwargs, {"hold_cs_pins": (2, 5)})
+
+    def test_pmod_candidates_precede_d_candidates(self):
+        device = real_device()
+        logger = make_logger(FakeManager(device))
+        logger.set_config(config_with([
+            channel("Channel 1", True, 18, 2, 17),
+            channel("Channel 2", True, 18, 15, 17),
+            channel("Channel 3", True, 18, 4, 17),
+            channel("Channel 4", False, 18, 20, 17),
+        ], interval=2.0))
+        logger.read_once()
+        self.assertEqual(device.max6675_read.call_args_list[0].kwargs,
+                         {"hold_cs_pins": (15, 4)})
+
+    def test_four_sensor_bench_holds_every_pmod_cs_on_a_d_read(self):
+        device = real_device()
+        logger = make_logger(FakeManager(device))
+        logger.set_config(config_with([
+            channel("Channel 1", True, 18, 15, 17),
+            channel("Channel 2", True, 18, 16, 17),
+            channel("Channel 3", True, 18, 3, 17),
+            channel("Channel 4", True, 18, 4, 17),
+        ], interval=2.0))
+        logger.read_once()
+        calls = device.max6675_read.call_args_list
+        self.assertEqual(calls[0].kwargs, {"hold_cs_pins": (16,)})
+        self.assertEqual(calls[1].kwargs, {"hold_cs_pins": (15,)})
+        self.assertEqual(calls[2].kwargs, {"hold_cs_pins": (15, 16)})
+        self.assertEqual(calls[3].kwargs, {"hold_cs_pins": (15, 16)})
 
     def test_no_hold_pin_when_no_other_enabled_channel_shares_the_so_line(self):
         device = real_device()

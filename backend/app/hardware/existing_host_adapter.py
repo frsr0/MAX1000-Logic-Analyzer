@@ -134,6 +134,43 @@ _MAX6675_FRAME_SYMBOLS = ([0b11] * _MAX6675_PREAMBLE_SYMBOLS
                           + [0b01, 0b01, 0b00, 0b00]
                           + [0b10, 0b00] * 16
                           + [0b01, 0b01, 0b11])
+# A two-pin read clocks a sensor whose CS is on D0-D14, so the sensor
+# converted while the FPGA pull-up held CS high between reads and no
+# conversion preamble is needed. The auxiliary CS route drives that CS low
+# for the whole run, the generator data output (bit 0, always 1) holds one
+# other CS high and the DE route holds a second. After the auxiliary CS
+# falls SCK stays low for 8 symbols (about 4 ms), then 16 clocks
+# ([0b11, 0b01]: SCK rises to sample, falls to shift), then SCK stays low.
+# The low tail is 4 symbols, not 2: pack_symbols pads the final partial
+# byte with idle 0b11 symbols, and 42 symbols would be padded to 44 with a
+# 0b11 that raises SCK while the auxiliary CS is still low, adding a
+# spurious 17th clock. 44 symbols is exactly 11 FIFO bytes and needs no
+# padding.
+_MAX6675_TWO_PIN_FRAME_SYMBOLS = ([0b01] * 8 + [0b11, 0b01] * 16
+                                  + [0b01] * 4)
+# 44 symbols at about 0.5 ms each is about 22 ms; 1000 samples at the
+# existing 10 kHz rate is 0.1 s, about 4.5x the pattern, leaving room for
+# the generator start guard and sample alignment.
+_MAX6675_TWO_PIN_CAPTURE_SAMPLES = 1000
+
+
+def _decode_max6675_words(words: list, sclk_lane: int, cs_lane: int,
+                          miso_lane: int) -> dict:
+    """Decode SCK-rising-edge samples framed by *cs_lane* low."""
+    bits = []
+    for i in range(1, len(words)):
+        if (not (words[i - 1] >> sclk_lane) & 1
+                and (words[i] >> sclk_lane) & 1
+                and not (words[i] >> cs_lane) & 1):
+            # The MISO bit is valid on the rising edge; sample the following
+            # word so the decode is robust to edge timing.
+            sample = words[min(i + 1, len(words) - 1)]
+            bits.append((sample >> miso_lane) & 1)
+    value = 0
+    for bit in bits[:16]:
+        value = (value << 1) | bit
+    value <<= 16 - len(bits[:16])
+    return {"raw": value, "clocks": len(bits)}
 
 
 def _adapt_driver_progress(progress: Optional[ProgressCb]) -> Optional[Callable[..., None]]:
@@ -1390,26 +1427,28 @@ class ExistingHostAdapter(HardwareDevice):
         return tuple(getattr(self, "_mcp4725_last_acknowledgements", ()))
 
     def max6675_read(self, so_pin: int, cs_pin: int, sck_pin: int,
-                     hold_cs_pin: Optional[int] = None) -> dict:
+                     hold_cs_pins: tuple = ()) -> dict:
         """Clock one 16-bit frame out of a MAX6675 thermocouple converter.
 
         Returns {"raw": int, "clocks": int}. "raw" is the first 16 bits sampled
         on SCK rising edges, first bit as the most significant bit; "clocks" is
         how many SCK rising edges were captured (16 for a complete frame).
 
-        CS is driven by the generator data output through explicit symbols
-        (``_MAX6675_FRAME_SYMBOLS``). The auxiliary CS route only pulls CS low
-        and releases it without driving it high, which left the sensor
-        selected on pins without a pull-up. CS floats low on such pins when
-        the FPGA is not driving it, and the chip does not convert while CS is
-        low, so the read holds CS high for one conversion time (about 0.26 s)
-        before clocking the frame. A read therefore takes about 0.4 s. Only SCK
-        edges sampled while CS is low are counted.
+        Without a held pin, CS is the generator data output and the explicit
+        symbols (``_MAX6675_FRAME_SYMBOLS``) drive it high for one conversion
+        time (about 0.26 s) before clocking, then high again; that read takes
+        about 0.4 s. One held pin names another sensor's CS on a shared SO
+        line: the DE route drives it high for the whole read, with the same
+        timing.
 
-        ``hold_cs_pin`` names another sensor's CS on a shared SO line. The
-        generator's DE route drives it high for the whole read, so that sensor
-        leaves SO alone even when its CS pin has no pull-up. Only one pin can
-        be held this way.
+        Two held pins select the fast mode for a sensor whose CS is on D0-D14.
+        Those pins have an FPGA pull-up, so the sensor converted while nothing
+        drove its CS between reads. The auxiliary CS route drives the read
+        sensor's CS low for the whole run, the generator data output (symbol
+        bit 0 is always 1) holds the first pin high and DE holds the second.
+        SCK stays low for 8 symbols after the auxiliary CS falls, clocks 16
+        bits, and the auxiliary CS capture lane frames the decode because the
+        data output never falls. Such a read takes about 22 ms.
         """
         with self._lock:
             if self._dev is None:
@@ -1420,11 +1459,25 @@ class ExistingHostAdapter(HardwareDevice):
                            for pin in pins)):
                 raise HardwareError(
                     "SO, CS and SCK must be different external digital pins")
-            if hold_cs_pin is not None and (
-                    type(hold_cs_pin) is not int
-                    or not 0 <= hold_cs_pin <= 22 or hold_cs_pin in pins):
+            if not isinstance(hold_cs_pins, (tuple, list)):
                 raise HardwareError(
-                    "The held CS pin must be another external digital pin")
+                    "Held CS pins must be a tuple or list of pin numbers")
+            hold_pins = tuple(hold_cs_pins)
+            if len(hold_pins) > 2:
+                raise HardwareError("At most two held CS pins are supported")
+            if any(type(pin) is not int or not 0 <= pin <= 22
+                   for pin in hold_pins):
+                raise HardwareError(
+                    "Held CS pins must be external digital pins")
+            if len(set(hold_pins)) != len(hold_pins) or any(
+                    pin in pins for pin in hold_pins):
+                raise HardwareError(
+                    "Held CS pins must not repeat or match SO, CS and SCK")
+            two_pin = len(hold_pins) == 2
+            if two_pin and not 0 <= cs_pin <= 14:
+                raise HardwareError(
+                    "Holding two CS lines needs the read sensor's CS on "
+                    "D0-D14, which have FPGA pull-ups")
             dev = self._dev
             if not getattr(dev, "gen_capture_unlimited", False):
                 raise HardwareError(
@@ -1432,25 +1485,43 @@ class ExistingHostAdapter(HardwareDevice):
                     "(the read holds chip-select high for a 0.26 s conversion)")
             dev.set_analog_config(0)
             dev.raw_mode(False)
-            # CS is the generator data output, so the explicit symbols frame
-            # the transaction: CS high, 16 SCK clocks with CS low, then CS high
-            # again before the outputs are released.
-            cs_lane, sclk_lane = dev._gen_capture_output_channels(cs_pin, sck_pin)
-            miso_lane = next(ch for ch in range(16)
-                             if ch not in (cs_lane, sclk_lane))
+            if two_pin:
+                # TX holds the first CS high (bit 0 is 1 throughout); the
+                # auxiliary CS route drives the read sensor low for the whole
+                # run. The lowest free lanes carry the auxiliary CS and MISO.
+                tx_lane, sclk_lane = dev._gen_capture_output_channels(
+                    hold_pins[0], sck_pin)
+                free = [ch for ch in range(16)
+                        if ch not in (tx_lane, sclk_lane)]
+                cs_lane, miso_lane = free[0], free[1]
+                tx_pin, de_pin, spi_cs_pin = (hold_pins[0], hold_pins[1],
+                                              cs_pin)
+                symbols = _MAX6675_TWO_PIN_FRAME_SYMBOLS
+                nsamples = _MAX6675_TWO_PIN_CAPTURE_SAMPLES
+            else:
+                # CS is the generator data output, so the explicit symbols
+                # frame the transaction: CS high, 16 SCK clocks with CS low,
+                # then CS high again before the outputs are released.
+                cs_lane, sclk_lane = dev._gen_capture_output_channels(
+                    cs_pin, sck_pin)
+                miso_lane = next(ch for ch in range(16)
+                                 if ch not in (cs_lane, sclk_lane))
+                tx_pin = cs_pin
+                de_pin = hold_pins[0] if hold_pins else None
+                spi_cs_pin = None
+                symbols = _MAX6675_FRAME_SYMBOLS
+                nsamples = _MAX6675_CAPTURE_SAMPLES
+            call = dict(rate_hz=_MAX6675_CAPTURE_RATE_HZ, nsamples=nsamples,
+                        timeout=6, proto="SPI", spi_mosi_pin=tx_pin,
+                        spi_sclk_pin=sck_pin, spi_clk_div=_MAX6675_SPI_CLK_DIV,
+                        spi_cs_pin=spi_cs_pin, spi_miso_pin=so_pin,
+                        spi_de_pin=de_pin, spi_miso_channel=miso_lane,
+                        spi_symbols=symbols, fast_mode=False, reset_board=False)
+            if two_pin:
+                call["spi_cs_channel"] = cs_lane
             dev._gen_data = b"\x00\x00"
             try:
-                raw = dev.capture_with_gen(
-                    rate_hz=_MAX6675_CAPTURE_RATE_HZ,
-                    nsamples=_MAX6675_CAPTURE_SAMPLES,
-                    timeout=6, proto="SPI",
-                    spi_mosi_pin=cs_pin, spi_sclk_pin=sck_pin,
-                    spi_clk_div=_MAX6675_SPI_CLK_DIV,
-                    spi_cs_pin=None, spi_miso_pin=so_pin,
-                    spi_de_pin=hold_cs_pin,
-                    spi_miso_channel=miso_lane,
-                    spi_symbols=_MAX6675_FRAME_SYMBOLS,
-                    fast_mode=False, reset_board=False)
+                raw = dev.capture_with_gen(**call)
             except HardwareError:
                 raise
             except Exception as exc:
@@ -1468,21 +1539,7 @@ class ExistingHostAdapter(HardwareDevice):
                 return {"raw": 0, "clocks": 0}
             words = [int.from_bytes(raw[i:i + 2], "little")
                      for i in range(0, len(raw) - 1, 2)]
-            bits = []
-            for i in range(1, len(words)):
-                if (not (words[i - 1] >> sclk_lane) & 1
-                        and (words[i] >> sclk_lane) & 1
-                        and not (words[i] >> cs_lane) & 1):
-                    # The MISO bit is valid on the rising edge; sample the
-                    # following word so the decode is robust to edge timing.
-                    sample = words[min(i + 1, len(words) - 1)]
-                    bits.append((sample >> miso_lane) & 1)
-            value = 0
-            for bit in bits[:16]:
-                value = (value << 1) | bit
-            # Left-align short frames so the value always spans 16 bits.
-            value <<= 16 - len(bits[:16])
-            return {"raw": value, "clocks": len(bits)}
+            return _decode_max6675_words(words, sclk_lane, cs_lane, miso_lane)
 
     def mcp4725_prepare_fast(self, sda_pin: int, scl_pin: int) -> None:
         """Set up the external I2C RX path for timed DAC writes."""
