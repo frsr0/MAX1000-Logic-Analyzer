@@ -1,5 +1,28 @@
 # Changelog
 
+## 2026-12-04 - MAX6675 shared SPI bus
+
+- Hardware (3e2bf0a): `max6675_read` takes `hold_cs_pin`, and the SPI
+  generator capture drives it high through the DE route for the whole read, so
+  a second sensor sharing SO cannot drive the line while another is clocked.
+- Backend: a new `bus` setting (SO and SCK pins) is copied into every channel
+  at validation time, saved with the config and reported in status; saved
+  configs without `bus` still load with it off. Each read now holds one other
+  enabled channel's CS high, preferring a PMOD pin (15-22, no FPGA pull-up)
+  over a D pin, and disabled channels are never held. Reads with no other
+  enabled channel on the SO line keep the old three-argument call.
+- Card: a **Shared SPI bus** switch sets Bus SO and Bus SCK once and leaves
+  only the CS pin per channel; turning it off copies the bus pins back so no
+  pin jumps. The card validates the bus pins, mirrors the backend rule and
+  shows a non-blocking warning when two or more other PMOD chip-selects share
+  a channel's SO line. Hint text matches the new hold and pull-up rules.
+- Docs: `max6675.md` gains a shared-bus section with two-sensor bench wiring,
+  the one-held-CS limit and the 10 kΩ pull-up rule. Bench results for the
+  shared-bus mode are still pending.
+- Verification: backend 1,084 passed, 1 skipped, 100% coverage; frontend 574
+  passed, 1 skipped, 100% coverage; MAX6675 e2e 1 passed; source hygiene 19
+  passed.
+
 ## 2026-12-01 - Third re-review fixes: stream reader, MCP Origin
 
 Fixes from the re-review of merges 5cee73a and 38f8f61.
