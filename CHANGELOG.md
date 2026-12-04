@@ -17,11 +17,20 @@
   shows a non-blocking warning when two or more other PMOD chip-selects share
   a channel's SO line. Hint text matches the new hold and pull-up rules.
 - Docs: `max6675.md` gains a shared-bus section with two-sensor bench wiring,
-  the one-held-CS limit and the 10 kΩ pull-up rule. Bench results for the
-  shared-bus mode are still pending.
-- Verification: backend 1,084 passed, 1 skipped, 100% coverage; frontend 574
-  passed, 1 skipped, 100% coverage; MAX6675 e2e 1 passed; source hygiene 19
-  passed.
+  the one-held-CS limit and the 10 kΩ pull-up rule.
+- Review fixes: with the bus loaded on, a Bus SO or SCK edit reverted at the
+  card's next 5 s idle refresh (the bus now loads once on mount, like the
+  channel pins); the bus validator wrote into the caller's channel objects,
+  even when validation then failed (it now copies them); the bus row gets
+  the same field widths as the options row.
+- Board (two sensors, CS PMOD 1 and 2, SCK PMOD 3, SO PMOD 4): without the
+  hold, 5 of 20 reads were bad frames and the rest read a wrong 16.0 to
+  17.5 °C on both channels; with it,
+  10 single reads and 30 logged rows at 1 s through the API, all `ok`, no
+  gaps, 51.5 to 53.5 °C and 25.0 to 26.25 °C.
+- Verification: backend 1,085 passed, 1 skipped, 100% coverage; host 1,640
+  passed, 100%; frontend 575 passed, 1 skipped, coverage gate passed; MAX6675
+  e2e 1 passed; source hygiene 19 passed.
 
 ## 2026-12-01 - Third re-review fixes: stream reader, MCP Origin
 
