@@ -320,22 +320,24 @@ export function validateMax6675Config(config: Max6675Config): string[] {
 }
 
 /**
- * Non-blocking warning for three or more sensors on one SO line. A read can hold only one other
- * sensor's CS high, so the rest need pull-ups on their PMOD CS lines.
+ * Non-blocking warning when a read cannot hold every other PMOD CS on its SO line. A read holds
+ * two other chip-selects when the read sensor's CS is on D0–D14 and one when it is on a PMOD pin.
  */
 export function max6675BusWarnings(config: Max6675Config): string[] {
   const enabled = config.channels.filter((channel) => channel.enabled);
   const warnings: string[] = [];
   const reported = new Set<number>();
   for (const channel of enabled) {
+    if (reported.has(channel.so_pin)) continue;
     const held = enabled.filter((other) => other !== channel && other.so_pin === channel.so_pin
       && other.cs_pin >= 15 && other.cs_pin <= 22);
-    if (held.length < 2 || reported.has(channel.so_pin)) continue;
+    const canHold = channel.cs_pin >= 15 && channel.cs_pin <= 22 ? 1 : 2;
+    if (held.length <= canHold) continue;
     reported.add(channel.so_pin);
     const label = PIN_OPTIONS.find((option) => option.pin === channel.so_pin)?.label ?? String(channel.so_pin);
-    warnings.push('Only one other chip-select can be held high during a read. '
-      + `With these sensors sharing SO ${label}, fit 10 kΩ pull-ups to 3.3 V on the PMOD CS lines, `
-      + 'or move CS to D0–D14 (they have FPGA pull-ups).');
+    warnings.push('A read holds up to two other chip-selects high, two when the read sensor\'s CS is on D0–D14 '
+      + `and one when it is on a PMOD pin. With these sensors sharing SO ${label}, fit 10 kΩ pull-ups to 3.3 V `
+      + 'on the PMOD CS lines, or move CS to D0–D14 (they have FPGA pull-ups).');
   }
   return warnings;
 }

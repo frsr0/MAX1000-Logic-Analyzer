@@ -995,6 +995,7 @@ it('shows a non-blocking pull-up warning for three sensors on one SO line', asyn
   }));
   await mount();
   fireEvent.change(input('Interval (s)'), { target: { value: '2' } });
+  expect(screen.getByText(/holds other sensors' CS high/)).toBeTruthy();
   expect(screen.getByText(/fit 10 kΩ pull-ups/)).toBeTruthy();
   expect(button('Read once').disabled).toBe(false);
 });

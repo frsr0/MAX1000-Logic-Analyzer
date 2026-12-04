@@ -339,15 +339,33 @@ it('applies shared bus pins before the pin checks', () => {
 
 const shared = (cs_pin: number, so_pin = 15) => channel({ enabled: true, so_pin, cs_pin });
 
-it('warns only when two or more other PMOD chip-selects share an SO line', () => {
-  expect(max6675BusWarnings(config([shared(16), shared(18), channel({ so_pin: 15, cs_pin: 19 })]))).toEqual([]);
+it('holds up to two other CS lines, so the four-sensor bench gives no warning', () => {
+  expect(max6675BusWarnings(config([shared(15, 18), shared(16, 18), shared(3, 18), shared(4, 18)])))
+    .toEqual([]);
+  expect(max6675BusWarnings(config([shared(16), shared(18), channel({ so_pin: 15, cs_pin: 19 })])))
+    .toEqual([]);
+});
+
+it('warns when a PMOD-CS read cannot hold every other PMOD chip-select', () => {
   const three = max6675BusWarnings(config([shared(16), shared(18), shared(19), channel()]));
   expect(three).toEqual([
-    'Only one other chip-select can be held high during a read. With these sensors sharing SO PIO_01 (PMOD/1), '
+    'A read holds up to two other chip-selects high, two when the read sensor\'s CS is on D0–D14 '
+    + 'and one when it is on a PMOD pin. With these sensors sharing SO PIO_01 (PMOD/1), '
     + 'fit 10 kΩ pull-ups to 3.3 V on the PMOD CS lines, or move CS to D0–D14 (they have FPGA pull-ups).',
   ]);
-  const oneD = max6675BusWarnings(config([shared(16), shared(18), shared(5), channel()]));
-  expect(oneD).toEqual(three);
+});
+
+it('warns once per SO line when three PMOD and one D chip-select share it', () => {
+  const pmodFirst = max6675BusWarnings(
+    config([shared(15, 18), shared(16, 18), shared(19, 18), shared(3, 18)]));
+  const dFirst = max6675BusWarnings(
+    config([shared(3, 18), shared(15, 18), shared(16, 18), shared(19, 18)]));
+  expect(pmodFirst).toHaveLength(1);
+  expect(pmodFirst[0]).toContain('sharing SO PIO_04 (PMOD/4)');
+  expect(dFirst).toEqual(pmodFirst);
+});
+
+it('labels an unknown SO pin with its number', () => {
   const unknown = max6675BusWarnings(config([shared(16, 25), shared(18, 25), shared(19, 25), channel()]));
   expect(unknown[0]).toContain('sharing SO 25');
 });

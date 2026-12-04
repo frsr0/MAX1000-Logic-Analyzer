@@ -394,8 +394,7 @@ export function MilMax6675Card() {
         generator is using the hardware.
       </p>
       <p className="hint">
-        On a shared SO line each read holds one other sensor's CS high, so two sensors work on any pins.
-        With three or more, CS lines on PMOD pins need 10 kΩ pull-ups to 3.3 V (D0–D14 have FPGA pull-ups).
+        On a shared SO line a read holds other sensors' CS high: two when the read sensor's CS is on D0–D14, one when it is on a PMOD pin. Any other PMOD CS on the line needs a 10 kΩ pull-up to 3.3 V.
       </p>
       {loadError && <div className="finding error" role="alert">{loadError}</div>}
       {pollError && (
