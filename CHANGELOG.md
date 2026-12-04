@@ -27,7 +27,11 @@
   hold, 5 of 20 reads were bad frames and the rest read a wrong 16.0 to
   17.5 °C on both channels; with it,
   10 single reads and 30 logged rows at 1 s through the API, all `ok`, no
-  gaps, 51.5 to 53.5 °C and 25.0 to 26.25 °C.
+  gaps, 51.5 to 53.5 °C and 25.0 to 26.25 °C. Then four sensors (3 and 4
+  with CS on D3 and D4): 10 single reads and 30 rows at 2 s, all `ok` on
+  every channel, no gaps; sensor 3 or 4 reads leave sensor 2's PMOD CS
+  floating, which did not disturb the test, and the guide gives the pull-up
+  that closes it.
 - Verification: backend 1,085 passed, 1 skipped, 100% coverage; host 1,640
   passed, 100%; frontend 575 passed, 1 skipped, coverage gate passed; MAX6675
   e2e 1 passed; source hygiene 19 passed.
