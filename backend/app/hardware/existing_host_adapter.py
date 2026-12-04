@@ -1389,7 +1389,8 @@ class ExistingHostAdapter(HardwareDevice):
         """Return physical SDA ACK bits captured during the last DAC write."""
         return tuple(getattr(self, "_mcp4725_last_acknowledgements", ()))
 
-    def max6675_read(self, so_pin: int, cs_pin: int, sck_pin: int) -> dict:
+    def max6675_read(self, so_pin: int, cs_pin: int, sck_pin: int,
+                     hold_cs_pin: Optional[int] = None) -> dict:
         """Clock one 16-bit frame out of a MAX6675 thermocouple converter.
 
         Returns {"raw": int, "clocks": int}. "raw" is the first 16 bits sampled
@@ -1404,6 +1405,11 @@ class ExistingHostAdapter(HardwareDevice):
         low, so the read holds CS high for one conversion time (about 0.26 s)
         before clocking the frame. A read therefore takes about 0.4 s. Only SCK
         edges sampled while CS is low are counted.
+
+        ``hold_cs_pin`` names another sensor's CS on a shared SO line. The
+        generator's DE route drives it high for the whole read, so that sensor
+        leaves SO alone even when its CS pin has no pull-up. Only one pin can
+        be held this way.
         """
         with self._lock:
             if self._dev is None:
@@ -1414,6 +1420,11 @@ class ExistingHostAdapter(HardwareDevice):
                            for pin in pins)):
                 raise HardwareError(
                     "SO, CS and SCK must be different external digital pins")
+            if hold_cs_pin is not None and (
+                    type(hold_cs_pin) is not int
+                    or not 0 <= hold_cs_pin <= 22 or hold_cs_pin in pins):
+                raise HardwareError(
+                    "The held CS pin must be another external digital pin")
             dev = self._dev
             if not getattr(dev, "gen_capture_unlimited", False):
                 raise HardwareError(
@@ -1436,6 +1447,7 @@ class ExistingHostAdapter(HardwareDevice):
                     spi_mosi_pin=cs_pin, spi_sclk_pin=sck_pin,
                     spi_clk_div=_MAX6675_SPI_CLK_DIV,
                     spi_cs_pin=None, spi_miso_pin=so_pin,
+                    spi_de_pin=hold_cs_pin,
                     spi_miso_channel=miso_lane,
                     spi_symbols=_MAX6675_FRAME_SYMBOLS,
                     fast_mode=False, reset_board=False)

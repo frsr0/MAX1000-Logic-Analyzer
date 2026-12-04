@@ -1820,7 +1820,7 @@ def test_max6675_good_frame_decodes_and_cleans_up():
     dev.capture_with_gen.assert_called_once_with(
         rate_hz=10_000, nsamples=3000, timeout=6, proto="SPI",
         spi_mosi_pin=5, spi_sclk_pin=6, spi_clk_div=50_000,
-        spi_cs_pin=None, spi_miso_pin=4,
+        spi_cs_pin=None, spi_miso_pin=4, spi_de_pin=None,
         spi_miso_channel=MAX6675_MISO_LANE,
         spi_symbols=_MAX6675_FRAME_SYMBOLS,
         fast_mode=False, reset_board=False)
@@ -1884,6 +1884,25 @@ def test_max6675_frame_symbol_layout():
     assert len(_MAX6675_FRAME_SYMBOLS) == 520 + 4 + 32 + 3
     assert _MAX6675_FRAME_SYMBOLS[0] == 0b11
     assert _MAX6675_FRAME_SYMBOLS[-1] == 0b11
+
+
+def test_max6675_holds_another_cs_pin_high_through_the_de_route():
+    adapter, dev = _max6675_adapter(_max6675_capture_bytes(_bits(0x02A8)))
+
+    result = adapter.max6675_read(4, 5, 6, hold_cs_pin=16)
+
+    assert result == {"raw": 0x02A8, "clocks": 16}
+    assert dev.capture_with_gen.call_args.kwargs["spi_de_pin"] == 16
+    dev._aux_pins.assert_called_once_with()
+
+
+@pytest.mark.parametrize("hold", [4, 5, 6, 23, -1, True, 1.0])
+def test_max6675_rejects_a_held_cs_pin_that_is_not_another_pin(hold):
+    adapter, dev = _max6675_adapter(b"")
+
+    with pytest.raises(HardwareError, match="held CS pin"):
+        adapter.max6675_read(4, 5, 6, hold_cs_pin=hold)
+    dev.capture_with_gen.assert_not_called()
 
 
 @pytest.mark.parametrize("pins", [(4, 4, 6), (4, 6, 6), (23, 5, 6),
