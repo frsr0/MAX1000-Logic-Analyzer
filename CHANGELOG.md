@@ -1,5 +1,29 @@
 # Changelog
 
+## 2026-12-04 - MAX6675 reads hold two CS lines
+
+- Hardware: `max6675_read` takes `hold_cs_pins` (zero, one or two pins). With
+  two, the read sensor's CS must be on D0-D14: the auxiliary CS route drives it
+  low, the generator data output (TX, symbol bit 0 always 1) holds one other CS
+  high and the DE route holds the second. The two-pin frame is 8 SCK-low guard
+  symbols, 16 clocks and 4 low tail symbols (44 symbols, about 22 ms; the tail
+  is 4 so the generator's idle padding cannot add a 17th clock) captured over
+  1000 samples at 10 kHz. Because TX never falls, the decode is framed by the
+  auxiliary CS capture lane; a shared decode helper serves both modes.
+- Backend: the logger now holds up to two other enabled CS pins on the same SO
+  line (PMOD pins first, then D pins in channel order) when the read sensor's
+  CS is on D0-D14, and one as before for a PMOD CS. Reads with no candidate
+  keep the three-argument call.
+- Card: the shared-SO warning now warns only when a read cannot hold every
+  other PMOD CS (two or more other PMODs for a PMOD-CS sensor, three or more
+  for a D0-D14-CS sensor); the hint describes both hold limits.
+- Docs: `max6675.md` describes both read modes and the new limit, notes that no
+  PMOD 2 pull-up is needed on the four-sensor bench, and states that the
+  two-held-CS mode has not been tested on hardware.
+- Verification: backend 1,100 passed, 1 skipped, 100% coverage; host 1,640
+  passed, 100%; frontend 578 passed, 1 skipped, 100% statements/branches/
+  functions/lines; MAX6675 e2e 1 passed; source hygiene 19 passed.
+
 ## 2026-12-04 - MAX6675 shared SPI bus
 
 - Hardware (3e2bf0a): `max6675_read` takes `hold_cs_pin`, and the SPI
