@@ -1,4 +1,6 @@
-fastapi>=0.110
+# 0.142 is the first release with FastAPI(telemetry=...), which main.py uses to
+# turn FastAPI's OpenTelemetry instrumentation off.
+fastapi>=0.142
 # Starlette's TestClient uses httpx. (mcp 2 brings its own HTTP client,
 # httpx2, as a dependency; nothing here imports it directly.)
 httpx>=0.27,<1.0

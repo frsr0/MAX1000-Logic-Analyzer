@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-04 - FastAPI telemetry off
+
+- Backend: CI's backend job failed with a TypeError on every API request.
+  FastAPI instruments requests with OpenTelemetry by default, and
+  opentelemetry-api 1.46.0 (a FastAPI dependency) changed `get_logger()` in a
+  way FastAPI 0.165's instrumentation does not handle. The app exports no
+  telemetry, so `main.py` now builds the app with tracing, metrics and logs
+  off, and requests skip FastAPI's telemetry middleware. `fastapi>=0.142`,
+  the first release with the `telemetry` setting. No version pin is needed.
+- Verification: backend 1,104 passed, 1 skipped, 100% coverage on FastAPI
+  0.165.1 with opentelemetry-api 1.46.0 (locally and in a fresh venv built
+  from requirements.txt); API, lifecycle and MAX6675 tests also pass on
+  FastAPI 0.142.0; host 1,640 passed, 100%; MAX6675 e2e 1 passed; source
+  hygiene 19 passed.
+
 ## 2026-12-04 - MAX6675 reads hold two CS lines
 
 - Hardware: `max6675_read` takes `hold_cs_pins` (zero, one or two pins). With
