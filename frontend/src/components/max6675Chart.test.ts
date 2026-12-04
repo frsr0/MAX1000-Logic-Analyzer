@@ -4,6 +4,7 @@ import {
   ALARM_LABEL, CHANNEL_COLOURS, PLOT, VIEW, aggregateRows, alarmSummary, axisLabels, channelPaths, channelStats,
   displayDelta, displayTemp, formatClock, formatDateTime, inSpan, isSteadyZero, nearestIndex, ratePerMinute, spanOf,
   storedDelta, storedTemp, timeAtPointer, timeText, unitSymbol, validateMax6675Config, visibleRows, xFor, yFor, yRange,
+  max6675BusWarnings,
 } from './max6675Chart';
 
 const ok = (temp_c: number): Max6675Reading => ({ temp_c, status: 'ok' });
@@ -213,7 +214,7 @@ const channel = (over: Partial<Max6675ChannelConfig> = {}): Max6675ChannelConfig
   offset_c: 0, alarm_high_c: null, alarm_low_c: null, alarm_on_fault: true, ...over,
 });
 const config = (channels: Max6675ChannelConfig[], interval_s = 1): Max6675Config => ({
-  interval_s, channels, stop_after_s: null, auto_resume: true, auto_reconnect: true,
+  interval_s, channels, bus: null, stop_after_s: null, auto_resume: true, auto_reconnect: true,
 });
 const one = channel({ enabled: true, name: 'Ch1' });
 
@@ -325,4 +326,28 @@ it('requires a low alarm below the high alarm when both are set', () => {
     .toEqual([]);
   expect(validateMax6675Config(config([channel({ enabled: true, alarm_low_c: 10 }), channel(), channel(), channel()])))
     .toEqual([]);
+});
+
+it('applies shared bus pins before the pin checks', () => {
+  const channels = [one, channel({ enabled: true, cs_pin: 18 }), channel(), channel()];
+  expect(validateMax6675Config({ ...config(channels), bus: { so_pin: 10, sck_pin: 11 } })).toEqual([]);
+  expect(validateMax6675Config({ ...config(channels), bus: { so_pin: 10, sck_pin: 10 } }))
+    .toEqual(['Bus SO and SCK must be different pins']);
+  expect(validateMax6675Config({ ...config(channels), bus: { so_pin: 16, sck_pin: 11 } }))
+    .toContain('Channel 1: SO, CS and SCK must be different pins');
+});
+
+const shared = (cs_pin: number, so_pin = 15) => channel({ enabled: true, so_pin, cs_pin });
+
+it('warns only when two or more other PMOD chip-selects share an SO line', () => {
+  expect(max6675BusWarnings(config([shared(16), shared(18), channel({ so_pin: 15, cs_pin: 19 })]))).toEqual([]);
+  const three = max6675BusWarnings(config([shared(16), shared(18), shared(19), channel()]));
+  expect(three).toEqual([
+    'Only one other chip-select can be held high during a read. With these sensors sharing SO PIO_01 (PMOD/1), '
+    + 'fit 10 kΩ pull-ups to 3.3 V on the PMOD CS lines, or move CS to D0–D14 (they have FPGA pull-ups).',
+  ]);
+  const oneD = max6675BusWarnings(config([shared(16), shared(18), shared(5), channel()]));
+  expect(oneD).toEqual(three);
+  const unknown = max6675BusWarnings(config([shared(16, 25), shared(18, 25), shared(19, 25), channel()]));
+  expect(unknown[0]).toContain('sharing SO 25');
 });
