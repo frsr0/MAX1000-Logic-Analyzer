@@ -17,12 +17,23 @@
 - Card: the shared-SO warning now warns only when a read cannot hold every
   other PMOD CS (two or more other PMODs for a PMOD-CS sensor, three or more
   for a D0-D14-CS sensor); the hint describes both hold limits.
-- Docs: `max6675.md` describes both read modes and the new limit, notes that no
-  PMOD 2 pull-up is needed on the four-sensor bench, and states that the
-  two-held-CS mode has not been tested on hardware.
-- Verification: backend 1,100 passed, 1 skipped, 100% coverage; host 1,640
-  passed, 100%; frontend 578 passed, 1 skipped, 100% statements/branches/
-  functions/lines; MAX6675 e2e 1 passed; source hygiene 19 passed.
+- Docs: `max6675.md` describes both read modes and the new limit, and notes
+  that no PMOD 2 pull-up is needed on the four-sensor bench.
+- Review fix: with no conversion preamble, a two-pin read that started less
+  than a conversion time after the same sensor's last read aborted the
+  conversion and returned the previous value (12 of 12 back-to-back reads on
+  the bench). The adapter now records when each CS pin's read ended and a
+  two-pin read waits until 0.25 s have passed (3 of 12 afterwards, the noise
+  level). The logger reads each sensor once per sweep, so it was not hit in
+  practice. The docs' "about 22 ms" read time was the generator pattern; the
+  whole read takes 0.17 to 0.19 s.
+- Board (four sensors, CS PMOD 1, PMOD 2, D3, D4): captured pin levels show
+  the read sensor's D pin low only during the run and the other D pin and the
+  DE-held PMOD 1 high; both modes read the same values; 10 single reads and
+  30 logged rows at 2 s through the API, all `ok` on every channel, no gaps.
+- Verification (after the review fix): backend 1,103 passed, 1 skipped, 100%
+  coverage; host 1,640 passed, 100%; frontend 578 passed, 1 skipped, coverage
+  gate passed; MAX6675 e2e 1 passed; source hygiene 19 passed.
 
 ## 2026-12-04 - MAX6675 shared SPI bus
 

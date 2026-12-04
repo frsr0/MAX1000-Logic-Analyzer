@@ -2029,6 +2029,51 @@ def test_max6675_two_pin_read_holds_two_cs_pins_high():
     dev._set_gen_capture_aux.assert_called_once_with()
 
 
+def _fake_clock(monkeypatch, times):
+    import app.hardware.existing_host_adapter as module
+    sleeps = []
+    monkeypatch.setattr(module.time, "monotonic", Mock(side_effect=times))
+    monkeypatch.setattr(module.time, "sleep", sleeps.append)
+    return sleeps
+
+
+def test_max6675_two_pin_read_waits_out_the_conversion_after_a_recent_read(monkeypatch):
+    adapter, dev = _max6675_adapter(_max6675_capture_bytes(_bits(0x02A8)))
+    # One-pin read ends at 100.0; the two-pin read starts at 100.1, so it
+    # waits the remaining 0.15 s, then ends at 100.4.
+    sleeps = _fake_clock(monkeypatch, [100.0, 100.1, 100.4])
+
+    adapter.max6675_read(4, 3, 6, hold_cs_pins=(16,))
+    dev.capture_with_gen.return_value = _max6675_two_pin_capture_bytes(_bits(0x02A8))
+    assert adapter.max6675_read(4, 3, 6, hold_cs_pins=(16, 15)) == {
+        "raw": 0x02A8, "clocks": 16}
+
+    assert sleeps == [pytest.approx(0.15)]
+    assert adapter._max6675_read_end == {3: 100.4}
+
+
+def test_max6675_two_pin_read_does_not_wait_when_the_conversion_is_done(monkeypatch):
+    adapter, dev = _max6675_adapter(_max6675_two_pin_capture_bytes(_bits(0x02A8)))
+    sleeps = _fake_clock(monkeypatch, [100.0, 100.3, 100.4, 100.5])
+
+    adapter.max6675_read(4, 3, 6, hold_cs_pins=(16, 15))
+    adapter.max6675_read(4, 3, 6, hold_cs_pins=(16, 15))
+    # A different CS pin has no previous read, so it never waits.
+    adapter.max6675_read(4, 5, 6, hold_cs_pins=(16, 15))
+
+    assert sleeps == []
+    assert adapter._max6675_read_end == {3: 100.4, 5: 100.5}
+
+
+def test_max6675_records_the_read_end_even_when_the_capture_fails(monkeypatch):
+    adapter, _dev = _max6675_adapter(side_effect=RuntimeError("boom"))
+    _fake_clock(monkeypatch, [7.0])
+
+    with pytest.raises(HardwareError, match="boom"):
+        adapter.max6675_read(4, 5, 6)
+    assert adapter._max6675_read_end == {5: 7.0}
+
+
 def test_max6675_two_pin_decode_ignores_sck_edges_outside_the_busy_window():
     adapter, _dev = _max6675_adapter(
         _max6675_two_pin_capture_bytes(_bits(0x02A8), stray_pulses=True))

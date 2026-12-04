@@ -152,6 +152,12 @@ _MAX6675_TWO_PIN_FRAME_SYMBOLS = ([0b01] * 8 + [0b11, 0b01] * 16
 # existing 10 kHz rate is 0.1 s, about 4.5x the pattern, leaving room for
 # the generator start guard and sample alignment.
 _MAX6675_TWO_PIN_CAPTURE_SAMPLES = 1000
+# A read leaves the sensor's CS high, which starts a conversion (0.22 s max).
+# A two-pin read pulls CS low as the generator starts; if that conversion has
+# not finished the chip aborts it and returns the previous result. Measured on
+# the bench: a two-pin read straight after another read of the same sensor
+# repeated its raw frame 12 times in 12, one 0.3 s later 3 in 12 (noise).
+_MAX6675_CONVERSION_WAIT_S = 0.25
 
 
 def _decode_max6675_words(words: list, sclk_lane: int, cs_lane: int,
@@ -212,6 +218,8 @@ class ExistingHostAdapter(HardwareDevice):
         self._command_log: List[dict] = []
         self._timings: Dict[str, float] = {}
         self._lock = threading.RLock()
+        # Monotonic time each MAX6675 CS pin's last read ended.
+        self._max6675_read_end: Dict[int, float] = {}
 
     # ── lifecycle ────────────────────────────────────────────────────
 
@@ -1448,7 +1456,11 @@ class ExistingHostAdapter(HardwareDevice):
         bit 0 is always 1) holds the first pin high and DE holds the second.
         SCK stays low for 8 symbols after the auxiliary CS falls, clocks 16
         bits, and the auxiliary CS capture lane frames the decode because the
-        data output never falls. Such a read takes about 22 ms.
+        data output never falls. The generator pattern lasts about 22 ms; the
+        whole read took 0.17 to 0.19 s on the bench. Because the read has no
+        conversion preamble, it first waits until 0.25 s have passed since the
+        last read of the same CS pin ended, so the sensor's conversion is
+        complete instead of being aborted (which returns the previous value).
         """
         with self._lock:
             if self._dev is None:
@@ -1519,6 +1531,11 @@ class ExistingHostAdapter(HardwareDevice):
                         spi_symbols=symbols, fast_mode=False, reset_board=False)
             if two_pin:
                 call["spi_cs_channel"] = cs_lane
+                last_end = self._max6675_read_end.get(cs_pin)
+                if last_end is not None:
+                    wait = _MAX6675_CONVERSION_WAIT_S - (time.monotonic() - last_end)
+                    if wait > 0:
+                        time.sleep(wait)
             dev._gen_data = b"\x00\x00"
             try:
                 raw = dev.capture_with_gen(**call)
@@ -1535,6 +1552,9 @@ class ExistingHostAdapter(HardwareDevice):
                     dev._set_gen_capture_aux()
                 except Exception:
                     pass
+                # Either mode ends with this CS released high, which starts a
+                # conversion, even when the capture failed partway.
+                self._max6675_read_end[cs_pin] = time.monotonic()
             if not raw:
                 return {"raw": 0, "clocks": 0}
             words = [int.from_bytes(raw[i:i + 2], "little")

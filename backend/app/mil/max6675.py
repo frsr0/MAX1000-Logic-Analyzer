@@ -2,8 +2,8 @@
 
 A read that holds chip-select high for the sensor's conversion time takes about
 0.4 s. A read of a sensor whose CS is on D0-D14 with two other CS lines held
-takes about 22 ms, because that sensor converts while its pulled-up CS is high
-between reads. The configured interval must still be at least 0.5 s per
+needs no conversion preamble (that sensor converts while its pulled-up CS is
+high between reads) and took 0.17 to 0.19 s on the bench. The configured interval must still be at least 0.5 s per
 enabled channel. The logger holds manager._cap_lock for a whole sweep, so a
 capture start can wait up to about 1.6 s with four channels enabled.
 
