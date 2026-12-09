@@ -254,11 +254,29 @@ export function storedDelta(value: number, unit: TempUnit): number {
 }
 
 // Whole-sweep timing measured on the board; mirrors backend/app/mil/max6675.py.
-export const FAST_READ_MS = 80;
-export const SLOW_READ_MS = 380;
-export const PRECHARGE_MS = 380;
+export const FAST_READ_MS = 31;
+export const SLOW_READ_MS = 335;
+export const PRECHARGE_MS = 330;
 const INTERVAL_MARGIN_PERCENT = 130;
 const CONVERSION_MS = 250;
+
+// SCK choices; mirrors backend/app/hardware/max6675_clock.py. 4 MHz returned a wrong frame every
+// time on the bench, so the list stops at 2 MHz.
+export const SCK_CHOICES_HZ: number[] = [50_000, 100_000, 250_000, 500_000, 1_000_000, 2_000_000];
+export const DEFAULT_SCK_HZ = 1_000_000;
+const SYS_CLK_HZ = 100_200_000;
+const LONGEST_FAST_PATTERN_SYMBOLS = 55;
+
+/** Label of an SCK choice, e.g. "50 kHz" or "1 MHz". */
+export function sckLabel(hz: number): string {
+  return hz >= 1_000_000 ? `${hz / 1_000_000} MHz` : `${hz / 1000} kHz`;
+}
+
+/** Milliseconds the longest fast pattern spends clocking at an SCK. */
+export function fastClockMs(sckHz: number): number {
+  const clkDiv = Math.max(2, Math.round(SYS_CLK_HZ / (2 * sckHz) - 0.25));
+  return LONGEST_FAST_PATTERN_SYMBOLS * ((clkDiv - 1 + 1.25) / SYS_CLK_HZ) * 1000;
+}
 
 /** CS pins of the other enabled channels on the same SO line. */
 function otherCsPins(channels: Max6675ChannelConfig[], index: number): number[] {
@@ -279,22 +297,34 @@ function isFastRead(channels: Max6675ChannelConfig[], index: number): boolean {
 }
 
 /** Expected time of one sweep of the enabled channels, in milliseconds. */
-export function sweepEstimateMs(channels: Max6675ChannelConfig[]): number {
+export function sweepEstimateMs(channels: Max6675ChannelConfig[], sckHz: number = DEFAULT_SCK_HZ): number {
   const precharged = new Set<number>();
-  let estimate = 0;
+  let fastCount = 0;
+  let slowCount = 0;
   channels.forEach((channel, index) => {
     if (!channel.enabled) return;
     const fast = isFastRead(channels, index);
-    estimate += fast ? FAST_READ_MS : SLOW_READ_MS;
+    if (fast) fastCount += 1;
+    else slowCount += 1;
     if (fast && channel.cs_pin >= 15) precharged.add(channel.so_pin);
   });
-  return estimate + PRECHARGE_MS * precharged.size;
+  const fastMs = FAST_READ_MS + fastClockMs(sckHz);
+  return Math.ceil(PRECHARGE_MS * precharged.size + SLOW_READ_MS * slowCount + fastMs * fastCount);
 }
 
 /** Shortest sweep interval: the estimate plus 30%, rounded up to 0.1 s, never below one conversion. */
-export function minimumIntervalS(channels: Max6675ChannelConfig[]): number {
-  const marginMs = Math.ceil(sweepEstimateMs(channels) * INTERVAL_MARGIN_PERCENT / 100);
+export function minimumIntervalS(channels: Max6675ChannelConfig[], sckHz: number = DEFAULT_SCK_HZ): number {
+  const marginMs = Math.ceil(sweepEstimateMs(channels, sckHz) * INTERVAL_MARGIN_PERCENT / 100);
   return Math.max(CONVERSION_MS, Math.ceil(marginMs / 100) * 100) / 1000;
+}
+
+/** Live text for the interval field: the fastest rate the enabled sensors allow at an SCK. */
+export function maxRateText(channels: Max6675ChannelConfig[], sckHz: number): string {
+  const count = channels.filter((channel) => channel.enabled).length;
+  const minInterval = minimumIntervalS(channels, sckHz);
+  const rate = Number((1 / minInterval).toFixed(2));
+  return `Max rate with ${count} sensor${count === 1 ? '' : 's'}: ${rate} reading${rate === 1 ? '' : 's'}/s per sensor `
+    + `(shortest interval ${minInterval.toFixed(1)} s)`;
 }
 
 /** Client-side mirror of the backend pin, interval and alarm rules. Returns human-readable problems. */
@@ -313,11 +343,11 @@ export function validateMax6675Config(config: Max6675Config): string[] {
     .map((channel, index) => ({ ...channel, number: index + 1 }))
     .filter((channel) => channel.enabled);
   const enabledCount = enabled.length;
-  const minInterval = minimumIntervalS(channels);
+  const minInterval = minimumIntervalS(channels, config.sck_hz);
   if (!Number.isFinite(config.interval_s)) {
     problems.push('Interval must be a number');
   } else if (config.interval_s < minInterval) {
-    problems.push(`Interval must be at least ${minInterval} s for ${enabledCount} enabled channel${enabledCount === 1 ? '' : 's'} (a sweep takes about ${sweepEstimateMs(channels) / 1000} s)`);
+    problems.push(`Interval must be at least ${minInterval} s for ${enabledCount} enabled channel${enabledCount === 1 ? '' : 's'} (a sweep takes about ${sweepEstimateMs(channels, config.sck_hz) / 1000} s)`);
   } else if (config.interval_s > 3600) {
     problems.push('Interval must be at most 3600 s');
   }

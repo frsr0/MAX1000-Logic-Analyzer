@@ -550,6 +550,7 @@ export interface Max6675ChannelConfig {
 export interface Max6675Config {
   interval_s: number; channels: Max6675ChannelConfig[];   // always 4 channels
   bus?: Max6675Bus | null;                                 // shared SO/SCK when set
+  sck_hz: number;                                          // 50000..2000000 (a fixed list)
   stop_after_s: number | null; auto_resume: boolean; auto_reconnect: boolean;
 }
 export type Max6675AlarmKind = 'high' | 'low' | 'fault' | 'clear';
@@ -564,6 +565,7 @@ export interface Max6675Status {
   started_at: number | null; row_count: number; dropped_rows: number; next_seq: number;
   channels: Max6675ChannelStatus[];            // always 4 entries
   bus: Max6675Bus | null;
+  sck_hz: number;
   stop_after_s: number | null; auto_resume: boolean; auto_reconnect: boolean;
   alarm_events: Max6675AlarmEvent[];           // newest 100, oldest first
   stop_at: number | null; stopped_reason: string | null;

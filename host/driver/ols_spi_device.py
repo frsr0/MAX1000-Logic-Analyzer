@@ -4832,7 +4832,7 @@ class OLSDeviceSPI:
                 return b''
             expected_seq = ((prev + 1) & 0xFFFFFFFF) if prev is not None else None
 
-            quiet = min(timeout, rc / float(rate_hz) + 0.05)
+            quiet = min(timeout, rc / float(rate_hz) + self.CAPTURE_QUIET_MARGIN_S)
             t_end = time.time() + quiet
             while time.time() < t_end:
                 if stop_evt and stop_evt.is_set():
@@ -4858,7 +4858,7 @@ class OLSDeviceSPI:
             return b''
         expected_seq = ((prev + 1) & 0xFFFFFFFF) if prev is not None else None
 
-        quiet = min(timeout, rc / float(rate_hz) + 0.05)
+        quiet = min(timeout, rc / float(rate_hz) + self.CAPTURE_QUIET_MARGIN_S)
         t_end = time.time() + quiet
         while time.time() < t_end:
             if stop_evt and stop_evt.is_set():

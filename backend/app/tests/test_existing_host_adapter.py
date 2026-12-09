@@ -2022,8 +2022,8 @@ def test_max6675_two_pin_read_holds_two_cs_pins_high():
     assert result == {"raw": 0x02A8, "clocks": 16}
     dev._gen_capture_output_channels.assert_called_once_with(16, 6)
     dev.capture_with_gen.assert_called_once_with(
-        rate_hz=500_000, nsamples=600, timeout=6, proto="SPI",
-        spi_mosi_pin=16, spi_sclk_pin=6, spi_clk_div=1_000,
+        rate_hz=10_020_000, nsamples=754, timeout=6, proto="SPI",
+        spi_mosi_pin=16, spi_sclk_pin=6, spi_clk_div=50,
         spi_cs_pin=3, spi_miso_pin=4, spi_de_pin=15,
         spi_cs_channel=TWO_PIN_CS_LANE,
         spi_miso_channel=TWO_PIN_MISO_LANE,
@@ -2101,6 +2101,39 @@ def test_max6675_pmod_cs_without_a_precharge_falls_back_to_the_slow_read():
     assert call["spi_cs_pin"] is None
 
 
+@pytest.mark.parametrize("sck_hz,div,rate,samples", [
+    (50_000, 1002, 501_000, 562),
+    (500_000, 100, 5_010_000, 652),
+    (2_000_000, 25, 20_040_000, 957),
+])
+def test_max6675_fast_reads_follow_the_requested_sck(sck_hz, div, rate, samples):
+    adapter, dev = _max6675_adapter(
+        _max6675_two_pin_capture_bytes(_bits(0x02A8)))
+
+    adapter.max6675_read(4, 3, 6, hold_cs_pins=(16, 15), sck_hz=sck_hz)
+
+    call = dev.capture_with_gen.call_args.kwargs
+    assert (call["spi_clk_div"], call["rate_hz"], call["nsamples"]) == (div, rate, samples)
+
+
+def test_max6675_slow_read_ignores_the_sck_choice():
+    adapter, dev = _max6675_adapter(_max6675_capture_bytes(_bits(0x02A8)))
+
+    adapter.max6675_read(4, 5, 6, sck_hz=2_000_000)
+
+    call = dev.capture_with_gen.call_args.kwargs
+    assert (call["spi_clk_div"], call["rate_hz"], call["nsamples"]) == (50_000, 10_000, 3000)
+
+
+@pytest.mark.parametrize("sck_hz", [0, -5, 1.5, "1000000", True, 4_400_000, 10_000_000])
+def test_max6675_rejects_an_unusable_sck(sck_hz):
+    adapter, dev = _max6675_adapter(b"")
+
+    with pytest.raises(HardwareError, match="SCK must be a positive whole number"):
+        adapter.max6675_read(4, 5, 6, sck_hz=sck_hz)
+    dev.capture_with_gen.assert_not_called()
+
+
 def test_max6675_pmod_cs_fast_read_after_a_precharge(monkeypatch):
     adapter, dev = _max6675_adapter(b"\x00\x00")
     _fake_clock(monkeypatch, itertools.count(100.0, 0.01).__next__)
@@ -2112,8 +2145,8 @@ def test_max6675_pmod_cs_fast_read_after_a_precharge(monkeypatch):
 
     assert result == {"raw": 0x02A8, "clocks": 16}
     dev.capture_with_gen.assert_called_with(
-        rate_hz=500_000, nsamples=600, timeout=6, proto="SPI",
-        spi_mosi_pin=15, spi_sclk_pin=6, spi_clk_div=1_000,
+        rate_hz=10_020_000, nsamples=754, timeout=6, proto="SPI",
+        spi_mosi_pin=15, spi_sclk_pin=6, spi_clk_div=50,
         spi_cs_pin=None, spi_miso_pin=4, spi_de_pin=16,
         spi_miso_channel=MAX6675_MISO_LANE,
         spi_symbols=_MAX6675_PRECHARGED_FRAME_SYMBOLS,

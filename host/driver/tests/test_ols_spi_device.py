@@ -1675,6 +1675,55 @@ class TestOLSDeviceSPICaptureWithGen:
         device_spi.pkt.write_register.assert_any_call(
             REG_GEN_BAUD, device_spi._uart_baud_div(115200) & 0xFFFF)
 
+    @pytest.mark.parametrize("gen_first", [False, True])
+    @pytest.mark.parametrize("margin", [0.001, 0.05])
+    def test_quiet_window_uses_the_capture_margin(
+            self, device_spi, monkeypatch, gen_first, margin):
+        """Quiet window = nominal capture time + CAPTURE_QUIET_MARGIN_S."""
+        device_spi.pkt = MagicMock()
+        device_spi._stream_readback = MagicMock(return_value=b'\x01\x00' * 100)
+        device_spi.pkt.write_register.return_value = True
+        device_spi.pkt.transaction.return_value = (0, 0, b'')
+        device_spi.pkt.arm_capture.return_value = ST_OK
+        device_spi.pkt.get_status.return_value = {
+            'capture_status': ST_CAPTURE_DONE, 'fifo_level': 0, 'gen_busy': False}
+        device_spi._gen_data = b'test'
+        device_spi._gen_baud = 115200
+        device_spi._gen_tx_pin = 3
+        device_spi.CAPTURE_QUIET_MARGIN_S = margin
+        clock = [1000.0]
+        marks = {}
+
+        def fake_sleep(s):
+            clock[0] += s
+
+        def armed(*a, **k):
+            marks["armed"] = clock[0]
+            return (0, 0, b'') if a else ST_OK
+
+        def status():
+            marks["last_poll"] = clock[0]
+            return {'capture_status': ST_CAPTURE_DONE, 'fifo_level': 0,
+                    'gen_busy': False}
+
+        device_spi.pkt.arm_capture.side_effect = armed
+        device_spi.pkt.get_status.side_effect = status
+        real_tx = device_spi.pkt.transaction
+
+        def tx(cmd, *a, **k):
+            if cmd == CMD_GEN_CAPTURE:
+                marks["armed"] = clock[0]
+            return real_tx.return_value
+
+        device_spi.pkt.transaction.side_effect = tx
+        monkeypatch.setattr("driver.ols_spi_device.time.time", lambda: clock[0])
+        monkeypatch.setattr("driver.ols_spi_device.time.sleep", fake_sleep)
+        device_spi.capture_with_gen(rate_hz=1_000_000, nsamples=1_000_000,
+                                    timeout=5.0, gen_first=gen_first)
+        # 1 s nominal capture + margin with no status poll in between.
+        assert marks["last_poll"] - marks["armed"] == pytest.approx(
+            1.0 + margin, abs=1e-6)
+
     def test_i2c_proto(self, device_spi):
         device_spi.pkt = MagicMock()
         device_spi._stream_readback = MagicMock(return_value=b'\x01\x00' * 100)

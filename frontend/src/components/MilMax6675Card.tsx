@@ -11,7 +11,7 @@ import {
   ALARM_LABEL, CHANNEL_COLOURS, PLOT, VIEW, aggregateRows, alarmSummary, axisLabels, channelPaths, channelStats,
   displayDelta, displayTemp, formatClock, inSpan, isSteadyZero, nearestIndex, ratePerMinute, spanOf, storedDelta,
   storedTemp, timeAtPointer, timeText, unitSymbol, validateMax6675Config, visibleRows, xFor, yFor, yRange,
-  max6675BusWarnings,
+  max6675BusWarnings, DEFAULT_SCK_HZ, SCK_CHOICES_HZ, maxRateText, sckLabel,
 } from './max6675Chart';
 import type { TempUnit } from './max6675Chart';
 
@@ -145,6 +145,7 @@ export function MilMax6675Card() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [pollError, setPollError] = useState<string | null>(null);
   const [intervalS, setIntervalS] = useState(1);
+  const [sckHz, setSckHz] = useState(DEFAULT_SCK_HZ);
   const [channels, setChannels] = useState<Max6675ChannelConfig[]>(DEFAULT_CHANNELS);
   const [bus, setBus] = useState<Max6675Bus | null>(null);
   const [stopAfter, setStopAfter] = useState<number | null>(null);
@@ -173,6 +174,7 @@ export function MilMax6675Card() {
     interval_s: intervalS,
     channels: bus ? channels.map((channel) => ({ ...channel, so_pin: bus.so_pin, sck_pin: bus.sck_pin })) : channels,
     bus,
+    sck_hz: sckHz,
     stop_after_s: stopAfter, auto_resume: autoResume, auto_reconnect: autoReconnect,
   });
   const problems = validateMax6675Config(config());
@@ -247,6 +249,7 @@ export function MilMax6675Card() {
         if (!alive) return;
         syncStatus(next);
         setIntervalS(next.interval_s);
+        setSckHz(next.sck_hz ?? DEFAULT_SCK_HZ);
         setChannels(next.channels.map(channelConfig));
         setBus(next.bus ?? null);
         setStopAfter(next.stop_after_s ?? null);
@@ -389,9 +392,11 @@ export function MilMax6675Card() {
       <h3 id="max6675-title">MAX6675 thermocouple datalogger</h3>
       <p className="hint">
         Each enabled channel reads one MAX6675 on its own CS pin; SO and SCK may be shared. With two or more other
-        sensors on the SO line a read takes about 0.08 s (a PMOD-CS sensor is first precharged for 0.38 s once per
-        sweep); otherwise it takes about 0.38 s because chip-select is held high for the sensor's conversion time.
-        The shortest interval is the expected sweep time plus 30%. Logging pauses while a capture, the
+        sensors on the SO line a read takes about 0.03 s (a PMOD-CS sensor is first precharged for 0.33 s once per
+        sweep); otherwise it takes about 0.33 s because chip-select is held high for the sensor's conversion time.
+        The SCK clock is selectable (50 kHz to 2 MHz, 1 MHz by default; the chip allows 4.3 MHz but 4 MHz failed on
+        jumper wires); the slower clocks add under 1 ms to a read. The shortest interval is the expected sweep time
+        plus 30%. Logging pauses while a capture, the
         accelerometer or the signal generator is using the hardware.
       </p>
       <p className="hint">
@@ -420,6 +425,12 @@ export function MilMax6675Card() {
           <input type="number" min={0.25} max={3600} step={0.1} value={intervalS} disabled={running}
             onChange={(event) => setIntervalS(Number(event.target.value))} />
         </label>
+        <label className="field"><span>SCK</span>
+          <select value={sckHz} disabled={running} onChange={(event) => setSckHz(Number(event.target.value))}>
+            {SCK_CHOICES_HZ.map((hz) => <option key={hz} value={hz}>{sckLabel(hz)}</option>)}
+          </select>
+        </label>
+        <p className="hint" data-testid="max6675-max-rate">{maxRateText(config().channels, sckHz)}</p>
         <label className="field"><span>Graph window</span>
           <select value={windowValue} onChange={(event) => setWindowValue(event.target.value)}>
             {WINDOW_OPTIONS.map((option) => (

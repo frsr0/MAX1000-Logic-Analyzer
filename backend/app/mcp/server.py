@@ -546,11 +546,15 @@ def max6675_set_config(config: dict[str, Any], force_control: bool = False) -> d
     ``config`` keys: ``interval_s``, ``channels`` (4 items, each with name,
     enabled, so_pin, cs_pin, sck_pin, offset_c, alarm_high_c, alarm_low_c,
     alarm_on_fault), optional ``bus`` {so_pin, sck_pin} copied into every
-    channel, ``stop_after_s``, ``auto_resume`` and ``auto_reconnect``. Pins are
+    channel, ``sck_hz``, ``stop_after_s``, ``auto_resume`` and
+    ``auto_reconnect``. ``sck_hz`` is the SPI clock of the fast reads, one of
+    50000, 100000, 250000, 500000, 1000000 (default) or 2000000; a stored config
+    without it loads with 1 MHz, and the status reports it. Pins are
     0-22 (D0-D14 = 0-14, PMOD 1-8 = 15-22). The shortest interval is the
     expected sweep time plus 30% (the error message names it): 4 sensors
-    sharing one SO line with at most two PMOD CS pins need 1 s, and a read
-    without two other sensors to hold takes about 0.38 s.
+    sharing one SO line with at most two PMOD CS pins need 0.6 s at 1 MHz, and
+    a read without two other sensors to hold takes about 0.33 s. The clock
+    adds under 1 ms to a fast read even at 50 kHz.
     """
     _claim_control(force_control)
     cfg = Max6675Config.model_validate(config)

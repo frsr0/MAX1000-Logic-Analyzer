@@ -18,6 +18,7 @@ import numpy as np
 
 from ..capture.session import CaptureSettings, DeviceMetadata
 from ..capture.sample_format import adc_to_volts
+from .max6675_clock import DEFAULT_SCK_HZ, MAX_CHIP_SCK_HZ, actual_sck_hz, fast_capture
 from .base import CaptureResult, HardwareDevice, HardwareError, ProgressCb
 from .device_models import (DebugInfo, DeviceCapabilities, GeneratorConfig,
                             GeneratorRouteCapability, GeneratorStatus,
@@ -161,15 +162,11 @@ _MAX6675_PRECHARGED_FRAME_SYMBOLS = ([0b11] * _MAX6675_PRECHARGED_PREAMBLE_SYMBO
 _MAX6675_TWO_PIN_FRAME_SYMBOLS = ([0b01] * 8 + [0b11, 0b01] * 16
                                   + [0b01] * 4)
 # The two-pin pattern (44 symbols) and the precharged pattern (55 symbols) are
-# short, so they run at a divider of _MAX6675_FAST_CLK_DIV: a symbol lasts
-# (div - 1 + 1.25) / 100.2 MHz, about 10 us, so SCK runs at about 50 kHz (the
-# chip allows 4.3 MHz; 50 kHz leaves room for jumper wires). The capture runs
-# at 500 kHz, 5 samples per symbol like the slow read, and
-# _MAX6675_FAST_CAPTURE_SAMPLES samples last 1.2 ms, about 2x the longer
-# pattern (the generator starts about 2 samples into the capture).
-_MAX6675_FAST_CLK_DIV = 1_000
-_MAX6675_FAST_CAPTURE_RATE_HZ = 500_000
-_MAX6675_FAST_CAPTURE_SAMPLES = 600
+# short, so the caller picks their SCK (``sck_hz`` of ``max6675_read``, default
+# DEFAULT_SCK_HZ = 1 MHz; the chip allows 4.3 MHz) and max6675_clock turns it
+# into the generator divider (a symbol lasts (div - 1 + 1.25) / 100.2 MHz and a
+# clock period is 2 symbols), a capture rate with at least 5 samples a symbol,
+# and a window of 2x the longer pattern plus 20 us for the generator start.
 # A read leaves the sensor's CS high, which starts a conversion (0.22 s max).
 # A two-pin read pulls CS low as the generator starts; if that conversion has
 # not finished the chip aborts it and returns the previous result. Measured on
@@ -1466,7 +1463,8 @@ class ExistingHostAdapter(HardwareDevice):
         return tuple(getattr(self, "_mcp4725_last_acknowledgements", ()))
 
     def max6675_read(self, so_pin: int, cs_pin: int, sck_pin: int,
-                     hold_cs_pins: tuple = ()) -> dict:
+                     hold_cs_pins: tuple = (),
+                     sck_hz: int = DEFAULT_SCK_HZ) -> dict:
         """Clock one 16-bit frame out of a MAX6675 thermocouple converter.
 
         Returns {"raw": int, "clocks": int}. "raw" is the first 16 bits sampled
@@ -1476,14 +1474,16 @@ class ExistingHostAdapter(HardwareDevice):
         Without a held pin, CS is the generator data output and the explicit
         symbols (``_MAX6675_FRAME_SYMBOLS``) drive it high for one conversion
         time (about 0.26 s) before clocking, then high again; that read takes
-        about 0.38 s on the bench. One held pin names another sensor's CS on a
+        about 0.33 s on the bench. One held pin names another sensor's CS on a
         shared SO line: the DE route drives it high for the whole read, with
         the same timing.
 
         There are two fast modes, both without a conversion preamble, so the
-        sensor must have converted already. Both clock at about 50 kHz
-        (``_MAX6675_FAST_CLK_DIV``) and took 0.08 s on the bench (0.18 s for
-        the old 1 kHz clock).
+        sensor must have converted already. Both clock at *sck_hz* (default 1
+        MHz, at most 4.3 MHz, the chip limit): ``max6675_clock.fast_capture``
+        gives the divider, capture rate and capture length. A read took about
+        0.03 s on the bench (the clocking itself is under 1 ms at 50 kHz and
+        up). The slow read always clocks at divider 50_000.
 
         - Two held pins and a CS on D0-D14: the FPGA pull-up held CS high
           between reads. The auxiliary CS route drives the read sensor's CS
@@ -1517,6 +1517,11 @@ class ExistingHostAdapter(HardwareDevice):
             if not isinstance(hold_cs_pins, (tuple, list)):
                 raise HardwareError(
                     "Held CS pins must be a tuple or list of pin numbers")
+            if (type(sck_hz) is not int or sck_hz <= 0
+                    or actual_sck_hz(sck_hz) > MAX_CHIP_SCK_HZ):
+                raise HardwareError(
+                    "SCK must be a positive whole number of Hz of at most "
+                    f"{MAX_CHIP_SCK_HZ} Hz")
             hold_pins = tuple(hold_cs_pins)
             if len(hold_pins) > 2:
                 raise HardwareError("At most two held CS pins are supported")
@@ -1559,9 +1564,7 @@ class ExistingHostAdapter(HardwareDevice):
                 tx_pin, de_pin, spi_cs_pin = (hold_pins[0], hold_pins[1],
                                               cs_pin)
                 symbols = _MAX6675_TWO_PIN_FRAME_SYMBOLS
-                nsamples = _MAX6675_FAST_CAPTURE_SAMPLES
-                clk_div = _MAX6675_FAST_CLK_DIV
-                rate_hz = _MAX6675_FAST_CAPTURE_RATE_HZ
+                clk_div, rate_hz, nsamples = fast_capture(sck_hz)
             else:
                 # CS is the generator data output, so the explicit symbols
                 # frame the transaction: CS high, 16 SCK clocks with CS low,
@@ -1575,9 +1578,7 @@ class ExistingHostAdapter(HardwareDevice):
                 spi_cs_pin = None
                 if precharged:
                     symbols = _MAX6675_PRECHARGED_FRAME_SYMBOLS
-                    nsamples = _MAX6675_FAST_CAPTURE_SAMPLES
-                    clk_div = _MAX6675_FAST_CLK_DIV
-                    rate_hz = _MAX6675_FAST_CAPTURE_RATE_HZ
+                    clk_div, rate_hz, nsamples = fast_capture(sck_hz)
                 else:
                     symbols = _MAX6675_FRAME_SYMBOLS
                     nsamples = _MAX6675_CAPTURE_SAMPLES

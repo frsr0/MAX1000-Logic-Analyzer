@@ -1,16 +1,18 @@
 """MAX6675 thermocouple datalogger: frame decoding, pin rules, polling and export.
 
 A slow read holds chip-select high for the sensor's conversion time and takes
-about 0.38 s. A fast read needs no conversion preamble and takes about 0.08 s:
+about 0.33 s. A fast read needs no conversion preamble and takes about 0.03 s:
 a sensor on D0-D14 converts while its pulled-up CS is high between reads (fast
 when two other sensors share the SO line to be held), and two PMOD-CS sensors
-(no pull-up) are held high by one precharge burst (0.38 s) at the start of each
-sweep. Four sensors with two PMOD and two D chip-selects sweep in about 0.70 s;
-see ``_is_fast`` for the rules and ``_precharge_plan``. The configured interval
-must be at least the expected sweep time plus 30%, rounded up to 0.1 s (never
-below 0.25 s); see ``minimum_interval_s``. The logger holds manager._cap_lock
-for a whole sweep, so a capture start can wait up to one sweep (about 1.5 s when
-four channels all read the slow way).
+(no pull-up) are held high by one precharge burst (0.33 s) at the start of each
+sweep. Four sensors with two PMOD and two D chip-selects sweep in about 0.45 s;
+see ``_is_fast`` for the rules and ``_precharge_plan``. The fast reads clock at
+the configured ``sck_hz`` (50 kHz to 2 MHz, 1 MHz by default), which adds under
+1 ms to a read. The configured interval must be at least the expected sweep
+time plus 30%, rounded up to 0.1 s (never below 0.25 s); see
+``minimum_interval_s``. The logger holds manager._cap_lock for a whole sweep,
+so a capture start can wait up to one sweep (about 1.4 s when four channels all
+read the slow way).
 
 When a store directory is given, config, run state, rows, alarm events and notes
 are kept on disk so a long run survives a backend restart and the CSV export
@@ -30,9 +32,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator, Optional
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from ..hardware.base import HardwareError
+from ..hardware.max6675_clock import DEFAULT_SCK_HZ, SCK_CHOICES_HZ, fast_clock_ms
 
 
 CHANNEL_COUNT = 4
@@ -117,9 +120,18 @@ class Max6675Config(BaseModel):
         default_factory=_default_channels, min_length=CHANNEL_COUNT,
         max_length=CHANNEL_COUNT)
     bus: Optional[Max6675Bus] = None
+    sck_hz: int = DEFAULT_SCK_HZ
     stop_after_s: Optional[float] = Field(default=None, ge=60, le=2_592_000)
     auto_resume: bool = True
     auto_reconnect: bool = True
+
+    @field_validator("sck_hz")
+    @classmethod
+    def check_sck_choice(cls, value: int) -> int:
+        if value not in SCK_CHOICES_HZ:
+            choices = ", ".join(str(hz) for hz in SCK_CHOICES_HZ)
+            raise ValueError(f"SCK must be one of {choices} Hz")
+        return value
 
     @model_validator(mode="after")
     def check_enabled_pins(self):
@@ -153,8 +165,8 @@ class Max6675Config(BaseModel):
                     f"{channel.name}: pin {channel.sck_pin} is used as SCK here and "
                     f"as SO by {_names(owners)}")
         count = len(enabled)
-        estimate_ms = sweep_estimate_ms(self.channels)
-        minimum = minimum_interval_s(self.channels)
+        estimate_ms = sweep_estimate_ms(self.channels, self.sck_hz)
+        minimum = minimum_interval_s(self.channels, self.sck_hz)
         if self.interval_s < minimum:
             plural = "" if count == 1 else "s"
             raise ValueError(
@@ -334,33 +346,47 @@ def _precharge_plan(channels: list) -> list:
     return [(sck_pin, tuple(pins)) for sck_pin, pins in plan.values()]
 
 
-# Whole-sweep timing measured on the board (median of 20 sweeps and of 10 reads):
-# a fast read 0.08 s, a slow read (own 0.26 s conversion preamble) 0.38 s, a
-# precharge burst 0.38 s. A sweep is the sum of its reads plus one precharge
-# per SO line whose two PMOD-CS sensors are read fast.
-FAST_READ_MS = 80
-SLOW_READ_MS = 380
-PRECHARGE_MS = 380
+# Whole-sweep timing measured on the board on 2026-12-09 (medians of 20 reads at
+# the default 1 MHz SCK): a fast read 0.031 s, a slow read (own 0.26 s
+# conversion preamble) 0.332 s, a precharge burst 0.330 s; the 4-sensor sweep
+# took 0.451 s (25 sweeps). The constants are the measured medians rounded up.
+# A fast read adds the time its pattern spends clocking at the chosen SCK (see
+# sweep_estimate_ms). A sweep is the sum of its reads plus one precharge per SO
+# line whose two PMOD-CS sensors are read fast.
+FAST_READ_MS = 31
+SLOW_READ_MS = 335
+PRECHARGE_MS = 330
 INTERVAL_MARGIN_PERCENT = 130
 CONVERSION_MS = 250
 
 
-def sweep_estimate_ms(channels: list) -> int:
-    """Expected time of one sweep of the enabled channels, in milliseconds."""
-    estimate = PRECHARGE_MS * len(_precharge_plan(channels))
+def sweep_estimate_ms(channels: list, sck_hz: int = DEFAULT_SCK_HZ) -> int:
+    """Expected time of one sweep of the enabled channels, in milliseconds.
+
+    A fast read costs its fixed overhead plus the time its longest pattern
+    spends clocking at *sck_hz* (under 1 ms from 50 kHz up); slow reads and
+    the precharge always clock at divider 50_000, so their constants hold.
+    """
+    fast_ms = FAST_READ_MS + fast_clock_ms(sck_hz)
+    precharge_ms = PRECHARGE_MS * len(_precharge_plan(channels))
+    fast_count = 0
+    slow_count = 0
     for index, channel in enumerate(channels):
         if channel.enabled:
-            estimate += FAST_READ_MS if _is_fast(channels, index) else SLOW_READ_MS
-    return estimate
+            if _is_fast(channels, index):
+                fast_count += 1
+            else:
+                slow_count += 1
+    return math.ceil(precharge_ms + SLOW_READ_MS * slow_count + fast_ms * fast_count)
 
 
-def minimum_interval_s(channels: list) -> float:
+def minimum_interval_s(channels: list, sck_hz: int = DEFAULT_SCK_HZ) -> float:
     """Shortest sweep interval: the estimate plus 30%, rounded up to 0.1 s.
 
     Never below one conversion time (0.25 s): a sensor read again sooner has
     not finished converting.
     """
-    margin_ms = -(-sweep_estimate_ms(channels) * INTERVAL_MARGIN_PERCENT // 100)
+    margin_ms = -(-sweep_estimate_ms(channels, sck_hz) * INTERVAL_MARGIN_PERCENT // 100)
     rounded_ms = -(-margin_ms // 100) * 100
     return max(CONVERSION_MS, rounded_ms) / 1000
 
@@ -566,6 +592,7 @@ class Max6675Logger:
         return {
             "running": self.running,
             "interval_s": self.config.interval_s,
+            "sck_hz": self.config.sck_hz,
             "bus": (None if self.config.bus is None
                     else {"so_pin": self.config.bus.so_pin,
                           "sck_pin": self.config.bus.sck_pin}),
@@ -651,6 +678,7 @@ class Max6675Logger:
         mock = bool(device.get_metadata().mock)
         with self._lock:
             channels = list(self.config.channels)
+            sck_hz = self.config.sck_hz
             counter = self._mock_counter
             self._mock_counter += 1
         if not mock and callable(getattr(device, "max6675_precharge", None)):
@@ -677,10 +705,12 @@ class Max6675Logger:
                     if hold:
                         frame = device.max6675_read(channel.so_pin, channel.cs_pin,
                                                     channel.sck_pin,
-                                                    hold_cs_pins=hold)
+                                                    hold_cs_pins=hold,
+                                                    sck_hz=sck_hz)
                     else:
                         frame = device.max6675_read(channel.so_pin, channel.cs_pin,
-                                                    channel.sck_pin)
+                                                    channel.sck_pin,
+                                                    sck_hz=sck_hz)
                     decoded = decode_frame(frame["raw"], frame["clocks"])
                     readings.append(_make_reading(decoded, channel.offset_c))
                 except Exception as exc:

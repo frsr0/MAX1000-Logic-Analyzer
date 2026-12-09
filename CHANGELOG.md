@@ -1,5 +1,49 @@
 # Changelog
 
+## 2026-12-09 - MAX6675: selectable SCK, faster generator captures
+
+- Host driver: `capture_with_gen` waited the nominal capture time plus a fixed
+  50 ms before its first status poll, in both the generator-first and the
+  atomic path. Commit 3e7cf1c cut that margin to 1 ms for `capture()` and
+  missed this function. It now uses `CAPTURE_QUIET_MARGIN_S` (1 ms;
+  `OLS_CAPTURE_WAITS=legacy` restores 50 ms). The quiet window itself (no SPI
+  during the SDRAM write) is unchanged. The 20 ms sleep after the reset at the
+  start of `capture_with_gen` was left alone. Every generator capture is
+  about 50 ms shorter (measured: 50 ms UART capture 0.19 s to 0.14 s).
+- Backend: the MAX6675 SPI clock is a setting. `Max6675Config.sck_hz` takes
+  50 kHz, 100 kHz, 250 kHz, 500 kHz, 1 MHz (default) or 2 MHz; a stored config
+  without it loads with 1 MHz, and status and the MCP `max6675_set_config`
+  carry it. `max6675_read(..., sck_hz=)` derives the divider, capture rate and
+  capture length from it (`hardware/max6675_clock.py`): a symbol lasts
+  `(div - 1 + 1.25) / 100.2 MHz` and a clock period is two symbols, so 1 MHz is
+  divider 50 (real 997 kHz), the capture samples at 10.02 MHz (5 samples a
+  symbol) and takes 754 samples (2x the 55-symbol pattern plus 20 us). The slow
+  read and the precharge keep divider 50,000. The earlier fast reads clocked at
+  about 50 kHz.
+- 4 MHz is not offered: at divider 12 (real 4.09 MHz) every read of both kinds
+  returned a wrong frame (20 of 20). Every offered clock gave 0 bad frames in
+  200 D-pin and 200 precharged PMOD reads, and 1 MHz in 600 of each.
+- Timing and interval rule: measured medians (min / max) of 20 reads, before
+  to after: D-pin fast read 0.081 (0.078 / 0.084) to 0.031 (0.028 / 0.034) s;
+  precharged PMOD read 0.080 (0.077 / 0.084) to 0.030 (0.027 / 0.033) s; slow
+  read 0.380 (0.377 / 0.382) to 0.332 (0.327 / 0.333) s; precharge 0.378
+  (0.375 / 0.381) to 0.330 (0.328 / 0.333) s. The four-sensor sweep (25 sweeps)
+  went from 0.684 / 0.698 / 0.707 s to 0.442 / 0.451 / 0.460 s. The constants
+  are now 31 ms (fast read), 335 ms (slow read) and 330 ms (precharge); a fast
+  read adds its clocking time at the chosen SCK (55 symbols at most: 0.55 ms at
+  50 kHz). The shortest interval for four sensors on PMOD 1, PMOD 2, D3 and D4
+  is 0.6 s (was 1 s); one sensor 0.5 s, four D-pin sensors 0.25 s.
+- Frontend: an **SCK** list next to the interval (locked while logging) and a
+  line with the highest rate the enabled sensors allow at that clock, e.g.
+  "Max rate with 4 sensors: 1.67 readings/s per sensor (shortest interval 0.6 s)".
+  The estimate mirrors the backend.
+- Hardware tested: fast and slow means within 0.12 °C per sensor (interleaved,
+  24 rounds); 95 s back to back at the 0.6 s minimum, 159 rows all `ok`; the
+  board's UART, RS-485, SPI and SWD generator loopbacks, the host UART, SPI and
+  rolling generator tests, and 40 to 60 ms UART captures at 1, 2 and 10 MHz
+  decoded correctly with no stale or missing samples. See
+  `docs/wiki/max6675.md`.
+
 ## 2026-12-09 - MAX6675: fast reads for every CS pin
 
 - Backend: a MAX6675 read on the shared bus is much faster. The preamble-free

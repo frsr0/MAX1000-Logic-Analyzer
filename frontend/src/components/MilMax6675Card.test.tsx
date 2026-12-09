@@ -30,7 +30,7 @@ const statusOf = (overrides: Partial<Max6675Status> = {}): Max6675Status => ({
   row_count: 0, dropped_rows: 0, next_seq: 0,
   channels: [channel('Boiler', true, 16), channel('Oven', true, 18),
     channel('Spare', false, 19), channel('Chamber', false, 20)],
-  bus: null, stop_after_s: null, auto_resume: true, auto_reconnect: true,
+  bus: null, sck_hz: 1_000_000, stop_after_s: null, auto_resume: true, auto_reconnect: true,
   alarm_events: [], stop_at: null, stopped_reason: null, persistent: false, corrupt_lines: 0,
   ...overrides,
 });
@@ -206,6 +206,47 @@ it('shows the latest reading state for each channel', async () => {
   expect(screen.getByText('No sensor / bad frame')).toBeTruthy();
 });
 
+it('offers the SCK choices, shows the saved clock and saves the pick', async () => {
+  vi.mocked(api.milMax6675Status).mockResolvedValue(statusOf({ sck_hz: 500_000 }));
+  await mount();
+  expect(Array.from(select('SCK').options, (option) => option.textContent))
+    .toEqual(['50 kHz', '100 kHz', '250 kHz', '500 kHz', '1 MHz', '2 MHz']);
+  expect(select('SCK').value).toBe('500000');
+
+  fireEvent.change(select('SCK'), { target: { value: '2000000' } });
+  fireEvent.click(button('Read once'));
+  await flush();
+  expect(lastSaved().sck_hz).toBe(2_000_000);
+});
+
+it('uses 1 MHz when the saved status has no clock', async () => {
+  vi.mocked(api.milMax6675Status).mockResolvedValue({ ...statusOf(), sck_hz: undefined } as never);
+  await mount();
+  expect(select('SCK').value).toBe('1000000');
+});
+
+it('locks the SCK while logging', async () => {
+  vi.mocked(api.milMax6675Status).mockResolvedValue(statusOf({ running: true }));
+  await mount();
+  expect(select('SCK').disabled).toBe(true);
+  expect(input('Interval (s)').disabled).toBe(true);
+});
+
+it('shows the maximum rate for the enabled sensors and follows the form', async () => {
+  await mount();
+  const text = () => screen.getByTestId('max6675-max-rate').textContent;
+  expect(text()).toBe('Max rate with 2 sensors: 1.67 readings/s per sensor (shortest interval 0.6 s)');
+
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Channel 3 enabled' }));
+  expect(text()).toBe('Max rate with 3 sensors: 0.71 readings/s per sensor (shortest interval 1.4 s)');
+
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Channel 3 enabled' }));
+  fireEvent.change(select('SCK'), { target: { value: '50000' } });
+  expect(text()).toBe('Max rate with 2 sensors: 1.67 readings/s per sensor (shortest interval 0.6 s)');
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Channel 2 enabled' }));
+  expect(text()).toBe('Max rate with 1 sensor: 2 readings/s per sensor (shortest interval 0.5 s)');
+});
+
 it('lists configuration problems and blocks Read and Start', async () => {
   await mount();
   fireEvent.change(select('Channel 2 CS'), { target: { value: '16' } });
@@ -215,7 +256,7 @@ it('lists configuration problems and blocks Read and Start', async () => {
 
   fireEvent.change(select('Channel 2 CS'), { target: { value: '18' } });
   fireEvent.change(input('Interval (s)'), { target: { value: '0.2' } });
-  expect(screen.getByText('Interval must be at least 0.8 s for 2 enabled channels (a sweep takes about 0.54 s)')).toBeTruthy();
+  expect(screen.getByText('Interval must be at least 0.6 s for 2 enabled channels (a sweep takes about 0.393 s)')).toBeTruthy();
   expect(button('Start logging').disabled).toBe(true);
 
   fireEvent.change(input('Interval (s)'), { target: { value: '1' } });

@@ -128,7 +128,7 @@ const cases: Case[] = [
   { name: 'mil accelerometer stop', call: api.milAccelerometerStop, method: 'POST', url: '/api/mil/accelerometer/stop' },
   { name: 'mil accelerometer reconnect', call: api.milAccelerometerReconnect, method: 'POST', url: '/api/mil/accelerometer/reconnect' },
   { name: 'mil MAX6675 status', call: api.milMax6675Status, method: 'GET', url: '/api/mil/max6675/status' },
-  { name: 'mil MAX6675 config', call: () => api.milMax6675Config({ interval_s: 1, channels: [], stop_after_s: null, auto_resume: true, auto_reconnect: true }), method: 'PUT', url: '/api/mil/max6675/config', body: { interval_s: 1, channels: [], stop_after_s: null, auto_resume: true, auto_reconnect: true } },
+  { name: 'mil MAX6675 config', call: () => api.milMax6675Config({ interval_s: 1, channels: [], sck_hz: 1_000_000, stop_after_s: null, auto_resume: true, auto_reconnect: true }), method: 'PUT', url: '/api/mil/max6675/config', body: { interval_s: 1, channels: [], sck_hz: 1_000_000, stop_after_s: null, auto_resume: true, auto_reconnect: true } },
   { name: 'mil MAX6675 read', call: api.milMax6675Read, method: 'POST', url: '/api/mil/max6675/read' },
   { name: 'mil MAX6675 start', call: api.milMax6675Start, method: 'POST', url: '/api/mil/max6675/start' },
   { name: 'mil MAX6675 stop', call: api.milMax6675Stop, method: 'POST', url: '/api/mil/max6675/stop' },

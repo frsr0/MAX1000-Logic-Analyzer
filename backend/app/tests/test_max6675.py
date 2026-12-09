@@ -216,7 +216,7 @@ class ConfigValidationTests(unittest.TestCase):
         one = four_channels(True)
         with self.assertRaisesRegex(
                 ValueError, r"at least 0\.5 s for 1 enabled channel "
-                            r"\(a sweep takes about 0\.38 s\)"):
+                            r"\(a sweep takes about 0\.335 s\)"):
             config_with(one, interval=0.4)
         config_with(one, interval=0.5)
         two = [
@@ -226,43 +226,73 @@ class ConfigValidationTests(unittest.TestCase):
             channel("Channel 4", False, 15, 20, 17),
         ]
         with self.assertRaisesRegex(
-                ValueError, r"at least 1 s for 2 enabled channels "
-                            r"\(a sweep takes about 0\.76 s\)"):
-            config_with(two, interval=0.9)
-        config_with(two, interval=1.0)
+                ValueError, r"at least 0\.9 s for 2 enabled channels "
+                            r"\(a sweep takes about 0\.67 s\)"):
+            config_with(two, interval=0.8)
+        config_with(two, interval=0.9)
         # Four PMOD CS lines cannot all be precharged, so every read is slow.
         four = [channel(f"Channel {i + 1}", True, 15, 16 + i if i == 0 else 17 + i, 17)
                 for i in range(4)]
-        with self.assertRaisesRegex(ValueError, "at least 2 s for 4 enabled channels"):
-            config_with(four, interval=1.9)
-        config_with(four, interval=2.0)
+        with self.assertRaisesRegex(ValueError, r"at least 1\.8 s for 4 enabled channels"):
+            config_with(four, interval=1.7)
+        config_with(four, interval=1.8)
         config_with(four_channels(), interval=0.25)
 
     def test_interval_minimum_for_the_fast_sweep_with_a_precharge(self):
-        # Precharge 0.38 s + four 0.08 s reads = 0.7 s, plus 30% rounded up.
+        # Precharge 0.33 s + four 31 ms reads (and ~0.03 ms clocking each) = 0.455 s,
+        # plus 30% (0.592 s) rounded up to 0.6 s.
         bench = [channel("Channel 1", True, 18, 15, 17),
                  channel("Channel 2", True, 18, 16, 17),
                  channel("Channel 3", True, 18, 3, 17),
                  channel("Channel 4", True, 18, 4, 17)]
-        self.assertEqual(sweep_estimate_ms(bench), 700)
-        self.assertEqual(minimum_interval_s(bench), 1.0)
+        self.assertEqual(sweep_estimate_ms(bench), 455)
+        self.assertEqual(minimum_interval_s(bench), 0.6)
         with self.assertRaisesRegex(
-                ValueError, r"at least 1 s for 4 enabled channels "
-                            r"\(a sweep takes about 0\.7 s\)"):
-            config_with(bench, interval=0.9)
-        config_with(bench, interval=1.0)
+                ValueError, r"at least 0\.6 s for 4 enabled channels "
+                            r"\(a sweep takes about 0\.455 s\)"):
+            config_with(bench, interval=0.5)
+        config_with(bench, interval=0.6)
 
     def test_interval_minimum_for_two_pmod_sensors_is_a_precharge_and_two_fast_reads(self):
         pair = [channel("Channel 1", True, 18, 15, 17), channel("Channel 2", True, 18, 16, 17)]
-        self.assertEqual(sweep_estimate_ms(pair), 540)
-        self.assertEqual(minimum_interval_s(pair), 0.8)
+        self.assertEqual(sweep_estimate_ms(pair), 393)
+        self.assertEqual(minimum_interval_s(pair), 0.6)
 
     def test_interval_minimum_for_d_pin_sweeps_needs_no_precharge(self):
         d_pins = [channel(f"Channel {i + 1}", True, 15, 3 + i, 17) for i in range(4)]
-        self.assertEqual(sweep_estimate_ms(d_pins), 320)
-        self.assertEqual(minimum_interval_s(d_pins), 0.5)
+        self.assertEqual(sweep_estimate_ms(d_pins), 125)
+        self.assertEqual(minimum_interval_s(d_pins), 0.25)
         d_pins[3] = channel("Channel 4", False, 15, 6, 17)
-        self.assertEqual(minimum_interval_s(d_pins), 0.4)
+        self.assertEqual(minimum_interval_s(d_pins), 0.25)
+
+    def test_sck_defaults_to_one_megahertz_and_only_accepts_the_listed_clocks(self):
+        self.assertEqual(Max6675Config().sck_hz, 1_000_000)
+        for hz in (50_000, 100_000, 250_000, 500_000, 1_000_000, 2_000_000):
+            self.assertEqual(Max6675Config(sck_hz=hz).sck_hz, hz)
+        for hz in (0, 75_000, 4_000_000, 4_300_000):
+            with self.assertRaisesRegex(ValueError, "SCK must be one of 50000, 100000"):
+                Max6675Config(sck_hz=hz)
+
+    def test_a_slower_sck_lengthens_the_estimate_by_the_clocking_time_only(self):
+        bench = [channel("Channel 1", True, 18, 15, 17),
+                 channel("Channel 2", True, 18, 16, 17),
+                 channel("Channel 3", True, 18, 3, 17),
+                 channel("Channel 4", True, 18, 4, 17)]
+        # 330 + 4 * (31 + 0.55 ms for 55 symbols of 10 us) = 456.2 -> 457
+        self.assertEqual(sweep_estimate_ms(bench, 50_000), 457)
+        self.assertEqual(sweep_estimate_ms(bench, 2_000_000), 455)
+        self.assertEqual(minimum_interval_s(bench, 50_000), 0.6)
+        slow = [channel("Channel 1", True, 15, 16, 17)]
+        self.assertEqual(sweep_estimate_ms(slow, 50_000), 335)   # slow reads keep their clock
+
+    def test_the_interval_check_uses_the_chosen_sck(self):
+        bench = [channel("Channel 1", True, 18, 15, 17),
+                 channel("Channel 2", True, 18, 16, 17),
+                 channel("Channel 3", True, 18, 3, 17),
+                 channel("Channel 4", True, 18, 4, 17)]
+        config = config_with(bench, interval=0.6)
+        self.assertEqual(config.sck_hz, 1_000_000)
+        self.assertEqual(Max6675Config(channels=bench, interval_s=0.6, sck_hz=50_000).sck_hz, 50_000)
 
     def test_interval_minimum_is_never_below_one_conversion(self):
         self.assertEqual(minimum_interval_s(four_channels()), 0.25)
@@ -272,8 +302,8 @@ class ConfigValidationTests(unittest.TestCase):
     def test_interval_minimum_with_three_pmod_cs_lines_is_all_slow(self):
         pmod = [channel(f"Channel {i + 1}", True, 18, cs, 17)
                 for i, cs in enumerate((15, 16, 19))]
-        self.assertEqual(sweep_estimate_ms(pmod), 3 * 380)
-        self.assertEqual(minimum_interval_s(pmod), 1.5)
+        self.assertEqual(sweep_estimate_ms(pmod), 3 * 335)
+        self.assertEqual(minimum_interval_s(pmod), 1.4)
 
     def test_bus_pins_are_copied_into_every_channel(self):
         config = Max6675Config(channels=four_channels(True, True),
@@ -319,7 +349,7 @@ class LoggerStatusAndConfigTests(unittest.TestCase):
     def test_status_shape_and_empty_last_readings(self):
         status = make_logger().status()
         self.assertEqual(set(status), {
-            "running", "interval_s", "bus", "stop_after_s", "auto_resume", "auto_reconnect",
+            "running", "interval_s", "bus", "sck_hz", "stop_after_s", "auto_resume", "auto_reconnect",
             "paused_reason", "stopped_reason", "last_error", "started_at", "stop_at",
             "row_count", "dropped_rows", "next_seq", "persistent", "corrupt_lines",
             "alarm_events", "channels"})
@@ -331,6 +361,19 @@ class LoggerStatusAndConfigTests(unittest.TestCase):
                           "alarm_high_c", "alarm_low_c", "alarm_on_fault", "alarm",
                           "alarm_since", "last"})
         self.assertTrue(all(ch["last"] is None for ch in status["channels"]))
+
+    def test_status_reports_the_sck_choice(self):
+        logger = make_logger()
+        self.assertEqual(logger.status()["sck_hz"], 1_000_000)
+        logger.set_config(Max6675Config(sck_hz=500_000))
+        self.assertEqual(logger.status()["sck_hz"], 500_000)
+
+    def test_reads_pass_the_configured_sck_to_the_device(self):
+        device = real_device()
+        logger = make_logger(FakeManager(device))
+        logger.set_config(Max6675Config(sck_hz=250_000))
+        logger.read_once()
+        device.max6675_read.assert_called_once_with(15, 16, 17, sck_hz=250_000)
 
     def test_status_reports_bus_pins(self):
         logger = make_logger()
@@ -395,7 +438,7 @@ class ReadOnceTests(unittest.TestCase):
         device = real_device()
         logger = make_logger(FakeManager(device))
         result = logger.read_once()
-        device.max6675_read.assert_called_once_with(15, 16, 17)
+        device.max6675_read.assert_called_once_with(15, 16, 17, sck_hz=1_000_000)
         self.assertEqual(result["readings"][0],
                          {"temp_c": 21.25, "raw_temp_c": 21.25, "status": "ok"})
 
@@ -419,10 +462,10 @@ class HoldPinTests(unittest.TestCase):
         logger.read_once()
         calls = device.max6675_read.call_args_list
         self.assertEqual(calls[0].args, (15, 2, 17))
-        self.assertEqual(calls[0].kwargs, {"hold_cs_pins": (16, 5)})
-        self.assertEqual(calls[1].kwargs, {"hold_cs_pins": (16, 2)})
+        self.assertEqual(calls[0].kwargs, {"hold_cs_pins": (16, 5), "sck_hz": 1_000_000})
+        self.assertEqual(calls[1].kwargs, {"hold_cs_pins": (16, 2), "sck_hz": 1_000_000})
         # A lone PMOD CS reads slow (one precharge would cost more than it saves).
-        self.assertEqual(calls[2].kwargs, {"hold_cs_pins": (2,)})
+        self.assertEqual(calls[2].kwargs, {"hold_cs_pins": (2,), "sck_hz": 1_000_000})
         device.max6675_precharge.assert_not_called()
 
     def test_hold_pins_use_d_cs_pins_in_channel_order_without_a_pmod(self):
@@ -436,8 +479,8 @@ class HoldPinTests(unittest.TestCase):
         ], interval=2.0))
         logger.read_once()
         calls = device.max6675_read.call_args_list
-        self.assertEqual(calls[0].kwargs, {"hold_cs_pins": (5, 4)})
-        self.assertEqual(calls[2].kwargs, {"hold_cs_pins": (2, 5)})
+        self.assertEqual(calls[0].kwargs, {"hold_cs_pins": (5, 4), "sck_hz": 1_000_000})
+        self.assertEqual(calls[2].kwargs, {"hold_cs_pins": (2, 5), "sck_hz": 1_000_000})
         device.max6675_precharge.assert_not_called()
 
     def test_pmod_candidates_precede_d_candidates(self):
@@ -451,7 +494,7 @@ class HoldPinTests(unittest.TestCase):
         ], interval=2.0))
         logger.read_once()
         self.assertEqual(device.max6675_read.call_args_list[0].kwargs,
-                         {"hold_cs_pins": (15, 4)})
+                         {"hold_cs_pins": (15, 4), "sck_hz": 1_000_000})
 
     def test_four_sensor_bench_holds_every_pmod_cs_and_precharges_first(self):
         device = real_device()
@@ -468,10 +511,10 @@ class HoldPinTests(unittest.TestCase):
         ], interval=2.0))
         logger.read_once()
         calls = device.max6675_read.call_args_list
-        self.assertEqual(calls[0].kwargs, {"hold_cs_pins": (16,)})
-        self.assertEqual(calls[1].kwargs, {"hold_cs_pins": (15,)})
-        self.assertEqual(calls[2].kwargs, {"hold_cs_pins": (15, 16)})
-        self.assertEqual(calls[3].kwargs, {"hold_cs_pins": (15, 16)})
+        self.assertEqual(calls[0].kwargs, {"hold_cs_pins": (16,), "sck_hz": 1_000_000})
+        self.assertEqual(calls[1].kwargs, {"hold_cs_pins": (15,), "sck_hz": 1_000_000})
+        self.assertEqual(calls[2].kwargs, {"hold_cs_pins": (15, 16), "sck_hz": 1_000_000})
+        self.assertEqual(calls[3].kwargs, {"hold_cs_pins": (15, 16), "sck_hz": 1_000_000})
         device.max6675_precharge.assert_called_once_with(17, (15, 16))
         self.assertEqual(order, ["precharge"] + ["read"] * 4)
 
@@ -487,8 +530,8 @@ class HoldPinTests(unittest.TestCase):
         logger.read_once()
         calls = device.max6675_read.call_args_list
         self.assertEqual([call.kwargs for call in calls],
-                         [{"hold_cs_pins": (16,)}, {"hold_cs_pins": (15,)},
-                          {"hold_cs_pins": (15,)}, {"hold_cs_pins": (15,)}])
+                         [{"hold_cs_pins": (16,), "sck_hz": 1_000_000}, {"hold_cs_pins": (15,), "sck_hz": 1_000_000},
+                          {"hold_cs_pins": (15,), "sck_hz": 1_000_000}, {"hold_cs_pins": (15,), "sck_hz": 1_000_000}])
         device.max6675_precharge.assert_not_called()
 
     def test_a_pmod_and_a_d_sensor_read_slow_without_a_precharge(self):
@@ -502,7 +545,7 @@ class HoldPinTests(unittest.TestCase):
         ], interval=2.0))
         logger.read_once()
         self.assertEqual([call.kwargs for call in device.max6675_read.call_args_list],
-                         [{"hold_cs_pins": (3,)}, {"hold_cs_pins": (15,)}])
+                         [{"hold_cs_pins": (3,), "sck_hz": 1_000_000}, {"hold_cs_pins": (15,), "sck_hz": 1_000_000}])
         device.max6675_precharge.assert_not_called()
 
     def test_two_pmod_sensors_alone_are_precharged_and_hold_each_other(self):
@@ -516,7 +559,7 @@ class HoldPinTests(unittest.TestCase):
         ], interval=2.0))
         logger.read_once()
         self.assertEqual([call.kwargs for call in device.max6675_read.call_args_list],
-                         [{"hold_cs_pins": (16,)}, {"hold_cs_pins": (15,)}])
+                         [{"hold_cs_pins": (16,), "sck_hz": 1_000_000}, {"hold_cs_pins": (15,), "sck_hz": 1_000_000}])
         device.max6675_precharge.assert_called_once_with(17, (15, 16))
 
     def test_each_so_line_is_precharged_with_its_own_pmod_cs_pins(self):
@@ -572,7 +615,8 @@ class HoldPinTests(unittest.TestCase):
         logger.read_once()
         self.assertEqual([call.args for call in device.max6675_read.call_args_list],
                          [(15, 16, 17), (10, 18, 12)])
-        self.assertTrue(all(call.kwargs == {} for call in device.max6675_read.call_args_list))
+        self.assertTrue(all(call.kwargs == {"sck_hz": 1_000_000}
+                            for call in device.max6675_read.call_args_list))
 
     def test_disabled_channels_are_never_held(self):
         device = real_device()
@@ -584,7 +628,7 @@ class HoldPinTests(unittest.TestCase):
             channel("Channel 4", False, 15, 20, 17),
         ]))
         logger.read_once()
-        device.max6675_read.assert_called_once_with(15, 16, 17)
+        device.max6675_read.assert_called_once_with(15, 16, 17, sck_hz=1_000_000)
 
 
 def generator_device(running=True, raises=False):
@@ -913,7 +957,7 @@ class RunLoopTests(unittest.TestCase):
         clock = FakeTime(1000.0)
         device = real_device()
 
-        def slow_read(*_pins):
+        def slow_read(*_pins, **_kwargs):
             clock.now += 3.0
             return {"raw": 0x02A8, "clocks": 16}
 

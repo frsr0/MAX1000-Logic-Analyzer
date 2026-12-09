@@ -250,6 +250,26 @@ def test_config_without_bus_key_loads_with_bus_none(tmp_path):
     assert logger.status()["last_error"] is None
 
 
+def test_config_without_sck_key_loads_with_the_default_clock(tmp_path):
+    store = tmp_path / "max6675"
+    store.mkdir()
+    saved = Max6675Config().model_dump()
+    saved.pop("sck_hz")
+    (store / "config.json").write_text(json.dumps(saved), encoding="utf-8")
+    logger = store_logger(store)
+    assert logger.config.sck_hz == 1_000_000
+    assert logger.status()["sck_hz"] == 1_000_000
+    assert logger.status()["last_error"] is None
+
+
+def test_sck_choice_is_saved_and_reloaded(tmp_path):
+    store = tmp_path / "max6675"
+    logger = store_logger(store)
+    logger.set_config(Max6675Config(sck_hz=250_000))
+    assert read_json(store / "config.json")["sck_hz"] == 250_000
+    assert store_logger(store).config.sck_hz == 250_000
+
+
 def test_invalid_state_is_ignored_with_a_message(tmp_path):
     bodies = ("{not json", "[]", json.dumps({"next_seq": "x"}),
               json.dumps({"next_seq": 1, "started_at": "soon"}))
