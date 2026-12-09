@@ -9,8 +9,9 @@ import type {
 import { defaultCaptureSettings } from '../api/types';
 import { waveformView } from './waveformStore';
 
-export type Page = 'capture' | 'sessions' | 'device' | 'generator' | 'mil'
-  | 'diagnostics';
+export const PAGES = ['capture', 'sessions', 'device', 'generator', 'mil',
+  'diagnostics'] as const;
+export type Page = typeof PAGES[number];
 
 export interface Toast {
   id: number;

@@ -22,15 +22,36 @@ app.on('second-instance', () => {
   mainWindow.focus();
 });
 
-function findFreePort() {
+const DEFAULT_PORT = 8765;
+
+// Resolves with `port` (0 = any free port) if it can be bound on loopback,
+// otherwise rejects.
+function listenOnce(port) {
   return new Promise((resolve, reject) => {
     const server = net.createServer();
     server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(() => resolve(port));
+    server.listen(port, '127.0.0.1', () => {
+      const { port: bound } = server.address();
+      server.close(() => resolve(bound));
     });
   });
+}
+
+// A fixed port keeps the MCP URL stable for clients; fall back to a random
+// free port when it is taken.
+async function findPort(preferred) {
+  try {
+    return await listenOnce(preferred);
+  } catch (error) {
+    console.warn(`${APP_NAME}: port ${preferred} is unavailable (${error.code || error.message}); `
+      + 'using a random free port, so the fixed MCP URL will not work until it is freed.');
+    return listenOnce(0);
+  }
+}
+
+function preferredPort() {
+  const value = Number(process.env.OLS_PORT);
+  return Number.isInteger(value) && value >= 1 && value <= 65535 ? value : DEFAULT_PORT;
 }
 
 function waitForBackend(port) {
@@ -144,7 +165,7 @@ function stopBackend() {
 }
 
 async function createMainWindow() {
-  const port = await findFreePort();
+  const port = await findPort(preferredPort());
   const child = startBackend(port);
   child.once('error', (error) => {
     console.error(`${APP_NAME} backend failed to start`, error);

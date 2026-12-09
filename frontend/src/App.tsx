@@ -4,7 +4,7 @@ import { ReconnectingSocket } from './api/websocket';
 import { api } from './api/client';
 import { AppShell } from './layout/AppShell';
 import { PairingRequired, useUnpaired } from './layout/PairingRequired';
-import { useApp } from './state/appStore';
+import { PAGES, useApp, type Page } from './state/appStore';
 import { waveformView } from './state/waveformStore';
 import { throttle } from './state/throttle';
 
@@ -66,6 +66,14 @@ export default function App() {
           refreshStatus();
           refreshCapabilities();
           break;
+        case 'ui_show_page': {
+          // An MCP agent asked to bring a page into view (show_app_page).
+          const page = msg.data?.page;
+          if ((PAGES as readonly unknown[]).includes(page)) {
+            useApp.getState().setPage(page as Page);
+          }
+          break;
+        }
         case 'session_created':
           refreshSessions();
           refreshStatus();

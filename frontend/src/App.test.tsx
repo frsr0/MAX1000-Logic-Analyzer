@@ -116,6 +116,27 @@ it('opens an accelerometer session announced by the status stream', async () => 
   expect(openSession).toHaveBeenCalledWith('accelerometer-live');
 });
 
+it('switches page when an MCP agent publishes ui_show_page', async () => {
+  useApp.setState({ refreshStatus: vi.fn(), refreshSessions: vi.fn(),
+    refreshCapabilities: vi.fn(), loadCatalogs: vi.fn() });
+  render(<App />);
+  expect(useApp.getState().page).not.toBe('mil');
+  await message('/ws/status', 'ui_show_page', { page: 'mil' });
+  expect(useApp.getState().page).toBe('mil');
+});
+
+it('ignores ui_show_page with an unknown, non-string or missing page', async () => {
+  useApp.setState({ refreshStatus: vi.fn(), refreshSessions: vi.fn(),
+    refreshCapabilities: vi.fn(), loadCatalogs: vi.fn(), page: 'sessions' });
+  render(<App />);
+  await message('/ws/status', 'ui_show_page', { page: 'nope' });
+  await message('/ws/status', 'ui_show_page', { page: 42 });
+  await message('/ws/status', 'ui_show_page', {});
+  await message('/ws/status', 'ui_show_page', undefined);
+  await act(async () => { await socket('/ws/status').handler?.({ type: 'ui_show_page' }); });
+  expect(useApp.getState().page).toBe('sessions');
+});
+
 it('automatically connects the real hardware scope without selecting the mock', async () => {
   const refreshStatus = vi.fn()
     .mockResolvedValueOnce({ device_connected: false } as never)

@@ -27,6 +27,21 @@ The build machine needs Node.js 22.22+ (or 24.15+), Python 3.10+, and the backen
 dependencies. `-SkipFrontend`, `-SkipBackend`, and `-SkipDesktopInstall` are
 available for incremental builds after the relevant artifact already exists.
 
+## MCP
+
+The app serves MCP at `http://127.0.0.1:8765/mcp/` (set `OLS_PORT` to use
+another port). Every request needs `Authorization: Bearer <token>`; the token
+is in the app's data folder at
+`%APPDATA%\ols-logic-analyzer-desktop\data\access_token`. To register it with
+Claude Code from PowerShell, reading the token without printing it:
+
+```powershell
+claude mcp add --transport http ols-analyzer http://127.0.0.1:8765/mcp/ --header "Authorization: Bearer $(Get-Content $env:APPDATA\ols-logic-analyzer-desktop\data\access_token)"
+```
+
+If port 8765 is busy the app falls back to a random free port (and logs a
+warning), in which case the fixed URL will not work until 8765 is freed.
+
 ## Hardware note
 
 The packaged app includes the Python FTDI wrapper when it is installed in the
