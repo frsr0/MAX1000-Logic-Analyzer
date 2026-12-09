@@ -30,6 +30,9 @@ from ..hardware.device_models import GeneratorConfig
 from ..serial import (ftdi_interface_layout, list_ftdi_devices,
                       list_serial_ports, virtual_com_manager)
 from ..state import capture_manager, store
+from ..api.mil import max6675_logger
+from ..mil.max6675 import Max6675Busy, Max6675Config
+from ..websocket.manager import manager
 
 
 MCP_CLIENT_ID = "mcp-agent"
@@ -41,7 +44,12 @@ mcp = MCPServer(
         "Captures are saved as sessions. Start with analyser_status or "
         "list_devices, then capture, wait_for_capture, inspect the session, "
         "decode it, and use measurements or waveform queries for evidence. "
-        "Hardware-changing tools require explicit control acquisition."
+        "Hardware-changing tools require explicit control acquisition. "
+        "The MAX6675 thermocouple logger has its own tools: max6675_status, "
+        "max6675_set_config, max6675_read_once (needs connect_analyser), "
+        "max6675_start/stop/clear, max6675_add_note/notes and max6675_data. "
+        "show_app_page switches the app window to a page (capture, sessions, "
+        "device, generator, mil, diagnostics) so the user can watch."
     ),
 )
 # Streamable HTTP settings (mcp 2 takes these where the app is built, not in
@@ -519,6 +527,108 @@ def stop_swd_bridge(force_control: bool = False) -> dict:
     """Stop the active app-only SWD bridge."""
     _claim_control(force_control)
     return virtual_com_manager.stop()
+
+
+@_tool()
+def max6675_status() -> dict:
+    """Return the MAX6675 thermocouple logger status.
+
+    Includes the saved config, shared bus, whether logging is running, the
+    latest reading of each channel, alarms and the number of stored rows.
+    """
+    return max6675_logger.status()
+
+
+@_tool()
+def max6675_set_config(config: dict[str, Any], force_control: bool = False) -> dict:
+    """Validate and apply the MAX6675 logger config; fails while logging runs.
+
+    ``config`` keys: ``interval_s``, ``channels`` (4 items, each with name,
+    enabled, so_pin, cs_pin, sck_pin, offset_c, alarm_high_c, alarm_low_c,
+    alarm_on_fault), optional ``bus`` {so_pin, sck_pin} copied into every
+    channel, ``stop_after_s``, ``auto_resume`` and ``auto_reconnect``. Pins are
+    0-22 (D0-D14 = 0-14, PMOD 1-8 = 15-22). Each enabled channel needs about
+    0.4 s per round, so 4 enabled channels need interval_s >= 2.
+    """
+    _claim_control(force_control)
+    cfg = Max6675Config.model_validate(config)
+    try:
+        return max6675_logger.set_config(cfg)
+    except Max6675Busy as exc:
+        raise ValueError(str(exc)) from exc
+
+
+@_tool()
+def max6675_read_once(force_control: bool = False) -> dict:
+    """Take one reading of every enabled MAX6675 channel; needs a device.
+
+    Connect first with connect_analyser. Use it to check wiring before start.
+    """
+    _claim_control(force_control)
+    if capture_manager.device is None:
+        raise ValueError("Connect a device first")
+    try:
+        return max6675_logger.read_once()
+    except Max6675Busy as exc:
+        raise ValueError(str(exc)) from exc
+
+
+@_tool()
+def max6675_start(force_control: bool = False) -> dict:
+    """Start continuous MAX6675 logging with the saved config."""
+    _claim_control(force_control)
+    return max6675_logger.start()
+
+
+@_tool()
+def max6675_stop(force_control: bool = False) -> dict:
+    """Stop MAX6675 logging; the readings stay stored."""
+    _claim_control(force_control)
+    return max6675_logger.stop()
+
+
+@_tool()
+def max6675_clear(force_control: bool = False) -> dict:
+    """Delete the stored MAX6675 readings and notes."""
+    _claim_control(force_control)
+    return max6675_logger.clear()
+
+
+@_tool()
+def max6675_add_note(text: str, force_control: bool = False) -> dict:
+    """Add a timestamped note to the MAX6675 log (for example a test step)."""
+    _claim_control(force_control)
+    return max6675_logger.add_note(text)
+
+
+@_tool()
+def max6675_notes() -> dict:
+    """List the notes saved with the MAX6675 log."""
+    return {"notes": max6675_logger.notes()}
+
+
+@_tool()
+def max6675_data(since: int = 0, limit: int = 5000) -> dict:
+    """Return stored MAX6675 readings from row ``since``; limit is 1-20000."""
+    return max6675_logger.data(since=max(0, since), limit=max(1, min(limit, 20000)))
+
+
+UI_PAGES = ("capture", "sessions", "device", "generator", "mil", "diagnostics")
+
+
+@_tool()
+def show_app_page(page: str) -> dict:
+    """Switch every open app window to a page.
+
+    ``page`` is one of capture, sessions, device, generator, mil or
+    diagnostics ("mil" is the Hardware lab page with the MAX6675 logger card). ``windows`` in the
+    result is false when no window was listening.
+    """
+    if page not in UI_PAGES:
+        raise ValueError(
+            f"Unknown page {page!r}; valid pages: {', '.join(UI_PAGES)}")
+    manager.publish_threadsafe("status", "ui_show_page", {"page": page})
+    return {"page": page, "windows": manager.has_subscribers("status")}
 
 
 if __name__ == "__main__":

@@ -287,3 +287,102 @@ def test_service_wrappers_and_debugger_report_success_and_device_error(monkeypat
     assert server.debugger_status()["device_debug_error"] == "debug unavailable"
     device.is_connected.return_value = False
     assert "device_debug" not in server.debugger_status()
+
+
+@pytest.fixture
+def fake_logger(monkeypatch):
+    logger = Mock()
+    monkeypatch.setattr(server, "max6675_logger", logger)
+    monkeypatch.setattr(server, "_claim_control", Mock(return_value={}))
+    return logger
+
+
+def test_max6675_tools_forward_to_the_logger(monkeypatch, fake_logger):
+    fake_logger.status.return_value = {"running": False}
+    fake_logger.set_config.return_value = {"saved": True}
+    fake_logger.read_once.return_value = {"channels": []}
+    fake_logger.start.return_value = {"running": True}
+    fake_logger.stop.return_value = {"running": False}
+    fake_logger.clear.return_value = {"rows": 0}
+    fake_logger.add_note.return_value = {"text": "hi"}
+    fake_logger.notes.return_value = [{"text": "hi"}]
+    fake_logger.data.return_value = {"rows": []}
+    monkeypatch.setattr(server.capture_manager, "device", object())
+
+    assert server.max6675_status() == {"running": False}
+    assert server.max6675_set_config({"interval_s": 2}, force_control=True) == {"saved": True}
+    server._claim_control.assert_called_with(True)
+    cfg = fake_logger.set_config.call_args.args[0]
+    assert isinstance(cfg, server.Max6675Config) and cfg.interval_s == 2
+    assert server.max6675_read_once() == {"channels": []}
+    assert server.max6675_start() == {"running": True}
+    assert server.max6675_stop() == {"running": False}
+    assert server.max6675_clear() == {"rows": 0}
+    assert server.max6675_add_note("hi") == {"text": "hi"}
+    fake_logger.add_note.assert_called_once_with("hi")
+    assert server.max6675_notes() == {"notes": [{"text": "hi"}]}
+    assert server.max6675_data(since=3, limit=10) == {"rows": []}
+    fake_logger.data.assert_called_with(since=3, limit=10)
+
+
+def test_max6675_data_clamps_since_and_limit(fake_logger):
+    server.max6675_data(since=-5, limit=999_999)
+    fake_logger.data.assert_called_with(since=0, limit=20000)
+    server.max6675_data(limit=0)
+    fake_logger.data.assert_called_with(since=0, limit=1)
+
+
+def test_max6675_hardware_tools_claim_control_first(monkeypatch, fake_logger):
+    monkeypatch.setattr(server, "_claim_control",
+                        Mock(side_effect=ValueError("held by another client")))
+    for call in (lambda: server.max6675_set_config({}), server.max6675_read_once,
+                 server.max6675_start, server.max6675_stop, server.max6675_clear,
+                 lambda: server.max6675_add_note("x")):
+        with pytest.raises(ToolError, match="held by another client"):
+            call()
+    fake_logger.set_config.assert_not_called()
+    fake_logger.start.assert_not_called()
+
+
+def test_max6675_busy_and_validation_errors_reach_the_agent(monkeypatch, fake_logger):
+    busy = server.Max6675Busy("Stop logging first")
+    fake_logger.set_config.side_effect = busy
+    with pytest.raises(ToolError, match="Stop logging first") as raised:
+        server.max6675_set_config({"interval_s": 2})
+    assert raised.value.__cause__ is not None
+
+    fake_logger.read_once.side_effect = busy
+    monkeypatch.setattr(server.capture_manager, "device", object())
+    with pytest.raises(ToolError, match="Stop logging first"):
+        server.max6675_read_once()
+
+    with pytest.raises(ToolError):
+        server.max6675_set_config({"interval_s": "fast"})
+
+
+def test_max6675_read_once_needs_a_device(monkeypatch, fake_logger):
+    monkeypatch.setattr(server.capture_manager, "device", None)
+    with pytest.raises(ToolError, match="Connect a device first"):
+        server.max6675_read_once()
+    fake_logger.read_once.assert_not_called()
+
+
+def test_show_app_page_publishes_and_reports_listeners(monkeypatch):
+    publish = Mock()
+    monkeypatch.setattr(server.manager, "publish_threadsafe", publish)
+    monkeypatch.setattr(server.manager, "has_subscribers", Mock(return_value=True))
+    assert server.show_app_page("mil") == {"page": "mil", "windows": True}
+    publish.assert_called_once_with("status", "ui_show_page", {"page": "mil"})
+    server.manager.has_subscribers.assert_called_with("status")
+
+    monkeypatch.setattr(server.manager, "has_subscribers", Mock(return_value=False))
+    assert server.show_app_page("capture")["windows"] is False
+    assert server.show_app_page("diagnostics")["page"] == "diagnostics"
+
+
+def test_show_app_page_rejects_unknown_page(monkeypatch):
+    publish = Mock()
+    monkeypatch.setattr(server.manager, "publish_threadsafe", publish)
+    with pytest.raises(ToolError, match="valid pages: capture, sessions, device, generator, mil, diagnostics"):
+        server.show_app_page("settings")
+    publish.assert_not_called()

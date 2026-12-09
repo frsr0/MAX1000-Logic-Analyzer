@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-12-09 - MCP: MAX6675 logger tools and show_app_page
+
+- Backend: the MCP server gains `max6675_status`, `max6675_set_config`,
+  `max6675_read_once`, `max6675_start`, `max6675_stop`, `max6675_clear`,
+  `max6675_add_note`, `max6675_notes` and `max6675_data`, so an agent can run
+  the thermocouple logger. Hardware-changing tools claim the control lock like
+  the other tools; a busy logger (`Max6675Busy`) reaches the agent as a tool
+  error with its message.
+- `show_app_page(page)` asks every open window to switch to capture, sessions,
+  device, generator, mil or diagnostics. It publishes `ui_show_page` with
+  `{"page": ...}` on the status socket; the frontend handles that message.
+  The result says whether any window was listening.
+- Windows app: the backend now starts on port 8765 (or `OLS_PORT`) so MCP
+  clients have a fixed URL, `http://127.0.0.1:8765/mcp/`; it falls back to a
+  random free port only when that port is taken. The desktop README shows how
+  to register it with Claude Code.
+- Docs: "MCP tools" section in the MAX6675 wiki page.
+
 ## 2026-12-04 - FastAPI telemetry off
 
 - Backend: CI's backend job failed with a TypeError on every API request.
