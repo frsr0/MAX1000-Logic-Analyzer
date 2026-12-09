@@ -1,5 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import Mock, call
+import itertools
+import time
 import threading
 
 import numpy as np
@@ -13,6 +15,8 @@ from app.hardware.existing_host_adapter import (
     DIGITAL_SDRAM_WORDS,
     ExistingHostAdapter,
     _MAX6675_FRAME_SYMBOLS,
+    _MAX6675_PRECHARGE_FRAME_SYMBOLS,
+    _MAX6675_PRECHARGED_FRAME_SYMBOLS,
     _MAX6675_TWO_PIN_FRAME_SYMBOLS,
 )
 from app.triggers.hardware_support import to_register_config, to_register_mask
@@ -2018,8 +2022,8 @@ def test_max6675_two_pin_read_holds_two_cs_pins_high():
     assert result == {"raw": 0x02A8, "clocks": 16}
     dev._gen_capture_output_channels.assert_called_once_with(16, 6)
     dev.capture_with_gen.assert_called_once_with(
-        rate_hz=10_000, nsamples=1000, timeout=6, proto="SPI",
-        spi_mosi_pin=16, spi_sclk_pin=6, spi_clk_div=50_000,
+        rate_hz=500_000, nsamples=600, timeout=6, proto="SPI",
+        spi_mosi_pin=16, spi_sclk_pin=6, spi_clk_div=1_000,
         spi_cs_pin=3, spi_miso_pin=4, spi_de_pin=15,
         spi_cs_channel=TWO_PIN_CS_LANE,
         spi_miso_channel=TWO_PIN_MISO_LANE,
@@ -2082,21 +2086,186 @@ def test_max6675_two_pin_decode_ignores_sck_edges_outside_the_busy_window():
         "raw": 0x02A8, "clocks": 16}
 
 
-@pytest.mark.parametrize("cs_pin", [15, 22])
-def test_max6675_rejects_two_holds_when_the_read_cs_is_on_a_pmod_pin(cs_pin):
-    adapter, dev = _max6675_adapter(b"")
+def test_max6675_pmod_cs_without_a_precharge_falls_back_to_the_slow_read():
+    adapter, dev = _max6675_adapter(_max6675_capture_bytes(_bits(0x02A8)))
 
-    with pytest.raises(HardwareError, match="Holding two CS lines needs"):
-        adapter.max6675_read(4, cs_pin, 6, hold_cs_pins=(16, 17))
+    # Hold pins (3, 16): the PMOD one is kept for the slow read's DE route.
+    result = adapter.max6675_read(4, 15, 6, hold_cs_pins=(3, 16))
+
+    assert result == {"raw": 0x02A8, "clocks": 16}
+    call = dev.capture_with_gen.call_args.kwargs
+    assert call["spi_symbols"] == _MAX6675_FRAME_SYMBOLS
+    assert call["spi_clk_div"] == 50_000
+    assert call["spi_mosi_pin"] == 15
+    assert call["spi_de_pin"] == 16
+    assert call["spi_cs_pin"] is None
+
+
+def test_max6675_pmod_cs_fast_read_after_a_precharge(monkeypatch):
+    adapter, dev = _max6675_adapter(b"\x00\x00")
+    _fake_clock(monkeypatch, itertools.count(100.0, 0.01).__next__)
+    adapter.max6675_precharge(6, (15, 16))
+    dev.capture_with_gen.return_value = _max6675_capture_bytes(_bits(0x02A8))
+
+    # Two holds were passed; a PMOD read keeps one (the PMOD pin) in DE.
+    result = adapter.max6675_read(4, 15, 6, hold_cs_pins=(3, 16))
+
+    assert result == {"raw": 0x02A8, "clocks": 16}
+    dev.capture_with_gen.assert_called_with(
+        rate_hz=500_000, nsamples=600, timeout=6, proto="SPI",
+        spi_mosi_pin=15, spi_sclk_pin=6, spi_clk_div=1_000,
+        spi_cs_pin=None, spi_miso_pin=4, spi_de_pin=16,
+        spi_miso_channel=MAX6675_MISO_LANE,
+        spi_symbols=_MAX6675_PRECHARGED_FRAME_SYMBOLS,
+        fast_mode=False, reset_board=False)
+    # The precharge covers one read: the pin floats again afterwards.
+    assert 15 not in adapter._max6675_charged
+    assert 16 in adapter._max6675_charged
+
+
+def test_max6675_precharged_frame_is_the_slow_frame_with_a_short_preamble():
+    assert len(_MAX6675_PRECHARGED_FRAME_SYMBOLS) == 16 + 4 + 32 + 3
+    assert _MAX6675_PRECHARGED_FRAME_SYMBOLS[16:] == _MAX6675_FRAME_SYMBOLS[520:]
+    assert set(_MAX6675_PRECHARGED_FRAME_SYMBOLS[:16]) == {0b11}
+
+
+def test_max6675_pmod_cs_never_uses_the_auxiliary_cs_route():
+    adapter, dev = _max6675_adapter(b"\x00\x00")
+    adapter._max6675_charged[15] = time.monotonic()
+    dev.capture_with_gen.return_value = _max6675_capture_bytes(_bits(0x02A8))
+
+    adapter.max6675_read(4, 15, 6, hold_cs_pins=(16,))
+
+    assert dev.capture_with_gen.call_args.kwargs["spi_cs_pin"] is None
+    assert dev.capture_with_gen.call_args.kwargs["spi_symbols"] == _MAX6675_PRECHARGED_FRAME_SYMBOLS
+
+
+def test_max6675_second_fast_read_of_a_pmod_cs_needs_a_new_precharge(monkeypatch):
+    adapter, dev = _max6675_adapter(b"\x00\x00")
+    _fake_clock(monkeypatch, itertools.count(100.0, 0.01).__next__)
+    adapter.max6675_precharge(6, (15, 16))
+    dev.capture_with_gen.return_value = _max6675_two_pin_capture_bytes(_bits(0x02A8))
+    adapter.max6675_read(4, 15, 6, hold_cs_pins=(16, 3))
+    dev.capture_with_gen.return_value = _max6675_capture_bytes(_bits(0x02A8))
+
+    adapter.max6675_read(4, 15, 6, hold_cs_pins=(16, 3))
+
+    assert dev.capture_with_gen.call_args.kwargs["spi_symbols"] == _MAX6675_FRAME_SYMBOLS
+
+
+def test_max6675_an_old_precharge_no_longer_covers_a_pmod_cs(monkeypatch):
+    adapter, dev = _max6675_adapter(b"\x00\x00")
+    clock = iter([100.0, 102.5, 102.9])
+    _fake_clock(monkeypatch, clock.__next__)
+    adapter.max6675_precharge(6, (15,))
+    dev.capture_with_gen.return_value = _max6675_capture_bytes(_bits(0x02A8))
+
+    adapter.max6675_read(4, 15, 6, hold_cs_pins=(16, 3))
+
+    assert dev.capture_with_gen.call_args.kwargs["spi_symbols"] == _MAX6675_FRAME_SYMBOLS
+
+
+def test_max6675_failed_read_consumes_the_precharge(monkeypatch):
+    adapter, dev = _max6675_adapter(b"\x00\x00")
+    _fake_clock(monkeypatch, itertools.count(100.0, 0.01).__next__)
+    adapter.max6675_precharge(6, (15, 16))
+    dev.capture_with_gen.side_effect = RuntimeError("boom")
+
+    with pytest.raises(HardwareError, match="boom"):
+        adapter.max6675_read(4, 15, 6, hold_cs_pins=(16, 3))
+
+    assert 15 not in adapter._max6675_charged
+
+
+def test_max6675_precharge_holds_two_pins_high_without_clocking(monkeypatch):
+    adapter, dev = _max6675_adapter(b"\x00\x00")
+    _fake_clock(monkeypatch, itertools.count(100.0, 0.01).__next__)
+
+    adapter.max6675_precharge(6, (15, 16))
+
+    dev._gen_capture_output_channels.assert_called_once_with(15, 6)
+    dev.capture_with_gen.assert_called_once_with(
+        rate_hz=10_000, nsamples=3000, timeout=6, proto="SPI",
+        spi_mosi_pin=15, spi_sclk_pin=6, spi_clk_div=50_000,
+        spi_cs_pin=None, spi_miso_pin=None, spi_de_pin=16,
+        spi_miso_channel=0, spi_symbols=_MAX6675_PRECHARGE_FRAME_SYMBOLS,
+        fast_mode=False, reset_board=False)
+    assert len(_MAX6675_PRECHARGE_FRAME_SYMBOLS) == 540
+    assert set(_MAX6675_PRECHARGE_FRAME_SYMBOLS) == {0b01}
+    # 540 symbols at (50,000 - 1 + 1.25) / 100.2 MHz hold the pins about 0.27 s.
+    assert 540 * 50_000 / 100.2e6 >= 0.26
+    dev._aux_pins.assert_called_once_with()
+    dev._set_gen_capture_aux.assert_called_once_with()
+    assert set(adapter._max6675_charged) == {15, 16}
+
+
+def test_max6675_precharge_of_one_pin_leaves_de_unused(monkeypatch):
+    adapter, dev = _max6675_adapter(b"\x00\x00")
+    _fake_clock(monkeypatch, itertools.count(100.0, 0.01).__next__)
+
+    adapter.max6675_precharge(6, [16])
+
+    assert dev.capture_with_gen.call_args.kwargs["spi_de_pin"] is None
+    assert set(adapter._max6675_charged) == {16}
+
+
+def test_max6675_precharge_failure_records_nothing():
+    adapter, dev = _max6675_adapter(side_effect=RuntimeError("usb"))
+    adapter._max6675_charged[15] = 1.0
+
+    with pytest.raises(HardwareError, match="MAX6675 precharge failed: usb"):
+        adapter.max6675_precharge(6, (15,))
+
+    assert adapter._max6675_charged == {}
+    dev._aux_pins.assert_called_once_with()
+
+
+def test_max6675_precharge_propagates_hardware_errors_and_survives_cleanup_failure():
+    adapter, dev = _max6675_adapter(side_effect=HardwareError("device busy"))
+    dev._aux_pins = Mock(side_effect=RuntimeError("aux stuck"))
+
+    with pytest.raises(HardwareError, match="device busy"):
+        adapter.max6675_precharge(6, (15,))
+    dev._set_gen_capture_aux.assert_not_called()
+
+
+def test_max6675_precharge_with_no_capture_data_is_a_failure():
+    adapter, _dev = _max6675_adapter(b"")
+
+    with pytest.raises(HardwareError, match="returned no capture"):
+        adapter.max6675_precharge(6, (15,))
+    assert adapter._max6675_charged == {}
+
+
+@pytest.mark.parametrize("pins", [(), (15, 16, 17), (15, 15), (15, 6), (23,), (-1,),
+                                  (True,), ("15",)])
+def test_max6675_precharge_rejects_bad_pins(pins):
+    adapter, dev = _max6675_adapter(b"\x00\x00")
+
+    with pytest.raises(HardwareError, match="one or two different external CS pins"):
+        adapter.max6675_precharge(6, pins)
     dev.capture_with_gen.assert_not_called()
 
 
-def test_max6675_two_hold_cs_check_precedes_the_image_check():
-    adapter, dev = _max6675_adapter(b"")
-    del dev.gen_capture_unlimited
+def test_max6675_precharge_rejects_a_bad_sck_pin_and_a_non_sequence():
+    adapter, dev = _max6675_adapter(b"\x00\x00")
 
-    with pytest.raises(HardwareError, match="Holding two CS lines needs"):
-        adapter.max6675_read(4, 15, 6, hold_cs_pins=(16, 17))
+    with pytest.raises(HardwareError, match="one or two different"):
+        adapter.max6675_precharge(23, (15,))
+    with pytest.raises(HardwareError, match="tuple or list"):
+        adapter.max6675_precharge(6, 15)
+    dev.capture_with_gen.assert_not_called()
+
+
+def test_max6675_precharge_requires_a_device_and_generation_4():
+    adapter = ExistingHostAdapter()
+    with pytest.raises(HardwareError, match="Device not connected"):
+        adapter.max6675_precharge(6, (15,))
+
+    adapter, dev = _max6675_adapter(b"\x00\x00")
+    dev.gen_capture_unlimited = False
+    with pytest.raises(HardwareError, match="generation 4"):
+        adapter.max6675_precharge(6, (15,))
     dev.capture_with_gen.assert_not_called()
 
 

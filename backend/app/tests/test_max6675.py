@@ -15,7 +15,8 @@ from pydantic import ValidationError
 from app.api import mil as mil_api
 from app.hardware.base import HardwareError
 from app.mil.max6675 import (Max6675Bus, Max6675Busy, Max6675Channel, Max6675Config,
-                             Max6675Logger, Max6675NoteRequest, decode_frame)
+                             Max6675Logger, Max6675NoteRequest, decode_frame,
+                             minimum_interval_s, sweep_estimate_ms)
 
 
 class FakeManager:
@@ -211,25 +212,68 @@ class ConfigValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "used as SCK here and as SO"):
             config_with(channels)
 
-    def test_interval_minimum_scales_with_enabled_channels(self):
+    def test_interval_minimum_is_derived_from_the_slow_reads(self):
         one = four_channels(True)
+        with self.assertRaisesRegex(
+                ValueError, r"at least 0\.5 s for 1 enabled channel "
+                            r"\(a sweep takes about 0\.38 s\)"):
+            config_with(one, interval=0.4)
         config_with(one, interval=0.5)
         two = [
             channel("Channel 1", True, 15, 16, 17),
-            channel("Channel 2", True, 15, 18, 17),
+            channel("Channel 2", True, 15, 3, 17),
             channel("Channel 3", False, 15, 19, 17),
             channel("Channel 4", False, 15, 20, 17),
         ]
-        with self.assertRaisesRegex(ValueError,
-                                    r"at least 1 s for 2 enabled channels \(each read"):
-            config_with(two, interval=0.5)
+        with self.assertRaisesRegex(
+                ValueError, r"at least 1 s for 2 enabled channels "
+                            r"\(a sweep takes about 0\.76 s\)"):
+            config_with(two, interval=0.9)
         config_with(two, interval=1.0)
+        # Four PMOD CS lines cannot all be precharged, so every read is slow.
         four = [channel(f"Channel {i + 1}", True, 15, 16 + i if i == 0 else 17 + i, 17)
                 for i in range(4)]
         with self.assertRaisesRegex(ValueError, "at least 2 s for 4 enabled channels"):
-            config_with(four, interval=1.5)
+            config_with(four, interval=1.9)
         config_with(four, interval=2.0)
-        config_with(four_channels(), interval=0.5)
+        config_with(four_channels(), interval=0.25)
+
+    def test_interval_minimum_for_the_fast_sweep_with_a_precharge(self):
+        # Precharge 0.38 s + four 0.08 s reads = 0.7 s, plus 30% rounded up.
+        bench = [channel("Channel 1", True, 18, 15, 17),
+                 channel("Channel 2", True, 18, 16, 17),
+                 channel("Channel 3", True, 18, 3, 17),
+                 channel("Channel 4", True, 18, 4, 17)]
+        self.assertEqual(sweep_estimate_ms(bench), 700)
+        self.assertEqual(minimum_interval_s(bench), 1.0)
+        with self.assertRaisesRegex(
+                ValueError, r"at least 1 s for 4 enabled channels "
+                            r"\(a sweep takes about 0\.7 s\)"):
+            config_with(bench, interval=0.9)
+        config_with(bench, interval=1.0)
+
+    def test_interval_minimum_for_two_pmod_sensors_is_a_precharge_and_two_fast_reads(self):
+        pair = [channel("Channel 1", True, 18, 15, 17), channel("Channel 2", True, 18, 16, 17)]
+        self.assertEqual(sweep_estimate_ms(pair), 540)
+        self.assertEqual(minimum_interval_s(pair), 0.8)
+
+    def test_interval_minimum_for_d_pin_sweeps_needs_no_precharge(self):
+        d_pins = [channel(f"Channel {i + 1}", True, 15, 3 + i, 17) for i in range(4)]
+        self.assertEqual(sweep_estimate_ms(d_pins), 320)
+        self.assertEqual(minimum_interval_s(d_pins), 0.5)
+        d_pins[3] = channel("Channel 4", False, 15, 6, 17)
+        self.assertEqual(minimum_interval_s(d_pins), 0.4)
+
+    def test_interval_minimum_is_never_below_one_conversion(self):
+        self.assertEqual(minimum_interval_s(four_channels()), 0.25)
+        with self.assertRaises(ValueError):
+            config_with(four_channels(), interval=0.2)
+
+    def test_interval_minimum_with_three_pmod_cs_lines_is_all_slow(self):
+        pmod = [channel(f"Channel {i + 1}", True, 18, cs, 17)
+                for i, cs in enumerate((15, 16, 19))]
+        self.assertEqual(sweep_estimate_ms(pmod), 3 * 380)
+        self.assertEqual(minimum_interval_s(pmod), 1.5)
 
     def test_bus_pins_are_copied_into_every_channel(self):
         config = Max6675Config(channels=four_channels(True, True),
@@ -377,7 +421,9 @@ class HoldPinTests(unittest.TestCase):
         self.assertEqual(calls[0].args, (15, 2, 17))
         self.assertEqual(calls[0].kwargs, {"hold_cs_pins": (16, 5)})
         self.assertEqual(calls[1].kwargs, {"hold_cs_pins": (16, 2)})
+        # A lone PMOD CS reads slow (one precharge would cost more than it saves).
         self.assertEqual(calls[2].kwargs, {"hold_cs_pins": (2,)})
+        device.max6675_precharge.assert_not_called()
 
     def test_hold_pins_use_d_cs_pins_in_channel_order_without_a_pmod(self):
         device = real_device()
@@ -392,6 +438,7 @@ class HoldPinTests(unittest.TestCase):
         calls = device.max6675_read.call_args_list
         self.assertEqual(calls[0].kwargs, {"hold_cs_pins": (5, 4)})
         self.assertEqual(calls[2].kwargs, {"hold_cs_pins": (2, 5)})
+        device.max6675_precharge.assert_not_called()
 
     def test_pmod_candidates_precede_d_candidates(self):
         device = real_device()
@@ -406,8 +453,12 @@ class HoldPinTests(unittest.TestCase):
         self.assertEqual(device.max6675_read.call_args_list[0].kwargs,
                          {"hold_cs_pins": (15, 4)})
 
-    def test_four_sensor_bench_holds_every_pmod_cs_on_a_d_read(self):
+    def test_four_sensor_bench_holds_every_pmod_cs_and_precharges_first(self):
         device = real_device()
+        order = []
+        device.max6675_precharge.side_effect = lambda *a: order.append("precharge")
+        device.max6675_read.side_effect = (
+            lambda *a, **k: order.append("read") or {"raw": 0x02A8, "clocks": 16})
         logger = make_logger(FakeManager(device))
         logger.set_config(config_with([
             channel("Channel 1", True, 18, 15, 17),
@@ -421,6 +472,93 @@ class HoldPinTests(unittest.TestCase):
         self.assertEqual(calls[1].kwargs, {"hold_cs_pins": (15,)})
         self.assertEqual(calls[2].kwargs, {"hold_cs_pins": (15, 16)})
         self.assertEqual(calls[3].kwargs, {"hold_cs_pins": (15, 16)})
+        device.max6675_precharge.assert_called_once_with(17, (15, 16))
+        self.assertEqual(order, ["precharge"] + ["read"] * 4)
+
+    def test_three_pmod_cs_lines_fall_back_to_one_held_pin_and_no_precharge(self):
+        device = real_device()
+        logger = make_logger(FakeManager(device))
+        logger.set_config(config_with([
+            channel("Channel 1", True, 18, 15, 17),
+            channel("Channel 2", True, 18, 16, 17),
+            channel("Channel 3", True, 18, 19, 17),
+            channel("Channel 4", True, 18, 3, 17),
+        ], interval=2.0))
+        logger.read_once()
+        calls = device.max6675_read.call_args_list
+        self.assertEqual([call.kwargs for call in calls],
+                         [{"hold_cs_pins": (16,)}, {"hold_cs_pins": (15,)},
+                          {"hold_cs_pins": (15,)}, {"hold_cs_pins": (15,)}])
+        device.max6675_precharge.assert_not_called()
+
+    def test_a_pmod_and_a_d_sensor_read_slow_without_a_precharge(self):
+        device = real_device()
+        logger = make_logger(FakeManager(device))
+        logger.set_config(config_with([
+            channel("Channel 1", True, 18, 15, 17),
+            channel("Channel 2", True, 18, 3, 17),
+            channel("Channel 3", False, 18, 4, 17),
+            channel("Channel 4", False, 18, 5, 17),
+        ], interval=2.0))
+        logger.read_once()
+        self.assertEqual([call.kwargs for call in device.max6675_read.call_args_list],
+                         [{"hold_cs_pins": (3,)}, {"hold_cs_pins": (15,)}])
+        device.max6675_precharge.assert_not_called()
+
+    def test_two_pmod_sensors_alone_are_precharged_and_hold_each_other(self):
+        device = real_device()
+        logger = make_logger(FakeManager(device))
+        logger.set_config(config_with([
+            channel("Channel 1", True, 18, 15, 17),
+            channel("Channel 2", True, 18, 16, 17),
+            channel("Channel 3", False, 18, 3, 17),
+            channel("Channel 4", False, 18, 4, 17),
+        ], interval=2.0))
+        logger.read_once()
+        self.assertEqual([call.kwargs for call in device.max6675_read.call_args_list],
+                         [{"hold_cs_pins": (16,)}, {"hold_cs_pins": (15,)}])
+        device.max6675_precharge.assert_called_once_with(17, (15, 16))
+
+    def test_each_so_line_is_precharged_with_its_own_pmod_cs_pins(self):
+        device = real_device()
+        logger = make_logger(FakeManager(device))
+        logger.set_config(config_with([
+            channel("Channel 1", True, 18, 15, 17),
+            channel("Channel 2", True, 18, 16, 17),
+            channel("Channel 3", True, 18, 4, 17),
+            channel("Channel 4", True, 20, 19, 21),
+        ], interval=2.0))
+        logger.read_once()
+        device.max6675_precharge.assert_called_once_with(17, (15, 16))
+
+    def test_failed_precharge_records_the_error_and_the_sweep_goes_on(self):
+        device = real_device()
+        device.max6675_precharge.side_effect = HardwareError("precharge broke")
+        logger = make_logger(FakeManager(device))
+        logger.set_config(config_with([
+            channel("Channel 1", True, 18, 15, 17),
+            channel("Channel 2", True, 18, 16, 17),
+            channel("Channel 3", True, 18, 4, 17),
+            channel("Channel 4", False, 18, 5, 17),
+        ], interval=2.0))
+        result = logger.read_once()
+        self.assertEqual(logger.status()["last_error"], "precharge broke")
+        self.assertEqual([reading["status"] for reading in result["readings"][:3]],
+                         ["ok"] * 3)
+
+    def test_device_without_a_precharge_call_is_still_read(self):
+        device = real_device()
+        del device.max6675_precharge
+        logger = make_logger(FakeManager(device))
+        logger.set_config(config_with([
+            channel("Channel 1", True, 18, 15, 17),
+            channel("Channel 2", True, 18, 16, 17),
+            channel("Channel 3", True, 18, 4, 17),
+            channel("Channel 4", False, 18, 5, 17),
+        ], interval=2.0))
+        result = logger.read_once()
+        self.assertEqual([reading["status"] for reading in result["readings"][:3]],
+                         ["ok"] * 3)
 
     def test_no_hold_pin_when_no_other_enabled_channel_shares_the_so_line(self):
         device = real_device()

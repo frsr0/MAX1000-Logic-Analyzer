@@ -1,11 +1,16 @@
 """MAX6675 thermocouple datalogger: frame decoding, pin rules, polling and export.
 
-A read that holds chip-select high for the sensor's conversion time takes about
-0.4 s. A read of a sensor whose CS is on D0-D14 with two other CS lines held
-needs no conversion preamble (that sensor converts while its pulled-up CS is
-high between reads) and took 0.17 to 0.19 s on the bench. The configured interval must still be at least 0.5 s per
-enabled channel. The logger holds manager._cap_lock for a whole sweep, so a
-capture start can wait up to about 1.6 s with four channels enabled.
+A slow read holds chip-select high for the sensor's conversion time and takes
+about 0.38 s. A fast read needs no conversion preamble and takes about 0.08 s:
+a sensor on D0-D14 converts while its pulled-up CS is high between reads (fast
+when two other sensors share the SO line to be held), and two PMOD-CS sensors
+(no pull-up) are held high by one precharge burst (0.38 s) at the start of each
+sweep. Four sensors with two PMOD and two D chip-selects sweep in about 0.70 s;
+see ``_is_fast`` for the rules and ``_precharge_plan``. The configured interval
+must be at least the expected sweep time plus 30%, rounded up to 0.1 s (never
+below 0.25 s); see ``minimum_interval_s``. The logger holds manager._cap_lock
+for a whole sweep, so a capture start can wait up to one sweep (about 1.5 s when
+four channels all read the slow way).
 
 When a store directory is given, config, run state, rows, alarm events and notes
 are kept on disk so a long run survives a backend restart and the CSV export
@@ -107,7 +112,7 @@ def _names(channels: list) -> str:
 
 
 class Max6675Config(BaseModel):
-    interval_s: float = Field(default=1.0, ge=0.5, le=3600)
+    interval_s: float = Field(default=1.0, ge=0.25, le=3600)
     channels: list[Max6675Channel] = Field(
         default_factory=_default_channels, min_length=CHANNEL_COUNT,
         max_length=CHANNEL_COUNT)
@@ -147,15 +152,14 @@ class Max6675Config(BaseModel):
                 raise ValueError(
                     f"{channel.name}: pin {channel.sck_pin} is used as SCK here and "
                     f"as SO by {_names(owners)}")
-        # Each enabled channel costs about 0.4 s per sweep (chip-select held high
-        # for the conversion), so the interval must leave room for all of them.
         count = len(enabled)
-        minimum = 0.5 * max(1, count)
+        estimate_ms = sweep_estimate_ms(self.channels)
+        minimum = minimum_interval_s(self.channels)
         if self.interval_s < minimum:
             plural = "" if count == 1 else "s"
             raise ValueError(
                 f"Interval must be at least {minimum:g} s for {count} enabled "
-                f"channel{plural} (each read takes about 0.4 s)")
+                f"channel{plural} (a sweep takes about {estimate_ms / 1000:g} s)")
         return self
 
 
@@ -272,24 +276,93 @@ def _optional_number(value: Any) -> Optional[float]:
     return float(value)
 
 
+def _others(channels: list, index: int) -> list:
+    """CS pins of the other enabled channels on the same SO line."""
+    channel = channels[index]
+    return [other.cs_pin for other_index, other in enumerate(channels)
+            if other_index != index and other.enabled
+            and other.so_pin == channel.so_pin]
+
+
+def _is_fast(channels: list, index: int) -> bool:
+    """True when this channel's read can be the fast one.
+
+    A sensor on D0..D14 (FPGA pull-ups keep CS high, so it converts between
+    reads) is read fast when two other sensors share the SO line to be held
+    (generator data output and DE) and at most two of the other sensors have a
+    PMOD CS (those two are held). A sensor on a PMOD pin (15..22, no pull-up)
+    is read fast after a precharge, which holds two PMOD CS lines; that pays
+    off, and is possible, only when exactly two enabled PMOD CS lines share the
+    SO line. Every other read is the slow one, with its own 0.26 s conversion
+    preamble.
+    """
+    channel = channels[index]
+    others = _others(channels, index)
+    pmod_others = [pin for pin in others if pin >= 15]
+    if channel.cs_pin >= 15:
+        return len(pmod_others) == 1
+    return len(others) >= 2 and len(pmod_others) <= 2
+
+
 def _hold_pins(channels: list, index: int) -> tuple:
     """CS pins of other enabled channels on the same SO line, held during a read.
 
-    A read sensor whose CS is on D0..D14 (FPGA weak pull-ups) can hold two
-    CS lines, one through the generator data output and one through the DE
-    route. A PMOD-CS sensor (15..22, no pull-up) holds one, because the
-    generator data output must drive its own CS low. PMOD candidates come
-    first in channel order, then D candidates; the reading channel's own pins
-    are never returned.
+    Every other sensor on the SO line must have its CS high while one is read,
+    or two chips drive SO. D0..D14 have FPGA pull-ups; PMOD pins (15..22) float
+    between generator bursts, so they must be held, and PMOD candidates come
+    first (in channel order), then D candidates. A fast read of a D-pin sensor
+    holds two pins; every other read holds one (the DE route).
     """
-    channel = channels[index]
-    candidates = [other.cs_pin for other_index, other in enumerate(channels)
-                  if other_index != index and other.enabled
-                  and other.so_pin == channel.so_pin]
-    pmod = [pin for pin in candidates if 15 <= pin <= 22]
-    d_pins = [pin for pin in candidates if pin <= 14]
-    limit = 2 if channel.cs_pin <= 14 else 1
-    return tuple((pmod + d_pins)[:limit])
+    others = _others(channels, index)
+    ordered = ([pin for pin in others if pin >= 15]
+               + [pin for pin in others if pin <= 14])
+    fast_d = channels[index].cs_pin <= 14 and _is_fast(channels, index)
+    return tuple(ordered[:2 if fast_d else 1])
+
+
+def _precharge_plan(channels: list) -> list:
+    """(sck_pin, PMOD CS pins) to precharge before a sweep, one entry per SO line.
+
+    A PMOD-CS sensor is read fast only after a precharge, so the two PMOD CS
+    pins of an SO line are listed when its PMOD reads are the fast ones. An SO
+    line without such a pair has no entry.
+    """
+    plan = {}
+    for index, channel in enumerate(channels):
+        if channel.enabled and channel.cs_pin >= 15 and _is_fast(channels, index):
+            plan.setdefault(channel.so_pin, (channel.sck_pin, []))[1].append(channel.cs_pin)
+    return [(sck_pin, tuple(pins)) for sck_pin, pins in plan.values()]
+
+
+# Whole-sweep timing measured on the board (median of 20 sweeps and of 10 reads):
+# a fast read 0.08 s, a slow read (own 0.26 s conversion preamble) 0.38 s, a
+# precharge burst 0.38 s. A sweep is the sum of its reads plus one precharge
+# per SO line whose two PMOD-CS sensors are read fast.
+FAST_READ_MS = 80
+SLOW_READ_MS = 380
+PRECHARGE_MS = 380
+INTERVAL_MARGIN_PERCENT = 130
+CONVERSION_MS = 250
+
+
+def sweep_estimate_ms(channels: list) -> int:
+    """Expected time of one sweep of the enabled channels, in milliseconds."""
+    estimate = PRECHARGE_MS * len(_precharge_plan(channels))
+    for index, channel in enumerate(channels):
+        if channel.enabled:
+            estimate += FAST_READ_MS if _is_fast(channels, index) else SLOW_READ_MS
+    return estimate
+
+
+def minimum_interval_s(channels: list) -> float:
+    """Shortest sweep interval: the estimate plus 30%, rounded up to 0.1 s.
+
+    Never below one conversion time (0.25 s): a sensor read again sooner has
+    not finished converting.
+    """
+    margin_ms = -(-sweep_estimate_ms(channels) * INTERVAL_MARGIN_PERCENT // 100)
+    rounded_ms = -(-margin_ms // 100) * 100
+    return max(CONVERSION_MS, rounded_ms) / 1000
 
 
 class Max6675Logger:
@@ -580,6 +653,13 @@ class Max6675Logger:
             channels = list(self.config.channels)
             counter = self._mock_counter
             self._mock_counter += 1
+        if not mock and callable(getattr(device, "max6675_precharge", None)):
+            for sck_pin, pins in _precharge_plan(channels):
+                try:
+                    device.max6675_precharge(sck_pin, pins)
+                except Exception as exc:
+                    # The reads that needed it fall back to the slow read.
+                    self._set_error(str(exc))
         readings = []
         for index, channel in enumerate(channels):
             if not channel.enabled:

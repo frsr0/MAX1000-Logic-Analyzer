@@ -1,4 +1,4 @@
-import type { Max6675AlarmKind, Max6675Config, Max6675Reading, Max6675Row } from '../api/types';
+import type { Max6675AlarmKind, Max6675ChannelConfig, Max6675Config, Max6675Reading, Max6675Row } from '../api/types';
 import { PIN_OPTIONS } from './milPins';
 
 export const CHANNEL_COLOURS: string[] = ['#4fc3f7', '#ffb74d', '#81c784', '#e57373'];
@@ -253,6 +253,50 @@ export function storedDelta(value: number, unit: TempUnit): number {
   return round2(unit === 'F' ? value * 5 / 9 : value);
 }
 
+// Whole-sweep timing measured on the board; mirrors backend/app/mil/max6675.py.
+export const FAST_READ_MS = 80;
+export const SLOW_READ_MS = 380;
+export const PRECHARGE_MS = 380;
+const INTERVAL_MARGIN_PERCENT = 130;
+const CONVERSION_MS = 250;
+
+/** CS pins of the other enabled channels on the same SO line. */
+function otherCsPins(channels: Max6675ChannelConfig[], index: number): number[] {
+  return channels
+    .filter((other, otherIndex) => otherIndex !== index && other.enabled && other.so_pin === channels[index].so_pin)
+    .map((other) => other.cs_pin);
+}
+
+/**
+ * A D-pin sensor reads fast with two other sensors to hold and at most two PMOD CS lines among them;
+ * a PMOD-CS sensor reads fast (after a precharge) when exactly two PMOD CS lines share the SO line.
+ */
+function isFastRead(channels: Max6675ChannelConfig[], index: number): boolean {
+  const others = otherCsPins(channels, index);
+  const pmodOthers = others.filter((pin) => pin >= 15).length;
+  if (channels[index].cs_pin >= 15) return pmodOthers === 1;
+  return others.length >= 2 && pmodOthers <= 2;
+}
+
+/** Expected time of one sweep of the enabled channels, in milliseconds. */
+export function sweepEstimateMs(channels: Max6675ChannelConfig[]): number {
+  const precharged = new Set<number>();
+  let estimate = 0;
+  channels.forEach((channel, index) => {
+    if (!channel.enabled) return;
+    const fast = isFastRead(channels, index);
+    estimate += fast ? FAST_READ_MS : SLOW_READ_MS;
+    if (fast && channel.cs_pin >= 15) precharged.add(channel.so_pin);
+  });
+  return estimate + PRECHARGE_MS * precharged.size;
+}
+
+/** Shortest sweep interval: the estimate plus 30%, rounded up to 0.1 s, never below one conversion. */
+export function minimumIntervalS(channels: Max6675ChannelConfig[]): number {
+  const marginMs = Math.ceil(sweepEstimateMs(channels) * INTERVAL_MARGIN_PERCENT / 100);
+  return Math.max(CONVERSION_MS, Math.ceil(marginMs / 100) * 100) / 1000;
+}
+
 /** Client-side mirror of the backend pin, interval and alarm rules. Returns human-readable problems. */
 export function validateMax6675Config(config: Max6675Config): string[] {
   const problems: string[] = [];
@@ -268,13 +312,12 @@ export function validateMax6675Config(config: Max6675Config): string[] {
   const enabled = channels
     .map((channel, index) => ({ ...channel, number: index + 1 }))
     .filter((channel) => channel.enabled);
-  // Each sensor read holds chip-select high for about 0.4 s, so the floor scales with channels.
   const enabledCount = enabled.length;
-  const minInterval = 0.5 * Math.max(1, enabledCount);
+  const minInterval = minimumIntervalS(channels);
   if (!Number.isFinite(config.interval_s)) {
     problems.push('Interval must be a number');
   } else if (config.interval_s < minInterval) {
-    problems.push(`Interval must be at least ${minInterval} s for ${enabledCount} enabled channel${enabledCount === 1 ? '' : 's'} (each read takes about 0.4 s)`);
+    problems.push(`Interval must be at least ${minInterval} s for ${enabledCount} enabled channel${enabledCount === 1 ? '' : 's'} (a sweep takes about ${sweepEstimateMs(channels) / 1000} s)`);
   } else if (config.interval_s > 3600) {
     problems.push('Interval must be at most 3600 s');
   }
@@ -320,8 +363,8 @@ export function validateMax6675Config(config: Max6675Config): string[] {
 }
 
 /**
- * Non-blocking warning when a read cannot hold every other PMOD CS on its SO line. A read holds
- * two other chip-selects when the read sensor's CS is on D0–D14 and one when it is on a PMOD pin.
+ * Non-blocking warning when a read cannot hold every other PMOD CS on its SO line. The fast read holds
+ * two other chip-selects (and precharges at most two PMOD CS lines); a slow read holds one.
  */
 export function max6675BusWarnings(config: Max6675Config): string[] {
   const enabled = config.channels.filter((channel) => channel.enabled);
@@ -335,8 +378,8 @@ export function max6675BusWarnings(config: Max6675Config): string[] {
     if (held.length <= canHold) continue;
     reported.add(channel.so_pin);
     const label = PIN_OPTIONS.find((option) => option.pin === channel.so_pin)?.label ?? String(channel.so_pin);
-    warnings.push('A read holds up to two other chip-selects high, two when the read sensor\'s CS is on D0–D14 '
-      + `and one when it is on a PMOD pin. With these sensors sharing SO ${label}, fit 10 kΩ pull-ups to 3.3 V `
+    warnings.push('A read holds up to two other chip-selects high, and the fast read allows at most two PMOD '
+      + `CS lines on one SO line. With these sensors sharing SO ${label}, fit 10 kΩ pull-ups to 3.3 V `
       + 'on the PMOD CS lines, or move CS to D0–D14 (they have FPGA pull-ups).');
   }
   return warnings;

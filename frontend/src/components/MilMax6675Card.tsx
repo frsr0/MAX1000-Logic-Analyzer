@@ -388,13 +388,14 @@ export function MilMax6675Card() {
     <section className="card" aria-labelledby="max6675-title">
       <h3 id="max6675-title">MAX6675 thermocouple datalogger</h3>
       <p className="hint">
-        Each enabled channel reads one MAX6675 on its own CS pin; SO and SCK may be shared. A read takes about
-        0.4 s per channel because chip-select is held high for the sensor's conversion time, so the shortest
-        interval is 0.5 s per enabled channel. Logging pauses while a capture, the accelerometer or the signal
-        generator is using the hardware.
+        Each enabled channel reads one MAX6675 on its own CS pin; SO and SCK may be shared. With two or more other
+        sensors on the SO line a read takes about 0.08 s (a PMOD-CS sensor is first precharged for 0.38 s once per
+        sweep); otherwise it takes about 0.38 s because chip-select is held high for the sensor's conversion time.
+        The shortest interval is the expected sweep time plus 30%. Logging pauses while a capture, the
+        accelerometer or the signal generator is using the hardware.
       </p>
       <p className="hint">
-        On a shared SO line a read holds other sensors' CS high: two when the read sensor's CS is on D0–D14, one when it is on a PMOD pin. Any other PMOD CS on the line needs a 10 kΩ pull-up to 3.3 V.
+        On a shared SO line a read holds other sensors' CS high: up to two, and the fast read allows at most two PMOD CS lines on the line. Any further PMOD CS needs a 10 kΩ pull-up to 3.3 V.
       </p>
       {loadError && <div className="finding error" role="alert">{loadError}</div>}
       {pollError && (
@@ -416,7 +417,7 @@ export function MilMax6675Card() {
       {status && status.last_error !== null && <div className="finding error">{status.last_error}</div>}
       <div className="max6675-controls">
         <label className="field"><span>Interval (s)</span>
-          <input type="number" min={0.5} max={3600} step={0.5} value={intervalS} disabled={running}
+          <input type="number" min={0.25} max={3600} step={0.1} value={intervalS} disabled={running}
             onChange={(event) => setIntervalS(Number(event.target.value))} />
         </label>
         <label className="field"><span>Graph window</span>

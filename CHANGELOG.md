@@ -1,5 +1,35 @@
 # Changelog
 
+## 2026-12-09 - MAX6675: fast reads for every CS pin
+
+- Backend: a MAX6675 read on the shared bus is much faster. The preamble-free
+  read of a D-pin sensor now clocks SCK at about 50 kHz (divider 1,000, capture
+  at 500 kHz, 600 samples) instead of 1 kHz, so it takes 0.08 s instead of
+  0.18 s. A sensor with a PMOD CS is read the same fast way after a precharge:
+  the new `max6675_precharge(sck_pin, cs_pins)` holds up to two CS lines high for
+  0.27 s through the generator (data output and DE, SCK low), once per sweep,
+  and the adapter tracks which pins were precharged. A precharged PMOD read
+  drives CS from the generator data output with a 16-symbol preamble; the
+  auxiliary CS route was not used for a PMOD CS because a floating CS shifted the
+  frame by one bit in about 1 read in 50. A PMOD read without a valid precharge
+  (none since its last read, or older than 2 s) is a slow read, so a stale frame
+  is never returned. Reads of D-pin sensors still wait 0.25 s after the same
+  pin's last read. The logger precharges before each sweep when two PMOD-CS
+  sensors share an SO line, and falls back to the slow read for a single sensor,
+  a lone PMOD CS, a D-pin sensor with fewer than two others to hold, and more
+  than two PMOD CS lines on one SO line. The four-sensor sweep takes 0.70 s
+  instead of 1.11 s.
+- Interval rule: the minimum is now the expected sweep time (0.08 s per fast
+  read, 0.38 s per slow read, 0.38 s per precharge) plus 30%, rounded up to
+  0.1 s, never below 0.25 s, instead of 0.5 s per channel; the field accepts
+  0.25 s and up. The backend and the card use the same rule and message ("a
+  sweep takes about 0.7 s"). Four sensors on PMOD 1, PMOD 2, D3 and D4 need 1 s
+  (was 2 s).
+- Frontend: the MAX6675 card text and pull-up warning describe the new reads.
+- Hardware tested: 25 sweeps 0.695 to 0.715 s against 1.107 to 1.120 s before;
+  every reading `ok`; fast and slow means within 0.27 °C; 75 s back to back at
+  the 1 s minimum, all `ok`. See `docs/wiki/max6675.md`.
+
 ## 2026-12-09 - MCP: MAX6675 logger tools and show_app_page
 
 - Backend: the MCP server gains `max6675_status`, `max6675_set_config`,

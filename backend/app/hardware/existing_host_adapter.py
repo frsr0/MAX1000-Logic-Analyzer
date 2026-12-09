@@ -123,23 +123,35 @@ def narrow_lane_mask(settings) -> int:
         enabled |= 1 << int(ch)
     return group & enabled
 # MAX6675 read timing. Symbols are (SCLK << 1) | CS.
-_MAX6675_SPI_CLK_DIV = 50_000          # generator symbol period about 0.5 ms
+# The slow read and the precharge need long patterns (the generator FIFO holds
+# 1,024 symbols), so they run the generator at a symbol period of about 0.5 ms.
+_MAX6675_SPI_CLK_DIV = 50_000
 _MAX6675_PREAMBLE_SYMBOLS = 520        # CS held high about 0.26 s: one full conversion (0.22 s max)
 _MAX6675_CAPTURE_RATE_HZ = 10_000      # 5 samples per symbol
 _MAX6675_CAPTURE_SAMPLES = 3000        # 0.3 s window covers the whole pattern (about 0.28 s)
 # The chip converts only while CS is high, so the frame starts with CS and SCLK
 # high for one conversion time. SCLK then falls while CS is still high (ignored
 # by the chip), CS goes low, 16 clocks are sent, and CS is driven high again.
-_MAX6675_FRAME_SYMBOLS = ([0b11] * _MAX6675_PREAMBLE_SYMBOLS
-                          + [0b01, 0b01, 0b00, 0b00]
+_MAX6675_CLOCK_SYMBOLS = ([0b01, 0b01, 0b00, 0b00]
                           + [0b10, 0b00] * 16
                           + [0b01, 0b01, 0b11])
+_MAX6675_FRAME_SYMBOLS = [0b11] * _MAX6675_PREAMBLE_SYMBOLS + _MAX6675_CLOCK_SYMBOLS
+# A precharged PMOD-CS read uses the same frame with a short preamble: the
+# generator data output (TX) drives CS, so CS rises at the start of the burst
+# (the sensor sees a clean CS high-to-low edge, and the conversion it starts
+# is aborted by the fall, which returns the result the precharge completed).
+# The auxiliary CS route would not give that edge: a PMOD CS floats between
+# bursts and can float low, and the chip then shifts out one bit early
+# (measured: about 1 read in 50 returned a frame shifted by one bit).
+_MAX6675_PRECHARGED_PREAMBLE_SYMBOLS = 16
+_MAX6675_PRECHARGED_FRAME_SYMBOLS = ([0b11] * _MAX6675_PRECHARGED_PREAMBLE_SYMBOLS
+                                     + _MAX6675_CLOCK_SYMBOLS)
 # A two-pin read clocks a sensor whose CS is on D0-D14, so the sensor
 # converted while the FPGA pull-up held CS high between reads and no
 # conversion preamble is needed. The auxiliary CS route drives that CS low
 # for the whole run, the generator data output (bit 0, always 1) holds one
 # other CS high and the DE route holds a second. After the auxiliary CS
-# falls SCK stays low for 8 symbols (about 4 ms), then 16 clocks
+# falls SCK stays low for 8 symbols (about 80 us), then 16 clocks
 # ([0b11, 0b01]: SCK rises to sample, falls to shift), then SCK stays low.
 # The low tail is 4 symbols, not 2: pack_symbols pads the final partial
 # byte with idle 0b11 symbols, and 42 symbols would be padded to 44 with a
@@ -148,16 +160,32 @@ _MAX6675_FRAME_SYMBOLS = ([0b11] * _MAX6675_PREAMBLE_SYMBOLS
 # padding.
 _MAX6675_TWO_PIN_FRAME_SYMBOLS = ([0b01] * 8 + [0b11, 0b01] * 16
                                   + [0b01] * 4)
-# 44 symbols at about 0.5 ms each is about 22 ms; 1000 samples at the
-# existing 10 kHz rate is 0.1 s, about 4.5x the pattern, leaving room for
-# the generator start guard and sample alignment.
-_MAX6675_TWO_PIN_CAPTURE_SAMPLES = 1000
+# The two-pin pattern (44 symbols) and the precharged pattern (55 symbols) are
+# short, so they run at a divider of _MAX6675_FAST_CLK_DIV: a symbol lasts
+# (div - 1 + 1.25) / 100.2 MHz, about 10 us, so SCK runs at about 50 kHz (the
+# chip allows 4.3 MHz; 50 kHz leaves room for jumper wires). The capture runs
+# at 500 kHz, 5 samples per symbol like the slow read, and
+# _MAX6675_FAST_CAPTURE_SAMPLES samples last 1.2 ms, about 2x the longer
+# pattern (the generator starts about 2 samples into the capture).
+_MAX6675_FAST_CLK_DIV = 1_000
+_MAX6675_FAST_CAPTURE_RATE_HZ = 500_000
+_MAX6675_FAST_CAPTURE_SAMPLES = 600
 # A read leaves the sensor's CS high, which starts a conversion (0.22 s max).
 # A two-pin read pulls CS low as the generator starts; if that conversion has
 # not finished the chip aborts it and returns the previous result. Measured on
 # the bench: a two-pin read straight after another read of the same sensor
 # repeated its raw frame 12 times in 12, one 0.3 s later 3 in 12 (noise).
 _MAX6675_CONVERSION_WAIT_S = 0.25
+# Precharge: PMOD pins (15..22) have no pull-up, so a PMOD CS line floats
+# between generator bursts and its sensor stops converting. A precharge burst
+# holds up to two CS lines high (generator data output and DE route, SCK low,
+# no clocking) for 540 symbols, about 0.27 s, one conversion plus margin. The
+# sensor then holds that finished result, which a precharged read can clock out.
+_MAX6675_PRECHARGE_SYMBOLS = 540
+_MAX6675_PRECHARGE_FRAME_SYMBOLS = [0b01] * _MAX6675_PRECHARGE_SYMBOLS
+# A precharge covers a fast read only for this long, so a sweep that stalls
+# cannot clock out a result that is seconds old.
+_MAX6675_PRECHARGE_VALID_S = 2.0
 
 
 def _decode_max6675_words(words: list, sclk_lane: int, cs_lane: int,
@@ -220,6 +248,9 @@ class ExistingHostAdapter(HardwareDevice):
         self._lock = threading.RLock()
         # Monotonic time each MAX6675 CS pin's last read ended.
         self._max6675_read_end: Dict[int, float] = {}
+        # Monotonic time each PMOD CS pin's last precharge ended. A read of
+        # that pin (or a failed read) removes the entry: the pin then floats.
+        self._max6675_charged: Dict[int, float] = {}
 
     # ── lifecycle ────────────────────────────────────────────────────
 
@@ -1445,22 +1476,34 @@ class ExistingHostAdapter(HardwareDevice):
         Without a held pin, CS is the generator data output and the explicit
         symbols (``_MAX6675_FRAME_SYMBOLS``) drive it high for one conversion
         time (about 0.26 s) before clocking, then high again; that read takes
-        about 0.4 s. One held pin names another sensor's CS on a shared SO
-        line: the DE route drives it high for the whole read, with the same
-        timing.
+        about 0.38 s on the bench. One held pin names another sensor's CS on a
+        shared SO line: the DE route drives it high for the whole read, with
+        the same timing.
 
-        Two held pins select the fast mode for a sensor whose CS is on D0-D14.
-        Those pins have an FPGA pull-up, so the sensor converted while nothing
-        drove its CS between reads. The auxiliary CS route drives the read
-        sensor's CS low for the whole run, the generator data output (symbol
-        bit 0 is always 1) holds the first pin high and DE holds the second.
-        SCK stays low for 8 symbols after the auxiliary CS falls, clocks 16
-        bits, and the auxiliary CS capture lane frames the decode because the
-        data output never falls. The generator pattern lasts about 22 ms; the
-        whole read took 0.17 to 0.19 s on the bench. Because the read has no
-        conversion preamble, it first waits until 0.25 s have passed since the
-        last read of the same CS pin ended, so the sensor's conversion is
-        complete instead of being aborted (which returns the previous value).
+        There are two fast modes, both without a conversion preamble, so the
+        sensor must have converted already. Both clock at about 50 kHz
+        (``_MAX6675_FAST_CLK_DIV``) and took 0.08 s on the bench (0.18 s for
+        the old 1 kHz clock).
+
+        - Two held pins and a CS on D0-D14: the FPGA pull-up held CS high
+          between reads. The auxiliary CS route drives the read sensor's CS
+          low for the whole run, the generator data output (symbol bit 0 is
+          always 1) holds the first pin high and DE holds the second. SCK
+          stays low for 8 symbols after the auxiliary CS falls, then clocks 16
+          bits; the auxiliary CS capture lane frames the decode because the
+          data output never falls. The read first waits until 0.25 s have
+          passed since the last read of the same CS pin ended, so the
+          conversion is complete instead of being aborted (which returns the
+          previous value).
+        - A CS on a PMOD pin (15-22, no pull-up): the line floats between
+          bursts, so the sensor only converts after ``max6675_precharge``.
+          After a precharge of that pin (since its last read, and not older
+          than ``_MAX6675_PRECHARGE_VALID_S``) the read is the slow frame with
+          a 16-symbol preamble (``_MAX6675_PRECHARGED_FRAME_SYMBOLS``): CS is
+          the generator data output and DE holds at most one other CS (a
+          second pin passed is dropped, PMOD pins kept first). Without that
+          precharge the read is the full slow read instead of returning a
+          stale frame that looks valid.
         """
         with self._lock:
             if self._dev is None:
@@ -1485,11 +1528,18 @@ class ExistingHostAdapter(HardwareDevice):
                     pin in pins for pin in hold_pins):
                 raise HardwareError(
                     "Held CS pins must not repeat or match SO, CS and SCK")
-            two_pin = len(hold_pins) == 2
-            if two_pin and not 0 <= cs_pin <= 14:
-                raise HardwareError(
-                    "Holding two CS lines needs the read sensor's CS on "
-                    "D0-D14, which have FPGA pull-ups")
+            # A PMOD CS (15-22) has no pull-up. It never uses the auxiliary CS
+            # route (see _MAX6675_PRECHARGED_FRAME_SYMBOLS), so only one other
+            # CS can be held, through DE; keep the pin most likely to float
+            # (a PMOD pin) if two were passed.
+            two_pin = len(hold_pins) == 2 and cs_pin <= 14
+            if len(hold_pins) == 2 and not two_pin:
+                hold_pins = tuple(sorted(
+                    hold_pins, key=lambda pin: pin <= 14))[:1]
+            # Without a precharge since its last read a PMOD-CS sensor is not
+            # converting and would return a stale frame that looks valid, so
+            # that read is the slow one, with its own conversion preamble.
+            precharged = cs_pin > 14 and self._max6675_precharged(cs_pin)
             dev = self._dev
             if not getattr(dev, "gen_capture_unlimited", False):
                 raise HardwareError(
@@ -1509,7 +1559,9 @@ class ExistingHostAdapter(HardwareDevice):
                 tx_pin, de_pin, spi_cs_pin = (hold_pins[0], hold_pins[1],
                                               cs_pin)
                 symbols = _MAX6675_TWO_PIN_FRAME_SYMBOLS
-                nsamples = _MAX6675_TWO_PIN_CAPTURE_SAMPLES
+                nsamples = _MAX6675_FAST_CAPTURE_SAMPLES
+                clk_div = _MAX6675_FAST_CLK_DIV
+                rate_hz = _MAX6675_FAST_CAPTURE_RATE_HZ
             else:
                 # CS is the generator data output, so the explicit symbols
                 # frame the transaction: CS high, 16 SCK clocks with CS low,
@@ -1521,11 +1573,19 @@ class ExistingHostAdapter(HardwareDevice):
                 tx_pin = cs_pin
                 de_pin = hold_pins[0] if hold_pins else None
                 spi_cs_pin = None
-                symbols = _MAX6675_FRAME_SYMBOLS
-                nsamples = _MAX6675_CAPTURE_SAMPLES
-            call = dict(rate_hz=_MAX6675_CAPTURE_RATE_HZ, nsamples=nsamples,
+                if precharged:
+                    symbols = _MAX6675_PRECHARGED_FRAME_SYMBOLS
+                    nsamples = _MAX6675_FAST_CAPTURE_SAMPLES
+                    clk_div = _MAX6675_FAST_CLK_DIV
+                    rate_hz = _MAX6675_FAST_CAPTURE_RATE_HZ
+                else:
+                    symbols = _MAX6675_FRAME_SYMBOLS
+                    nsamples = _MAX6675_CAPTURE_SAMPLES
+                    clk_div = _MAX6675_SPI_CLK_DIV
+                    rate_hz = _MAX6675_CAPTURE_RATE_HZ
+            call = dict(rate_hz=rate_hz, nsamples=nsamples,
                         timeout=6, proto="SPI", spi_mosi_pin=tx_pin,
-                        spi_sclk_pin=sck_pin, spi_clk_div=_MAX6675_SPI_CLK_DIV,
+                        spi_sclk_pin=sck_pin, spi_clk_div=clk_div,
                         spi_cs_pin=spi_cs_pin, spi_miso_pin=so_pin,
                         spi_de_pin=de_pin, spi_miso_channel=miso_lane,
                         spi_symbols=symbols, fast_mode=False, reset_board=False)
@@ -1555,11 +1615,91 @@ class ExistingHostAdapter(HardwareDevice):
                 # Either mode ends with this CS released high, which starts a
                 # conversion, even when the capture failed partway.
                 self._max6675_read_end[cs_pin] = time.monotonic()
+                # The read consumed the precharged result and released the
+                # pin: a PMOD CS floats again until the next precharge.
+                self._max6675_charged.pop(cs_pin, None)
             if not raw:
                 return {"raw": 0, "clocks": 0}
             words = [int.from_bytes(raw[i:i + 2], "little")
                      for i in range(0, len(raw) - 1, 2)]
             return _decode_max6675_words(words, sclk_lane, cs_lane, miso_lane)
+
+    def _max6675_precharged(self, cs_pin: int) -> bool:
+        """True when *cs_pin* was precharged recently and not read since."""
+        charged_at = self._max6675_charged.get(cs_pin)
+        return (charged_at is not None
+                and time.monotonic() - charged_at <= _MAX6675_PRECHARGE_VALID_S)
+
+    def max6675_precharge(self, sck_pin: int, cs_pins: tuple) -> None:
+        """Hold one or two CS lines high for a full conversion, without clocking.
+
+        PMOD pins (15..22) have no pull-up, so between generator bursts the CS
+        of a PMOD sensor floats and the sensor stops converting; reading it
+        then returns the last stored result, which looks valid but is stale.
+        This burst drives the first pin from the generator data output (symbol
+        bit 0 is always 1) and the second through the DE route, with SCK low,
+        for about 0.27 s (``_MAX6675_PRECHARGE_SYMBOLS``). Each pin is then
+        recorded as precharged, which lets ``max6675_read`` use the preamble-free
+        read on it, once. A failed precharge records nothing.
+        """
+        with self._lock:
+            if self._dev is None:
+                raise HardwareError("Device not connected")
+            if not isinstance(cs_pins, (tuple, list)):
+                raise HardwareError(
+                    "Precharged CS pins must be a tuple or list of pin numbers")
+            pins = tuple(cs_pins)
+            if (not 1 <= len(pins) <= 2
+                    or any(type(pin) is not int or not 0 <= pin <= 22
+                           for pin in pins + (sck_pin,))
+                    or len(set(pins + (sck_pin,))) != len(pins) + 1):
+                raise HardwareError(
+                    "Precharge needs one or two different external CS pins "
+                    "that differ from SCK")
+            dev = self._dev
+            if not getattr(dev, "gen_capture_unlimited", False):
+                raise HardwareError(
+                    "MAX6675 reads need FPGA image generation 4 or newer "
+                    "(the precharge holds chip-select high for a 0.27 s "
+                    "conversion)")
+            dev.set_analog_config(0)
+            dev.raw_mode(False)
+            tx_lane, sclk_lane = dev._gen_capture_output_channels(
+                pins[0], sck_pin)
+            miso_lane = next(ch for ch in range(16)
+                             if ch not in (tx_lane, sclk_lane))
+            call = dict(rate_hz=_MAX6675_CAPTURE_RATE_HZ,
+                        nsamples=_MAX6675_CAPTURE_SAMPLES, timeout=6,
+                        proto="SPI", spi_mosi_pin=pins[0],
+                        spi_sclk_pin=sck_pin, spi_clk_div=_MAX6675_SPI_CLK_DIV,
+                        spi_cs_pin=None, spi_miso_pin=None,
+                        spi_de_pin=pins[1] if len(pins) == 2 else None,
+                        spi_miso_channel=miso_lane,
+                        spi_symbols=_MAX6675_PRECHARGE_FRAME_SYMBOLS,
+                        fast_mode=False, reset_board=False)
+            dev._gen_data = b"\x00\x00"
+            for pin in pins:
+                self._max6675_charged.pop(pin, None)
+            try:
+                raw = dev.capture_with_gen(**call)
+            except HardwareError:
+                raise
+            except Exception as exc:
+                raise HardwareError(
+                    f"MAX6675 precharge failed: {exc}") from exc
+            finally:
+                try:
+                    dev._aux_pins()
+                    dev._set_gen_capture_aux()
+                except Exception:
+                    pass
+            if not raw:
+                raise HardwareError("MAX6675 precharge returned no capture")
+            # The capture window outlasts the burst, so the pins have been
+            # high for the whole 0.27 s by now.
+            ended = time.monotonic()
+            for pin in pins:
+                self._max6675_charged[pin] = ended
 
     def mcp4725_prepare_fast(self, sda_pin: int, scl_pin: int) -> None:
         """Set up the external I2C RX path for timed DAC writes."""

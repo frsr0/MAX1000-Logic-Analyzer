@@ -290,7 +290,7 @@ converters at a set interval, shows live values, graphs them and exports CSV.
 It saves the log to disk, resumes after a backend restart, reconnects the board
 after a disconnect, and has per-channel offsets, high/low/fault alarms, notes
 and a run length. The tested wiring is two sensors: SO, CS and SCK on PMOD 1-3,
-and on D4, D3 and D2. A read takes about 0.4 s per channel. See the
+and on D4, D3 and D2. A read takes 0.08 s (fast) or 0.38 s (slow); four sensors sweep in 0.7 s. See the
 [MAX6675 guide](docs/wiki/max6675.md).
 
 For the attached MAX1000, install the FTDI D2XX driver, connect the board, and

@@ -547,8 +547,10 @@ def max6675_set_config(config: dict[str, Any], force_control: bool = False) -> d
     enabled, so_pin, cs_pin, sck_pin, offset_c, alarm_high_c, alarm_low_c,
     alarm_on_fault), optional ``bus`` {so_pin, sck_pin} copied into every
     channel, ``stop_after_s``, ``auto_resume`` and ``auto_reconnect``. Pins are
-    0-22 (D0-D14 = 0-14, PMOD 1-8 = 15-22). Each enabled channel needs about
-    0.4 s per round, so 4 enabled channels need interval_s >= 2.
+    0-22 (D0-D14 = 0-14, PMOD 1-8 = 15-22). The shortest interval is the
+    expected sweep time plus 30% (the error message names it): 4 sensors
+    sharing one SO line with at most two PMOD CS pins need 1 s, and a read
+    without two other sensors to hold takes about 0.38 s.
     """
     _claim_control(force_control)
     cfg = Max6675Config.model_validate(config)

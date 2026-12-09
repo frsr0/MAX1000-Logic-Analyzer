@@ -4,7 +4,7 @@ import {
   ALARM_LABEL, CHANNEL_COLOURS, PLOT, VIEW, aggregateRows, alarmSummary, axisLabels, channelPaths, channelStats,
   displayDelta, displayTemp, formatClock, formatDateTime, inSpan, isSteadyZero, nearestIndex, ratePerMinute, spanOf,
   storedDelta, storedTemp, timeAtPointer, timeText, unitSymbol, validateMax6675Config, visibleRows, xFor, yFor, yRange,
-  max6675BusWarnings,
+  max6675BusWarnings, minimumIntervalS, sweepEstimateMs,
 } from './max6675Chart';
 
 const ok = (temp_c: number): Max6675Reading => ({ temp_c, status: 'ok' });
@@ -222,23 +222,62 @@ it('accepts a valid single-channel configuration', () => {
   expect(validateMax6675Config(config([one, channel(), channel(), channel()]))).toEqual([]);
 });
 
-const two = [one, channel({ enabled: true, cs_pin: 18 })];
+const two = [one, channel({ enabled: true, cs_pin: 3 })];
 const four = [one, channel({ enabled: true, cs_pin: 18 }), channel({ enabled: true, cs_pin: 19 }),
   channel({ enabled: true, cs_pin: 20 })];
 
-it('scales the minimum interval with the number of enabled channels', () => {
+it('derives the minimum interval from the slow reads of the enabled channels', () => {
+  // A lone sensor, a PMOD and a D sensor, and four PMOD-CS sensors (too many to precharge)
+  // all use the 0.38 s slow read: 0.38, 0.76 and 1.52 s, plus 30% rounded up.
   expect(validateMax6675Config(config([one], 0.4)))
-    .toEqual(['Interval must be at least 0.5 s for 1 enabled channel (each read takes about 0.4 s)']);
+    .toEqual(['Interval must be at least 0.5 s for 1 enabled channel (a sweep takes about 0.38 s)']);
   expect(validateMax6675Config(config(two, 0.9)))
-    .toEqual(['Interval must be at least 1 s for 2 enabled channels (each read takes about 0.4 s)']);
+    .toEqual(['Interval must be at least 1 s for 2 enabled channels (a sweep takes about 0.76 s)']);
   expect(validateMax6675Config(config(four, 1.9)))
-    .toEqual(['Interval must be at least 2 s for 4 enabled channels (each read takes about 0.4 s)']);
+    .toEqual(['Interval must be at least 2 s for 4 enabled channels (a sweep takes about 1.52 s)']);
 });
 
 it('accepts exactly the minimum interval for each enabled count', () => {
   expect(validateMax6675Config(config([one], 0.5))).toEqual([]);
   expect(validateMax6675Config(config(two, 1))).toEqual([]);
   expect(validateMax6675Config(config(four, 2))).toEqual([]);
+});
+
+const busChannel = (cs_pin: number, enabled = true) => channel({ enabled, so_pin: 18, sck_pin: 17, cs_pin });
+
+it('estimates a fast sweep with a precharge when PMOD and D sensors share the bus', () => {
+  // The owner's layout: CS on PMOD1, PMOD2, D3 and D4 is 0.38 s precharge + 4 x 0.08 s.
+  const owner = [busChannel(15), busChannel(16), busChannel(3), busChannel(4)];
+  expect(sweepEstimateMs(owner)).toBe(700);
+  expect(minimumIntervalS(owner)).toBe(1);
+  expect(validateMax6675Config(config(owner, 0.9)))
+    .toEqual(['Interval must be at least 1 s for 4 enabled channels (a sweep takes about 0.7 s)']);
+  expect(validateMax6675Config(config(owner, 1))).toEqual([]);
+});
+
+it('needs no precharge when every CS is on a D pin', () => {
+  const dPins = [busChannel(3), busChannel(4), busChannel(5), busChannel(6)];
+  expect(sweepEstimateMs(dPins)).toBe(320);
+  expect(minimumIntervalS(dPins)).toBe(0.5);
+  expect(minimumIntervalS(dPins.slice(0, 3))).toBe(0.4);
+});
+
+it('falls back to slow reads with fewer than two other sensors or more than two PMOD CS lines', () => {
+  expect(sweepEstimateMs([busChannel(15), busChannel(3)])).toBe(760);
+  expect(sweepEstimateMs([busChannel(15), busChannel(16), busChannel(20), busChannel(3)])).toBe(1520);
+  expect(sweepEstimateMs([busChannel(3, false), busChannel(4)])).toBe(380);
+});
+
+it('precharges exactly two PMOD CS lines and reads a lone PMOD CS slow', () => {
+  expect(sweepEstimateMs([busChannel(15), busChannel(16)])).toBe(540);
+  expect(minimumIntervalS([busChannel(15), busChannel(16)])).toBe(0.8);
+  expect(sweepEstimateMs([busChannel(15), busChannel(16), busChannel(3)])).toBe(620);
+  // One PMOD CS: the D sensors read fast, the PMOD one slow, and nothing is precharged.
+  expect(sweepEstimateMs([busChannel(3), busChannel(4), busChannel(15)])).toBe(540);
+});
+
+it('never lets the minimum interval fall below one conversion time', () => {
+  expect(minimumIntervalS([busChannel(3, false)])).toBe(0.25);
 });
 
 it('caps the interval at 3600 s', () => {
@@ -349,8 +388,8 @@ it('holds up to two other CS lines, so the four-sensor bench gives no warning', 
 it('warns when a PMOD-CS read cannot hold every other PMOD chip-select', () => {
   const three = max6675BusWarnings(config([shared(16), shared(18), shared(19), channel()]));
   expect(three).toEqual([
-    'A read holds up to two other chip-selects high, two when the read sensor\'s CS is on D0–D14 '
-    + 'and one when it is on a PMOD pin. With these sensors sharing SO PIO_01 (PMOD/1), '
+    'A read holds up to two other chip-selects high, and the fast read allows at most two PMOD '
+    + 'CS lines on one SO line. With these sensors sharing SO PIO_01 (PMOD/1), '
     + 'fit 10 kΩ pull-ups to 3.3 V on the PMOD CS lines, or move CS to D0–D14 (they have FPGA pull-ups).',
   ]);
 });

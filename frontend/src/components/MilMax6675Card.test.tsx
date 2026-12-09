@@ -215,7 +215,7 @@ it('lists configuration problems and blocks Read and Start', async () => {
 
   fireEvent.change(select('Channel 2 CS'), { target: { value: '18' } });
   fireEvent.change(input('Interval (s)'), { target: { value: '0.2' } });
-  expect(screen.getByText('Interval must be at least 1 s for 2 enabled channels (each read takes about 0.4 s)')).toBeTruthy();
+  expect(screen.getByText('Interval must be at least 0.8 s for 2 enabled channels (a sweep takes about 0.54 s)')).toBeTruthy();
   expect(button('Start logging').disabled).toBe(true);
 
   fireEvent.change(input('Interval (s)'), { target: { value: '1' } });
