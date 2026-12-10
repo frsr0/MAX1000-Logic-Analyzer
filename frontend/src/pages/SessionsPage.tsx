@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { useApp } from '../state/appStore';
+import { ConfirmButton } from '../components/ConfirmButton';
 
 function formatRate(rate: number) {
   return rate >= 1e6 ? `${(rate / 1e6).toFixed(1)} MHz` : `${(rate / 1e3).toFixed(1)} kHz`;
@@ -132,11 +133,11 @@ export function SessionsPage() {
                 ) : (
                   <button className="slim warning" onClick={() => compare(compareWith, s.id)}>Cmp!</button>
                 )}
-                <button className="danger slim" onClick={async () => {
-                  if (!confirm(`Delete session "${s.name}"?`)) return;
-                  await api.deleteSession(s.id);
-                  reload();
-                }}>Del</button>
+                <ConfirmButton label="Del" question={`Delete session "${s.name}"?`} confirmLabel="Delete"
+                  className="slim" onConfirm={async () => {
+                    await api.deleteSession(s.id);
+                    reload();
+                  }} />
               </td>
             </tr>
           ))}

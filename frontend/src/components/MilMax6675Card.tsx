@@ -7,6 +7,7 @@ import type {
 } from '../api/types';
 import { useApp } from '../state/appStore';
 import { PIN_OPTIONS } from './milPins';
+import { ConfirmButton } from './ConfirmButton';
 import {
   ALARM_LABEL, CHANNEL_COLOURS, PLOT, VIEW, aggregateRows, alarmSummary, axisLabels, channelPaths, channelStats,
   displayDelta, displayTemp, formatClock, inSpan, isSteadyZero, nearestIndex, ratePerMinute, spanOf, storedDelta,
@@ -376,8 +377,8 @@ export function MilMax6675Card() {
     await fetchRows(seqRef.current);
   });
 
+  // Asked first by the Clear ConfirmButton (not window.confirm, see ConfirmButton).
   const clear = () => {
-    if (!window.confirm('Clear the whole log? This also deletes the saved log file.')) return;
     void run(async () => {
       const next = await api.milMax6675Clear();
       setRows([]);
@@ -449,7 +450,8 @@ export function MilMax6675Card() {
           <button disabled={busy || !controlMode || running || !valid} onClick={readOnce}>Read once</button>
           <button className="primary" disabled={busy || !controlMode || running || !valid} onClick={start}>Start logging</button>
           <button disabled={busy || !controlMode || !running} onClick={stop}>Stop</button>
-          <button disabled={busy || !controlMode} onClick={clear}>Clear</button>
+          <ConfirmButton label="Clear" question="Clear the whole log? This also deletes the saved log file."
+            confirmLabel="Yes, clear" disabled={busy || !controlMode} onConfirm={clear} />
           <a href={max6675ExportUrl()} download>Export CSV</a>
         </div>
       </div>

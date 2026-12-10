@@ -75,7 +75,6 @@ beforeEach(() => {
   requestPermission.mockClear();
   useApp.setState(useApp.getInitialState(), true);
   useApp.setState({ controlMode: true, toast: vi.fn() });
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
   vi.spyOn(api, 'milMax6675Status').mockResolvedValue(statusOf());
   vi.spyOn(api, 'milMax6675Data').mockResolvedValue({ next_seq: 0, dropped_rows: 0, rows: [] });
   vi.spyOn(api, 'milMax6675Config').mockResolvedValue(statusOf());
@@ -330,6 +329,7 @@ it('reports read, start, clear and stop failures through the toast', async () =>
   await flush();
   expect(toast).toHaveBeenCalledWith('error', 'start refused');
   fireEvent.click(button('Clear'));
+  fireEvent.click(button('Yes, clear'));
   await flush();
   expect(toast).toHaveBeenCalledWith('error', 'clear refused');
 });
@@ -542,6 +542,7 @@ it('clears the local rows and notes after the backend clears', async () => {
   expect(screen.getByRole('list', { name: 'Notes' }).textContent).toContain('Fan on');
 
   fireEvent.click(button('Clear'));
+  fireEvent.click(button('Yes, clear'));
   await flush();
   expect(api.milMax6675Clear).toHaveBeenCalledOnce();
   expect(cellsFor('Boiler')[1]).toBe('—');
@@ -549,13 +550,16 @@ it('clears the local rows and notes after the backend clears', async () => {
   expect(screen.queryByRole('list', { name: 'Notes' })).toBeNull();
 });
 
-it('asks before clearing and does nothing when the question is cancelled', async () => {
-  vi.mocked(window.confirm).mockReturnValueOnce(false);
+it('asks in the page before clearing and does nothing when the question is cancelled', async () => {
+  const confirm = vi.spyOn(window, 'confirm');
   await mount();
   fireEvent.click(button('Clear'));
+  expect(screen.getByRole('group', { name: 'Clear the whole log? This also deletes the saved log file.' })).toBeTruthy();
+  fireEvent.click(button('Cancel'));
   await flush();
-  expect(window.confirm).toHaveBeenCalledWith('Clear the whole log? This also deletes the saved log file.');
   expect(api.milMax6675Clear).not.toHaveBeenCalled();
+  // A native dialog left the Electron window unable to take keyboard input.
+  expect(confirm).not.toHaveBeenCalled();
 });
 
 it('filters the graph and table by the selected window', async () => {

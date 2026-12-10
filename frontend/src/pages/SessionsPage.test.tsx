@@ -70,8 +70,6 @@ it('opens, renames, tags, duplicates and conditionally deletes rows', async () =
   vi.spyOn(api, 'patchSession').mockResolvedValue(sessions[0] as never);
   vi.spyOn(api, 'duplicateSession').mockResolvedValue(sessions[0] as never);
   vi.spyOn(api, 'deleteSession').mockResolvedValue({ ok: true } as never);
-  const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
-  vi.stubGlobal('confirm', confirm);
   const { container } = render(<SessionsPage />);
   await screen.findByDisplayValue('Session a');
   const row = container.querySelector('tbody tr') as HTMLElement;
@@ -92,8 +90,11 @@ it('opens, renames, tags, duplicates and conditionally deletes rows', async () =
   fireEvent.click(within(row).getByRole('button', { name: 'Dup' }));
   await waitFor(() => expect(api.duplicateSession).toHaveBeenCalledWith('a'));
   fireEvent.click(within(row).getByRole('button', { name: 'Del' }));
+  expect(within(row).getByRole('group', { name: 'Delete session "Session a"?' })).toBeTruthy();
+  fireEvent.click(within(row).getByRole('button', { name: 'Cancel' }));
   expect(api.deleteSession).not.toHaveBeenCalled();
   fireEvent.click(within(row).getByRole('button', { name: 'Del' }));
+  fireEvent.click(within(row).getByRole('button', { name: 'Delete' }));
   await waitFor(() => expect(api.deleteSession).toHaveBeenCalledWith('a'));
 
   openSession.mockRejectedValueOnce(new Error('cannot open'));
