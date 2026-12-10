@@ -637,6 +637,8 @@ class OLSDeviceSPI:
             self.RESET_SETTLE_S = 0.02
             self.CAPTURE_SETTLE_S = 0.02
             self.CAPTURE_QUIET_MARGIN_S = 0.05
+            self.GEN_SETTLE_S = 0.005
+            self.I2C_SETUP_SETTLE_S = 0.01
         self.sample_clk = sys_clk_hz  # updated by _detect_sample_clk
         self.fast_mode_enabled = True
         # Wire bytes per digital sample. The FPGA write pump used to store
@@ -940,6 +942,12 @@ class OLSDeviceSPI:
     CAPTURE_SETTLE_S = 0.0
     CAPTURE_QUIET_MARGIN_S = 0.001
     RESET_IDLE_WAIT_S = 0.1
+    # Generator setup (send_uart, send_rs485, the repeating UART, i2c_read_setup)
+    # used to sleep 5 to 10 ms after register writes and the FIFO load. The
+    # FPGA handles SPI commands in order and nothing there waits on a physical
+    # event, so the sleeps are 0 (OLS_CAPTURE_WAITS=legacy restores them).
+    GEN_SETTLE_S = 0.0
+    I2C_SETUP_SETTLE_S = 0.0
 
     @staticmethod
     def _reg_write_cmd(addr, value):
@@ -3747,14 +3755,14 @@ class OLSDeviceSPI:
             bit_bang.uart_symbols(bytes(data_bytes) * reps))
         self.spi.flush()
         self._load_gen_data(packed)
-        time.sleep(0.005)
+        time.sleep(self.GEN_SETTLE_S)
         started = self._start_gen_accepted(timeout=1.0)
         if not started:
             time.sleep(0.01)
             self.pkt.transaction(CMD_ABORT_CAPTURE, timeout=0.5)
             self._wait_gen_idle(timeout=0.5)
             self._load_gen_data(packed)
-            time.sleep(0.005)
+            time.sleep(self.GEN_SETTLE_S)
             started = self._start_gen_accepted(timeout=1.0)
         if not started:
             raise RuntimeError("could not start repeating UART generator")
@@ -4475,10 +4483,10 @@ class OLSDeviceSPI:
         self.pkt.write_register(REG_GEN_PROTO, 0)
         self._pins(tx_pin=self._gen_tx_pin, scl_pin=GEN_SCL_PARK)
         self.spi.flush()
-        time.sleep(0.005)
+        time.sleep(self.GEN_SETTLE_S)
         self._gen_load_uart(data_bytes, baud)
         self.spi.flush()
-        time.sleep(0.005)
+        time.sleep(self.GEN_SETTLE_S)
         self.start_gen()
 
     def send_raw_symbols(self, symbols, symbol_rate=1_000_000,
@@ -4522,10 +4530,10 @@ class OLSDeviceSPI:
         flags = GEN_FLAG_RS485_PAIR | (GEN_FLAG_REPEAT if repeat else 0)
         self.pkt.write_register(REG_GEN_DATA, (1 << 8) | flags)
         self.spi.flush()
-        time.sleep(0.005)
+        time.sleep(self.GEN_SETTLE_S)
         self._gen_load_uart(data_bytes, baud)
         self.spi.flush()
-        time.sleep(0.005)
+        time.sleep(self.GEN_SETTLE_S)
         self.start_gen()
 
     def start_gen(self):
@@ -4557,12 +4565,12 @@ class OLSDeviceSPI:
         dev_w = (dev_addr << 1) & 0xFE
         dev_r = (dev_addr << 1) | 0x01
         self._pins(tx_pin=tx_pin, scl_pin=scl_pin)
-        time.sleep(0.01)
+        time.sleep(self.I2C_SETUP_SETTLE_S)
         self.pkt.write_register(REG_GEN_PROTO, 1)
         flags = (1 if test_mode else 0) | (read_len << 8) | (dev_r << 16)
         self.pkt.write_register(REG_GEN_DATA, flags)
         self._gen_load_i2c(bytes([dev_w, reg_addr]), speed)
-        time.sleep(0.01)
+        time.sleep(self.I2C_SETUP_SETTLE_S)
 
     def _note_gen_capture_status(self):
         """Read the generator-capture FSM's error flag after a gen capture.
@@ -4622,8 +4630,10 @@ class OLSDeviceSPI:
             nsamples = max(2, min(nsamples, 500000))
 
         if reset_board:
+            # reset() waits for the FPGA to report idle; the extra settle is
+            # only kept under OLS_CAPTURE_WAITS=legacy, as in capture().
             self.reset()
-            time.sleep(0.02)
+            time.sleep(self.CAPTURE_SETTLE_S)
         self.spi.flush()
         # A previous gen-capture can leave the engine in a state where the
         # next CMD_GEN_CAPTURE silently yields no data; abort FIRST (it also

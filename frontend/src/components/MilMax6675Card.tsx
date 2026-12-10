@@ -11,13 +11,13 @@ import {
   ALARM_LABEL, CHANNEL_COLOURS, PLOT, VIEW, aggregateRows, alarmSummary, axisLabels, channelPaths, channelStats,
   displayDelta, displayTemp, formatClock, inSpan, isSteadyZero, nearestIndex, ratePerMinute, spanOf, storedDelta,
   storedTemp, timeAtPointer, timeText, unitSymbol, validateMax6675Config, visibleRows, xFor, yFor, yRange,
-  max6675BusWarnings, DEFAULT_SCK_HZ, SCK_CHOICES_HZ, maxRateText, sckLabel,
+  max6675BusWarnings, DEFAULT_SCK_HZ, pollIntervalMs, SCK_CHOICES_HZ, maxRateText, sckLabel,
 } from './max6675Chart';
 import type { TempUnit } from './max6675Chart';
 
 const DATA_PAGE = 5000;
 const GRAPH_BUCKETS = 2000;
-const POLL_MS = 1000;
+const NOTES_REFRESH_MS = 1000;
 const IDLE_REFRESH_MS = 5000;
 const ALARM_EVENTS_SHOWN = 10;
 const UNIT_KEY = 'msa_max6675_unit';
@@ -164,10 +164,12 @@ export function MilMax6675Card() {
   const seqRef = useRef(0);
   const droppedRef = useRef(0);
   const pollingRef = useRef(false);
+  const notesAtRef = useRef(0);
   const alertsRef = useRef(desktopAlerts);
   const alarmSeenRef = useRef<number | null>(null);
 
   const running = Boolean(status?.running);
+  const pollMs = pollIntervalMs(status ? status.interval_s : null);
   const windowS = windowValue === 'all' ? null : Number(windowValue);
   const symbol = unitSymbol(unit);
   const config = (): Max6675Config => ({
@@ -275,7 +277,12 @@ export function MilMax6675Card() {
       const [, next] = await Promise.all([fetchRows(seqRef.current), api.milMax6675Status()]);
       syncStatus(next);
       setPollError(null);
-      void refreshNotes();
+      // Notes change rarely, so a fast poll does not fetch them every time.
+      const now = Date.now();
+      if (now - notesAtRef.current >= NOTES_REFRESH_MS) {
+        notesAtRef.current = now;
+        void refreshNotes();
+      }
     } catch (error: any) {
       setPollError(error.message);
     } finally {
@@ -285,9 +292,9 @@ export function MilMax6675Card() {
 
   useEffect(() => {
     if (!running) return undefined;
-    const timer = setInterval(() => { void poll(); }, POLL_MS);
+    const timer = setInterval(() => { void poll(); }, pollMs);
     return () => clearInterval(timer);
-  }, [running]);
+  }, [running, pollMs]);
 
   // While idle, notice logging started or stopped elsewhere. Failures are ignored.
   const idleRefresh = async () => {
@@ -392,8 +399,8 @@ export function MilMax6675Card() {
       <h3 id="max6675-title">MAX6675 thermocouple datalogger</h3>
       <p className="hint">
         Each enabled channel reads one MAX6675 on its own CS pin; SO and SCK may be shared. With two or more other
-        sensors on the SO line a read takes about 0.03 s (a PMOD-CS sensor is first precharged for 0.33 s once per
-        sweep); otherwise it takes about 0.33 s because chip-select is held high for the sensor's conversion time.
+        sensors on the SO line a read takes about 0.03 s (a PMOD-CS sensor is first precharged for 0.29 s once per
+        sweep); otherwise it takes about 0.32 s because chip-select is held high for the sensor's conversion time.
         The SCK clock is selectable (50 kHz to 2 MHz, 1 MHz by default; the chip allows 4.3 MHz but 4 MHz failed on
         jumper wires); the slower clocks add under 1 ms to a read. The shortest interval is the expected sweep time
         plus 30%. Logging pauses while a capture, the

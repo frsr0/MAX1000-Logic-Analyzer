@@ -219,12 +219,15 @@ def test_capture_defaults_have_no_fixed_settle_sleeps():
     assert OLSDeviceSPI.RESET_SETTLE_S == 0.0
     assert OLSDeviceSPI.CAPTURE_SETTLE_S == 0.0
     assert OLSDeviceSPI.CAPTURE_QUIET_MARGIN_S <= 0.002
+    assert OLSDeviceSPI.GEN_SETTLE_S == 0.0
+    assert OLSDeviceSPI.I2C_SETUP_SETTLE_S == 0.0
 
 
 def test_legacy_waits_escape_hatch(monkeypatch):
     monkeypatch.setenv("OLS_CAPTURE_WAITS", "legacy")
     dev = OLSDeviceSPI()
     assert (dev.RESET_SETTLE_S, dev.CAPTURE_SETTLE_S, dev.CAPTURE_QUIET_MARGIN_S) == (0.02, 0.02, 0.05)
+    assert (dev.GEN_SETTLE_S, dev.I2C_SETUP_SETTLE_S) == (0.005, 0.01)
     monkeypatch.delenv("OLS_CAPTURE_WAITS")
     assert OLSDeviceSPI().RESET_SETTLE_S == 0.0
 

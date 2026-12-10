@@ -255,8 +255,8 @@ export function storedDelta(value: number, unit: TempUnit): number {
 
 // Whole-sweep timing measured on the board; mirrors backend/app/mil/max6675.py.
 export const FAST_READ_MS = 31;
-export const SLOW_READ_MS = 335;
-export const PRECHARGE_MS = 330;
+export const SLOW_READ_MS = 320;
+export const PRECHARGE_MS = 295;
 const INTERVAL_MARGIN_PERCENT = 130;
 const CONVERSION_MS = 250;
 
@@ -310,6 +310,15 @@ export function sweepEstimateMs(channels: Max6675ChannelConfig[], sckHz: number 
   });
   const fastMs = FAST_READ_MS + fastClockMs(sckHz);
   return Math.ceil(PRECHARGE_MS * precharged.size + SLOW_READ_MS * slowCount + fastMs * fastCount);
+}
+
+const POLL_MIN_MS = 250;
+const POLL_MAX_MS = 1000;
+
+/** How often to poll a running logger: its logging interval, kept between 0.25 s and 1 s. */
+export function pollIntervalMs(intervalS: number | null): number {
+  if (intervalS === null || !Number.isFinite(intervalS)) return POLL_MAX_MS;
+  return Math.min(POLL_MAX_MS, Math.max(POLL_MIN_MS, Math.round(intervalS * 1000)));
 }
 
 /** Shortest sweep interval: the estimate plus 30%, rounded up to 0.1 s, never below one conversion. */

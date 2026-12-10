@@ -129,7 +129,13 @@ def narrow_lane_mask(settings) -> int:
 _MAX6675_SPI_CLK_DIV = 50_000
 _MAX6675_PREAMBLE_SYMBOLS = 520        # CS held high about 0.26 s: one full conversion (0.22 s max)
 _MAX6675_CAPTURE_RATE_HZ = 10_000      # 5 samples per symbol
-_MAX6675_CAPTURE_SAMPLES = 3000        # 0.3 s window covers the whole pattern (about 0.28 s)
+_MAX6675_CAPTURE_SAMPLES = 2850        # 0.285 s window covers the whole 559-symbol read (0.279 s);
+                                       # 2750 (0.275 s) already cut the frame, so keep the margin
+# The precharge decodes nothing, so its capture only times the burst. The window
+# is the 0.26 s CS high of the slow read's preamble (one conversion is 0.22 s
+# max); the capture rate does not change the time, so 1 kHz keeps the readback tiny.
+_MAX6675_PRECHARGE_CAPTURE_RATE_HZ = 1_000
+_MAX6675_PRECHARGE_CAPTURE_SAMPLES = 260
 # The chip converts only while CS is high, so the frame starts with CS and SCLK
 # high for one conversion time. SCLK then falls while CS is still high (ignored
 # by the chip), CS goes low, 16 clocks are sent, and CS is driven high again.
@@ -1669,8 +1675,8 @@ class ExistingHostAdapter(HardwareDevice):
                 pins[0], sck_pin)
             miso_lane = next(ch for ch in range(16)
                              if ch not in (tx_lane, sclk_lane))
-            call = dict(rate_hz=_MAX6675_CAPTURE_RATE_HZ,
-                        nsamples=_MAX6675_CAPTURE_SAMPLES, timeout=6,
+            call = dict(rate_hz=_MAX6675_PRECHARGE_CAPTURE_RATE_HZ,
+                        nsamples=_MAX6675_PRECHARGE_CAPTURE_SAMPLES, timeout=6,
                         proto="SPI", spi_mosi_pin=pins[0],
                         spi_sclk_pin=sck_pin, spi_clk_div=_MAX6675_SPI_CLK_DIV,
                         spi_cs_pin=None, spi_miso_pin=None,
@@ -1696,8 +1702,10 @@ class ExistingHostAdapter(HardwareDevice):
                     pass
             if not raw:
                 raise HardwareError("MAX6675 precharge returned no capture")
-            # The capture window outlasts the burst, so the pins have been
-            # high for the whole 0.27 s by now.
+            # The 0.26 s capture window ends about 10 ms before the 0.27 s
+            # burst, so by now both pins have been high for at least the
+            # window (the DE pin is released by the cleanup above, the data
+            # output when the burst ends): more than one 0.22 s conversion.
             ended = time.monotonic()
             for pin in pins:
                 self._max6675_charged[pin] = ended
@@ -1763,7 +1771,7 @@ class ExistingHostAdapter(HardwareDevice):
                 dev.set_pin_map(scl_ch, scl_pin)
                 dev.set_pin_map(sda_ch, sda_pin)
                 dev.spi.flush()
-                time.sleep(0.005)
+                time.sleep(getattr(dev, "GEN_SETTLE_S", 0.0))
                 dev_w = (int(cfg.i2c_address) << 1) & 0xFE
                 dev_r = ((int(cfg.i2c_address) << 1) | 0x01) & 0xFF
                 try:

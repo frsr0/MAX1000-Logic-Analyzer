@@ -235,14 +235,14 @@ it('locks the SCK while logging', async () => {
 it('shows the maximum rate for the enabled sensors and follows the form', async () => {
   await mount();
   const text = () => screen.getByTestId('max6675-max-rate').textContent;
-  expect(text()).toBe('Max rate with 2 sensors: 1.67 readings/s per sensor (shortest interval 0.6 s)');
+  expect(text()).toBe('Max rate with 2 sensors: 2 readings/s per sensor (shortest interval 0.5 s)');
 
   fireEvent.click(screen.getByRole('checkbox', { name: 'Channel 3 enabled' }));
-  expect(text()).toBe('Max rate with 3 sensors: 0.71 readings/s per sensor (shortest interval 1.4 s)');
+  expect(text()).toBe('Max rate with 3 sensors: 0.77 readings/s per sensor (shortest interval 1.3 s)');
 
   fireEvent.click(screen.getByRole('checkbox', { name: 'Channel 3 enabled' }));
   fireEvent.change(select('SCK'), { target: { value: '50000' } });
-  expect(text()).toBe('Max rate with 2 sensors: 1.67 readings/s per sensor (shortest interval 0.6 s)');
+  expect(text()).toBe('Max rate with 2 sensors: 2 readings/s per sensor (shortest interval 0.5 s)');
   fireEvent.click(screen.getByRole('checkbox', { name: 'Channel 2 enabled' }));
   expect(text()).toBe('Max rate with 1 sensor: 2 readings/s per sensor (shortest interval 0.5 s)');
 });
@@ -256,7 +256,7 @@ it('lists configuration problems and blocks Read and Start', async () => {
 
   fireEvent.change(select('Channel 2 CS'), { target: { value: '18' } });
   fireEvent.change(input('Interval (s)'), { target: { value: '0.2' } });
-  expect(screen.getByText('Interval must be at least 0.6 s for 2 enabled channels (a sweep takes about 0.393 s)')).toBeTruthy();
+  expect(screen.getByText('Interval must be at least 0.5 s for 2 enabled channels (a sweep takes about 0.358 s)')).toBeTruthy();
   expect(button('Start logging').disabled).toBe(true);
 
   fireEvent.change(input('Interval (s)'), { target: { value: '1' } });
@@ -369,6 +369,34 @@ it('starts logging, polls new rows and advances the sequence', async () => {
 
   await tick(1000);
   expect(api.milMax6675Data).toHaveBeenLastCalledWith(2);
+});
+
+it('polls at the logging interval and fetches notes at most once a second', async () => {
+  vi.mocked(api.milMax6675Status).mockResolvedValue(statusOf({ running: true, interval_s: 0.25 }));
+  await mount();
+  const dataBefore = vi.mocked(api.milMax6675Data).mock.calls.length;
+  const notesBefore = vi.mocked(api.milMax6675Notes).mock.calls.length;
+  await tick(1000);
+  expect(vi.mocked(api.milMax6675Data).mock.calls.length - dataBefore).toBe(4);
+  expect(vi.mocked(api.milMax6675Notes).mock.calls.length - notesBefore).toBe(1);
+});
+
+it('keeps the 1 s poll for a slow logging interval', async () => {
+  vi.mocked(api.milMax6675Status).mockResolvedValue(statusOf({ running: true, interval_s: 5 }));
+  await mount();
+  const before = vi.mocked(api.milMax6675Data).mock.calls.length;
+  await tick(2000);
+  expect(vi.mocked(api.milMax6675Data).mock.calls.length - before).toBe(2);
+});
+
+it('does not overlap a slow request at the fast poll rate', async () => {
+  vi.mocked(api.milMax6675Status).mockResolvedValue(statusOf({ running: true, interval_s: 0.25 }));
+  vi.mocked(api.milMax6675Data)
+    .mockResolvedValueOnce({ next_seq: 0, dropped_rows: 0, rows: [] })
+    .mockReturnValue(new Promise<Max6675Data>(() => {}));
+  await mount();
+  await tick(2000);
+  expect(api.milMax6675Data).toHaveBeenCalledTimes(2);
 });
 
 it('does not start a second poll while the previous one is pending', async () => {

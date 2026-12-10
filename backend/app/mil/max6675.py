@@ -1,11 +1,11 @@
 """MAX6675 thermocouple datalogger: frame decoding, pin rules, polling and export.
 
 A slow read holds chip-select high for the sensor's conversion time and takes
-about 0.33 s. A fast read needs no conversion preamble and takes about 0.03 s:
+about 0.32 s. A fast read needs no conversion preamble and takes about 0.03 s:
 a sensor on D0-D14 converts while its pulled-up CS is high between reads (fast
 when two other sensors share the SO line to be held), and two PMOD-CS sensors
-(no pull-up) are held high by one precharge burst (0.33 s) at the start of each
-sweep. Four sensors with two PMOD and two D chip-selects sweep in about 0.45 s;
+(no pull-up) are held high by one precharge burst (0.29 s) at the start of each
+sweep. Four sensors with two PMOD and two D chip-selects sweep in about 0.41 s;
 see ``_is_fast`` for the rules and ``_precharge_plan``. The fast reads clock at
 the configured ``sck_hz`` (50 kHz to 2 MHz, 1 MHz by default), which adds under
 1 ms to a read. The configured interval must be at least the expected sweep
@@ -346,16 +346,17 @@ def _precharge_plan(channels: list) -> list:
     return [(sck_pin, tuple(pins)) for sck_pin, pins in plan.values()]
 
 
-# Whole-sweep timing measured on the board on 2026-12-09 (medians of 20 reads at
+# Whole-sweep timing measured on the board on 2026-12-10 (medians of 20 reads at
 # the default 1 MHz SCK): a fast read 0.031 s, a slow read (own 0.26 s
-# conversion preamble) 0.332 s, a precharge burst 0.330 s; the 4-sensor sweep
-# took 0.451 s (25 sweeps). The constants are the measured medians rounded up.
+# conversion preamble) 0.317 s, a precharge burst 0.291 s; the 4-sensor sweep
+# took 0.415 s (25 sweeps). The capture windows are trimmed to the burst
+# (2850 samples at 10 kHz for the slow read, 0.26 s for the precharge). The constants are the measured medians rounded up.
 # A fast read adds the time its pattern spends clocking at the chosen SCK (see
 # sweep_estimate_ms). A sweep is the sum of its reads plus one precharge per SO
 # line whose two PMOD-CS sensors are read fast.
 FAST_READ_MS = 31
-SLOW_READ_MS = 335
-PRECHARGE_MS = 330
+SLOW_READ_MS = 320
+PRECHARGE_MS = 295
 INTERVAL_MARGIN_PERCENT = 130
 CONVERSION_MS = 250
 

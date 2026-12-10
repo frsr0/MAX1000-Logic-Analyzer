@@ -216,7 +216,7 @@ class ConfigValidationTests(unittest.TestCase):
         one = four_channels(True)
         with self.assertRaisesRegex(
                 ValueError, r"at least 0\.5 s for 1 enabled channel "
-                            r"\(a sweep takes about 0\.335 s\)"):
+                            r"\(a sweep takes about 0\.32 s\)"):
             config_with(one, interval=0.4)
         config_with(one, interval=0.5)
         two = [
@@ -227,36 +227,36 @@ class ConfigValidationTests(unittest.TestCase):
         ]
         with self.assertRaisesRegex(
                 ValueError, r"at least 0\.9 s for 2 enabled channels "
-                            r"\(a sweep takes about 0\.67 s\)"):
+                            r"\(a sweep takes about 0\.64 s\)"):
             config_with(two, interval=0.8)
         config_with(two, interval=0.9)
         # Four PMOD CS lines cannot all be precharged, so every read is slow.
         four = [channel(f"Channel {i + 1}", True, 15, 16 + i if i == 0 else 17 + i, 17)
                 for i in range(4)]
-        with self.assertRaisesRegex(ValueError, r"at least 1\.8 s for 4 enabled channels"):
-            config_with(four, interval=1.7)
-        config_with(four, interval=1.8)
+        with self.assertRaisesRegex(ValueError, r"at least 1\.7 s for 4 enabled channels"):
+            config_with(four, interval=1.6)
+        config_with(four, interval=1.7)
         config_with(four_channels(), interval=0.25)
 
     def test_interval_minimum_for_the_fast_sweep_with_a_precharge(self):
-        # Precharge 0.33 s + four 31 ms reads (and ~0.03 ms clocking each) = 0.455 s,
-        # plus 30% (0.592 s) rounded up to 0.6 s.
+        # Precharge 0.295 s + four 31 ms reads (and ~0.03 ms clocking each) = 0.42 s,
+        # plus 30% (0.546 s) rounded up to 0.6 s.
         bench = [channel("Channel 1", True, 18, 15, 17),
                  channel("Channel 2", True, 18, 16, 17),
                  channel("Channel 3", True, 18, 3, 17),
                  channel("Channel 4", True, 18, 4, 17)]
-        self.assertEqual(sweep_estimate_ms(bench), 455)
+        self.assertEqual(sweep_estimate_ms(bench), 420)
         self.assertEqual(minimum_interval_s(bench), 0.6)
         with self.assertRaisesRegex(
                 ValueError, r"at least 0\.6 s for 4 enabled channels "
-                            r"\(a sweep takes about 0\.455 s\)"):
+                            r"\(a sweep takes about 0\.42 s\)"):
             config_with(bench, interval=0.5)
         config_with(bench, interval=0.6)
 
     def test_interval_minimum_for_two_pmod_sensors_is_a_precharge_and_two_fast_reads(self):
         pair = [channel("Channel 1", True, 18, 15, 17), channel("Channel 2", True, 18, 16, 17)]
-        self.assertEqual(sweep_estimate_ms(pair), 393)
-        self.assertEqual(minimum_interval_s(pair), 0.6)
+        self.assertEqual(sweep_estimate_ms(pair), 358)
+        self.assertEqual(minimum_interval_s(pair), 0.5)
 
     def test_interval_minimum_for_d_pin_sweeps_needs_no_precharge(self):
         d_pins = [channel(f"Channel {i + 1}", True, 15, 3 + i, 17) for i in range(4)]
@@ -278,12 +278,12 @@ class ConfigValidationTests(unittest.TestCase):
                  channel("Channel 2", True, 18, 16, 17),
                  channel("Channel 3", True, 18, 3, 17),
                  channel("Channel 4", True, 18, 4, 17)]
-        # 330 + 4 * (31 + 0.55 ms for 55 symbols of 10 us) = 456.2 -> 457
-        self.assertEqual(sweep_estimate_ms(bench, 50_000), 457)
-        self.assertEqual(sweep_estimate_ms(bench, 2_000_000), 455)
+        # 295 + 4 * (31 + 0.55 ms for 55 symbols of 10 us) = 421.2 -> 422
+        self.assertEqual(sweep_estimate_ms(bench, 50_000), 422)
+        self.assertEqual(sweep_estimate_ms(bench, 2_000_000), 420)
         self.assertEqual(minimum_interval_s(bench, 50_000), 0.6)
         slow = [channel("Channel 1", True, 15, 16, 17)]
-        self.assertEqual(sweep_estimate_ms(slow, 50_000), 335)   # slow reads keep their clock
+        self.assertEqual(sweep_estimate_ms(slow, 50_000), 320)   # slow reads keep their clock
 
     def test_the_interval_check_uses_the_chosen_sck(self):
         bench = [channel("Channel 1", True, 18, 15, 17),
@@ -302,8 +302,8 @@ class ConfigValidationTests(unittest.TestCase):
     def test_interval_minimum_with_three_pmod_cs_lines_is_all_slow(self):
         pmod = [channel(f"Channel {i + 1}", True, 18, cs, 17)
                 for i, cs in enumerate((15, 16, 19))]
-        self.assertEqual(sweep_estimate_ms(pmod), 3 * 335)
-        self.assertEqual(minimum_interval_s(pmod), 1.4)
+        self.assertEqual(sweep_estimate_ms(pmod), 3 * 320)
+        self.assertEqual(minimum_interval_s(pmod), 1.3)
 
     def test_bus_pins_are_copied_into_every_channel(self):
         config = Max6675Config(channels=four_channels(True, True),

@@ -1,5 +1,48 @@
 # Changelog
 
+## 2026-12-10 - Remaining fixed waits and capture windows trimmed
+
+Follow-up to 3e7cf1c (settle sleeps removed from `capture()`); the places it
+missed. Each was measured on the board before and after (n = 20; sweeps 25).
+
+- Host driver: `capture_with_gen` slept 20 ms after `reset()`, which already
+  waits for the FPGA to report idle. It now uses `CAPTURE_SETTLE_S`, as
+  `capture()` does (0 normally). The generator setup sleeps are gone:
+  `send_uart` and `send_rs485` slept 5 ms twice, the repeating UART 5 ms before
+  each start, `i2c_read_setup` 10 ms twice, and the I2C path of
+  `capture_with_generator` 5 ms after remapping the pins. They sat after
+  completed flushes and register writes and waited on no physical event (the
+  FPGA handles SPI commands in order). New `GEN_SETTLE_S` and
+  `I2C_SETUP_SETTLE_S` are 0; `OLS_CAPTURE_WAITS=legacy` restores 5 ms and
+  10 ms. Kept: the sleeps in abort-and-retry paths, the one after the
+  continuous-mode low edge, and every poll that waits for a generator or
+  capture event.
+- Measured, median (min / max) in ms, before to after:
+  `capture_with_generator` UART 52.1 (50.2 / 54.1) to 32.5 (30.2 / 35.2);
+  SPI 50.5 (46.6 / 53.8) to 30.6 (25.5 / 32.6); `send_uart` 18.4 (16.8 / 19.1)
+  to 8.1 (5.9 / 9.9). A 40-byte burst at 9600 baud still lasts 0.042 s on
+  `send_uart` and `send_rs485`.
+- MAX6675: the slow read captures 2850 samples at 10 kHz (was 3000; the pattern
+  is 0.279 s, 2750 samples cut the frame) and the precharge 260 samples at
+  1 kHz (0.26 s, was 0.3 s; one conversion is 0.22 s max and the slow read's
+  preamble holds CS 0.26 s). Slow read 0.332 to 0.317 s (0.314 / 0.321), precharge
+  0.328 to 0.291 s (0.285 / 0.294), four-sensor sweep 0.446 to 0.415 s median
+  (25 sweeps, 0 bad). The capture rate does not change the time. The constants
+  are now `SLOW_READ_MS` 320 and `PRECHARGE_MS` 295 (backend and frontend);
+  the shortest interval for four sensors on PMOD 1, PMOD 2, D3, D4 stays 0.6 s,
+  one sensor 0.5 s, two PMOD-CS sensors read fast 0.5 s (was 0.6 s), four
+  PMOD-CS sensors 1.7 s (was 1.8 s).
+- Frontend: while logging, the MAX6675 card polls at the logging interval,
+  kept between 0.25 s and 1 s (it was a fixed 1 s, so a 0.6 s interval showed
+  in 1 s steps). A poll that is still running is not overlapped, and notes are
+  fetched at most once a second.
+- Hardware tested: UART, SPI and RS-485 generator loopbacks (hw smoke test and
+  `test_gen_uart`, `test_gen_spi_loopback`, `test_i2c_gen_output`,
+  `test_rolling_gen_uart`) pass; I2C loopback with no slave fails identically
+  before and after; 40 to 60 ms UART captures show no stale or missing samples;
+  300 slow D-pin and 100 slow PMOD reads, 600 D-pin and 600 precharged PMOD
+  reads at 1 MHz and a 95 s soak at 0.6 s: 0 bad.
+
 ## 2026-12-09 - MAX6675: selectable SCK, faster generator captures
 
 - Host driver: `capture_with_gen` waited the nominal capture time plus a fixed

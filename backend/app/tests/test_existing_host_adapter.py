@@ -1859,7 +1859,7 @@ def test_max6675_good_frame_decodes_and_cleans_up():
 
     assert result == {"raw": 0x02A8, "clocks": 16}
     dev.capture_with_gen.assert_called_once_with(
-        rate_hz=10_000, nsamples=3000, timeout=6, proto="SPI",
+        rate_hz=10_000, nsamples=2850, timeout=6, proto="SPI",
         spi_mosi_pin=5, spi_sclk_pin=6, spi_clk_div=50_000,
         spi_cs_pin=None, spi_miso_pin=4, spi_de_pin=None,
         spi_miso_channel=MAX6675_MISO_LANE,
@@ -1937,7 +1937,7 @@ def test_max6675_holds_another_cs_pin_high_through_the_de_route():
     assert kwargs["spi_de_pin"] == 16
     assert kwargs["spi_cs_pin"] is None
     assert "spi_cs_channel" not in kwargs
-    assert kwargs["nsamples"] == 3000
+    assert kwargs["nsamples"] == 2850
     dev._aux_pins.assert_called_once_with()
 
 
@@ -2122,7 +2122,7 @@ def test_max6675_slow_read_ignores_the_sck_choice():
     adapter.max6675_read(4, 5, 6, sck_hz=2_000_000)
 
     call = dev.capture_with_gen.call_args.kwargs
-    assert (call["spi_clk_div"], call["rate_hz"], call["nsamples"]) == (50_000, 10_000, 3000)
+    assert (call["spi_clk_div"], call["rate_hz"], call["nsamples"]) == (50_000, 10_000, 2850)
 
 
 @pytest.mark.parametrize("sck_hz", [0, -5, 1.5, "1000000", True, 4_400_000, 10_000_000])
@@ -2218,7 +2218,7 @@ def test_max6675_precharge_holds_two_pins_high_without_clocking(monkeypatch):
 
     dev._gen_capture_output_channels.assert_called_once_with(15, 6)
     dev.capture_with_gen.assert_called_once_with(
-        rate_hz=10_000, nsamples=3000, timeout=6, proto="SPI",
+        rate_hz=1_000, nsamples=260, timeout=6, proto="SPI",
         spi_mosi_pin=15, spi_sclk_pin=6, spi_clk_div=50_000,
         spi_cs_pin=None, spi_miso_pin=None, spi_de_pin=16,
         spi_miso_channel=0, spi_symbols=_MAX6675_PRECHARGE_FRAME_SYMBOLS,
@@ -2332,3 +2332,15 @@ def test_digital_readback_defaults_to_rle_and_analog_or_packed_paths_force_raw()
         CaptureSettings(mode="single", packed_mode=True)) == "raw"
     assert adapter._digital_readback_compression(CaptureSettings(mode="mixed")) == "raw"
     assert adapter._digital_readback_compression(CaptureSettings(mode="analog_fast")) == "raw"
+
+
+def test_max6675_capture_windows_cover_their_patterns():
+    from app.hardware import existing_host_adapter as host
+    symbol_s = (host._MAX6675_SPI_CLK_DIV - 1 + 1.25) / 100.2e6
+    slow_window = host._MAX6675_CAPTURE_SAMPLES / host._MAX6675_CAPTURE_RATE_HZ
+    assert slow_window >= len(host._MAX6675_FRAME_SYMBOLS) * symbol_s + 0.005
+    assert host._MAX6675_CAPTURE_RATE_HZ * symbol_s >= 4          # samples per symbol
+    # the precharge only has to hold CS high for one conversion (0.22 s max) plus margin
+    precharge_window = (host._MAX6675_PRECHARGE_CAPTURE_SAMPLES
+                        / host._MAX6675_PRECHARGE_CAPTURE_RATE_HZ)
+    assert 0.25 <= precharge_window <= len(host._MAX6675_PRECHARGE_FRAME_SYMBOLS) * symbol_s
