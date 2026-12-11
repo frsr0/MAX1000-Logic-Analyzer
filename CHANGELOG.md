@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-11 - RS-485: long captures are quicker
+
+A run request no longer spends most of its time converting the waveform to
+JSON (233 ms to 57 ms for a 1.4 MB reply on the mock device), the RS-485
+decoder thresholds A - B with array operations (110 ms to 8 ms for a 2 s
+capture), and scrolling the scope no longer recalculates the whole capture or
+redraws the transcript and monitor log.
+
 ## 2026-12-11 - RS-485: any serial format, send and receive, transcript
 
 Every serial setting of the RS-485 app is now free (baud, start, data, parity

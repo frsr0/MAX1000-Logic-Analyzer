@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import type { Rs485Config, Rs485Frame, Rs485MonitorStatus } from '../api/types';
 import { useApp } from '../state/appStore';
@@ -17,8 +17,13 @@ export function framesCsv(frames: Rs485Frame[]): string {
   return ['seq,time,seconds,length,errors,hex,modbus,text', ...rows].join('\n');
 }
 
+const DEFAULT_SHOW: ShowKind[] = ['hex', 'ascii'];
+
 /** A listen-only log of every frame on the bus, as it happens. */
-export function Rs485Monitor({ config, show = ['hex', 'ascii'] }: { config: Rs485Config; show?: ShowKind[] }) {
+// Memoised, like the transcript: up to 1000 rows that scrolling the scope above must not redraw.
+export const Rs485Monitor = memo(function Rs485Monitor({ config, show = DEFAULT_SHOW }: {
+  config: Rs485Config; show?: ShowKind[];
+}) {
   const kinds = SHOW_KINDS.filter((item) => show.includes(item.kind));
   const controlMode = useApp((s) => s.controlMode);
   const toast = useApp((s) => s.toast);
@@ -157,4 +162,4 @@ export function Rs485Monitor({ config, show = ['hex', 'ascii'] }: { config: Rs48
       )}
     </div>
   );
-}
+});

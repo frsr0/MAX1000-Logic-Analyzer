@@ -491,7 +491,7 @@ def test_mcp_scope_summarises_the_run(server, monkeypatch, ro):
            "triggered": None, "passed": None, "sent_hex": "", "warnings": [],
            "frames": None, "a_v": [0.0] * 10, "ro_bytes": ro,
            "bytes": [{"byte": 72, "error": False}, {"byte": 0, "error": True}]}
-    monkeypatch.setattr(server, "mil_rs485_run", lambda req, client: run)
+    monkeypatch.setattr(server, "rs485_run_result", lambda req, client: run)
     out = server.rs485_scope()
     assert out["bus"]["text"] == "H" and out["bus_errors"] == 1
     assert out["captured_ms"] == 10.0

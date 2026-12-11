@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import type { Rs485Result } from '../api/types';
 import { hexWords } from './rs485Scope';
 import { SHOW_KINDS, formatWords } from './rs485Show';
@@ -39,7 +39,7 @@ export function appendLines(old: Rs485Line[], next: Omit<Rs485Line, 'id'>[]): Rs
   return [...old, ...next.map((line, index) => ({ ...line, id: from + index }))].slice(-KEPT);
 }
 
-export function Rs485Transcript({ lines, show, onClear }: {
+export const Rs485Transcript = memo(function Rs485Transcript({ lines, show, onClear }: {
   lines: Rs485Line[]; show: ShowKind[]; onClear: () => void;
 }) {
   const kinds = SHOW_KINDS.filter((item) => show.includes(item.kind));
@@ -77,4 +77,4 @@ export function Rs485Transcript({ lines, show, onClear }: {
       )}
     </div>
   );
-}
+});

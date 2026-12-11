@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
 import type { Rs485Byte, Rs485Config, Rs485Result } from '../api/types';
 import { useApp } from '../state/appStore';
@@ -87,9 +87,13 @@ function Scope({ result, threshold, view, kind }: {
   result: Rs485Result; threshold: number; view: ScopeView; kind: ShowKind;
 }) {
   const rate = result.sample_rate;
-  const diff = result.a_v.map((a, index) => a - result.b_v[index]);
-  const [low, high] = range(result.a_v, result.b_v);
-  const [diffLow, diffHigh] = range(diff, diff.map((value) => -value));
+  // These walk the whole capture: once per capture, not on every scroll step.
+  const { diff, low, high, diffLow, diffHigh } = useMemo(() => {
+    const diff = result.a_v.map((a, index) => a - result.b_v[index]);
+    const [low, high] = range(result.a_v, result.b_v);
+    const [diffLow, diffHigh] = range(diff, diff.map((value) => -value));
+    return { diff, low, high, diffLow, diffHigh };
+  }, [result]);
   const diffY = (value: number) => 270 - ((value - diffLow) / (diffHigh - diffLow)) * 100;
   const timeText = (sample: number) => `${((sample / rate) * 1000).toFixed(2)} ms`;
   const right = SCOPE.width - SCOPE.right;
@@ -128,6 +132,7 @@ export function MilRs485Card() {
   const [result, setResult] = useState<Rs485Result | null>(null);
   const [lines, setLines] = useState<Rs485Line[]>([]);
   const [show, setShow] = useState<ShowKind[]>(loadShow);
+  const clearLines = useCallback(() => setLines([]), []);
   useEffect(() => saveShow(show), [show]);
   const [view, setView] = useState<ScopeView>({ start: 0, length: 1 });
   const [busy, setBusy] = useState(false);
@@ -414,7 +419,7 @@ export function MilRs485Card() {
           <Scope result={result} threshold={config.threshold_v} view={clampView(total, view.start, view.length)}
             kind={show[0]} />
           <small className="hint">A yellow, B blue, A − B green{result.ro && ', RO purple'}. Voltages are at the bus, after the divider ratio.</small>
-          <Rs485Transcript lines={lines} show={show} onClear={() => setLines([])} />
+          <Rs485Transcript lines={lines} show={show} onClear={clearLines} />
           {result.ro_bytes && (
             <>
               <h4>Decoded on RO</h4>

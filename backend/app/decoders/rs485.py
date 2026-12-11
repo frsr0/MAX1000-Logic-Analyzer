@@ -35,15 +35,14 @@ def _bit_at(sig: np.ndarray, centre: float, spb: float) -> int:
 def _differential_bits(diff: np.ndarray, threshold: float,
                        one_when_positive: bool) -> np.ndarray:
     """Convert differential volts to logic with a small hold band."""
-    bits = np.empty(len(diff), dtype=np.uint8)
-    state = 1
-    for i, value in enumerate(diff):
-        if value > threshold:
-            state = 1 if one_when_positive else 0
-        elif value < -threshold:
-            state = 0 if one_when_positive else 1
-        bits[i] = state
-    return bits
+    high = diff > threshold
+    decided = high | (diff < -threshold)
+    # Each sample takes the level of the last one outside the band, and 1
+    # before there has been any.
+    last = np.maximum.accumulate(
+        np.where(decided, np.arange(len(diff)), -1))
+    level = high if one_when_positive else ~high
+    return np.where(last < 0, True, level[last]).astype(np.uint8)
 
 
 class Rs485Decoder(Decoder):

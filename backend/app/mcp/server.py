@@ -32,7 +32,7 @@ from ..serial import (ftdi_interface_layout, list_ftdi_devices,
 from ..state import capture_manager, store
 from ..api.mil import max6675_logger
 from ..mil.max6675 import Max6675Busy, Max6675Config
-from ..api.mil import mil_rs485_run
+from ..api.mil import rs485_run_result
 from ..mil.rs485 import Rs485ModuleRequest
 from ..mil.rs485_bridge import Rs485BridgeConfig, rs485_bridge, send_chunk
 from ..mil.rs485_monitor import Rs485MonitorConfig, rs485_monitor
@@ -759,7 +759,7 @@ def rs485_scope(config: dict[str, Any] | None = None,
     """
     _claim_control(force_control)
     request = Rs485ModuleRequest.model_validate(config or {})
-    result = mil_rs485_run(request, MCP_CLIENT_ID)
+    result = rs485_run_result(request, MCP_CLIENT_ID)
     bits = result.get("data_bits", 8)
     heard = [row["byte"] for row in result["bytes"] if not row["error"]]
     keys = ("mock", "session_id", "action", "sample_rate", "baud", "polarity",

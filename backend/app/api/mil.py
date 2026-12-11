@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from ..mil.model import MilLoadRequest, MilTransactionRequest
 from ..mil.mcp4725 import (Mcp4725TestRequest, Mcp4725WaveformRequest,
@@ -73,6 +73,13 @@ def mil_mcp4725_waveform(req: Mcp4725WaveformRequest,
 @router.post("/api/mil/rs485/run")
 def mil_rs485_run(req: Rs485ModuleRequest,
                   client_id: str = Depends(client_id_header)):
+    # The waveform is up to a million numbers, all plain floats already:
+    # FastAPI's value-by-value conversion of a returned dict took longer than
+    # everything else in the request.
+    return JSONResponse(rs485_run_result(req, client_id))
+
+
+def rs485_run_result(req: Rs485ModuleRequest, client_id: str) -> dict:
     require_control(client_id)
     if rs485_bridge.running:
         raise HTTPException(409, "Close the RS-485 bridge first (rs485_close over MCP)")
