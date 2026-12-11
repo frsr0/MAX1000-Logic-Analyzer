@@ -68,7 +68,11 @@ IDLE_SHOWN_S = 0.02
 
 
 class Rs485ModuleRequest(UartFormat):
-    action: Literal["listen", "send"] = "listen"
+    # "exchange" sends once and keeps capturing for the reply.
+    action: Literal["listen", "send", "exchange"] = "listen"
+    # How long the bus may stay quiet before an exchange gives up on a reply,
+    # and, once one has started, calls it finished.
+    reply_ms: float = Field(default=200.0, ge=1.0, le=1500.0)
     di_pin: Optional[int] = Field(default=18, ge=0, le=MAX_PIN)
     de_pin: Optional[int] = Field(default=17, ge=0, le=MAX_PIN)
     re_pin: Optional[int] = Field(default=16, ge=0, le=MAX_PIN)
@@ -105,7 +109,9 @@ class Rs485ModuleRequest(UartFormat):
             raise ValueError(f"At most {MAX_SEND_BYTES} words can be sent")
         self.data_hex = format_words(words, self.data_bits).replace(
             " ", " " if self.data_bits > 8 else "")
-        if self.action == "send":
+        if self.action == "exchange":
+            self.trigger = True          # a reply has no known length
+        if self.sends:
             if self.di_pin is None:
                 raise ValueError("Sending needs a DI pin")
             if not words:
@@ -114,6 +120,10 @@ class Rs485ModuleRequest(UartFormat):
                 raise ValueError("Too many words for the generator with this "
                                  "format: send fewer, or use 1 or 2 stop bits")
         return self
+
+    @property
+    def sends(self) -> bool:
+        return self.action != "listen"
 
     @property
     def words(self) -> list:
@@ -129,7 +139,7 @@ class Rs485ModuleRequest(UartFormat):
 
 def plan_drive(request: Rs485ModuleRequest) -> Optional[dict]:
     """Generator routing for one run, or None when nothing needs driving."""
-    if request.action == "send":
+    if request.sends:
         words = request.words
         if request.re_pin is not None:
             out1, level, de_route = request.re_pin, 0, request.de_pin
@@ -181,7 +191,7 @@ def _plan_capture(device, request: Rs485ModuleRequest, drive: Optional[dict]):
 
 def _simulate(request: Rs485ModuleRequest, rate: float, samples: int):
     """A bus waveform for the mock device: our own frame, or a canned query."""
-    words = request.words if request.action == "send" else request.listen_words
+    words = request.words if request.sends else request.listen_words
     pattern = np.array([s & 1 for s in frame_symbols(
         words, request, 1, IDLE_BITS)], dtype=np.uint8)
     index = (np.arange(samples) * (request.symbol_rate / rate)).astype(np.int64)
@@ -192,7 +202,7 @@ def _simulate(request: Rs485ModuleRequest, rate: float, samples: int):
     digital = None
     if request.ro_pin is not None:
         # RO is high-impedance while sending with RE tied to DE.
-        deaf = request.action == "send" and request.re_pin is None
+        deaf = request.sends and request.re_pin is None
         ro = np.ones(samples, dtype=np.uint16) if deaf else bits.astype(np.uint16)
         digital = ro << request.ro_pin
     return a.astype(np.float32), b.astype(np.float32), digital
@@ -344,7 +354,7 @@ def _live_chunks(device, request, settings, rate, drive, warnings):
     hold = plan_drive(request.model_copy(update={"action": "listen"}))
     key_a, key_b = f"a{request.a_adc}", f"a{request.b_adc}"
     scale = np.float32(request.divider)
-    sent = request.action != "send"
+    sent = not request.sends
     seen = 0
     stop = threading.Event()
     stream = None
@@ -369,9 +379,12 @@ def _live_chunks(device, request, settings, rate, drive, warnings):
                 sent = True
                 # Played once: a looping frame starts again before it can be
                 # stopped. The idle tail keeps DE high until the hold takes
-                # over.
+                # over. An exchange has no tail: the driver must let go as
+                # the message ends, so the reply can be heard (DE's pull-down
+                # holds it low until the hold does).
                 frame = drive["symbols"]
-                padded = frame + frame[-1:] * (GEN_FIFO_SYMBOLS - len(frame))
+                padded = (frame if request.action == "exchange" else
+                          frame + frame[-1:] * (GEN_FIFO_SYMBOLS - len(frame)))
                 device.rs485_module_drive(
                     **{**drive, "symbols": padded, "repeat": False})
                 driven = True
@@ -395,10 +408,22 @@ def _live_chunks(device, request, settings, rate, drive, warnings):
 
 def _mock_chunks(request, rate):
     """Quiet bus, one frame, quiet bus."""
-    words = request.words if request.action == "send" else request.listen_words
+    words = request.words if request.sends else request.listen_words
     frame = len(frame_symbols(words, request, 1, IDLE_BITS))
     a, b, digital = _simulate(request, rate,
                               int(frame * rate / request.symbol_rate))
+    if request.action == "exchange":
+        # A device that answers 5 ms later.
+        reply = request.model_copy(update={"action": "listen"})
+        length = len(frame_symbols(reply.listen_words, reply, 1, IDLE_BITS))
+        ra, rb, rd = _simulate(reply, rate,
+                               int(length * rate / reply.symbol_rate))
+        gap = np.full(int(0.005 * rate), 2.5, dtype=np.float32)
+        a = np.concatenate([a, gap, ra])
+        b = np.concatenate([b, gap, rb])
+        if digital is not None:
+            idle = np.full(len(gap), 1 << request.ro_pin, dtype=np.uint16)
+            digital = np.concatenate([digital, idle, rd])
     quiet = np.full(int((0.05 + request.quiet_ms / 1000) * rate), 2.5,
                     dtype=np.float32)
     a = np.concatenate([quiet, a, quiet])
@@ -424,10 +449,15 @@ def _capture_triggered(device, request: Rs485ModuleRequest):
         if not all(callable(getattr(device, name, None))
                    for name in ("rs485_module_drive", "stream_capture")):
             raise HardwareError("The connected device does not support this app")
-        drive = plan_drive(request) if request.action == "send" else None
+        drive = plan_drive(request) if request.sends else None
         chunks = _live_chunks(device, request, settings, rate, drive, warnings)
-    window = TriggerWindow(rate, request.trigger_v, request.quiet_ms / 1000,
-                           request.max_ms / 1000)
+    quiet_ms = (max(request.quiet_ms, request.reply_ms)
+                if request.action == "exchange" else request.quiet_ms)
+    # An exchange's final wait does not count against the capture limit.
+    limit_ms = request.max_ms + (request.reply_ms
+                                 if request.action == "exchange" else 0)
+    window = TriggerWindow(rate, request.trigger_v, quiet_ms / 1000,
+                           limit_ms / 1000)
     started = time.monotonic()
     try:
         for a, b, digital in chunks:
@@ -472,9 +502,30 @@ def _good_words(events: list) -> list:
     return [e["fields"]["byte"] for e in events if e["severity"] != "error"]
 
 
-def _contains(heard: list, sent: list) -> bool:
-    return any(heard[i:i + len(sent)] == sent
-               for i in range(len(heard) - len(sent) + 1))
+def _find(heard: list, sent: list) -> Optional[int]:
+    """Where *sent* first appears in *heard*."""
+    return next((i for i in range(len(heard) - len(sent) + 1)
+                 if heard[i:i + len(sent)] == sent), None)
+
+
+def _reply(events: list, sent: list) -> dict:
+    """What was heard after our own message, and how long after it."""
+    good = [e for e in events if e["severity"] != "error"]
+    at = _find(_good_words(events), sent)
+    if at is None:
+        # Our message did not read back, so nothing can be called a reply.
+        return {"reply": [], "reply_after_ms": None}
+    own = good[at + len(sent) - 1]
+    after = [e for e in events if e["start_time"] >= own["end_time"]]
+    # Time the first good byte: turning the bus round can leave a glitch.
+    first = next((e for e in after if e["severity"] != "error"), None)
+    return {
+        "reply": [{"byte": e["fields"]["byte"], "start_s": e["start_time"],
+                   "end_s": e["end_time"], "error": e["severity"] == "error"}
+                  for e in after],
+        "reply_after_ms": (round((first["start_time"] - own["end_time"])
+                                 * 1000, 3) if first else None),
+    }
 
 
 def _save_session(device, request, settings, rate, wf, decodes, store) -> str:
@@ -591,9 +642,9 @@ def run_rs485(device, request: Rs485ModuleRequest, store) -> dict:
             "unconnected input mirrors its neighbour)")
 
     passed = None
-    if request.action == "send":
-        passed = not together and _contains(_good_words(bus.events),
-                                            request.words)
+    if request.sends:
+        passed = (not together
+                  and _find(_good_words(bus.events), request.words) is not None)
         if triggered and not passed:
             warnings.append(
                 "Switching a send on during a live capture can garble it, since "
@@ -625,7 +676,9 @@ def run_rs485(device, request: Rs485ModuleRequest, store) -> dict:
         "frames": (None if frames is None else
                    [{"start_s": e["start_time"], "label": e["label"],
                      "error": e["severity"] != "normal"} for e in frames]),
-        "sent_hex": request.data_hex if request.action == "send" else None,
+        "sent_hex": request.data_hex if request.sends else None,
+        **(_reply(bus.events, request.words) if request.action == "exchange"
+           else {"reply": None, "reply_after_ms": None}),
         "passed": passed,
         "triggered": triggered,
         "warnings": warnings,

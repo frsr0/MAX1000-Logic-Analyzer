@@ -10,7 +10,9 @@ import pytest
 from pydantic import ValidationError
 
 from app.capture.session_store import SessionStore
-from app.mil.rs485 import Rs485ModuleRequest, run_rs485
+from app.hardware.base import HardwareError
+from app.hardware.existing_host_adapter import ExistingHostAdapter
+from app.mil.rs485 import Rs485ModuleRequest, _reply, run_rs485
 from app.mil.rs485_bridge import (MemoryPort, Rs485BridgeConfig, UartStream,
                                   send_chunk)
 from app.mil.rs485_monitor import Rs485Monitor, Rs485MonitorConfig
@@ -69,14 +71,14 @@ def test_words_are_parsed_and_checked_against_the_data_bits():
     assert parse_words("101 3 A5", 9) == [0x101, 3, 0xA5]
     assert parse_words("0103", 8) == [1, 3]
     assert format_words([0x101, 3], 9) == "101 003"
-    for text, bits in (("200", 9), ("zz", 9), ("40", 6), ("1", 8)):
+    for text, bits in (("200", 9), ("zz", 9), ("40", 6), ("1", 8), ("100000000", 32)):
         with pytest.raises(ValueError):
             parse_words(text, bits)
 
 
 def test_settings_the_hardware_cannot_do_are_refused():
-    for bad in ({"baud": 600}, {"baud": 300_000}, {"data_bits": 10},
-                {"stop_bits": 3}, {"parity": "x"}):
+    for bad in ({"baud": 40}, {"baud": 600_000}, {"data_bits": 33},
+                {"stop_bits": 0.75}, {"start_bits": 0}, {"parity": "x"}):
         with pytest.raises(ValidationError):
             UartFormat(**bad)
     with pytest.raises(ValidationError, match="Too many words"):
@@ -161,3 +163,81 @@ def test_mcp_text_that_does_not_fit_the_data_bits_is_refused(monkeypatch):
                         Rs485BridgeConfig(port="mcp", data_bits=5))
     with pytest.raises(Exception, match="does not fit 5 data bits"):
         server.rs485_send(text="a")
+
+
+@pytest.mark.parametrize("fmt", [
+    UartFormat(data_bits=1), UartFormat(data_bits=12, start_bits=3),
+    UartFormat(data_bits=32, parity="odd", bit_order="msb", stop_bits=2.5),
+    UartFormat(stop_bits=0.5), UartFormat(stop_bits=16, start_bits=2),
+    UartFormat(word_gap_bits=30, lead_bits=0, trail_bits=7),
+])
+def test_unusual_formats_read_back(tmp_path, fmt):
+    words = [1, fmt.mask, 0, 0x5A5A5A5A & fmt.mask]
+    line = np.concatenate([np.ones(64, dtype=np.uint8), _line(words, fmt),
+                           np.ones(64 * 20, dtype=np.uint8)])
+    got, errors = UartStream(16, fmt).feed(line)
+    assert (list(got), errors) == (words, 0)
+
+    settings = fmt.model_dump()
+    request = Rs485ModuleRequest(
+        action="send", data_hex=format_words(words, fmt.data_bits), save=False,
+        a_adc=1, b_adc=2, polarity="A>B is 1", **settings)
+    result = run_rs485(_MockDevice(), request, SessionStore(tmp_path))
+    assert result["passed"] is True, result["bytes"]
+
+
+def test_lead_trail_and_gap_set_the_idle_around_words():
+    fmt = UartFormat(lead_bits=3, trail_bits=5, word_gap_bits=4)
+    assert len(frame_symbols([0, 0], fmt, 0, 20)) == 3 + 10 + 4 + 10 + 5
+
+
+def test_a_word_that_cannot_fit_is_refused():
+    with pytest.raises(ValidationError, match="does not fit"):
+        Rs485BridgeConfig(port="mcp", lead_bits=400, trail_bits=400,
+                          stop_bits=0.5, data_bits=32, start_bits=16)
+
+
+def test_a_rate_below_the_divider_floor_is_refused():
+    adapter = ExistingHostAdapter()
+    adapter._dev = SimpleNamespace(
+        sys_clk=100_000_000, gen_div_mask=0xFFFF, _aux_pins=lambda **_: None)
+    adapter._second_output_flags = lambda *_: 0
+    with pytest.raises(HardwareError, match="cannot send below"):
+        adapter.rs485_module_drive([3, 3, 3, 3], 50, 18, repeat=False)
+
+
+@pytest.mark.parametrize("settings,data", [({}, "0102"), ({"data_bits": 12}, "ABC 001")])
+def test_an_exchange_separates_the_reply_from_what_was_sent(tmp_path, settings, data):
+    request = Rs485ModuleRequest(
+        action="exchange", data_hex=data, save=False, a_adc=1, b_adc=2,
+        polarity="A>B is 1", **settings)
+    assert request.trigger is True
+    result = run_rs485(_MockDevice(), request, SessionStore(tmp_path))
+    assert result["passed"] is True, result["warnings"]
+    assert [r["byte"] for r in result["reply"]] == request.listen_words
+    assert 4 < result["reply_after_ms"] < 12
+    assert result["sent_hex"]
+
+
+def test_an_exchange_that_does_not_read_back_has_no_reply():
+    assert _reply([], [1]) == {"reply": [], "reply_after_ms": None}
+
+
+def test_a_rate_the_divider_can_make_is_played():
+    played = []
+    adapter = ExistingHostAdapter()
+    adapter._dev = SimpleNamespace(
+        sys_clk=100_000_000, gen_div_mask=0xFFFFFF, _aux_pins=lambda **_: None,
+        clear_live_gen=lambda: None,
+        send_raw_symbols=lambda symbols, **_: played.append(symbols))
+    adapter._second_output_flags = lambda *_: 0
+    adapter.rs485_module_drive([3, 3, 3, 3], 50, 18, repeat=False)
+    assert played
+
+
+def test_an_exchange_works_without_ro(tmp_path):
+    request = Rs485ModuleRequest(
+        action="exchange", data_hex="0102", ro_pin=None, save=False, a_adc=1,
+        b_adc=2, polarity="A>B is 1")
+    result = run_rs485(_MockDevice(), request, SessionStore(tmp_path))
+    assert result["passed"] is True and result["reply"]

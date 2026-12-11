@@ -59,10 +59,11 @@ class UartDecoder(Decoder):
             SettingField("baud", "Baud rate", "int", 115200, min=50, max=20_000_000),
             SettingField("auto_baud", "Auto-baud", "bool", False,
                          help="Estimate baud from shortest pulse"),
-            SettingField("data_bits", "Data bits", "enum", 8, options=[5, 6, 7, 8, 9]),
+            SettingField("data_bits", "Data bits", "int", 8, min=1, max=32),
+            SettingField("start_bits", "Start bits", "int", 1, min=1, max=16),
             SettingField("parity", "Parity", "enum", "none",
                          options=["none", "even", "odd", "mark", "space"]),
-            SettingField("stop_bits", "Stop bits", "enum", 1.0, options=[1.0, 1.5, 2.0]),
+            SettingField("stop_bits", "Stop bits", "float", 1.0, min=0.5, max=16),
             SettingField("idle_level", "Idle level", "enum", 1, options=[0, 1],
                          help="1 = standard idle-high"),
             SettingField("bit_order", "Bit order", "enum", "lsb", options=["lsb", "msb"]),
@@ -89,6 +90,7 @@ class UartDecoder(Decoder):
         data_bits = int(s.get("data_bits") or 8)
         parity = s.get("parity") or "none"
         stop_bits = float(s.get("stop_bits") or 1.0)
+        start_bits = int(s.get("start_bits") or 1)
         idle = int(s.get("idle_level", 1))
         msb_first = (s.get("bit_order") == "msb")
         display = s.get("display") or "ascii+hex"
@@ -112,7 +114,11 @@ class UartDecoder(Decoder):
             mid_start = int(round(st + spb / 2))
             if mid_start >= n or _bit_at(sig, st + spb / 2, spb) != 0:
                 continue
-            centre = st + spb / 2
+            if any(st + (n + 0.5) * spb >= len(sig)
+                   or _bit_at(sig, st + (n + 0.5) * spb, spb)
+                   for n in range(1, start_bits)):
+                continue
+            centre = st + (start_bits - 0.5) * spb
             value = 0
             ones = 0
             ok = True
@@ -145,7 +151,7 @@ class UartDecoder(Decoder):
             # "any of three adjacent samples high" let a glitch pass as a
             # stop bit there and under-reported framing errors. Below that,
             # keep the legacy +-1 sample tolerance.
-            centre += spb
+            centre += spb * (0.5 + min(stop_bits, 1) / 2)
             stop_pos = int(round(centre))
             if spb >= 4:
                 stop_ok = stop_pos < n and _bit_at(sig, centre, spb) == 1

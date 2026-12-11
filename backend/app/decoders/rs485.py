@@ -68,10 +68,11 @@ class Rs485Decoder(Decoder):
             SettingField("polarity", "Polarity", "enum", "auto",
                          options=["auto", "B>A is 1", "A>B is 1"],
                          help="Select how differential voltage maps to UART logic"),
-            SettingField("data_bits", "Data bits", "enum", 8, options=[5, 6, 7, 8, 9]),
+            SettingField("data_bits", "Data bits", "int", 8, min=1, max=32),
+            SettingField("start_bits", "Start bits", "int", 1, min=1, max=16),
             SettingField("parity", "Parity", "enum", "none",
                          options=["none", "even", "odd", "mark", "space"]),
-            SettingField("stop_bits", "Stop bits", "enum", 1.0, options=[1.0, 1.5, 2.0]),
+            SettingField("stop_bits", "Stop bits", "float", 1.0, min=0.5, max=16),
             SettingField("bit_order", "Bit order", "enum", "lsb", options=["lsb", "msb"]),
             SettingField("idle_level", "Idle level", "enum", 1, options=[0, 1],
                          help="1 = standard idle-high"),
@@ -109,6 +110,8 @@ class Rs485Decoder(Decoder):
         parity = settings.get("parity") or "none"
         stop_bits = float(settings.get("stop_bits") or 1.0)
         msb_first = (settings.get("bit_order") == "msb")
+        start_bits = int(settings.get("start_bits") or 1)
+        first_data = start_bits + 0.5
         display = settings.get("display") or "ascii+hex"
 
         n = len(sig)
@@ -127,13 +130,15 @@ class Rs485Decoder(Decoder):
             best = None
             for phase in phases:
                 start = st + phase
-                if _bit_at(sig, start + spb / 2, spb) != 0:
+                if any(start + (k_ + 0.5) * spb >= n
+                       or _bit_at(sig, start + (k_ + 0.5) * spb, spb)
+                       for k_ in range(start_bits)):
                     continue
                 value = 0
                 ones = 0
                 ok = True
                 for b in range(data_bits):
-                    centre = start + (1.5 + b) * spb
+                    centre = start + (first_data + b) * spb
                     if int(round(centre)) >= n:
                         ok = False
                         break
@@ -147,8 +152,9 @@ class Rs485Decoder(Decoder):
                     continue
 
                 parity_err = False
-                parity_centre = start + (1.5 + data_bits) * spb
-                stop_centre = start + (1.5 + data_bits) * spb
+                parity_centre = start + (first_data + data_bits) * spb
+                stop_centre = (start + (start_bits + data_bits
+                                        + min(stop_bits, 1) / 2) * spb)
                 if parity != "none":
                     p = int(round(parity_centre))
                     if p >= n:

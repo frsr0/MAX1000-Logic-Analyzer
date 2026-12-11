@@ -46,9 +46,11 @@ MEMORY_LIMIT = 65536
 
 def send_chunk(fmt: UartFormat) -> int:
     """Words that go out as one frame: what the generator FIFO holds."""
-    idle = len(frame_symbols([], fmt, 0, SEND_IDLE_BITS))
-    word = len(frame_symbols([0], fmt, 0, 0))
-    return min(SEND_CHUNK, (GEN_FIFO_SYMBOLS - idle - 4) // (word if word else 1))
+    count = SEND_CHUNK
+    while count and len(frame_symbols(
+            [0] * count, fmt, 0, SEND_IDLE_BITS)) > GEN_FIFO_SYMBOLS:
+        count -= 1
+    return count
 
 
 class Rs485BridgeConfig(UartFormat):
@@ -75,8 +77,11 @@ class Rs485BridgeConfig(UartFormat):
         if len(pins) != len(set(pins)):
             raise ValueError("DI, DE, RE and RO must use different pins")
         if self.data_bits > 8 and self.port.lower() != "mcp":
-            raise ValueError("A COM port carries 8 data bits at most: for 9 "
+            raise ValueError("A COM port carries 8 data bits at most: for more "
                              "use the monitor, the scope or the MCP tools")
+        if not send_chunk(self):
+            raise ValueError("One word with these gaps does not fit the "
+                             "generator: use shorter lead, trail or stop bits")
         return self
 
 
@@ -103,8 +108,10 @@ class UartStream:
         fmt = self.fmt
         bits = bits.astype(np.int8)
         data = np.concatenate([self._held, 1 - bits if fmt.invert else bits])
-        need = int(self.frame_bits * self.spb) + 1
-        offsets = (self.spb * (np.arange(self.frame_bits) + 0.5)).astype(np.int64)
+        last = self.frame_bits - 1
+        need = int((last + 2 * fmt.stop_sample) * self.spb) + 1
+        offsets = (self.spb * np.append(np.arange(last) + 0.5,
+                                        last + fmt.stop_sample)).astype(np.int64)
         out, done = [], 0
         self.busy = False
         keep = len(data) - 1
@@ -116,13 +123,14 @@ class UartStream:
                 self.busy = True
                 break
             frame = data[edge + offsets]
-            if frame[0]:
+            if frame[:fmt.start_bits].any():
                 continue                       # a glitch, not a start bit
             if fmt.invert and not frame.any():
                 # A break. An inverted line gets one each time the bus is
                 # released and RO returns to its resting high level.
                 continue
-            sampled = frame[1:1 + fmt.data_bits].tolist()
+            sampled = frame[fmt.start_bits:
+                            fmt.start_bits + fmt.data_bits].tolist()
             if fmt.bit_order == "msb":
                 sampled.reverse()
             value = sum(bit << n for n, bit in enumerate(sampled))
@@ -130,7 +138,7 @@ class UartStream:
             if fmt.parity != "none":
                 bad = bad or frame[-2] != parity_bit(sum(sampled), fmt.parity)
             out.append((self._origin + int(edge), value, not bad))
-            done = int(edge + (self.frame_bits - 0.5) * self.spb)
+            done = int(edge + (last + fmt.stop_sample) * self.spb)
         self._held = data[max(0, keep):]
         self._origin += max(0, keep)
         return out
@@ -383,7 +391,7 @@ class Rs485Bridge:
             symbols=symbols, symbol_rate=config.symbol_rate,
             out0_pin=config.di_pin,
             out1_pin=out1, de_pin=de_route, repeat=False)
-        time.sleep(len(symbols) / config.symbol_rate + 0.001)
+        self._stop.wait(len(symbols) / config.symbol_rate + 0.001)
         if hold is not None:
             self._idle(device, hold)
         else:

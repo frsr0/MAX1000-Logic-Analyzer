@@ -82,7 +82,7 @@ export function Rs485Bridge({ config }: { config: Rs485Config }) {
       {!wired && <p className="hint">The bridge needs DI and RO connected.</p>}
       {tooWide && (
         <p className="hint">
-          A Windows COM port carries 8 data bits at most. For 9, use the monitor, the scope or the MCP tools.
+          A Windows COM port carries 8 data bits at most. For more, use the monitor, the scope or the MCP tools.
         </p>
       )}
       {status && (running || status.error || status.tx_bytes + status.rx_bytes > 0) && (

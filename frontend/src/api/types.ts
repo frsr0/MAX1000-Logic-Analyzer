@@ -472,15 +472,23 @@ export interface Mcp4725WaveformConfig {
 /** How one character looks on the wire. */
 export interface Rs485Format {
   baud: number;
-  data_bits: 5 | 6 | 7 | 8 | 9;
+  data_bits: number;
+  start_bits: number;
   parity: 'none' | 'even' | 'odd' | 'mark' | 'space';
-  stop_bits: 1 | 1.5 | 2;
+  stop_bits: number;
   bit_order: 'lsb' | 'msb';
   invert: boolean;
+  /** Extra idle bits between words. */
+  word_gap_bits: number;
+  /** Idle bits driven before and after a message; null is automatic. */
+  lead_bits: number | null;
+  trail_bits: number | null;
 }
 
 export interface Rs485Config extends Rs485Format {
-  action: 'listen' | 'send';
+  action: 'listen' | 'send' | 'exchange';
+  /** Quiet time that ends the wait for a reply. */
+  reply_ms: number;
   di_pin: number | null;
   de_pin: number | null;
   re_pin: number | null;
@@ -568,7 +576,9 @@ export interface Rs485Byte {
 export interface Rs485Result {
   mock: boolean;
   session_id: string | null;
-  action: 'listen' | 'send';
+  action: 'listen' | 'send' | 'exchange';
+  reply?: Rs485Byte[] | null;
+  reply_after_ms?: number | null;
   sample_rate: number;
   baud: number;
   data_bits?: number;

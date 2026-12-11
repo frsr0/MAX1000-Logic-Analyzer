@@ -28,13 +28,22 @@ describe('RS-485 serial formats', () => {
     expect(hexWords('101,3', 9)).toBeNull();
     expect(toHex([0x101, 3], 9)).toBe('101 003');
     const bad = (patch: Partial<typeof DEFAULT_CONFIG>) => configProblem({ ...DEFAULT_CONFIG, ...patch });
-    expect(bad({ baud: 600 })).toMatch(/baud rate/);
+    expect(bad({ baud: 40 })).toMatch(/baud rate/);
     expect(bad({ baud: 9600.5 })).toMatch(/baud rate/);
-    expect(bad({ data_bits: 9, data_hex: '1,2' })).toMatch(/9 data bits/);
+    expect(bad({ data_bits: 9, data_hex: '1,2' })).toMatch(/Over 8 data bits/);
     expect(bad({ data_bits: 9, data_hex: '3FF' })).toMatch(/0 to 1FF/);
     expect(bad({ data_hex: '00'.repeat(64), parity: 'even', stop_bits: 1.5 })).toMatch(/Too many words/);
     expect(bad({ data_bits: 9, data_hex: '101 003' })).toBeNull();
-    expect(Object.keys(uartFormat(DEFAULT_CONFIG))).toHaveLength(6);
+    expect(bad({ data_bits: 32, data_hex: 'FFFFFFFF' })).toBeNull();
+    expect(bad({ data_bits: 33 })).toMatch(/Data bits/);
+    expect(bad({ start_bits: 0 })).toMatch(/Start bits/);
+    expect(bad({ stop_bits: 0.75 })).toMatch(/Stop bits/);
+    expect(bad({ word_gap_bits: -1 })).toMatch(/gap between words/);
+    expect(bad({ lead_bits: 401 })).toMatch(/before and after/);
+    expect(bad({ data_hex: '0000', lead_bits: 400, trail_bits: 400, word_gap_bits: 200, stop_bits: 16 }))
+      .toMatch(/Too many words/);
+    expect(toHex([0x1234], 16)).toBe('1234');
+    expect(Object.keys(uartFormat(DEFAULT_CONFIG))).toHaveLength(10);
   });
 
   it('sends nine bit words and shows them, with Modbus and the COM bridge off', async () => {
@@ -49,6 +58,11 @@ describe('RS-485 serial formats', () => {
     const monitor = vi.spyOn(api, 'milRs485MonitorStart').mockResolvedValue(status);
     render(<MilRs485Card />);
     set('Data bits', '9');
+    set('Start bits', '2');
+    set('Gap between words (bits)', '3');
+    set('Driver idle before (bits)', '5');
+    set('Driver idle after (bits)', '5');
+    set('Driver idle after (bits)', '');
     set('Baud rate', '19200');
     set('Stop bits', '1.5');
     set('Parity', 'space');
@@ -56,7 +70,8 @@ describe('RS-485 serial formats', () => {
     set('Logic levels', 'inverted');
     set('Words to send (hex)', '101');
     await click('Send and scope');
-    const format = { baud: 19200, data_bits: 9, parity: 'space', stop_bits: 1.5, bit_order: 'msb', invert: true };
+    const format = { baud: 19200, data_bits: 9, parity: 'space', stop_bits: 1.5, bit_order: 'msb', invert: true,
+      start_bits: 2, word_gap_bits: 3, lead_bits: 5, trail_bits: null };
     expect(run).toHaveBeenCalledWith(expect.objectContaining({ ...format, data_hex: '101' }));
     expect(screen.getAllByText('101').length).toBeGreaterThan(1);
     expect((screen.getByLabelText('Decode Modbus RTU frames') as HTMLInputElement).disabled).toBe(true);
@@ -66,5 +81,33 @@ describe('RS-485 serial formats', () => {
     set('Logic levels', 'normal');
     set('Baud rate', '');
     expect(screen.getByText(/baud rate must be/)).toBeTruthy();
+  });
+
+  it('sends, waits and shows the reply', async () => {
+    const base: Rs485Result = {
+      mock: true, session_id: null, action: 'exchange', sample_rate: 100_000, baud: 9600, data_bits: 8,
+      polarity: 'A>B is 1', a_v: Array(400).fill(3), b_v: Array(400).fill(1), ro: null, bytes: [],
+      ro_bytes: null, frames: null, sent_hex: '01', passed: true, warnings: [],
+      reply: [{ start_s: 0.001, end_s: 0.002, byte: 0x4f, error: false },
+        { start_s: 0.002, end_s: 0.003, byte: 0x01, error: false }],
+      reply_after_ms: 5.1,
+    };
+    const run = vi.spyOn(api, 'milRs485Run').mockResolvedValue(base);
+    render(<MilRs485Card />);
+    set('Action', 'exchange');
+    set('Capture', 'window');
+    set('Wait for a reply (ms)', '300');
+    await click('Send and receive');
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ action: 'exchange', reply_ms: 300 }));
+    expect(screen.getByText('4F 01')).toBeTruthy();
+    expect(screen.getByText('O.')).toBeTruthy();
+    run.mockResolvedValue({ ...base, reply: [] });
+    await click('Send and receive');
+    expect(screen.getByText('Nothing answered.')).toBeTruthy();
+    run.mockResolvedValue({ ...base, reply: [], passed: false });
+    await click('Send and receive');
+    expect(screen.getByText(/no reply can be told apart/)).toBeTruthy();
+    set('Wait for a reply (ms)', '0');
+    expect(screen.getByText(/reply wait must be/)).toBeTruthy();
   });
 });

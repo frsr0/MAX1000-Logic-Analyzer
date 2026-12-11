@@ -1422,6 +1422,14 @@ class ExistingHostAdapter(HardwareDevice):
                         symbol_rate=symbol_rate, tx_pin=out0_pin,
                         scl_pin=scl_pin, flags=flags)
                 else:
+                    # A one-shot send only logs a divider overflow and would
+                    # play far too fast.
+                    clock = getattr(self._dev, "sys_clk", None)
+                    if isinstance(clock, int) and clock:
+                        floor = clock / (self._dev.gen_div_mask + 1.25)
+                        if symbol_rate < floor:
+                            raise HardwareError(
+                                f"This image cannot send below {floor:.0f} baud")
                     self._dev.clear_live_gen()
                     self._dev.send_raw_symbols(
                         symbols, symbol_rate=symbol_rate, tx_pin=out0_pin,

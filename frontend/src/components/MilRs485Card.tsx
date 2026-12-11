@@ -14,7 +14,7 @@ import type { ScopeView } from './rs485Scope';
 
 const CONFIG_KEY = 'msa_rs485_config';
 const REPEAT_PAUSE_MS = 250;
-const BAUD_CHOICES = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 250000];
+const BAUD_CHOICES = [50, 110, 300, 600, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 250000, 460800, 500000];
 const ADC_OPTIONS = [
   { channel: 1, label: 'AIN3 (J1/5)' },
   { channel: 2, label: 'AIN1 (J1/3)' },
@@ -195,7 +195,10 @@ export function MilRs485Card() {
     total, current.start + (current.length * (1 - factor)) / 2, current.length * factor));
   const good = result?.bytes.filter((byte) => !byte.error).map((byte) => byte.byte) ?? [];
   const errors = (result?.bytes.length ?? 0) - good.length;
-  const send = config.action === 'send';
+  const send = config.action !== 'listen';
+  const exchange = config.action === 'exchange';
+  const live_capture = config.trigger || exchange;
+  const reply = result?.reply?.filter((byte) => !byte.error).map((byte) => byte.byte) ?? [];
 
   return (
     <section className="card" aria-labelledby="rs485-title">
@@ -240,21 +243,30 @@ export function MilRs485Card() {
             {BAUD_CHOICES.map((baud) => <option key={baud} value={baud} />)}
           </datalist>
         </label>
-        <label className="field"><span>Data bits</span>
-          <select value={config.data_bits}
-            onChange={(event) => update({ data_bits: Number(event.target.value) as Rs485Config['data_bits'] })}>
-            {[5, 6, 7, 8, 9].map((bits) => <option key={bits} value={bits}>{bits}</option>)}
-          </select>
-        </label>
+        {([
+          ['data_bits', 'Data bits', 1, 32, 1],
+          ['start_bits', 'Start bits', 1, 16, 1],
+          ['stop_bits', 'Stop bits', 0.5, 16, 0.5],
+          ['word_gap_bits', 'Gap between words (bits)', 0, 200, 1],
+        ] as const).map(([key, label, min, max, step]) => (
+          <label className="field" key={key}><span>{label}</span>
+            <input type="number" min={min} max={max} step={step} value={config[key]}
+              onChange={(event) => update({ [key]: Number(event.target.value) })} />
+          </label>
+        ))}
+        {([
+          ['lead_bits', 'Driver idle before (bits)'],
+          ['trail_bits', 'Driver idle after (bits)'],
+        ] as const).map(([key, label]) => (
+          <label className="field" key={key}><span>{label}</span>
+            <input type="number" min={0} max={400} placeholder="automatic" value={config[key] ?? ''}
+              onChange={(event) => update({ [key]: event.target.value === '' ? null : Number(event.target.value) })} />
+          </label>
+        ))}
         <label className="field"><span>Parity</span>
           <select value={config.parity} onChange={(event) => update({ parity: event.target.value as Rs485Config['parity'] })}>
             <option value="none">None</option><option value="even">Even</option><option value="odd">Odd</option>
             <option value="mark">Mark (always 1)</option><option value="space">Space (always 0)</option>
-          </select>
-        </label>
-        <label className="field"><span>Stop bits</span>
-          <select value={config.stop_bits} onChange={(event) => update({ stop_bits: Number(event.target.value) as Rs485Config['stop_bits'] })}>
-            <option value={1}>1</option><option value={1.5}>1.5</option><option value={2}>2</option>
           </select>
         </label>
         <label className="field"><span>Bit order</span>
@@ -285,17 +297,24 @@ export function MilRs485Card() {
         <label className="field"><span>Action</span>
           <select value={config.action} onChange={(event) => update({ action: event.target.value as Rs485Config['action'] })}>
             <option value="send">Send and scope</option>
+            <option value="exchange">Send and wait for a reply</option>
             <option value="listen">Listen only</option>
           </select>
         </label>
+        {exchange && (
+          <label className="field"><span>Wait for a reply (ms)</span>
+            <input type="number" min={1} max={1500} value={config.reply_ms}
+              onChange={(event) => update({ reply_ms: Number(event.target.value) })} />
+          </label>
+        )}
         <label className="field"><span>Capture</span>
-          <select value={config.trigger ? 'trigger' : 'window'}
+          <select value={live_capture ? 'trigger' : 'window'} disabled={exchange}
             onChange={(event) => update({ trigger: event.target.value === 'trigger' })}>
             <option value="trigger">Wait for a signal (live)</option>
             <option value="window">Fixed window</option>
           </select>
         </label>
-        {config.trigger && ([
+        {live_capture && ([
           ['trigger_v', 'Trigger when A − B exceeds (V)', 0.05, 20, 0.05],
           ['quiet_ms', 'Stop after quiet for (ms)', 0.1, 1000, 0.1],
           ['max_ms', 'Longest capture (ms)', 10, 2000, 10],
@@ -306,7 +325,7 @@ export function MilRs485Card() {
               onChange={(event) => update({ [key]: Number(event.target.value) })} />
           </label>
         ))}
-        {!send && !config.trigger && (
+        {!send && !live_capture && (
           <label className="field"><span>Listen window (ms)</span>
             <input type="number" min={5} max={1000} step={5} value={config.window_ms}
               onChange={(event) => update({ window_ms: Number(event.target.value) })} />
@@ -337,14 +356,16 @@ export function MilRs485Card() {
       {problem && <div className="finding warning">{problem}</div>}
       {config.a_adc + config.b_adc !== 3 && !problem && (
         <p className="hint">
-          These inputs need FPGA image generation 8. {config.trigger
+          These inputs need FPGA image generation 8. {live_capture
             ? 'RO is not captured while waiting for a signal on them.'
             : 'A fixed window is about 21 ms at most.'}
         </p>
       )}
       <div className="button-row wrap">
         <button className="primary" disabled={busy || repeating || !controlMode || !!problem}
-          onClick={() => void run(true)}>{send ? 'Send and scope' : 'Scope the bus'}</button>
+          onClick={() => void run(true)}>
+          {exchange ? 'Send and receive' : send ? 'Send and scope' : 'Scope the bus'}
+        </button>
         {repeating
           ? <button onClick={stopRepeat}>Stop repeating</button>
           : <button disabled={busy || !controlMode || !!problem} onClick={startRepeat}>Repeat</button>}
@@ -361,6 +382,20 @@ export function MilRs485Card() {
             {result.passed === false && <div>The bytes sent ({toHex(hexWords(result.sent_hex ?? '', result.data_bits ?? 8) ?? [], result.data_bits)}) were not read back on A/B.</div>}
           </div>
           {result.warnings.map((warning) => <div key={warning} className="finding warning">{warning}</div>)}
+          {result.reply && (
+            <div className={`finding ${reply.length ? 'info' : 'warning'}`}>
+              <strong>Reply</strong>
+              {reply.length > 0 ? (
+                <>
+                  {' after '}{result.reply_after_ms} ms
+                  <p className="rs485-decoded">{toHex(reply, result.data_bits)}</p>
+                  <p className="rs485-decoded">
+                    {reply.map((word) => (word >= 32 && word < 127 ? String.fromCharCode(word) : '.')).join('')}
+                  </p>
+                </>
+              ) : <div>{result.passed ? 'Nothing answered.' : 'The message did not read back, so no reply can be told apart.'}</div>}
+            </div>
+          )}
           <div className="rs485-view-controls">
             <button onClick={() => zoom(0.5)}>Zoom in</button>
             <button onClick={() => zoom(2)}>Zoom out</button>
