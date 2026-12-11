@@ -7,14 +7,14 @@ import { PIN_OPTIONS } from './milPins';
 import { Rs485Bridge } from './Rs485Bridge';
 import { Rs485Monitor } from './Rs485Monitor';
 import {
-  DEFAULT_CONFIG, SCOPE, clampView, configProblem, firstByteView, hexBytes, range, textToHex,
-  toHex, tracePath, xAt,
+  DEFAULT_CONFIG, MAX_BAUD, MIN_BAUD, SCOPE, clampView, configProblem, firstByteView, hexWords, range,
+  textToHex, toHex, tracePath, xAt,
 } from './rs485Scope';
 import type { ScopeView } from './rs485Scope';
 
 const CONFIG_KEY = 'msa_rs485_config';
 const REPEAT_PAUSE_MS = 250;
-const BAUD_CHOICES = [2400, 4800, 9600, 19200, 38400, 57600, 115200];
+const BAUD_CHOICES = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 250000];
 const ADC_OPTIONS = [
   { channel: 1, label: 'AIN3 (J1/5)' },
   { channel: 2, label: 'AIN1 (J1/3)' },
@@ -51,8 +51,8 @@ function PinSelect({ label, value, onChange, maxPin = 22 }: {
   );
 }
 
-function ByteMarks({ bytes, view, rate, y }: {
-  bytes: Rs485Byte[]; view: ScopeView; rate: number; y: number;
+function ByteMarks({ bytes, view, rate, y, dataBits }: {
+  bytes: Rs485Byte[]; view: ScopeView; rate: number; y: number; dataBits?: number;
 }) {
   return (
     <g>
@@ -69,7 +69,7 @@ function ByteMarks({ bytes, view, rate, y }: {
               stroke={byte.error ? '#e57373' : 'currentColor'} opacity="0.6" />
             {width >= 18 && (
               <text className={byte.error ? 'rs485-byte-error' : 'rs485-byte'}
-                x={left + width / 2} y={y + 12} textAnchor="middle">{toHex([byte.byte])}</text>
+                x={left + width / 2} y={y + 12} textAnchor="middle">{toHex([byte.byte], dataBits)}</text>
             )}
           </g>
         );
@@ -94,7 +94,7 @@ function Scope({ result, threshold, view }: { result: Rs485Result; threshold: nu
       <text x="4" y="82">A, B</text>
       <path d={tracePath(result.a_v, view, low, high, 16, 124)} fill="none" stroke="#ffd54f" strokeWidth="1.5" />
       <path d={tracePath(result.b_v, view, low, high, 16, 124)} fill="none" stroke="#4fc3f7" strokeWidth="1.5" />
-      <ByteMarks bytes={result.bytes} view={view} rate={rate} y={146} />
+      <ByteMarks bytes={result.bytes} view={view} rate={rate} y={146} dataBits={result.data_bits} />
       <text x="4" y="224">A − B</text>
       {[0, threshold, -threshold].map((level, index) => (
         <line key={index} x1={SCOPE.left} x2={right} y1={diffY(level)} y2={diffY(level)}
@@ -105,7 +105,7 @@ function Scope({ result, threshold, view }: { result: Rs485Result; threshold: nu
       {result.ro
         ? <path d={tracePath(result.ro, view, 0, 1, 290, 30)} fill="none" stroke="#ba68c8" strokeWidth="1.5" />
         : <text x={SCOPE.left} y="308">not captured</text>}
-      <ByteMarks bytes={result.ro_bytes ?? []} view={view} rate={rate} y={328} />
+      <ByteMarks bytes={result.ro_bytes ?? []} view={view} rate={rate} y={328} dataBits={result.data_bits} />
       <text x={SCOPE.left} y="372">{timeText(view.start)}</text>
       <text x={right} y="372" textAnchor="end">{timeText(view.start + view.length)}</text>
     </svg>
@@ -234,18 +234,41 @@ export function MilRs485Card() {
             onChange={(event) => update({ divider: Number(event.target.value) })} />
         </label>
         <label className="field"><span>Baud rate</span>
-          <select value={config.baud} onChange={(event) => update({ baud: Number(event.target.value) })}>
-            {BAUD_CHOICES.map((baud) => <option key={baud} value={baud}>{baud}</option>)}
+          <input type="number" list="rs485-bauds" min={MIN_BAUD} max={MAX_BAUD} value={config.baud || ''}
+            onChange={(event) => update({ baud: Number(event.target.value) })} />
+          <datalist id="rs485-bauds">
+            {BAUD_CHOICES.map((baud) => <option key={baud} value={baud} />)}
+          </datalist>
+        </label>
+        <label className="field"><span>Data bits</span>
+          <select value={config.data_bits}
+            onChange={(event) => update({ data_bits: Number(event.target.value) as Rs485Config['data_bits'] })}>
+            {[5, 6, 7, 8, 9].map((bits) => <option key={bits} value={bits}>{bits}</option>)}
           </select>
         </label>
         <label className="field"><span>Parity</span>
           <select value={config.parity} onChange={(event) => update({ parity: event.target.value as Rs485Config['parity'] })}>
             <option value="none">None</option><option value="even">Even</option><option value="odd">Odd</option>
+            <option value="mark">Mark (always 1)</option><option value="space">Space (always 0)</option>
           </select>
         </label>
         <label className="field"><span>Stop bits</span>
-          <select value={config.stop_bits} onChange={(event) => update({ stop_bits: Number(event.target.value) as 1 | 2 })}>
-            <option value={1}>1</option><option value={2}>2</option>
+          <select value={config.stop_bits} onChange={(event) => update({ stop_bits: Number(event.target.value) as Rs485Config['stop_bits'] })}>
+            <option value={1}>1</option><option value={1.5}>1.5</option><option value={2}>2</option>
+          </select>
+        </label>
+        <label className="field"><span>Bit order</span>
+          <select value={config.bit_order}
+            onChange={(event) => update({ bit_order: event.target.value as Rs485Config['bit_order'] })}>
+            <option value="lsb">Least significant first</option>
+            <option value="msb">Most significant first</option>
+          </select>
+        </label>
+        <label className="field"><span>Logic levels</span>
+          <select value={config.invert ? 'inverted' : 'normal'}
+            onChange={(event) => update({ invert: event.target.value === 'inverted' })}>
+            <option value="normal">Idle high (standard)</option>
+            <option value="inverted">Idle low (inverted)</option>
           </select>
         </label>
         <label className="field"><span>Decode threshold (V)</span>
@@ -290,14 +313,15 @@ export function MilRs485Card() {
           </label>
         )}
         <label className="field checkbox">
-          <input type="checkbox" checked={config.modbus} onChange={(event) => update({ modbus: event.target.checked })} />
+          <input type="checkbox" checked={config.modbus} disabled={config.data_bits !== 8}
+            onChange={(event) => update({ modbus: event.target.checked })} />
           <span>Decode Modbus RTU frames</span>
         </label>
       </div>
 
       {send && (
         <div className="mil-layout">
-          <label className="field"><span>Bytes to send (hex)</span>
+          <label className="field"><span>{config.data_bits > 8 ? 'Words' : 'Bytes'} to send (hex)</span>
             <input value={config.data_hex} spellCheck={false}
               onChange={(event) => update({ data_hex: event.target.value })} />
           </label>
@@ -334,7 +358,7 @@ export function MilRs485Card() {
               {result.passed === null ? '' : result.passed ? ' PASS' : ' FAIL'}</strong>
             {' · '}{good.length} bytes · {errors} with errors · {result.baud} baud
             {' · '}{(result.sample_rate / 1000).toFixed(0)} kS/s · {result.polarity}
-            {result.passed === false && <div>The bytes sent ({toHex(hexBytes(result.sent_hex ?? '') ?? [])}) were not read back on A/B.</div>}
+            {result.passed === false && <div>The bytes sent ({toHex(hexWords(result.sent_hex ?? '', result.data_bits ?? 8) ?? [], result.data_bits)}) were not read back on A/B.</div>}
           </div>
           {result.warnings.map((warning) => <div key={warning} className="finding warning">{warning}</div>)}
           <div className="rs485-view-controls">
@@ -348,7 +372,7 @@ export function MilRs485Card() {
           <Scope result={result} threshold={config.threshold_v} view={clampView(total, view.start, view.length)} />
           <small className="hint">A yellow, B blue, A − B green, RO purple. Voltages are at the bus, after the divider ratio.</small>
           <h4>Decoded on A/B</h4>
-          <p className="rs485-decoded">{good.length ? toHex(good) : 'No bytes decoded.'}</p>
+          <p className="rs485-decoded">{good.length ? toHex(good, result.data_bits) : 'No bytes decoded.'}</p>
           {good.length > 0 && (
             <p className="rs485-decoded">
               {good.map((byte) => (byte >= 32 && byte < 127 ? String.fromCharCode(byte) : '.')).join('')}
@@ -358,7 +382,8 @@ export function MilRs485Card() {
             <>
               <h4>Decoded on RO</h4>
               <p className="rs485-decoded">
-                {toHex(result.ro_bytes.filter((byte) => !byte.error).map((byte) => byte.byte)) || 'No bytes decoded.'}
+                {toHex(result.ro_bytes.filter((byte) => !byte.error).map((byte) => byte.byte), result.data_bits)
+                  || 'No bytes decoded.'}
               </p>
             </>
           )}

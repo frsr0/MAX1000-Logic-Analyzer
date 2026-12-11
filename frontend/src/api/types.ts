@@ -469,7 +469,17 @@ export interface Mcp4725WaveformConfig {
   tolerance_v: number;
 }
 
-export interface Rs485Config {
+/** How one character looks on the wire. */
+export interface Rs485Format {
+  baud: number;
+  data_bits: 5 | 6 | 7 | 8 | 9;
+  parity: 'none' | 'even' | 'odd' | 'mark' | 'space';
+  stop_bits: 1 | 1.5 | 2;
+  bit_order: 'lsb' | 'msb';
+  invert: boolean;
+}
+
+export interface Rs485Config extends Rs485Format {
   action: 'listen' | 'send';
   di_pin: number | null;
   de_pin: number | null;
@@ -479,9 +489,6 @@ export interface Rs485Config {
   b_adc: 1 | 2 | 3 | 4;
   divider: number;
   data_hex: string;
-  baud: number;
-  parity: 'none' | 'even' | 'odd';
-  stop_bits: 1 | 2;
   threshold_v: number;
   polarity: 'auto' | 'A>B is 1' | 'B>A is 1';
   window_ms: number;
@@ -494,15 +501,12 @@ export interface Rs485Config {
   save: boolean;
 }
 
-export interface Rs485BridgeConfig {
+export interface Rs485BridgeConfig extends Rs485Format {
   port: string;
   di_pin: number;
   de_pin: number | null;
   re_pin: number | null;
   ro_pin: number;
-  baud: number;
-  parity: 'none' | 'even' | 'odd';
-  stop_bits: 1 | 2;
   echo: boolean;
 }
 
@@ -521,13 +525,10 @@ export interface Rs485BridgeStatus {
   error: string | null;
 }
 
-export interface Rs485MonitorConfig {
+export interface Rs485MonitorConfig extends Rs485Format {
   de_pin: number | null;
   re_pin: number | null;
   ro_pin: number;
-  baud: number;
-  parity: 'none' | 'even' | 'odd';
-  stop_bits: 1 | 2;
   gap_chars: number;
   modbus: boolean;
 }
@@ -570,6 +571,7 @@ export interface Rs485Result {
   action: 'listen' | 'send';
   sample_rate: number;
   baud: number;
+  data_bits?: number;
   polarity: string;
   a_v: number[];
   b_v: number[];

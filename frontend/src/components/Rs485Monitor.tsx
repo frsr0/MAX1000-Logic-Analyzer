@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import type { Rs485Config, Rs485Frame, Rs485MonitorStatus } from '../api/types';
 import { useApp } from '../state/appStore';
+import { uartFormat } from './rs485Scope';
 
 const SHOWN = 1000;
 
@@ -62,8 +63,8 @@ export function Rs485Monitor({ config }: { config: Rs485Config }) {
         return;
       }
       setStatus(await api.milRs485MonitorStart({
-        de_pin: config.de_pin, re_pin: config.re_pin, ro_pin: config.ro_pin!, baud: config.baud,
-        parity: config.parity, stop_bits: config.stop_bits, gap_chars: gapChars, modbus,
+        de_pin: config.de_pin, re_pin: config.re_pin, ro_pin: config.ro_pin!, ...uartFormat(config),
+        gap_chars: gapChars, modbus: modbus && config.data_bits === 8,
       }));
     } catch (error: any) {
       toast('error', error.message);
@@ -93,7 +94,7 @@ export function Rs485Monitor({ config }: { config: Rs485Config }) {
       <h4>Bus monitor</h4>
       <p className="hint">
         Listens on RO without sending and logs each frame as it happens, with DE and RE held low. A frame ends
-        after a quiet gap. It uses the pins and baud rate set above.
+        after a quiet gap. It uses the pins and serial format set above.
       </p>
       <div className="mil-layout">
         <label className="field"><span>Frame gap (characters)</span>
@@ -101,7 +102,8 @@ export function Rs485Monitor({ config }: { config: Rs485Config }) {
             onChange={(event) => setGapChars(Number(event.target.value))} />
         </label>
         <label className="field checkbox">
-          <input type="checkbox" checked={modbus} disabled={running} onChange={(event) => setModbus(event.target.checked)} />
+          <input type="checkbox" checked={modbus && config.data_bits === 8} disabled={running || config.data_bits !== 8}
+            onChange={(event) => setModbus(event.target.checked)} />
           <span>Check frames as Modbus RTU</span>
         </label>
       </div>

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import type { Rs485BridgeStatus, Rs485Config } from '../api/types';
 import { useApp } from '../state/appStore';
+import { uartFormat } from './rs485Scope';
 
 const PORT_KEY = 'msa_rs485_bridge_port';
 
@@ -36,6 +37,7 @@ export function Rs485Bridge({ config }: { config: Rs485Config }) {
   }, [running]);
 
   const wired = config.di_pin !== null && config.ro_pin !== null;
+  const tooWide = config.data_bits > 8;
 
   const toggle = async () => {
     try {
@@ -46,7 +48,7 @@ export function Rs485Bridge({ config }: { config: Rs485Config }) {
       try { window.localStorage.setItem(PORT_KEY, port); } catch { /* kept until reload */ }
       setStatus(await api.milRs485BridgeStart({
         port, echo, di_pin: config.di_pin!, de_pin: config.de_pin, re_pin: config.re_pin,
-        ro_pin: config.ro_pin!, baud: config.baud, parity: config.parity, stop_bits: config.stop_bits,
+        ro_pin: config.ro_pin!, ...uartFormat(config),
       }));
     } catch (error: any) {
       toast('error', error.message);
@@ -59,7 +61,7 @@ export function Rs485Bridge({ config }: { config: Rs485Config }) {
       <p className="hint">
         Lets another program send and receive on the bus. It needs a virtual COM pair (com0com; create one
         under Settings): the bridge opens one end below and your program opens the other. The bus runs at the
-        baud rate, parity and stop bits set above, whatever your program asks for. Put 10 kΩ from DE and
+        serial format set above, whatever your program asks for. Put 10 kΩ from DE and
         from RE to GND, since the pins float for a moment around each send.
       </p>
       <div className="mil-layout">
@@ -73,11 +75,16 @@ export function Rs485Bridge({ config }: { config: Rs485Config }) {
         </label>
       </div>
       <div className="button-row wrap">
-        <button disabled={!controlMode || (!running && !wired)} onClick={() => void toggle()}>
+        <button disabled={!controlMode || (!running && (!wired || tooWide))} onClick={() => void toggle()}>
           {running ? 'Stop bridge' : 'Start bridge'}
         </button>
       </div>
       {!wired && <p className="hint">The bridge needs DI and RO connected.</p>}
+      {tooWide && (
+        <p className="hint">
+          A Windows COM port carries 8 data bits at most. For 9, use the monitor, the scope or the MCP tools.
+        </p>
+      )}
       {status && (running || status.error || status.tx_bytes + status.rx_bytes > 0) && (
         <p className="hint" role="status">
           {running ? `Bridging ${status.port} at ${status.baud} baud` : 'Bridge stopped'}
