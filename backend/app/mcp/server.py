@@ -39,6 +39,7 @@ from ..mil.rs485_bridge import (SEND_IDLE_BITS, Rs485BridgeConfig,
 from ..mil.rs485_monitor import Rs485MonitorConfig, rs485_monitor
 from ..mil.uart_format import frame_symbols, format_words, parse_words, words_text
 from ..websocket.manager import manager
+from .activity import watched
 
 
 MCP_CLIENT_ID = "mcp-agent"
@@ -97,7 +98,7 @@ def _tool():
         @functools.wraps(fn)
         def run(*args, **kwargs):
             try:
-                return fn(*args, **kwargs)
+                return watched(fn.__name__, fn, args, kwargs)
             except HTTPException as exc:
                 raise ToolError(str(exc.detail)) from exc
             except _EXPECTED_ERRORS as exc:
@@ -771,6 +772,7 @@ def rs485_scope(config: dict[str, Any] | None = None,
     ro = result["ro_bytes"]
     return {
         **{key: result[key] for key in keys},
+        "capture_id": result["capture_id"],
         "captured_ms": round(len(result["a_v"]) / result["sample_rate"] * 1000, 2),
         "bus": _bus_bytes(heard, bits),
         "reply": (None if result.get("reply") is None else _bus_bytes(

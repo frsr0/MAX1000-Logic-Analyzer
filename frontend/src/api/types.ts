@@ -572,6 +572,32 @@ export interface Rs485MonitorLog extends Rs485MonitorStatus {
   next_since: number;
 }
 
+/** What an MCP agent is doing with the analyser. */
+export interface AgentActivity {
+  id: number;
+  tool: string;
+  label: string;
+  page: string | null;
+  app: string | null;
+  state: 'running' | 'done' | 'error';
+  error?: string;
+  /** A capture to open, or an RS-485 scope to draw, once done. */
+  session_id?: string;
+  capture_id?: string;
+}
+
+/** The latest burst on RO while the RS-485 bus is open. */
+export interface Rs485Trace {
+  source: string;
+  baud: number;
+  data_bits: number;
+  version: number;
+  length_ms: number;
+  level: number;
+  edges: [number, number][];
+  bytes: { start_ms: number; end_ms: number; byte: number; error: boolean; sent: boolean }[];
+}
+
 export interface Rs485Byte {
   start_s: number;
   end_s: number;

@@ -489,7 +489,7 @@ def test_mcp_send_without_waiting_for_a_reply_and_status(server):
 
 @pytest.mark.parametrize("ro", [None, [{"byte": 65, "error": False}]])
 def test_mcp_scope_summarises_the_run(server, monkeypatch, ro):
-    run = {"mock": True, "session_id": "ses_1", "action": "listen",
+    run = {"mock": True, "session_id": "ses_1", "capture_id": "cap_1", "action": "listen",
            "sample_rate": 1000.0, "baud": 9600, "polarity": "A>B is 1",
            "triggered": None, "passed": None, "sent_hex": "", "warnings": [],
            "frames": None, "a_v": [0.0] * 10, "ro_bytes": ro,
@@ -499,6 +499,7 @@ def test_mcp_scope_summarises_the_run(server, monkeypatch, ro):
     assert out["bus"]["text"] == "H" and out["bus_errors"] == 1
     assert out["captured_ms"] == 10.0
     assert (out["ro"] is None) is (ro is None)
+    assert out["capture_id"] == "cap_1"
 
 
 def test_mcp_monitor_tools(server):

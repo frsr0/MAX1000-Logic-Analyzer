@@ -2,6 +2,7 @@
 import { useEffect, useRef } from 'react';
 import { ReconnectingSocket } from './api/websocket';
 import { api } from './api/client';
+import type { AgentActivity } from './api/types';
 import { AppShell } from './layout/AppShell';
 import { findMilApp } from './mil/apps';
 import { PairingRequired, useUnpaired } from './layout/PairingRequired';
@@ -81,6 +82,18 @@ export default function App() {
               useApp.getState().setMilApp(app);
             }
           }
+          break;
+        }
+        case 'agent_activity': {
+          // An MCP agent is acting: show where, and what came of it.
+          const activity = msg.data as AgentActivity;
+          const { setAgent, setPage, setMilApp, openSession } = useApp.getState();
+          setAgent(activity);
+          if (activity.state === 'running' && (PAGES as readonly unknown[]).includes(activity.page)) {
+            setPage(activity.page as Page);
+            if (findMilApp(activity.app)) setMilApp(activity.app);
+          }
+          if (activity.session_id) void openSession(activity.session_id);
           break;
         }
         case 'session_created':

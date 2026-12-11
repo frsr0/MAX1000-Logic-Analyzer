@@ -26,6 +26,7 @@ from ..capture.session import CaptureSettings
 from ..hardware.base import HardwareError
 from .rs485 import (GEN_FIFO_SYMBOLS, MAX_PIN, MAX_RO_PIN, Rs485ModuleRequest,
                     plan_drive)
+from .rs485_trace import ro_trace
 from .uart_format import (UartFormat, format_words, frame_symbols,
                           parity_bit)
 
@@ -96,6 +97,14 @@ def drop_echo(decoded: list, echoes: collections.deque) -> list:
         else:
             out.append(item)
     return out
+
+
+def mark_trace(decoded: list, kept: list, length: float) -> None:
+    """Put the decoded words on the waveform; those not *kept* were our own."""
+    heard = {id(item) for item in kept}
+    for item in decoded:
+        start, word, ok = item
+        ro_trace.mark(start, word, ok, length, sent=id(item) not in heard)
 
 
 class Rs485BridgeConfig(UartFormat):
@@ -332,6 +341,7 @@ class Rs485Bridge:
                 raise HardwareError(
                     f"Cannot open {config.port}: {exc}") from exc
             self._reset()
+            ro_trace.start("bridge", config, SAMPLE_RATE)
             self._config = config
             self._port = port
             self.mock = bool(device.get_metadata().mock)
@@ -383,10 +393,13 @@ class Rs485Bridge:
                     decoder = UartStream(chunk.sample_rate / config.baud,
                                          config)
                 self.gaps += chunk.gaps
-                decoded = decoder.feed_timed(
-                    (chunk.digital >> config.ro_pin) & 1)
+                level = (chunk.digital >> config.ro_pin) & 1
+                ro_trace.feed(level, chunk.sample_rate)
+                decoded = decoder.feed_timed(level)
                 self.rx_errors += sum(not ok for _, _, ok in decoded)
-                words = self._without_echo(decoded, echoes)
+                words = self._without_echo(
+                    decoded, echoes,
+                    config.char_bits * chunk.sample_rate / config.baud)
                 self._deliver(port, words if config.data_bits > 8
                               else bytes(words))
                 waiting = port.in_waiting
@@ -421,6 +434,8 @@ class Rs485Bridge:
             if sent:
                 self.tx_bytes += len(sent)
                 self.last_tx = sent
+                ro_trace.simulate([word & config.mask for word in sent],
+                                  config, sent=True)
                 if config.echo:
                     self._deliver(port, sent)
             self._stop.wait(0.02)
@@ -437,9 +452,12 @@ class Rs485Bridge:
         self.last_tx = data
 
     @staticmethod
-    def _without_echo(decoded: list, echoes: collections.deque) -> list:
+    def _without_echo(decoded: list, echoes: collections.deque,
+                      length: float = 0.0) -> list:
         """The good words of *decoded* that are not our own coming back."""
-        return [word for _, word, ok in drop_echo(decoded, echoes) if ok]
+        kept = drop_echo(decoded, echoes)
+        mark_trace(decoded, kept, length)
+        return [word for _, word, ok in kept if ok]
 
     def _deliver(self, port, data: bytes) -> None:
         if not data:

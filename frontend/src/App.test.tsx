@@ -135,6 +135,28 @@ it('switches page when an MCP agent publishes ui_show_page', async () => {
   expect(useApp.getState().page).toBe('mil');
 });
 
+it('shows what an MCP agent is doing, where, and the capture it made', async () => {
+  const openSession = vi.fn();
+  useApp.setState({ refreshStatus: vi.fn(), refreshSessions: vi.fn(), refreshCapabilities: vi.fn(),
+    loadCatalogs: vi.fn(), milApp: null, page: 'capture', agent: null, openSession });
+  render(<App />);
+  const act1 = { id: 1, tool: 'rs485_scope', label: 'Scoping the RS-485 bus', page: 'mil', app: 'rs485' };
+  await message('/ws/status', 'agent_activity', { ...act1, state: 'running' });
+  expect(useApp.getState().page).toBe('mil');
+  expect(useApp.getState().milApp).toBe('rs485');
+  expect(useApp.getState().agent?.state).toBe('running');
+  await message('/ws/status', 'agent_activity', { ...act1, state: 'done', capture_id: 'cap1' });
+  expect(useApp.getState().agentCapture).toBe('cap1');
+  // Quiet actions name no page; a finished one does not move the user again.
+  await message('/ws/status', 'agent_activity', { id: 2, tool: 'connect_analyser', label: 'Connecting', page: null, app: null, state: 'running' });
+  expect(useApp.getState().page).toBe('mil');
+  await message('/ws/status', 'agent_activity', { id: 3, tool: 'capture', label: 'Capturing', page: 'capture', app: null, state: 'done', session_id: 's7' });
+  expect(openSession).toHaveBeenCalledWith('s7');
+  expect(useApp.getState().page).toBe('mil');
+  await message('/ws/status', 'agent_activity', { id: 4, tool: 'x', label: 'x', page: 'generator', app: 'nope', state: 'running' });
+  expect(useApp.getState().milApp).toBe('rs485');
+});
+
 it('opens a Hardware lab app when ui_show_page names one', async () => {
   useApp.setState({ refreshStatus: vi.fn(), refreshSessions: vi.fn(),
     refreshCapabilities: vi.fn(), loadCatalogs: vi.fn(), milApp: null });

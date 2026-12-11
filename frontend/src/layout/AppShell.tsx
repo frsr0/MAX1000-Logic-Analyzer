@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, downloadExport } from '../api/client';
 import { Page, useApp } from '../state/appStore';
+import { AgentBanner } from './AgentBanner';
 import { CapturePage } from '../pages/CapturePage';
 import { DevicePage } from '../pages/DevicePage';
 import { DiagnosticsPage } from '../pages/DiagnosticsPage';
@@ -167,6 +168,7 @@ export function AppShell() {
           <span className="spacer" />
           <span className="hint">{activeSession?.name ?? ''}</span>
         </header>
+        <AgentBanner />
         <main className="content">
           {page === 'capture' && <CapturePage />}
           {page === 'sessions' && <SessionsPage />}

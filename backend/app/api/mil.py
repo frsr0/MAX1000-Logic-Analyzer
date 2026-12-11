@@ -13,6 +13,7 @@ from ..mil.mcp4725 import (Mcp4725TestRequest, Mcp4725WaveformRequest,
 from ..mil.rs485 import Rs485ModuleRequest, decode_rs485, run_rs485
 from ..mil.rs485_bridge import Rs485BridgeConfig, rs485_bridge
 from ..mil.rs485_monitor import Rs485MonitorConfig, rs485_monitor
+from ..mil.rs485_trace import ro_trace
 from ..mil.accelerometer import AccelerometerConfig, accelerometer
 from ..mil.max6675 import (Max6675Busy, Max6675Config, Max6675Logger,
                              Max6675NoteRequest)
@@ -139,8 +140,27 @@ def rs485_run_result(req: Rs485ModuleRequest, client_id: str) -> dict:
     return _announce(result)
 
 
+# The latest run or decode, for a window that did not ask for it (an MCP agent's).
+_last_result: dict | None = None
+
+
+@router.get("/api/mil/rs485/last")
+def mil_rs485_last():
+    if _last_result is None:
+        raise HTTPException(404, "Nothing has been scoped yet")
+    return JSONResponse(_last_result)
+
+
+@router.get("/api/mil/rs485/trace")
+def mil_rs485_trace():
+    """The latest RO waveform of the open bus (bridge or monitor)."""
+    return JSONResponse(ro_trace.snapshot())
+
+
 def _announce(result: dict) -> dict:
     """Tell open pages about a session an RS-485 run or decode saved."""
+    global _last_result
+    _last_result = result
     if result["session_id"] is None:
         return result
     capture_manager.last_session_id = result["session_id"]

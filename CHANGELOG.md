@@ -8,6 +8,9 @@
 - A run is saved as a session only when you press **Save as session**.
 - A UART decode that mostly fails offers **Try Auto-baud**.
 - Generator pins are picked by their board names.
+- When an MCP agent acts, the app says so in a banner, moves to the page it is
+  working on and draws what it did: the `rs485_scope` waveform, and the latest
+  burst on RO while the bus is open. Finished captures open as sessions.
 
 ## 2026-12-11 - Usability: stop runs, and buttons in view
 

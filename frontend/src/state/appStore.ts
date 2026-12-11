@@ -3,7 +3,7 @@
 import { create } from 'zustand';
 import { api } from '../api/client';
 import type {
-  BackendStatus, CaptureSettings, DecoderDescription, DeviceCapabilities,
+  AgentActivity, BackendStatus, CaptureSettings, DecoderDescription, DeviceCapabilities,
   LogEntry, MeasurementType, Session, SessionSummary,
 } from '../api/types';
 import { defaultCaptureSettings } from '../api/types';
@@ -34,6 +34,11 @@ interface AppState {
   // their launchpad tiles; an absent id means no badge.
   milBadges: Record<string, string>;
   setMilBadge: (id: string, label: string | null) => void;
+
+  // The MCP agent's current or last action, and its latest RS-485 scope.
+  agent: AgentActivity | null;
+  setAgent: (agent: AgentActivity | null) => void;
+  agentCapture: string | null;
 
   wsConnected: boolean;
   setWsConnected: (v: boolean) => void;
@@ -94,6 +99,9 @@ export const useApp = create<AppState>((set, getState) => ({
     set({ milApp: id });
   },
   milBadges: {},
+  agent: null,
+  agentCapture: null,
+  setAgent: (agent) => set(agent?.capture_id ? { agent, agentCapture: agent.capture_id } : { agent }),
   setMilBadge: (id, label) => set((st) => {
     if (label === null) {
       if (!(id in st.milBadges)) return st;

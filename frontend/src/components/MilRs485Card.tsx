@@ -6,6 +6,7 @@ import { useMilAppBadge } from '../mil/useMilAppBadge';
 import { PIN_OPTIONS } from './milPins';
 import { Rs485Bridge } from './Rs485Bridge';
 import { Rs485Monitor } from './Rs485Monitor';
+import { Rs485Trace } from './Rs485Trace';
 import { Rs485Transcript, appendLines, transcriptLines } from './Rs485Transcript';
 import type { Rs485Line } from './Rs485Transcript';
 import { SHOW_KINDS, formatWords, loadShow, saveShow, toggleShow } from './rs485Show';
@@ -142,6 +143,8 @@ export function MilRs485Card() {
   const { controlMode, toast, openSession, setPage } = useApp();
   // Set by the server, so a run this page did not start can still be stopped.
   const runActive = useApp((state) => !!state.status?.run_active);
+  const agentCapture = useApp((state) => state.agentCapture);
+  const agentOnBus = useApp((state) => state.agent?.app === 'rs485');
   const [config, setConfig] = useState<Rs485Config>(loadConfig);
   const [text, setText] = useState('');
   const [result, setResult] = useState<Rs485Result | null>(null);
@@ -211,6 +214,34 @@ export function MilRs485Card() {
     }
   };
 
+  // A new capture, from this window or from an MCP agent.
+  const showCapture = (next: Rs485Result, ran: Rs485Config) => {
+    decodedKey.current = decodeKey(ran);
+    setDecodeNote('');
+    setResult(next);
+    setRanThreshold(ran.threshold_v);
+    const at = new Date();
+    const added = transcriptLines(next, at);
+    mine.current = { at, count: added.length };
+    setLines((old) => appendLines(old, added));
+    // A repeating scope keeps the user's zoom; a single run starts at the data.
+    setView((current) => (live.current && hasView.current
+      ? clampView(next.a_v.length, current.start, current.length)
+      : firstByteView(next.bytes, next.sample_rate, next.baud, next.a_v.length)));
+    hasView.current = true;
+  };
+
+  useEffect(() => {
+    if (!agentCapture) return;
+    asked.current += 1;
+    // The format on screen stands for the agent's, so it is not decoded again
+    // with it until a setting is changed.
+    api.milRs485Last()
+      .then((next) => showCapture(next, latest.current))
+      .catch((error: any) => toast('error', error.message));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [agentCapture]);
+
   // Runs are not saved as sessions until asked: see decode(true).
   const run = async () => {
     stopped.current = false;
@@ -219,19 +250,7 @@ export function MilRs485Card() {
     try {
       const ran = latest.current;
       const next = await api.milRs485Run(requestConfig({ ...ran, save: false }));
-      decodedKey.current = decodeKey(ran);
-      setDecodeNote('');
-      setResult(next);
-      setRanThreshold(ran.threshold_v);
-      const at = new Date();
-      const added = transcriptLines(next, at);
-      mine.current = { at, count: added.length };
-      setLines((old) => appendLines(old, added));
-      // A repeating scope keeps the user's zoom; a single run starts at the data.
-      setView((current) => (live.current && hasView.current
-        ? clampView(next.a_v.length, current.start, current.length)
-        : firstByteView(next.bytes, next.sample_rate, next.baud, next.a_v.length)));
-      hasView.current = true;
+      showCapture(next, ran);
       if (live.current) {
         timer.current = window.setTimeout(() => {
           // Stopping and closing both clear this timer.
@@ -571,6 +590,7 @@ export function MilRs485Card() {
           )}
         </div>
       )}
+      <Rs485Trace active={monitoring || bridging || agentOnBus} kind={show[0]} />
       <Rs485Monitor config={config} show={show} onRunning={setMonitoring} />
       <Rs485Bridge config={config} onRunning={setBridging} />
     </section>

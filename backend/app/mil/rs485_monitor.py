@@ -22,7 +22,8 @@ from ..decoders.modbus import FUNC_NAMES, modbus_crc16
 from ..hardware.base import HardwareError
 from .rs485 import MAX_PIN, MAX_RO_PIN, Rs485ModuleRequest, plan_drive
 from .rs485_bridge import (ECHO_WINDOW_S, SAMPLE_RATE, UartStream, drive_send,
-                           drop_echo, send_chunk)
+                           drop_echo, mark_trace, send_chunk)
+from .rs485_trace import ro_trace
 from .uart_format import UartFormat, format_words, parse_words, words_text
 
 log = logging.getLogger("msa.mil.rs485_monitor")
@@ -128,6 +129,7 @@ class Rs485Monitor:
                 manager.release_accelerometer()
                 raise HardwareError("Stop the signal generator first")
             self._config = config
+            ro_trace.start("monitor", config, SAMPLE_RATE)
             self._pending = []
             self._outbox, self._echoes = queue.Queue(), collections.deque()
             self.gaps, self.error = 0, None
@@ -173,8 +175,9 @@ class Rs485Monitor:
             # What was heard before this goes into the log first.
             self._close(rate)
             self._record(words, 0, time.time() - self._started, sent=True)
-            if device is None:
-                continue                    # the mock has no bus
+            if device is None:               # the mock has no bus
+                ro_trace.simulate(words, config, sent=True)
+                continue
             drive_send(device, config, hold, words, self._stop)
             if config.re_pin is not None:
                 expires = time.monotonic() + ECHO_WINDOW_S
@@ -206,9 +209,12 @@ class Rs485Monitor:
                     decoder = UartStream(rate / config.baud, config)
                 self.gaps += chunk.gaps
                 position += len(chunk.digital)
-                decoded = decoder.feed_timed(
-                    (chunk.digital >> config.ro_pin) & 1)
-                self._add(drop_echo(decoded, self._echoes), rate)
+                level = (chunk.digital >> config.ro_pin) & 1
+                ro_trace.feed(level, rate)
+                decoded = decoder.feed_timed(level)
+                kept = drop_echo(decoded, self._echoes)
+                mark_trace(decoded, kept, config.char_bits * rate / config.baud)
+                self._add(kept, rate)
                 if not decoder.busy:
                     self._close_if_quiet(position, rate)
                 self._send_queued(config, device, hold, rate)
@@ -282,6 +288,7 @@ class Rs485Monitor:
             words = [byte & self._config.mask for byte in frames[count % 2]]
             if self._config.data_bits > 8 and count % 2 == 0:
                 words[0] |= 0x100          # a ninth-bit address
+            ro_trace.simulate(words, self._config)
             self._record(words, 0, time.time() - self._started)
             count += 1
 

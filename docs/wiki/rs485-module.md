@@ -234,6 +234,27 @@ An MCP client needs no COM port or driver. Connect it to the running app at
 | `rs485_close` | Release the hardware |
 | `rs485_scope` | One A/B voltage capture with decode, saved as a session; `action` `exchange` also returns `reply` and `reply_after_ms` |
 
+| `rs485_monitor_send` | Send while the monitor runs (start it with `di_pin`) |
+
+### What the app shows while an agent works
+
+Every tool that acts (not the ones that only read) is announced to open app
+windows over `agent_activity`. The app shows a banner under the top bar, "AI
+agent (MCP)", with what it is doing and how it ended, and moves to the page it
+is working on: the Hardware lab's RS-485 screen for `rs485_*`, the Capture page
+for captures. A finished `wait_for_capture`, `add_decoder` or generator test
+opens its session.
+
+- `rs485_scope` draws its A, B and A − B waveform with the decoded bytes in the
+  RS-485 screen, and adds its transmit and reply to the transcript.
+- While the bus is open (`rs485_open` or the monitor) the screen draws the
+  latest burst on **RO**, with each byte labelled and the ones the app sent
+  marked. The open bus streams RO only, so A and B are not drawn; run a scope for
+  those. The same view shows for the app's own monitor and COM bridge.
+
+This works over the app's HTTP `/mcp/`; an MCP client over stdio is a separate
+process with no window to tell.
+
 It is the COM bridge with a buffer in place of the port, so the same limits
 apply. CRCs are not added to what you send. `rs485_scope` needs the bus closed and the monitor stopped.
 
@@ -252,6 +273,10 @@ the hardware need the control lock.
 | `POST /api/mil/rs485/bridge/start`, `.../stop` | Open or close the bridge on a COM port |
 | `GET /api/mil/rs485/monitor?since=&limit=` | Logged frames after `since`, and status |
 | `POST /api/mil/rs485/monitor/start`, `.../stop`, `.../clear` | Run or empty the monitor |
+| `POST /api/mil/rs485/monitor/send` | Send `data_hex` while it runs |
+| `POST /api/mil/rs485/decode` | The held capture decoded with another format; `config.save` keeps it as a session |
+| `GET /api/mil/rs485/last` | The latest run or decode, for a window that did not ask for it |
+| `GET /api/mil/rs485/trace` | The latest burst on RO while the bus is open |
 
 The request fields are the app's settings; `backend/app/mil/rs485.py`,
 `rs485_bridge.py` and `rs485_monitor.py` define them.
