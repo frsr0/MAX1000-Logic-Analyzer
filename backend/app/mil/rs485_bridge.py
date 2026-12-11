@@ -118,6 +118,10 @@ class UartStream:
             frame = data[edge + offsets]
             if frame[0]:
                 continue                       # a glitch, not a start bit
+            if fmt.invert and not frame.any():
+                # A break. An inverted line gets one each time the bus is
+                # released and RO returns to its resting high level.
+                continue
             sampled = frame[1:1 + fmt.data_bits].tolist()
             if fmt.bit_order == "msb":
                 sampled.reverse()

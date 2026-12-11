@@ -52,6 +52,14 @@ def test_a_wrong_parity_bit_is_an_error():
     assert list(got) == [] and errors == 1
 
 
+def test_a_released_bus_is_not_an_error_on_an_inverted_line():
+    fmt = UartFormat(invert=True)
+    released = np.ones(400, dtype=np.uint8)      # RO rests high
+    line = np.concatenate([_line([0x41], fmt), released])
+    got, errors = UartStream(16, fmt).feed(line)
+    assert (list(got), errors) == ([0x41], 0)
+
+
 def test_wire_order_of_a_nine_bit_word():
     symbols = frame_symbols([0x101], UartFormat(data_bits=9), 0, 0)
     assert [s & 1 for s in symbols][:11] == [0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1]
