@@ -19,6 +19,10 @@ bit_bang.py → 256-byte (1,024 two-bit symbol) generator FIFO → Bit_Engine
                                       26-entry physical pin pool
 ```
 
+The second output is only driven onto its pin when the pair, I²C or SPI flag
+is set in `REG_GEN_DATA`; otherwise the pin floats. The backend sets the SPI
+flag for raw Bit Banger sends that have a second pin of their own.
+
 The base two outputs are selected by `REG_GEN_PINS`:
 
 | Register | Bits | Meaning |

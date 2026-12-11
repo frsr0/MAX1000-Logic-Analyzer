@@ -4490,18 +4490,20 @@ class OLSDeviceSPI:
         self.start_gen()
 
     def send_raw_symbols(self, symbols, symbol_rate=1_000_000,
-                         tx_pin=3, scl_pin=1, repeat=False):
+                         tx_pin=3, scl_pin=1, repeat=False, flags=0):
         """Play a host-supplied 2-bit Bit_Engine waveform.
 
         Symbol bit 0 drives the TX/SDA/MOSI route and bit 1 drives the
         SCL/SCLK route. This deliberately exposes the existing FIFO rather
         than pretending the FPGA can stream an unlimited arbitrary waveform.
+        The pin mux drives the SCL/SCLK route only with GEN_FLAG_SPI_TEST,
+        GEN_FLAG_I2C_TEST or GEN_FLAG_RS485_PAIR in *flags*.
         """
         symbols = [int(s) & 0x03 for s in (symbols or [])]
         packed = bit_bang.pack_symbols(symbols)
         div = max(1, int(round(self.sys_clk / max(1, int(symbol_rate)) - 1.25)))
         self._warn_div_overflow(symbol_rate, div)
-        flags = GEN_FLAG_REPEAT if repeat else 0
+        flags = int(flags) | (GEN_FLAG_REPEAT if repeat else 0)
         # CMD_GEN_LOAD APPENDS to the generator FIFO (Signal_Gen.vhd only
         # clears it on CMD_GEN_STOP / abort) and silently drops what does not
         # fit in its 256 bytes. Loading a second waveform while a repeating one

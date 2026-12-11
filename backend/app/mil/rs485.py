@@ -288,6 +288,12 @@ def _save_session(device, request, settings, rate, wf, decodes, store) -> str:
 
 def run_rs485(device, request: Rs485ModuleRequest, store) -> dict:
     mock, settings, rate, a, b, digital, warnings = _capture(device, request)
+    if len(a) < 0.9 * settings.num_samples:
+        warnings.append(
+            f"Only {len(a) / rate * 1000:.0f} ms of the "
+            f"{settings.num_samples / rate * 1000:.0f} ms window was captured: "
+            "these inputs capture about 21 ms at most. Use AIN3 and AIN1, or "
+            "a faster baud rate")
     a, b = a[SETTLE_SAMPLES:], b[SETTLE_SAMPLES:]
     if digital is not None:
         digital = digital[SETTLE_SAMPLES:]
@@ -331,10 +337,21 @@ def run_rs485(device, request: Rs485ModuleRequest, store) -> dict:
             warnings.append("A and B never differ by more than the threshold: "
                             "the bus is idle or not wired")
 
+    # A differential pair moves in opposite directions. Inputs that move
+    # together still "decode", from the skew between their edges.
+    together = (float(a.std()) > request.threshold_v
+                and float(b.std()) > request.threshold_v
+                and float(np.corrcoef(a, b)[0, 1]) > 0.5)
+    if together:
+        warnings.append(
+            "A and B move in the same direction, so the bytes below cannot be "
+            "trusted: one input is not wired to the other bus line (an "
+            "unconnected input mirrors its neighbour)")
+
     passed = None
     if request.action == "send":
         sent = bytes.fromhex(request.data_hex)
-        passed = sent in _bytes(bus.events)
+        passed = not together and sent in _bytes(bus.events)
 
     session_id = (_save_session(device, request, settings, rate, wf, decodes,
                                 store) if request.save else None)

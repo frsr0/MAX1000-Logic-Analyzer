@@ -7,6 +7,7 @@ from unittest.mock import Mock
 import numpy as np
 import pytest
 
+from driver.spi_protocol import GEN_FLAG_SPI_TEST
 from app.capture.session import CaptureSettings, TriggerConfig
 from app.hardware.base import HardwareError
 from app.hardware.device_models import GeneratorConfig
@@ -111,7 +112,8 @@ def test_hardware_standalone_swd_and_bitbang_generator_paths(monkeypatch):
     dev.send_raw_symbols = Mock()
     adapter.generator_start()
     dev.send_raw_symbols.assert_called_once_with(
-        [0, 1, 2, 3], symbol_rate=20_000, tx_pin=2, scl_pin=3)
+        [0, 1, 2, 3], symbol_rate=20_000, tx_pin=2, scl_pin=3,
+        flags=GEN_FLAG_SPI_TEST)
 
     adapter._gen_cfg = GeneratorConfig.model_construct(protocol="unknown", data_hex="")
     with pytest.raises(HardwareError, match="protocol 'unknown'.*not supported"):

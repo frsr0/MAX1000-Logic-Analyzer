@@ -7,6 +7,7 @@ import threading
 import numpy as np
 import pytest
 
+from driver.spi_protocol import GEN_FLAG_SPI_TEST
 from app.capture.session import CaptureSettings
 from app.hardware.device_models import GeneratorConfig
 from app.hardware.base import HardwareError
@@ -614,6 +615,18 @@ def test_adapter_live_generator_bitbang_packs_symbols():
     assert args[0]  # packed symbols passed positionally
     assert kwargs["symbol_rate"] == 100_000
     assert kwargs["tx_pin"] == 3
+    # Without this flag the pin mux leaves the second output floating.
+    assert kwargs["flags"] == GEN_FLAG_SPI_TEST
+
+
+@pytest.mark.parametrize("scl_pin,expected", [(1, 0x02), (3, 0), (None, 0)])
+def test_second_output_is_enabled_only_with_a_pin_of_its_own(scl_pin, expected):
+    from app.hardware.existing_host_adapter import ExistingHostAdapter
+
+    dev = Mock()
+    assert ExistingHostAdapter._second_output_flags(dev, 3, scl_pin) == expected
+    # A chip-select left from an earlier capture must not be driven with it.
+    assert dev._aux_pins.called == bool(expected)
 
 
 @pytest.mark.parametrize("protocol", ["i2c", "spi", "swd"])

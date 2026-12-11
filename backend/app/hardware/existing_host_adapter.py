@@ -1321,10 +1321,30 @@ class ExistingHostAdapter(HardwareDevice):
                 symbols = expand_symbols(cfg.extra, max(1, int(cfg.baud)))
                 self._dev.send_raw_symbols(
                     symbols, symbol_rate=max(1, int(cfg.baud)),
-                    tx_pin=int(cfg.tx_pin), scl_pin=int(cfg.scl_pin))
+                    tx_pin=int(cfg.tx_pin), scl_pin=int(cfg.scl_pin),
+                    flags=self._second_output_flags(
+                        self._dev, int(cfg.tx_pin), int(cfg.scl_pin)))
             else:
                 raise HardwareError(
                     f"Generator protocol '{cfg.protocol}' is not supported")
+
+    @staticmethod
+    def _second_output_flags(dev, tx_pin: int, scl_pin: Optional[int]) -> int:
+        """Generator flags that make the pin mux drive the second output.
+
+        Without one of the SPI, I2C or pair flags the SCL/SCLK pin floats.
+        The SPI flag also drives a chip-select left routed by an earlier
+        capture, so the auxiliary routes are cleared first. Nothing is set
+        when the second output has no pin of its own.
+        """
+        from driver.spi_protocol import GEN_FLAG_SPI_TEST
+
+        if scl_pin is None or scl_pin == tx_pin:
+            return 0
+        clear_routes = getattr(dev, "_aux_pins", None)
+        if callable(clear_routes):
+            clear_routes()
+        return GEN_FLAG_SPI_TEST
 
     def _start_live_generator(self, dev, cfg: GeneratorConfig) -> None:
         """Arm a repeating generator pattern that survives capture resets.
@@ -1343,7 +1363,9 @@ class ExistingHostAdapter(HardwareDevice):
             dev.set_live_gen(
                 bit_bang.pack_symbols(symbols),
                 symbol_rate=max(1, int(cfg.baud)),
-                tx_pin=int(cfg.tx_pin), scl_pin=int(cfg.scl_pin))
+                tx_pin=int(cfg.tx_pin), scl_pin=int(cfg.scl_pin),
+                flags=self._second_output_flags(
+                    dev, int(cfg.tx_pin), int(cfg.scl_pin)))
             return
         if cfg.protocol not in ("uart", "rs485"):
             raise HardwareError(
@@ -1381,20 +1403,18 @@ class ExistingHostAdapter(HardwareDevice):
         """
         from driver import bit_bang
         from driver.ols_spi_device import GEN_SCL_PARK
-        from driver.spi_protocol import GEN_FLAG_SPI_TEST
 
         with self._lock:
             if self._dev is None:
                 raise HardwareError("Device not connected")
             try:
+                flags = self._second_output_flags(self._dev, out0_pin, out1_pin)
                 self._dev._aux_pins(de_pin=de_pin)
                 self._dev.set_live_gen(
                     bit_bang.pack_symbols(symbols), symbol_rate=symbol_rate,
                     tx_pin=out0_pin,
                     scl_pin=GEN_SCL_PARK if out1_pin is None else out1_pin,
-                    # The pin mux drives the second output only in the SPI,
-                    # I2C or pair modes; without this it floats.
-                    flags=0 if out1_pin is None else GEN_FLAG_SPI_TEST)
+                    flags=flags)
             except (RuntimeError, ValueError) as exc:
                 raise HardwareError(str(exc)) from exc
 

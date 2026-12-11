@@ -148,6 +148,35 @@ def test_unsettled_first_samples_do_not_hide_a_flat_bus(tmp_path):
     assert any("idle or not wired" in w for w in result["warnings"])
 
 
+def test_inputs_that_move_together_fail_the_run(tmp_path):
+    class Mirrored(FakeHardware):
+        def capture(self, settings):
+            result = super().capture(settings)
+            wave = np.where(np.arange(settings.num_samples) % 64 < 32,
+                            0.85, 2.35).astype(np.float32)
+            wave_late = np.roll(wave, 1)
+            result.analog = {"a1": wave, "a2": wave_late}
+            return result
+
+    result = run_rs485(Mirrored(), Rs485ModuleRequest(
+        action="send", data_hex="55", ro_pin=None), SessionStore(tmp_path))
+    assert result["passed"] is False
+    assert any("same direction" in w for w in result["warnings"])
+
+
+def test_a_short_capture_is_reported(tmp_path):
+    class Short(FakeHardware):
+        def capture(self, settings):
+            result = super().capture(settings)
+            half = settings.num_samples // 2
+            result.analog = {k: v[:half] for k, v in result.analog.items()}
+            return result
+
+    result = run_rs485(Short(), Rs485ModuleRequest(ro_pin=None),
+                       SessionStore(tmp_path))
+    assert any("window was captured" in w for w in result["warnings"])
+
+
 def test_second_output_is_enabled_in_the_pin_mux():
     from app.hardware.existing_host_adapter import ExistingHostAdapter
     from driver.spi_protocol import GEN_FLAG_SPI_TEST

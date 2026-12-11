@@ -45,8 +45,6 @@ PACKED_LANE_RATE_HZ = ADC_LEGACY_FRAME_RATE_HZ / 4
 # only paces the Live window and the ring reader; the stream is compressed,
 # so time comes from the decoded samples.
 PACKED_WORDS_PER_SAMPLE = 60_925 / (4 * 24_852)
-# Word-clock used for the packed capture request (same as Test 5e).
-PACKED_WORD_RATE_HZ = 100_000_000.0
 # SDRAM word budget ceiling for a single packed capture.
 PACKED_MAX_WORDS = 4_194_304
 # Packed analog lanes map to mux channels 1..4 (AIN3, AIN1, AIN4, AIN6).
@@ -90,12 +88,12 @@ class AnalogAllCaptureStrategy(CaptureStrategy):
         nsamp = int(settings.num_samples)
         # Window needed to gather nsamp analog samples per lane at the
         # measured packed per-lane rate. The packed word stream is compressed
-        # and written at the fast clock, so the capture rate (sample counter)
-        # only gates the window length: choose it so the word budget for the
-        # window fits SDRAM, with a floor that keeps the window finite.
+        # and written at the fast clock, and the sample counter that ends the
+        # capture runs at sample_clk whatever rate is asked (measured on the
+        # board: a lower rate cut the window short in proportion), so the
+        # budget is the window at that clock. It caps a window at about 21 ms.
         window_s = max(nsamp, 1) / self._sample_rate(dev)
-        rate = min(PACKED_WORD_RATE_HZ,
-                   max(1_000_000, PACKED_MAX_WORDS / window_s))
+        rate = float(dev.sample_clk)
         word_budget = max(1024, min(PACKED_MAX_WORDS,
                                     int(window_s * rate)))
 

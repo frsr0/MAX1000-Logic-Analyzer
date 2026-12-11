@@ -6,11 +6,19 @@ listens, captures A and B on two analog inputs, and decodes them as async
 serial, with optional Modbus RTU frames. The mock device runs the same flow
 with a synthetic bus.
 
-On the board (image generation 10), with RO, RE, DE and DI on PMOD/1–4, a
-9600-baud send was read back byte for byte on RO. One bus line reached AIN4 and
-followed DI; **A/B decoding on two analog inputs has not been run on a board.**
-An unconnected analog input can mirror whichever input was converted before it,
-so check that A and B move in opposite directions.
+On the board (image generation 10), with RO, RE, DE and DI on PMOD/1–4:
+
+- A send was read back byte for byte on RO at 9600 and 115200 baud.
+- With A on AIN4 (J1/6) and B on AIN3 (J1/5), ratio 2, both lines swung 1.6–4.8 V
+  in opposite directions and a 9600-baud send decoded from A/B.
+- RO together with A/B (AIN3 + AIN1) has not been run on a board.
+
+An unconnected analog input mirrors whichever input was converted before it, so
+a signal there does not prove a wire. The app fails a run whose A and B move
+in the same direction.
+
+Inputs other than AIN3 + AIN1 capture about 21 ms at most, so use AIN3 + AIN1
+for slow baud rates or long messages.
 
 ## Voltages first
 
