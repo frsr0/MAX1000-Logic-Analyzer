@@ -93,6 +93,17 @@ async function takeScreenshot(page: any, name: string, opts: { fullPage?: boolea
   await page.screenshot({ path: shot(name), ...opts });
 }
 
+/** Open a Hardware lab app from the launchpad (works from any starting state:
+ * another page, the launchpad, or another app that is currently open). */
+async function openHardwareApp(page: any, id: string) {
+  await page.getByRole('button', { name: 'Hardware lab' }).click();
+  if (await page.locator(`[data-app="${id}"]`).isVisible()) return;
+  const back = page.getByRole('button', { name: 'Apps', exact: true });
+  if (await back.isVisible()) await back.click();
+  await page.locator(`button.mil-tile[data-app-id="${id}"]`).click();
+  await expect(page.locator(`[data-app="${id}"]`)).toBeVisible();
+}
+
 /** Capture a scrollable app page after expanding its internal content scroller.
  * Playwright's fullPage mode cannot see content hidden behind .content's
  * overflow:auto, which otherwise truncates the lower hardware cards. */
@@ -830,8 +841,32 @@ test('signal generator loopback shows waveform and decode', async ({ page }) => 
   await takeScreenshot(page, 'generator-loopback-capture.png', { fullPage: true });
 });
 
-test('machine-in-loop transaction shows request and response waveforms', async ({ page }) => {
+test('hardware lab launchpad opens apps, keeps them mounted and returns with Apps', async ({ page }) => {
   await page.getByRole('button', { name: 'Hardware lab' }).click();
+  await expect(page.getByRole('heading', { name: 'Hardware lab' })).toBeVisible();
+  await expect(page.locator('button.mil-tile')).toHaveCount(4);
+  await takeScreenshot(page, 'mil-launchpad.png', { fullPage: true });
+  await page.locator('button.mil-tile[data-app-id="max6675"]').click();
+  await expect(page.getByRole('heading', { name: 'MAX6675 thermocouple datalogger' })).toBeVisible();
+  await page.getByRole('button', { name: 'Start logging' }).click();
+  await expect(page.locator('[data-testid="max6675-line-1"]')).toHaveAttribute('d', /.+/, { timeout: 15_000 });
+  await takeScreenshot(page, 'mil-app-open.png', { fullPage: true });
+  // The logger keeps running while the app is closed: its tile says so.
+  await page.getByRole('button', { name: 'Apps', exact: true }).click();
+  await expect(page.locator('button.mil-tile[data-app-id="max6675"] .mil-tile-badge')).toHaveText('logging');
+  await expect(page.getByRole('heading', { name: 'MAX6675 thermocouple datalogger' })).toBeHidden();
+  // Clicking the sidebar entry while on the page returns to the launchpad.
+  await page.locator('button.mil-tile[data-app-id="emulator"]').click();
+  await page.getByRole('button', { name: 'Hardware lab' }).click();
+  await expect(page.locator('button.mil-tile')).toHaveCount(4);
+  await page.getByRole('button', { name: 'Hardware', exact: true }).click();
+  await page.getByRole('button', { name: 'Hardware lab' }).click();
+  await page.locator('button.mil-tile[data-app-id="max6675"]').click();
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+});
+
+test('machine-in-loop transaction shows request and response waveforms', async ({ page }) => {
+  await openHardwareApp(page, 'emulator');
   await page.getByRole('button', { name: 'Load' }).click();
   await expect(page.getByRole('button', { name: 'Start emulator' })).toBeEnabled({ timeout: 15_000 });
   await page.getByRole('button', { name: 'Start emulator' }).click();
@@ -852,7 +887,7 @@ test('machine-in-loop transaction shows request and response waveforms', async (
 });
 
 test('mock MAX6675 datalogger starts logging and plots channel 1', async ({ page }) => {
-  await page.getByRole('button', { name: 'Hardware lab' }).click();
+  await openHardwareApp(page, 'max6675');
   await expect(page.getByRole('heading', { name: 'MAX6675 thermocouple datalogger' })).toBeVisible();
   // The mock reads about 21-23 °C, so a 20 °C high alarm trips on the first logged rows.
   await page.getByText('Calibration and alarms').click();

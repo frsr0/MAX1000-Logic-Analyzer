@@ -203,3 +203,38 @@ it('opens an empty rolling accelerometer session without fetching waveform histo
   expect(waveformView.sessionId).toBe('live');
   expect(ControlledWorker.instances).toHaveLength(0);
 });
+
+it('persists the open Hardware lab app and restores it on the next load', async () => {
+  const first = await import('./appStore');
+  expect(first.useApp.getState().milApp).toBeNull();
+  first.useApp.getState().setMilApp('max6675');
+  expect(localStorage.getItem('msa_mil_app')).toBe('max6675');
+  vi.resetModules();
+  const second = await import('./appStore');
+  expect(second.useApp.getState().milApp).toBe('max6675');
+  second.useApp.getState().setMilApp(null);
+  expect(localStorage.getItem('msa_mil_app')).toBeNull();
+  expect(second.useApp.getState().milApp).toBeNull();
+});
+
+it('starts on the launchpad when browser storage is unavailable', async () => {
+  vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied'); });
+  const { useApp } = await import('./appStore');
+  expect(useApp.getState().milApp).toBeNull();
+  vi.restoreAllMocks();
+});
+
+it('keeps launchpad badges per app and ignores no-op updates', async () => {
+  const { useApp } = await import('./appStore');
+  const { setMilBadge } = useApp.getState();
+  setMilBadge('max6675', null);
+  expect(useApp.getState().milBadges).toEqual({});
+  setMilBadge('max6675', 'logging');
+  const badges = useApp.getState().milBadges;
+  setMilBadge('max6675', 'logging');
+  expect(useApp.getState().milBadges).toBe(badges);
+  setMilBadge('emulator', 'listening');
+  expect(useApp.getState().milBadges).toEqual({ max6675: 'logging', emulator: 'listening' });
+  setMilBadge('max6675', null);
+  expect(useApp.getState().milBadges).toEqual({ emulator: 'listening' });
+});

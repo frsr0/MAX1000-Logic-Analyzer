@@ -39,6 +39,11 @@ Claude Code from PowerShell, reading the token without printing it:
 claude mcp add --transport http ols-analyzer http://127.0.0.1:8765/mcp/ --header "Authorization: Bearer $(Get-Content $env:APPDATA\ols-logic-analyzer-desktop\data\access_token)"
 ```
 
+`show_app_page(page, app=None)` brings a page into view in the open app window;
+`page="mil"` with `app` set to `accelerometer`, `mcp4725`, `max6675` or
+`emulator` opens that app of the Hardware lab. Without `app` the Hardware lab
+opens as the user left it.
+
 If port 8765 is busy the app falls back to a random free port (and logs a
 warning), in which case the fixed URL will not work until 8765 is freed.
 

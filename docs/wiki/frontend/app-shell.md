@@ -33,7 +33,7 @@ The application chrome: sidebar navigation, top status bar, toast notifications,
 | `sessions` | SES | Sessions | `SessionsPage` |
 | `device` | DEV | Device | `DevicePage` |
 | `generator` | GEN | Generator | `GeneratorPage` |
-| `mil` | MIL | MIL | `MachineInLoopPage` |
+| `mil` | LAB | Hardware lab | `MachineInLoopPage` (launchpad; clicking the entry while on the page returns to it) |
 | `diagnostics` | DIA | Diagnostics | `DiagnosticsPage` |
 | `settings` | SET | Settings | `SettingsPage` |
 

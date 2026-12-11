@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { ReconnectingSocket } from './api/websocket';
 import { api } from './api/client';
 import { AppShell } from './layout/AppShell';
+import { findMilApp } from './mil/apps';
 import { PairingRequired, useUnpaired } from './layout/PairingRequired';
 import { PAGES, useApp, type Page } from './state/appStore';
 import { waveformView } from './state/waveformStore';
@@ -71,6 +72,11 @@ export default function App() {
           const page = msg.data?.page;
           if ((PAGES as readonly unknown[]).includes(page)) {
             useApp.getState().setPage(page as Page);
+            // page "mil" may also name a Hardware lab app to open.
+            const app = msg.data?.app;
+            if (page === 'mil' && findMilApp(app)) {
+              useApp.getState().setMilApp(app);
+            }
           }
           break;
         }

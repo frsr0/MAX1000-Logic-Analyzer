@@ -134,6 +134,13 @@ it('covers navigation, disconnected chrome, ignored shortcuts, and missing-sessi
     expect(useApp.getState().page).toBe(page);
   }
 
+  // Open an app inside Hardware lab; clicking its sidebar entry again returns to the launchpad.
+  fireEvent.click(screen.getByRole('button', { name: /Hardware lab$/ }));
+  useApp.setState({ milApp: 'max6675' });
+  fireEvent.click(screen.getByRole('button', { name: /Hardware lab$/ }));
+  expect(useApp.getState().milApp).toBeNull();
+  expect(useApp.getState().page).toBe('mil');
+
   useApp.setState({ status: status as never });
   fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
   const input = screen.getByLabelText('Command search');

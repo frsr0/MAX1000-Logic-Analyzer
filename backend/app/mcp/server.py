@@ -49,7 +49,9 @@ mcp = MCPServer(
         "max6675_set_config, max6675_read_once (needs connect_analyser), "
         "max6675_start/stop/clear, max6675_add_note/notes and max6675_data. "
         "show_app_page switches the app window to a page (capture, sessions, "
-        "device, generator, mil, diagnostics) so the user can watch."
+        "device, generator, mil, diagnostics) so the user can watch; for mil "
+        "(the Hardware lab launchpad) pass app to open one of its apps "
+        "(accelerometer, mcp4725, max6675, emulator)."
     ),
 )
 # Streamable HTTP settings (mcp 2 takes these where the app is built, not in
@@ -620,21 +622,35 @@ def max6675_data(since: int = 0, limit: int = 5000) -> dict:
 
 
 UI_PAGES = ("capture", "sessions", "device", "generator", "mil", "diagnostics")
+# Hardware lab apps. Keep in step with MIL_APPS in frontend/src/mil/apps.tsx.
+MIL_APPS = ("accelerometer", "mcp4725", "max6675", "emulator")
 
 
 @_tool()
-def show_app_page(page: str) -> dict:
+def show_app_page(page: str, app: str | None = None) -> dict:
     """Switch every open app window to a page.
 
     ``page`` is one of capture, sessions, device, generator, mil or
-    diagnostics ("mil" is the Hardware lab page with the MAX6675 logger card). ``windows`` in the
-    result is false when no window was listening.
+    diagnostics ("mil" is the Hardware lab launchpad). With page "mil",
+    ``app`` opens one of its apps: accelerometer, mcp4725, max6675 or
+    emulator. Without ``app`` the Hardware lab opens as the user left it (the
+    launchpad, or the app that was last open); ``app`` is an error for any
+    other page. ``windows`` in the result is false when no window was
+    listening.
     """
     if page not in UI_PAGES:
         raise ValueError(
             f"Unknown page {page!r}; valid pages: {', '.join(UI_PAGES)}")
-    manager.publish_threadsafe("status", "ui_show_page", {"page": page})
-    return {"page": page, "windows": manager.has_subscribers("status")}
+    payload: dict = {"page": page}
+    if app is not None:
+        if page != "mil":
+            raise ValueError("app is only valid with page 'mil'")
+        if app not in MIL_APPS:
+            raise ValueError(
+                f"Unknown app {app!r}; valid apps: {', '.join(MIL_APPS)}")
+        payload["app"] = app
+    manager.publish_threadsafe("status", "ui_show_page", payload)
+    return {**payload, "windows": manager.has_subscribers("status")}
 
 
 if __name__ == "__main__":

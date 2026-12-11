@@ -17,6 +17,15 @@ const token = (process.env.MSA_TOKEN || (await fs.readFile(
 await page.goto(`${base}/pair?token=${encodeURIComponent(token)}`, { waitUntil: 'domcontentloaded' });
 page.setDefaultTimeout(30_000);
 const records = [];
+
+// Hardware lab is a launchpad of apps: open the MCP4725 DAC app from any state.
+async function openDacApp() {
+  await page.getByRole('button', { name: 'Hardware lab' }).click();
+  if (await page.locator('[data-app="mcp4725"]').isVisible()) return;
+  const back = page.getByRole('button', { name: 'Apps', exact: true });
+  if (await back.isVisible()) await back.click();
+  await page.locator('button.mil-tile[data-app-id="mcp4725"]').click();
+}
 let card;
 let clientId;
 
@@ -62,7 +71,7 @@ try {
     const status = await response.json();
     return status.device_connected === true && status.device_kind === 'hardware';
   });
-  await page.getByRole('button', { name: 'Hardware lab' }).click();
+  await openDacApp();
   card = page.locator('section.card').filter({ has: page.getByRole('heading', { name: 'MCP4725 DAC and signal generator' }) });
   await card.getByRole('heading', { name: 'MCP4725 DAC and signal generator' }).waitFor();
 
@@ -108,7 +117,7 @@ try {
 
   // Clear the expected NACK result before photographing successful waveforms.
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'Hardware lab' }).click();
+  await openDacApp();
   card = page.locator('section.card').filter({ has: page.getByRole('heading', { name: 'MCP4725 DAC and signal generator' }) });
 
   await fill('Steps per cycle', 8);
@@ -161,7 +170,7 @@ try {
   assert.ok(!captureText.includes('0.0 kHz'));
   await page.screenshot({ path: path.join(evidence, '11-hardware-scope-session.png'), fullPage: true, animations: 'disabled' });
   records.push({ name: 'hardware-scope-session', sessionId: custom.session_id, visibleText: captureText.slice(0, 350) });
-  await page.getByRole('button', { name: 'Hardware lab' }).click();
+  await openDacApp();
 
   await fill('Frequency (Hz)', 0.5);
   await run('Run waveform and capture scope', waveformRoute,
@@ -176,7 +185,7 @@ try {
   // Mock mode verifies arbitrary selectable routes and inputs without moving wires.
   await post('/api/connect', { device_id: 'mock' });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'Hardware lab' }).click();
+  await openDacApp();
   card = page.locator('section.card').filter({ has: page.getByRole('heading', { name: 'MCP4725 DAC and signal generator' }) });
   await select('I²C address', 0x67);
   await select('SDA output pin', 22);
@@ -218,7 +227,7 @@ try {
   assert.match(mockCaptureText, /\d+\.\d Hz/);
   await page.screenshot({ path: path.join(evidence, '15-mock-scope-session.png'), fullPage: true, animations: 'disabled' });
   records.push({ name: 'mock-scope-session', sessionId: mockWave.session_id, visibleText: mockCaptureText.slice(0, 350) });
-  await page.getByRole('button', { name: 'Hardware lab' }).click();
+  await openDacApp();
 
   await fill('Frequency (Hz)', 2);
   await fill('Steps per cycle', 8);

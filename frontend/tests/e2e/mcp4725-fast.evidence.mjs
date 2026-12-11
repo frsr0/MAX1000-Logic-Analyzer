@@ -26,6 +26,15 @@ let clientId;
 let card;
 const records = [];
 
+// Hardware lab is a launchpad of apps: open the MCP4725 DAC app from any state.
+async function openDacApp() {
+  await page.getByRole('button', { name: 'Hardware lab' }).click();
+  if (await page.locator('[data-app="mcp4725"]').isVisible()) return;
+  const back = page.getByRole('button', { name: 'Apps', exact: true });
+  if (await back.isVisible()) await back.click();
+  await page.locator('button.mil-tile[data-app-id="mcp4725"]').click();
+}
+
 async function post(route, data) {
   const response = await page.request.post(`${base}${route}`, {
     headers: { 'X-Client-Id': clientId }, data,
@@ -67,7 +76,7 @@ try {
   await page.waitForTimeout(1500);
   const ready = await (await page.request.get(`${base}/api/status`)).json();
   assert.equal(ready.device_connected, true);
-  await page.getByRole('button', { name: 'Hardware lab' }).click();
+  await openDacApp();
   card = page.locator('section.card').filter({ has: page.getByRole('heading', { name: 'MCP4725 DAC and signal generator' }) });
   await card.getByRole('heading', { name: 'MCP4725 DAC and signal generator' }).waitFor();
   await fill('Cycles', 1);
@@ -114,7 +123,7 @@ try {
   await page.screenshot({ path: path.join(evidence, '05-verified-scope-trace.png'), fullPage: true, animations: 'disabled' });
   records.push({ name: 'verified-scope-trace', sessionId: maxRate.session_id,
     notes: session.notes, visibleText: captureText.slice(0, 300) });
-  await page.getByRole('button', { name: 'Hardware lab' }).click();
+  await openDacApp();
 
   await fill('Frequency (Hz)', 0.25);
   await fill('Steps per cycle', 8);

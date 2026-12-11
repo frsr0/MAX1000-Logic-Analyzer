@@ -1,5 +1,37 @@
 # Changelog
 
+## 2026-12-11 - Hardware lab launchpad
+
+The Hardware lab page stacked every section on one long page. It is now a
+launchpad: a grid of app tiles (LIS3DH accelerometer, MCP4725 DAC, MAX6675
+thermocouple logger, machine-in-loop emulator). A tile opens the app full width
+under an "Apps" back button and title; clicking the Hardware lab sidebar entry
+while on the page returns to the launchpad.
+
+- Every app stays mounted and the closed ones are hidden, so the accelerometer
+  waveform worker, a running MAX6675 logger and the emulator poll survive
+  opening and closing apps and switching pages. Nothing in the cards needed a
+  change for being hidden (they read no layout size).
+- The open app is `milApp` in the store and is remembered in `localStorage`
+  (`msa_mil_app`); an unknown id shows the launchpad.
+- Tiles show a status badge while an app works in the background: `streaming`
+  (accelerometer), `logging` (MAX6675), `listening` (emulator). The MCP4725 app
+  has none. Badges use data the apps already poll.
+- The emulator moved out of `MachineInLoopPage` into `src/mil/MilEmulatorApp.tsx`;
+  its listening/stopped and protocol badges are at the top of that app.
+- MCP: `show_app_page(page, app=None)`; with `page="mil"`, `app` is one of
+  `accelerometer`, `mcp4725`, `max6675`, `emulator` and opens that app. Without
+  `app` the Hardware lab opens as the user left it. `app` with another page, or
+  an unknown app, is an error. The frontend ignores unknown ids.
+- Adding an app: write its component and add one entry to `MIL_APPS` in
+  `frontend/src/mil/apps.tsx` (`id`, `title`, `description`, `icon`,
+  `Component`), add its id to `MIL_APPS` in `backend/app/mcp/server.py`, and
+  call `useMilAppBadge(id, label)` if it should show a badge.
+- Tests: launchpad, registry, hidden-but-mounted, persistence, sidebar and
+  `ui_show_page` with `app`, plus a mock E2E for open/close with a logger
+  running. Mock E2E specs and the MCP4725 evidence scripts open the app from the
+  launchpad first.
+
 ## 2026-12-10 - Remaining fixed waits and capture windows trimmed
 
 Follow-up to 3e7cf1c (settle sleeps removed from `capture()`); the places it

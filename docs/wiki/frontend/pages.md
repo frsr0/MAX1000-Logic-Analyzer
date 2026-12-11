@@ -55,7 +55,24 @@ loopback capture, stop, and self-test actions.
 
 ## MachineInLoopPage (`MachineInLoopPage.tsx`)
 
-MIL automation: preset select, protocol config, run/abort, transaction results.
+The Hardware lab (`page === 'mil'`): a launchpad grid of apps, one tile per
+entry of the registry in `src/mil/apps.tsx` (LIS3DH accelerometer, MCP4725 DAC,
+MAX6675 logger, machine-in-loop emulator). A tile opens the app full width under
+an "Apps" back button and title bar. The open app id is `milApp` in the store
+(null = launchpad), persisted in `localStorage` (`msa_mil_app`; unknown ids show
+the launchpad), set by the MCP tool `show_app_page(page="mil", app=...)` and
+cleared by clicking the Hardware lab sidebar entry while on the page.
+
+Every app stays mounted; the closed ones are hidden with `.mil-app-hidden`
+(`display: none`, plus `aria-hidden` and `inert`), so timers, the accelerometer
+waveform worker and a running MAX6675 logger survive opening and closing apps.
+Apps that work in the background publish a tile badge with `useMilAppBadge`
+(`streaming`, `logging`, `listening`).
+
+Adding an app: write its component, add one entry to `MIL_APPS` in
+`src/mil/apps.tsx` and its id to `MIL_APPS` in `backend/app/mcp/server.py`.
+The emulator (presets, commands, register map, TX/RX waveforms, events) is the
+`emulator` app, `src/mil/MilEmulatorApp.tsx`.
 
 ## DiagnosticsPage (`DiagnosticsPage.tsx`)
 

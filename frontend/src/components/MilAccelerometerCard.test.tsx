@@ -60,8 +60,10 @@ it('starts and stops tracking, polling fast while running and slowly while idle'
   const callsAfterStart = status.mock.calls.length;
   await act(async () => { await vi.advanceTimersByTimeAsync(350); });
   expect(status.mock.calls.length - callsAfterStart).toBe(3);
+  expect(useApp.getState().milBadges).toEqual({ accelerometer: 'streaming' });
   fireEvent.click(screen.getByRole('button', { name: 'Stop tracking' }));
   await act(async () => { await Promise.resolve(); });
+  expect(useApp.getState().milBadges).toEqual({});
   const callsAfterStop = status.mock.calls.length;
   await act(async () => { await vi.advanceTimersByTimeAsync(500); });
   expect(status.mock.calls.length).toBe(callsAfterStop);
@@ -1247,4 +1249,12 @@ it('cancels a pending board frame when a forced zero is applied', async () => {
   expect(frame).toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Set current as zero' }));
   expect(cancel).toHaveBeenCalledWith(7);
+});
+
+it('keeps the documented defaults when an older backend has no configuration endpoint', async () => {
+  vi.spyOn(api, 'milAccelerometerStatus').mockResolvedValue(sample());
+  vi.mocked(api.milAccelerometerConfig).mockRejectedValue(new Error('404'));
+  render(<MilAccelerometerCard />);
+  await waitFor(() => expect(api.milAccelerometerConfig).toHaveBeenCalled());
+  expect(screen.getByRole('button', { name: 'Start tracking' })).toBeTruthy();
 });

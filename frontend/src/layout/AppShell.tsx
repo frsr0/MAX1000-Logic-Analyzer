@@ -22,7 +22,7 @@ const NAV: { id: Page; icon: string; label: string }[] = [
 type Command = { label: string; action: () => void | Promise<void> };
 
 export function AppShell() {
-  const { page, setPage, status, wsConnected, toasts, dismissToast,
+  const { page, setPage, setMilApp, status, wsConnected, toasts, dismissToast,
           activeSession, captureSettings, toast, controlMode } = useApp();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState('');
@@ -130,7 +130,11 @@ export function AppShell() {
         <div className="logo" title="MAX1000 Logic Analyzer">MAX1000</div>
         {NAV.map((n) => (
           <button key={n.id} className={page === n.id ? 'active' : ''}
-            aria-label={n.label} onClick={() => setPage(n.id)} title={n.label}>
+            aria-label={n.label} title={n.label} onClick={() => {
+              // Clicking Hardware lab while already on it returns to the launchpad.
+              if (n.id === 'mil' && page === 'mil') setMilApp(null);
+              else setPage(n.id);
+            }}>
             <span className="nav-icon">{n.icon}</span>
             <span className="nav-label">{n.label}</span>
           </button>

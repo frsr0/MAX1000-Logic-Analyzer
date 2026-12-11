@@ -8,8 +8,8 @@ current repository includes:
 - The original Python host driver and tkinter tooling in [`host/`](host/)
 - A FastAPI backend plus React frontend for browser-based capture and analysis
 - Hardware validation, smoke tests, and regression tests for host, backend, and UI
-- A wired MCP4725 DAC test and bounded analogue signal generator in the MIL tab
-- A MAX6675 thermocouple datalogger for up to four channels in the MIL tab
+- A wired MCP4725 DAC test and bounded analogue signal generator in the Hardware lab
+- A MAX6675 thermocouple datalogger for up to four channels in the Hardware lab
 
 The full-device reference image and host stack have the validation recorded
 below. The seed-7 image also passed timing, was verified in flash, and
@@ -275,7 +275,13 @@ The Vite server runs at `http://localhost:5173` and proxies API/WebSocket
 traffic to the backend. For a no-hardware check, open **Device**, connect
 **Mock MAX1000 Analyser**, then choose a demo on **Capture**.
 
-To test an MCP4725, open **MIL** after connecting the board. The wiring
+The **Hardware lab** page is a launchpad of apps (LIS3DH accelerometer,
+MCP4725 DAC, MAX6675 thermocouple logger, machine-in-loop emulator). Click a
+tile to open an app and **Apps** to return; clicking **Hardware lab** in the
+sidebar while on the page also returns to the launchpad. Closed apps keep
+running (a logger keeps logging) and the page reopens on the app you left.
+
+To test an MCP4725, open **Hardware lab** > **MCP4725 DAC** after connecting the board. The wiring
 measured on 2026-11-16 is SDA to FPGA pin H4 (D3, J1/12), SCL to FPGA pin J1
 (D4, J1/13), VOUT to AIN4 (J1/6), plus 3.3 V and common ground. The card opens
 with SDA D5 and SCL D4, an earlier reported route that never received an ACK,
@@ -285,7 +291,7 @@ waveform and save trace**. The [MCP4725 guide](docs/wiki/mcp4725.md) lists the
 measured header layout. Mock mode exercises the controls and saves a
 synthetic scope session; it does not verify external wiring.
 
-The MIL tab also has a MAX6675 thermocouple datalogger. It reads up to four
+The Hardware lab also has a MAX6675 thermocouple datalogger app. It reads up to four
 converters at a set interval, shows live values, graphs them and exports CSV.
 It saves the log to disk, resumes after a backend restart, reconnects the board
 after a disconnect, and has per-channel offsets, high/low/fault alarms, notes

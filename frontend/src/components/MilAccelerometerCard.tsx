@@ -3,6 +3,7 @@ import { api } from '../api/client';
 import { ReconnectingSocket } from '../api/websocket';
 import type { MilAccelerometerConfig, MilAccelerometerStatus } from '../api/types';
 import { useApp } from '../state/appStore';
+import { useMilAppBadge } from '../mil/useMilAppBadge';
 import { waveformView } from '../state/waveformStore';
 import { hasUsableGravity, orientationFor, type Orientation } from './accelerometerPose';
 
@@ -459,6 +460,7 @@ export function MilAccelerometerCard() {
   const poseUsable = hasUsableGravity(poseInput);
   const available = status?.available ?? false;
   const running = status?.running ?? false;
+  useMilAppBadge('accelerometer', running ? 'streaming' : null);
 
   const startStop = async (action: 'start' | 'stop') => {
     setBusy(true);

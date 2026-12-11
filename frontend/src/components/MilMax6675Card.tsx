@@ -6,6 +6,7 @@ import type {
   Max6675Reading, Max6675ReadingStatus, Max6675Row, Max6675Status,
 } from '../api/types';
 import { useApp } from '../state/appStore';
+import { useMilAppBadge } from '../mil/useMilAppBadge';
 import { PIN_OPTIONS } from './milPins';
 import { ConfirmButton } from './ConfirmButton';
 import {
@@ -170,6 +171,7 @@ export function MilMax6675Card() {
   const alarmSeenRef = useRef<number | null>(null);
 
   const running = Boolean(status?.running);
+  useMilAppBadge('max6675', running ? 'logging' : null);
   const pollMs = pollIntervalMs(status ? status.interval_s : null);
   const windowS = windowValue === 'all' ? null : Number(windowValue);
   const symbol = unitSymbol(unit);

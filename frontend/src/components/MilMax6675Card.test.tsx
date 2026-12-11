@@ -229,6 +229,7 @@ it('locks the SCK while logging', async () => {
   await mount();
   expect(select('SCK').disabled).toBe(true);
   expect(input('Interval (s)').disabled).toBe(true);
+  expect(useApp.getState().milBadges).toEqual({ max6675: 'logging' });
 });
 
 it('shows the maximum rate for the enabled sensors and follows the form', async () => {

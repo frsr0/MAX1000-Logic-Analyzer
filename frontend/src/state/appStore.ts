@@ -9,6 +9,8 @@ import type {
 import { defaultCaptureSettings } from '../api/types';
 import { waveformView } from './waveformStore';
 
+const MIL_APP_KEY = 'msa_mil_app';
+
 export const PAGES = ['capture', 'sessions', 'device', 'generator', 'mil',
   'diagnostics'] as const;
 export type Page = typeof PAGES[number];
@@ -22,6 +24,16 @@ export interface Toast {
 interface AppState {
   page: Page;
   setPage: (p: Page) => void;
+
+  // Hardware lab launchpad: id of the open app, null = the launchpad grid.
+  // The id is only validated against the registry (mil/apps.tsx) by the
+  // page, so a stale persisted id simply shows the launchpad.
+  milApp: string | null;
+  setMilApp: (id: string | null) => void;
+  // Short status labels ("logging") the always-mounted apps publish for
+  // their launchpad tiles; an absent id means no badge.
+  milBadges: Record<string, string>;
+  setMilBadge: (id: string, label: string | null) => void;
 
   wsConnected: boolean;
   setWsConnected: (v: boolean) => void;
@@ -70,6 +82,22 @@ let sessionRequest = 0;
 export const useApp = create<AppState>((set, getState) => ({
   page: 'capture',
   setPage: (p) => set({ page: p }),
+
+  milApp: loadMilApp(),
+  setMilApp: (id) => {
+    if (id === null) localStorage.removeItem(MIL_APP_KEY);
+    else localStorage.setItem(MIL_APP_KEY, id);
+    set({ milApp: id });
+  },
+  milBadges: {},
+  setMilBadge: (id, label) => set((st) => {
+    if (label === null) {
+      if (!(id in st.milBadges)) return st;
+      const { [id]: _removed, ...rest } = st.milBadges;
+      return { milBadges: rest };
+    }
+    return st.milBadges[id] === label ? st : { milBadges: { ...st.milBadges, [id]: label } };
+  }),
 
   wsConnected: false,
   setWsConnected: (v) => set({ wsConnected: v }),
@@ -175,6 +203,13 @@ export const useApp = create<AppState>((set, getState) => ({
     document.documentElement.dataset.theme = next.theme;
   },
 }));
+
+function loadMilApp(): string | null {
+  try {
+    return localStorage.getItem(MIL_APP_KEY) || null;
+  } catch { /* storage unavailable */ }
+  return null;
+}
 
 function loadSavedSettings(): CaptureSettings {
   try {

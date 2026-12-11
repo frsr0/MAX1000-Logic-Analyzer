@@ -125,6 +125,22 @@ it('switches page when an MCP agent publishes ui_show_page', async () => {
   expect(useApp.getState().page).toBe('mil');
 });
 
+it('opens a Hardware lab app when ui_show_page names one', async () => {
+  useApp.setState({ refreshStatus: vi.fn(), refreshSessions: vi.fn(),
+    refreshCapabilities: vi.fn(), loadCatalogs: vi.fn(), milApp: null });
+  render(<App />);
+  await message('/ws/status', 'ui_show_page', { page: 'mil', app: 'max6675' });
+  expect(useApp.getState().page).toBe('mil');
+  expect(useApp.getState().milApp).toBe('max6675');
+  // An unknown or non-string app leaves the open app alone; another page ignores app.
+  await message('/ws/status', 'ui_show_page', { page: 'mil', app: 'nope' });
+  await message('/ws/status', 'ui_show_page', { page: 'mil', app: 7 });
+  expect(useApp.getState().milApp).toBe('max6675');
+  await message('/ws/status', 'ui_show_page', { page: 'capture', app: 'emulator' });
+  expect(useApp.getState().page).toBe('capture');
+  expect(useApp.getState().milApp).toBe('max6675');
+});
+
 it('ignores ui_show_page with an unknown, non-string or missing page', async () => {
   useApp.setState({ refreshStatus: vi.fn(), refreshSessions: vi.fn(),
     refreshCapabilities: vi.fn(), loadCatalogs: vi.fn(), page: 'sessions' });
