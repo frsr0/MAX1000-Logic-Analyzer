@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-11 - RS-485: send while monitoring, decode again, save on request
+
+- The bus monitor can send while it runs (`rs485_monitor_send` over MCP).
+- Changing the baud rate, serial format or threshold decodes the capture you
+  already have.
+- A run is saved as a session only when you press **Save as session**.
+- A UART decode that mostly fails offers **Try Auto-baud**.
+- Generator pins are picked by their board names.
+
 ## 2026-12-11 - Usability: stop runs, and buttons in view
 
 A waiting RS-485 run can be stopped from its own screen, the Capture page or

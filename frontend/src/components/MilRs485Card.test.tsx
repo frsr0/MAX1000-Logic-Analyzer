@@ -68,7 +68,7 @@ describe('MilRs485Card', () => {
     render(<MilRs485Card />);
     await click('Send and scope');
     expect(run).toHaveBeenCalledWith(expect.objectContaining({
-      action: 'send', di_pin: 18, de_pin: 17, re_pin: 16, ro_pin: 15, save: true,
+      action: 'send', di_pin: 18, de_pin: 17, re_pin: 16, ro_pin: 15, save: false,
     }));
     expect(screen.getByText(/SIMULATED PASS/)).toBeTruthy();
     expect(screen.getByRole('img', { name: /RS-485 scope/ })).toBeTruthy();
@@ -113,7 +113,8 @@ describe('MilRs485Card', () => {
     expect(start).toHaveBeenCalledWith(expect.objectContaining({ ro_pin: 15, baud: 9600, gap_chars: 3.5, modbus: true }));
     expect(screen.getByRole('table', { name: 'RS-485 frame log' })).toBeTruthy();
     expect(screen.getByText('68 69')).toBeTruthy();
-    expect(framesCsv([frame]).split('\n')[1]).toBe('1,2023-11-14T22:13:20.250Z,0.25,2,0,"68 69","short (2 bytes)","hi"');
+    expect(framesCsv([frame]).split('\n')[1]).toBe('1,2023-11-14T22:13:20.250Z,0.25,2,0,"68 69","short (2 bytes)","hi",received');
+    expect(framesCsv([{ ...frame, sent: true }]).split('\n')[1]).toMatch(/,sent$/);
   });
 
   it('blocks a run on a pin clash', () => {

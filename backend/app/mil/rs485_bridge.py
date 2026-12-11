@@ -53,6 +53,51 @@ def send_chunk(fmt: UartFormat) -> int:
     return count
 
 
+def drive_send(device, config, hold, data, stop: threading.Event) -> None:
+    """Put the words of *data* on the bus, then listen again."""
+    # RE stays low, so the bus is heard while sending; with RE tied to DE the
+    # second output drives DE instead.
+    if config.re_pin is not None:
+        out1, level, de_route = config.re_pin, 0, config.de_pin
+    else:
+        out1, level, de_route = config.de_pin, 1, None
+    words = [word & config.mask for word in data]
+    symbols = frame_symbols(words, config, level, SEND_IDLE_BITS)
+    device.rs485_module_drive(
+        symbols=symbols, symbol_rate=config.symbol_rate,
+        out0_pin=config.di_pin,
+        out1_pin=out1, de_pin=de_route, repeat=False)
+    stop.wait(len(symbols) / config.symbol_rate + 0.001)
+    if hold is not None:
+        device.rs485_module_drive(**hold)
+    else:
+        device.rs485_module_release()
+
+
+def drop_echo(decoded: list, echoes: collections.deque) -> list:
+    """*decoded* (start, word, ok) without our own words coming back.
+
+    *echoes* holds (word, expiry) of what was sent, and is used up.
+    """
+    now = time.monotonic()
+    while echoes and echoes[0][1] < now:
+        echoes.popleft()
+    out = []
+    for item in decoded:
+        _, word, ok = item
+        if not ok:
+            # Our own byte arriving damaged still uses up its place, or a
+            # reply that repeats the request would be taken for the echo.
+            if echoes:
+                echoes.popleft()
+            out.append(item)
+        elif echoes and echoes[0][0] == word:
+            echoes.popleft()
+        else:
+            out.append(item)
+    return out
+
+
 class Rs485BridgeConfig(UartFormat):
     port: str
     di_pin: int = Field(default=18, ge=0, le=MAX_PIN)
@@ -387,44 +432,14 @@ class Rs485Bridge:
             device.rs485_module_drive(**hold)
 
     def _send(self, config, device, hold, data: bytes) -> None:
-        # RE stays low, so the bus is heard while sending; with RE tied to DE
-        # the second output drives DE instead.
-        if config.re_pin is not None:
-            out1, level, de_route = config.re_pin, 0, config.de_pin
-        else:
-            out1, level, de_route = config.de_pin, 1, None
-        words = [word & config.mask for word in data]
-        symbols = frame_symbols(words, config, level, SEND_IDLE_BITS)
-        device.rs485_module_drive(
-            symbols=symbols, symbol_rate=config.symbol_rate,
-            out0_pin=config.di_pin,
-            out1_pin=out1, de_pin=de_route, repeat=False)
-        self._stop.wait(len(symbols) / config.symbol_rate + 0.001)
-        if hold is not None:
-            self._idle(device, hold)
-        else:
-            device.rs485_module_release()
+        drive_send(device, config, hold, data, self._stop)
         self.tx_bytes += len(data)
         self.last_tx = data
 
     @staticmethod
     def _without_echo(decoded: list, echoes: collections.deque) -> list:
         """The good words of *decoded* that are not our own coming back."""
-        now = time.monotonic()
-        while echoes and echoes[0][1] < now:
-            echoes.popleft()
-        out = []
-        for _, word, ok in decoded:
-            if not ok:
-                # Our own byte arriving damaged still uses up its place, or a
-                # reply that repeats the request would be taken for the echo.
-                if echoes:
-                    echoes.popleft()
-            elif echoes and echoes[0][0] == word:
-                echoes.popleft()
-            else:
-                out.append(word)
-        return out
+        return [word for _, word, ok in drop_echo(decoded, echoes) if ok]
 
     def _deliver(self, port, data: bytes) -> None:
         if not data:

@@ -535,6 +535,8 @@ export interface Rs485BridgeStatus {
 }
 
 export interface Rs485MonitorConfig extends Rs485Format {
+  /** With DI and DE, messages can be sent while it runs. */
+  di_pin: number | null;
   de_pin: number | null;
   re_pin: number | null;
   ro_pin: number;
@@ -545,6 +547,7 @@ export interface Rs485MonitorConfig extends Rs485Format {
 export interface Rs485MonitorStatus {
   running: boolean;
   baud: number | null;
+  can_send?: boolean;
   mock: boolean;
   frames_total: number;
   gaps: number;
@@ -553,6 +556,7 @@ export interface Rs485MonitorStatus {
 
 export interface Rs485Frame {
   seq: number;
+  sent?: boolean;
   time: number;
   t_s: number;
   length: number;
@@ -577,6 +581,8 @@ export interface Rs485Byte {
 
 export interface Rs485Result {
   mock: boolean;
+  /** The run's samples, still held for decoding again or saving. */
+  capture_id?: string;
   session_id: string | null;
   action: 'listen' | 'send' | 'exchange';
   reply?: Rs485Byte[] | null;

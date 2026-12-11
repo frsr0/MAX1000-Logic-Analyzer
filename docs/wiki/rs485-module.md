@@ -66,6 +66,13 @@ The action, baud rate, bytes to send and the buttons are always shown. The rest
 is in three folds, each with a summary line: **Wiring** (open on first use),
 **Serial format** and **Capture and decoding**.
 
+A run is not saved until you press **Save as session**. Changing the baud
+rate, serial format or threshold decodes the same capture again, without a new
+run; only the latest capture is held.
+
+With DI and DE wired, the monitor has a line to send from. The message is logged
+as sent and its echo on RO is left out. It must fit in one burst.
+
 ## Serial format
 
 Every part of a character is set in the app, and over MCP. The same format is

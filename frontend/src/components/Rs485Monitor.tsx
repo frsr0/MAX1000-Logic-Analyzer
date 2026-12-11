@@ -14,14 +14,14 @@ export function framesCsv(frames: Rs485Frame[]): string {
   const quote = (value: string) => `"${value.replace(/"/g, '""')}"`;
   const rows = frames.map((frame) => [
     frame.seq, new Date(frame.time * 1000).toISOString(), frame.t_s, frame.length, frame.errors,
-    quote(frame.data_hex), quote(frame.modbus?.label ?? ''), quote(frame.text),
+    quote(frame.data_hex), quote(frame.modbus?.label ?? ''), quote(frame.text), frame.sent ? 'sent' : 'received',
   ].join(','));
-  return ['seq,time,seconds,length,errors,hex,modbus,text', ...rows].join('\n');
+  return ['seq,time,seconds,length,errors,hex,modbus,text,direction', ...rows].join('\n');
 }
 
 const DEFAULT_SHOW: ShowKind[] = ['hex', 'ascii'];
 
-/** A listen-only log of every frame on the bus, as it happens. */
+/** A log of every frame on the bus, as it happens, with a line to send from. */
 // Memoised, like the transcript: up to 1000 rows that scrolling the scope above must not redraw.
 export const Rs485Monitor = memo(function Rs485Monitor({ config, show = DEFAULT_SHOW, onRunning }: {
   config: Rs485Config; show?: ShowKind[]; onRunning?: (running: boolean) => void;
@@ -33,6 +33,7 @@ export const Rs485Monitor = memo(function Rs485Monitor({ config, show = DEFAULT_
   const [gapChars, setGapChars] = useState(3.5);
   const [status, setStatus] = useState<Rs485MonitorStatus | null>(null);
   const [frames, setFrames] = useState<Rs485Frame[]>([]);
+  const [message, setMessage] = useState('');
   const since = useRef(0);
   const box = useRef<HTMLDivElement>(null);
   const running = status?.running ?? false;
@@ -74,9 +75,18 @@ export const Rs485Monitor = memo(function Rs485Monitor({ config, show = DEFAULT_
         return;
       }
       setStatus(await api.milRs485MonitorStart({
-        de_pin: config.de_pin, re_pin: config.re_pin, ro_pin: config.ro_pin!, ...uartFormat(config),
+        di_pin: config.di_pin, de_pin: config.de_pin, re_pin: config.re_pin, ro_pin: config.ro_pin!,
+        ...uartFormat(config),
         gap_chars: gapChars, modbus: modbus && config.data_bits === 8,
       }));
+    } catch (error: any) {
+      toast('error', error.message);
+    }
+  };
+
+  const send = async () => {
+    try {
+      await api.milRs485MonitorSend(message);
     } catch (error: any) {
       toast('error', error.message);
     }
@@ -113,8 +123,8 @@ export const Rs485Monitor = memo(function Rs485Monitor({ config, show = DEFAULT_
     <div>
       <h4>Bus monitor</h4>
       <p className="hint">
-        Listens on RO without sending and logs each frame as it happens, with DE and RE held low. A frame ends
-        after a quiet gap. It uses the pins and serial format set above.
+        Listens on RO and logs each frame as it happens, with DE and RE held low. A frame ends after a quiet gap.
+        It uses the pins and serial format set above; with DI and DE wired you can also send while it runs.
       </p>
       <div className="mil-layout">
         <label className="field"><span>Frame gap (characters)</span>
@@ -135,6 +145,15 @@ export const Rs485Monitor = memo(function Rs485Monitor({ config, show = DEFAULT_
         <button disabled={!frames.length} onClick={() => void exportCsv()}>Export CSV</button>
       </div>
       {config.ro_pin === null && <p className="hint">The monitor needs RO connected.</p>}
+      {running && status!.can_send && (
+        <form className="button-row wrap" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+          <label className="field"><span>Send while monitoring (hex)</span>
+            <input value={message} spellCheck={false} placeholder="01 03 00 00 00 02 C4 0B"
+              onChange={(event) => setMessage(event.target.value)} />
+          </label>
+          <button type="submit" disabled={!controlMode || !message.trim()}>Send</button>
+        </form>
+      )}
       {status && (running || status.error || frames.length > 0) && (
         <p className="hint" role="status">
           {running ? `Monitoring at ${status.baud} baud` : 'Monitor stopped'}
@@ -154,7 +173,7 @@ export const Rs485Monitor = memo(function Rs485Monitor({ config, show = DEFAULT_
             </thead>
             <tbody>
               {frames.map((frame) => {
-                const bad = frame.errors > 0 || frame.modbus?.crc_ok === false;
+                const bad = !frame.sent && (frame.errors > 0 || frame.modbus?.crc_ok === false);
                 return (
                   <tr key={frame.seq} className={bad ? 'rs485-bad' : undefined}>
                     <td>{new Date(frame.time * 1000).toLocaleTimeString([], { hour12: false })}.{String(Math.floor((frame.time % 1) * 1000)).padStart(3, '0')}</td>
@@ -165,7 +184,7 @@ export const Rs485Monitor = memo(function Rs485Monitor({ config, show = DEFAULT_
                       )}</code></td>
                     ))}
                     {checked && <td>{frame.modbus?.label}</td>}
-                    <td>{frame.errors > 0 && `${frame.errors} framing errors`}</td>
+                    <td>{frame.sent ? 'sent' : frame.errors > 0 && `${frame.errors} framing errors`}</td>
                   </tr>
                 );
               })}

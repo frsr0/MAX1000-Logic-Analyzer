@@ -17,6 +17,7 @@ import type { ScopeView } from './rs485Scope';
 
 const CONFIG_KEY = 'msa_rs485_config';
 const REPEAT_PAUSE_MS = 250;
+const DECODE_PAUSE_MS = 400;     // for a setting being typed
 const BAUD_CHOICES = [50, 110, 300, 600, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 250000, 460800, 500000];
 const ADC_OPTIONS = [
   { channel: 1, label: 'AIN3 (J1/5)' },
@@ -31,6 +32,12 @@ function loadConfig(): Rs485Config {
   } catch {
     return DEFAULT_CONFIG;
   }
+}
+
+/** The settings a capture can be decoded again with. */
+function decodeKey(config: Rs485Config): string {
+  return JSON.stringify([config.baud, config.data_bits, config.start_bits, config.parity, config.stop_bits,
+    config.bit_order, config.invert, config.threshold_v, config.polarity, config.modbus]);
 }
 
 function hasSavedConfig(): boolean {
@@ -144,7 +151,13 @@ export function MilRs485Card() {
   const [bridging, setBridging] = useState(false);
   const [lines, setLines] = useState<Rs485Line[]>([]);
   const [show, setShow] = useState<ShowKind[]>(loadShow);
-  const clearLines = useCallback(() => setLines([]), []);
+  // The shown capture's transcript lines, so decoding it again replaces them.
+  const mine = useRef<{ at: Date; count: number } | null>(null);
+  const clearLines = useCallback(() => { mine.current = null; setLines([]); }, []);
+  // The format last asked for, and the newest request, so a late answer is dropped.
+  const decodedKey = useRef('');
+  const asked = useRef(0);
+  const [decodeNote, setDecodeNote] = useState('');
   useEffect(() => saveShow(show), [show]);
   const [view, setView] = useState<ScopeView>({ start: 0, length: 1 });
   const [busy, setBusy] = useState(false);
@@ -198,15 +211,22 @@ export function MilRs485Card() {
     }
   };
 
-  const run = async (save: boolean) => {
+  // Runs are not saved as sessions until asked: see decode(true).
+  const run = async () => {
     stopped.current = false;
+    asked.current += 1;
     setBusy(true);
     try {
       const ran = latest.current;
-      const next = await api.milRs485Run(requestConfig({ ...ran, save }));
+      const next = await api.milRs485Run(requestConfig({ ...ran, save: false }));
+      decodedKey.current = decodeKey(ran);
+      setDecodeNote('');
       setResult(next);
       setRanThreshold(ran.threshold_v);
-      setLines((old) => appendLines(old, transcriptLines(next, new Date())));
+      const at = new Date();
+      const added = transcriptLines(next, at);
+      mine.current = { at, count: added.length };
+      setLines((old) => appendLines(old, added));
       // A repeating scope keeps the user's zoom; a single run starts at the data.
       setView((current) => (live.current && hasView.current
         ? clampView(next.a_v.length, current.start, current.length)
@@ -216,7 +236,7 @@ export function MilRs485Card() {
         timer.current = window.setTimeout(() => {
           // Stopping and closing both clear this timer.
           if (configProblem(latest.current)) stopRepeat();
-          else void run(false);
+          else void run();
         }, REPEAT_PAUSE_MS);
       }
     } catch (error: any) {
@@ -231,8 +251,43 @@ export function MilRs485Card() {
   const startRepeat = () => {
     live.current = true;
     setRepeating(true);
-    void run(false);
+    void run();
   };
+
+  // Another format or threshold needs no new capture; saving keeps what is shown.
+  const decode = async (save: boolean) => {
+    const wanted = latest.current;
+    const request = ++asked.current;
+    decodedKey.current = decodeKey(wanted);
+    try {
+      const next = await api.milRs485Decode(result!.capture_id!, requestConfig({ ...wanted, action: 'listen', save }));
+      if (request !== asked.current) return;
+      setDecodeNote('');
+      setResult(next);
+      setRanThreshold(wanted.threshold_v);
+      setView((current) => clampView(next.a_v.length, current.start, current.length));
+      const last = mine.current;
+      if (last) {
+        const added = transcriptLines(next, last.at);
+        mine.current = { at: last.at, count: added.length };
+        setLines((old) => appendLines(old.slice(0, old.length - last.count), added));
+      }
+    } catch (error: any) {
+      if (request !== asked.current) return;
+      if (save) toast('error', error.message);
+      else setDecodeNote(error.message);
+    }
+  };
+
+  const wantedKey = decodeKey(config);
+  const decodeProblem = configProblem({ ...config, action: 'listen' });
+  useEffect(() => {
+    if (!result?.capture_id || wantedKey === decodedKey.current) return undefined;
+    if (busy || repeating || !controlMode || decodeProblem) return undefined;
+    const wait = window.setTimeout(() => void decode(false), DECODE_PAUSE_MS);
+    return () => window.clearTimeout(wait);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantedKey, result, busy, repeating, controlMode, decodeProblem]);
 
   const openScope = async () => {
     try {
@@ -446,7 +501,7 @@ export function MilRs485Card() {
       )}
       <div className="button-row wrap sticky-actions">
         <button className="primary" disabled={inProgress || repeating || !controlMode || !!problem}
-          onClick={() => void run(true)}>
+          onClick={() => void run()}>
           {exchange ? 'Send and receive' : send ? 'Send and scope' : 'Scope the bus'}
         </button>
         {inProgress && !repeating && (
@@ -456,6 +511,11 @@ export function MilRs485Card() {
           ? <button className="danger" onClick={() => void stopRun()}>Stop repeating</button>
           : <button disabled={inProgress || !controlMode || !!problem} onClick={startRepeat}>Repeat</button>}
         {result?.session_id && !repeating && <button onClick={() => void openScope()}>Open in Capture view</button>}
+        {result?.capture_id && !result.session_id && !repeating && (
+          <button disabled={inProgress || !controlMode || !!decodeProblem} onClick={() => void decode(true)}>
+            Save as session
+          </button>
+        )}
       </div>
 
       {inProgress && (
@@ -474,7 +534,11 @@ export function MilRs485Card() {
             {' · '}{(result.sample_rate / 1000).toFixed(0)} kS/s · {result.polarity}
             {result.passed === false && <div>The bytes sent ({toHex(hexWords(result.sent_hex ?? '', result.data_bits ?? 8) ?? [], result.data_bits)}) were not read back on A/B.</div>}
           </div>
+          {decodeNote && <div className="finding warning">{decodeNote}</div>}
           {result.warnings.map((warning) => <div key={warning} className="finding warning">{warning}</div>)}
+          {result.capture_id && (
+            <p className="hint">Changing the baud rate, serial format or threshold decodes this capture again.</p>
+          )}
           <div className="rs485-view-controls">
             <button onClick={() => zoom(0.5)}>Zoom in</button>
             <button onClick={() => zoom(2)}>Zoom out</button>

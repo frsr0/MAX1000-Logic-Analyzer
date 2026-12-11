@@ -1,13 +1,16 @@
-"""Listen-only RS-485 bus monitor: a timestamped log of frames from RO.
+"""RS-485 bus monitor: a timestamped log of frames from RO.
 
 DE and RE are held low and RO is streamed live (as the COM bridge does), so
 nothing is missed between frames. A frame ends at a quiet gap on the bus,
-3.5 characters by default, and is checked as Modbus RTU when asked.
+3.5 characters by default, and is checked as Modbus RTU when asked. With DI
+and DE wired a message can also be sent while it runs; it is logged as sent,
+and its echo on RO is left out.
 """
 from __future__ import annotations
 
 import collections
 import logging
+import queue
 import threading
 import time
 from typing import Optional
@@ -18,8 +21,9 @@ from ..capture.session import CaptureSettings
 from ..decoders.modbus import FUNC_NAMES, modbus_crc16
 from ..hardware.base import HardwareError
 from .rs485 import MAX_PIN, MAX_RO_PIN, Rs485ModuleRequest, plan_drive
-from .rs485_bridge import SAMPLE_RATE, UartStream
-from .uart_format import UartFormat, format_words, words_text
+from .rs485_bridge import (ECHO_WINDOW_S, SAMPLE_RATE, UartStream, drive_send,
+                           drop_echo, send_chunk)
+from .uart_format import UartFormat, format_words, parse_words, words_text
 
 log = logging.getLogger("msa.mil.rs485_monitor")
 
@@ -30,6 +34,8 @@ FAST_GAP_S = 0.00175
 
 
 class Rs485MonitorConfig(UartFormat):
+    # None leaves the monitor listen-only.
+    di_pin: Optional[int] = Field(default=None, ge=0, le=MAX_PIN)
     de_pin: Optional[int] = Field(default=17, ge=0, le=MAX_PIN)
     re_pin: Optional[int] = Field(default=16, ge=0, le=MAX_PIN)
     ro_pin: int = Field(default=15, ge=0, le=MAX_RO_PIN)
@@ -38,11 +44,15 @@ class Rs485MonitorConfig(UartFormat):
 
     @model_validator(mode="after")
     def _pins(self):
-        pins = [p for p in (self.de_pin, self.re_pin, self.ro_pin)
+        pins = [p for p in (self.di_pin, self.de_pin, self.re_pin, self.ro_pin)
                 if p is not None]
         if len(pins) != len(set(pins)):
-            raise ValueError("DE, RE and RO must use different pins")
+            raise ValueError("DI, DE, RE and RO must use different pins")
         return self
+
+    @property
+    def can_send(self) -> bool:
+        return self.di_pin is not None and self.de_pin is not None
 
     @property
     def gap_s(self) -> float:
@@ -72,6 +82,8 @@ class Rs485Monitor:
         self._frames: collections.deque = collections.deque(maxlen=LOG_LIMIT)
         self._seq = 0
         self._pending: list = []        # (start, end, byte, ok) in samples
+        self._outbox: queue.Queue = queue.Queue()
+        self._echoes: collections.deque = collections.deque()
         self._started = 0.0
         self.gaps = 0
         self.error: Optional[str] = None
@@ -84,6 +96,7 @@ class Rs485Monitor:
     def status(self) -> dict:
         return {"running": self.running,
                 "baud": self._config.baud if self._config else None,
+                "can_send": bool(self._config and self._config.can_send),
                 "mock": self.mock, "frames_total": self._seq,
                 "gaps": self.gaps, "error": self.error}
 
@@ -116,6 +129,7 @@ class Rs485Monitor:
                 raise HardwareError("Stop the signal generator first")
             self._config = config
             self._pending = []
+            self._outbox, self._echoes = queue.Queue(), collections.deque()
             self.gaps, self.error = 0, None
             self.mock = bool(device.get_metadata().mock)
             self._started = time.time()
@@ -133,12 +147,45 @@ class Rs485Monitor:
             thread.join(timeout=5)
         return self.status()
 
+    def send(self, data_hex: str) -> dict:
+        """Queue a message to go out between two chunks of the stream."""
+        with self._lock:
+            if not self.running:
+                raise HardwareError("The RS-485 monitor is not running")
+            config = self._config
+        if not config.can_send:
+            raise HardwareError("The monitor was started without DI and DE, "
+                                "so it can only listen")
+        words = parse_words(data_hex, config.data_bits)
+        if not words:
+            raise ValueError("Enter something to send")
+        # One burst: a longer message would leave a gap and read as two frames.
+        if len(words) > send_chunk(config):
+            raise ValueError(f"Send at most {send_chunk(config)} words at a "
+                             "time in this serial format")
+        self._outbox.put(words)
+        return self.status()
+
+    def _send_queued(self, config, device, hold,
+                     rate: float = SAMPLE_RATE) -> None:
+        while not self._outbox.empty() and not self._stop.is_set():
+            words = self._outbox.get()
+            # What was heard before this goes into the log first.
+            self._close(rate)
+            self._record(words, 0, time.time() - self._started, sent=True)
+            if device is None:
+                continue                    # the mock has no bus
+            drive_send(device, config, hold, words, self._stop)
+            if config.re_pin is not None:
+                expires = time.monotonic() + ECHO_WINDOW_S
+                self._echoes.extend((word, expires) for word in words)
+
     def _run(self, config, device, manager) -> None:
         stream = None
         rate = float(SAMPLE_RATE)
         try:
             if self.mock:
-                self._run_mock()
+                self._run_mock(config)
                 return
             hold = plan_drive(Rs485ModuleRequest(
                 di_pin=None, de_pin=config.de_pin, re_pin=config.re_pin,
@@ -159,10 +206,12 @@ class Rs485Monitor:
                     decoder = UartStream(rate / config.baud, config)
                 self.gaps += chunk.gaps
                 position += len(chunk.digital)
-                self._add(decoder.feed_timed((chunk.digital >> config.ro_pin) & 1),
-                          rate)
+                decoded = decoder.feed_timed(
+                    (chunk.digital >> config.ro_pin) & 1)
+                self._add(drop_echo(decoded, self._echoes), rate)
                 if not decoder.busy:
                     self._close_if_quiet(position, rate)
+                self._send_queued(config, device, hold, rate)
         except Exception as exc:
             log.exception("RS-485 monitor stopped")
             self.error = str(exc)
@@ -202,7 +251,8 @@ class Rs485Monitor:
         self._pending = []
         self._record(data, errors, start)
 
-    def _record(self, data: list, errors: int, start_s: float) -> None:
+    def _record(self, data: list, errors: int, start_s: float,
+                sent: bool = False) -> None:
         bits = self._config.data_bits
         summary = (modbus_summary(bytes(data))
                    if self._config.modbus and bits == 8 else None)
@@ -210,6 +260,7 @@ class Rs485Monitor:
             self._seq += 1
             self._frames.append({
                 "seq": self._seq,
+                "sent": sent,
                 "time": self._started + start_s,
                 "t_s": round(start_s, 6),
                 "length": len(data),
@@ -220,13 +271,14 @@ class Rs485Monitor:
                 "modbus": summary,
             })
 
-    def _run_mock(self) -> None:
+    def _run_mock(self, config) -> None:
         """No bus: a Modbus request and its reply every half second."""
         frames = (bytes.fromhex("010300000002C40B"),
                   bytes.fromhex("01030400010002") + modbus_crc16(
                       bytes.fromhex("01030400010002")).to_bytes(2, "little"))
         count = 0
         while not self._stop.wait(0.25):
+            self._send_queued(config, None, None)
             words = [byte & self._config.mask for byte in frames[count % 2]]
             if self._config.data_bits > 8 and count % 2 == 0:
                 words[0] |= 0x100          # a ninth-bit address

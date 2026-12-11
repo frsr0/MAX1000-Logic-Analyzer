@@ -251,12 +251,14 @@ export const api = {
   milMcp4725Waveform: (body: Mcp4725WaveformConfig) =>
     post<Mcp4725WaveformResult>('/api/mil/mcp4725/waveform', body),
   milRs485Run: (body: Rs485Config) => post<Rs485Result>('/api/mil/rs485/run', body),
+  milRs485Decode: (capture_id: string, config: Rs485Config) => post<Rs485Result>('/api/mil/rs485/decode', { capture_id, config }),
   milRs485Bridge: () => get<Rs485BridgeStatus>('/api/mil/rs485/bridge'),
   milRs485BridgeStart: (body: Rs485BridgeConfig) => post<Rs485BridgeStatus>('/api/mil/rs485/bridge/start', body),
   milRs485BridgeStop: () => post<Rs485BridgeStatus>('/api/mil/rs485/bridge/stop'),
   milRs485MonitorLog: (since: number, limit = 500) =>
     get<Rs485MonitorLog>(`/api/mil/rs485/monitor?since=${since}&limit=${limit}`),
   milRs485MonitorStart: (body: Rs485MonitorConfig) => post<Rs485MonitorStatus>('/api/mil/rs485/monitor/start', body),
+  milRs485MonitorSend: (data_hex: string) => post<Rs485MonitorStatus>('/api/mil/rs485/monitor/send', { data_hex }),
   milRs485MonitorStop: () => post<Rs485MonitorStatus>('/api/mil/rs485/monitor/stop'),
   milRs485MonitorClear: () => post<Rs485MonitorStatus>('/api/mil/rs485/monitor/clear'),
   // This endpoint contains a live sample timestamp. Explicitly bypass the

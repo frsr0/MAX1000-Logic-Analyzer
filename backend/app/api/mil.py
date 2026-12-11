@@ -5,11 +5,12 @@ import threading
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import BaseModel
 
 from ..mil.model import MilLoadRequest, MilTransactionRequest
 from ..mil.mcp4725 import (Mcp4725TestRequest, Mcp4725WaveformRequest,
                            run_waveform, test_mcp4725)
-from ..mil.rs485 import Rs485ModuleRequest, run_rs485
+from ..mil.rs485 import Rs485ModuleRequest, decode_rs485, run_rs485
 from ..mil.rs485_bridge import Rs485BridgeConfig, rs485_bridge
 from ..mil.rs485_monitor import Rs485MonitorConfig, rs485_monitor
 from ..mil.accelerometer import AccelerometerConfig, accelerometer
@@ -76,6 +77,28 @@ def mil_mcp4725_waveform(req: Mcp4725WaveformRequest,
         return result
 
 
+class Rs485DecodeRequest(BaseModel):
+    capture_id: str
+    config: Rs485ModuleRequest
+
+
+@router.post("/api/mil/rs485/decode")
+def mil_rs485_decode(body: Rs485DecodeRequest,
+                     client_id: str = Depends(client_id_header)):
+    """The last run's samples again, with another format or to be saved."""
+    require_control(client_id)
+    try:
+        result = decode_rs485(body.capture_id, body.config,
+                              capture_manager.store)
+    except HardwareError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return JSONResponse(_announce(result))
+
+
+class Rs485SendRequest(BaseModel):
+    data_hex: str
+
+
 @router.post("/api/mil/rs485/run")
 def mil_rs485_run(req: Rs485ModuleRequest,
                   client_id: str = Depends(client_id_header)):
@@ -113,6 +136,11 @@ def rs485_run_result(req: Rs485ModuleRequest, client_id: str) -> dict:
         raise HTTPException(502, str(exc)) from exc
     finally:
         capture_manager.release_accelerometer()
+    return _announce(result)
+
+
+def _announce(result: dict) -> dict:
+    """Tell open pages about a session an RS-485 run or decode saved."""
     if result["session_id"] is None:
         return result
     capture_manager.last_session_id = result["session_id"]
@@ -157,6 +185,18 @@ def mil_rs485_monitor_start(config: Rs485MonitorConfig,
         return rs485_monitor.start(config, capture_manager)
     except HardwareError as exc:
         raise HTTPException(409, str(exc)) from exc
+
+
+@router.post("/api/mil/rs485/monitor/send")
+def mil_rs485_monitor_send(body: Rs485SendRequest,
+                           client_id: str = Depends(client_id_header)):
+    require_control(client_id)
+    try:
+        return rs485_monitor.send(body.data_hex)
+    except HardwareError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @router.post("/api/mil/rs485/monitor/stop")

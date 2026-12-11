@@ -38,7 +38,10 @@ function choose(protocol: string) {
 }
 
 function fieldInputs(label: string) {
-  return within(screen.getByText(label).closest('label')!).getAllByRole('spinbutton');
+  const field = within(screen.getByText(label).closest('label')!);
+  // Pins are picked by name; counts are typed.
+  return (field.queryAllByRole('combobox').length ? field.getAllByRole('combobox')
+    : field.getAllByRole('spinbutton')) as HTMLSelectElement[];
 }
 
 it('renders disconnected state and loads hardware capabilities, routes and status', async () => {
@@ -144,8 +147,8 @@ it('configures every Bit Banger protocol template and edits faults, symbols and 
   expect(screen.getByLabelText('B / + pin')).toHaveProperty('value', '5');
   act(() => useApp.setState({ status: connected('mock') as never }));
   choose('uart'); expect(screen.getByLabelText('TX pin')).toHaveProperty('value', '0');
-  choose('spi'); expect(fieldInputs('MOSI pin / SCLK pin').map((input) => input.getAttribute('value'))).toEqual(['5', '4']);
-  choose('swd'); expect(fieldInputs('SWDIO pin / SWCLK pin').map((input) => input.getAttribute('value'))).toEqual(['1', '0']);
+  choose('spi'); expect(fieldInputs('MOSI pin / SCLK pin').map((input) => input.value)).toEqual(['5', '4']);
+  choose('swd'); expect(fieldInputs('SWDIO pin / SWCLK pin').map((input) => input.value)).toEqual(['1', '0']);
   choose('bitbang');
   const template = screen.getByLabelText('Protocol template');
 

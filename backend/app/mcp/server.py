@@ -789,9 +789,11 @@ def rs485_monitor_start(baud: int = 9600, parity: str = "none",
                         start_bits: int = 1,
                         ro_pin: int = 15,
                         de_pin: int | None = 17, re_pin: int | None = 16,
+                        di_pin: int | None = None,
                         gap_chars: float = 3.5, modbus: bool = True,
                         force_control: bool = False) -> dict:
-    """Watch the RS-485 bus without sending: log each frame with its time.
+    """Watch the RS-485 bus: log each frame with its time. With di_pin set,
+    rs485_monitor_send can also put messages on it.
 
     DE and RE are held low. A frame ends after gap_chars character times of
     quiet. modbus adds the Modbus RTU address, function and CRC check (8 data
@@ -802,9 +804,19 @@ def rs485_monitor_start(baud: int = 9600, parity: str = "none",
     return rs485_monitor.start(Rs485MonitorConfig(
         baud=baud, parity=parity, stop_bits=stop_bits, ro_pin=ro_pin,
         data_bits=data_bits, bit_order=bit_order, invert=invert,
-        start_bits=start_bits,
+        start_bits=start_bits, di_pin=di_pin,
         de_pin=de_pin, re_pin=re_pin, gap_chars=gap_chars, modbus=modbus),
         capture_manager)
+
+
+@_tool()
+def rs485_monitor_send(data_hex: str, force_control: bool = False) -> dict:
+    """Send hex words on the bus while the monitor runs (started with di_pin).
+
+    The message is logged as sent; read the replies with rs485_monitor_log.
+    """
+    _claim_control(force_control)
+    return rs485_monitor.send(data_hex)
 
 
 @_tool()

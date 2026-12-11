@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import type { GeneratorConfig, GeneratorRouteCapability } from '../api/types';
+import { PIN_OPTIONS } from '../components/milPins';
 import { useApp } from '../state/appStore';
 
 const DEFAULT_CFG: GeneratorConfig = {
@@ -34,6 +35,41 @@ function uartCaptureSamples(cfg: GeneratorConfig, captureRate: number): number {
   const baud = Math.max(1, cfg.baud || 1);
   const samples = byteLen(cfg.data_hex) * UART_BITS_PER_BYTE * captureRate / baud;
   return Math.max(4_000, Math.ceil(samples * UART_CAPTURE_MARGIN) + UART_CAPTURE_GUARD_SAMPLES);
+}
+
+const SENSOR_PINS = [
+  { pin: 23, label: 'Sensor SDO' },
+  { pin: 24, label: 'Sensor SDA' },
+  { pin: 25, label: 'Sensor SCL' },
+];
+const ALL_PINS = [...PIN_OPTIONS, ...SENSOR_PINS];
+
+/** An output or input pin, by its name on the board. */
+function PinSelect({ value, onChange, max = 15, none, label }: {
+  value: number | undefined; onChange: (pin: number | undefined) => void;
+  max?: number; none?: string; label?: string;
+}) {
+  const options = ALL_PINS.filter((option) => option.pin <= max);
+  return (
+    <select aria-label={label} value={value ?? ''}
+      onChange={(e) => onChange(e.target.value === '' ? undefined : Number(e.target.value))}>
+      {none && <option value="">{none}</option>}
+      {options.map((option) => <option key={option.pin} value={option.pin}>{option.label}</option>)}
+    </select>
+  );
+}
+
+/** A capture channel, named as the capture view names it. */
+function ChannelSelect({ value, onChange, none, label }: {
+  value: number | undefined; onChange: (channel: number | undefined) => void; none?: string; label: string;
+}) {
+  return (
+    <select aria-label={label} value={value ?? ''}
+      onChange={(e) => onChange(e.target.value === '' ? undefined : Number(e.target.value))}>
+      {none && <option value="">{none}</option>}
+      {Array.from({ length: 16 }, (_, channel) => <option key={channel} value={channel}>D{channel}</option>)}
+    </select>
+  );
 }
 
 export function GeneratorPage() {
@@ -261,28 +297,23 @@ export function GeneratorPage() {
                 <>
                   <label className="field">
                     <span>B / + pin</span>
-                    <input type="number" min={0} max={15} value={cfg.tx_pin}
-                      onChange={(e) => set({ tx_pin: Number(e.target.value) })} />
+                    <PinSelect value={cfg.tx_pin} onChange={(pin) => set({ tx_pin: pin! })} />
                   </label>
                   <label className="field">
                     <span>A / - pin</span>
-                    <input type="number" min={0} max={15} value={cfg.scl_pin}
-                      onChange={(e) => set({ scl_pin: Number(e.target.value) })} />
+                    <PinSelect value={cfg.scl_pin} onChange={(pin) => set({ scl_pin: pin! })} />
                   </label>
                   <label className="field">
                     <span>Optional DE pin</span>
-                    <input type="number" min={0} max={25}
-                      value={cfg.extra?.de_pin ?? ''}
-                      placeholder="internal timing"
-                      onChange={(e) => setExtra({ de_pin: e.target.value === '' ? undefined : Number(e.target.value) })} />
+                    <PinSelect max={25} none="None (internal timing)" value={cfg.extra?.de_pin}
+                      onChange={(de_pin) => setExtra({ de_pin })} />
                   </label>
                   <div className="hint">B carries the UART logic level; A carries the inverted complement. DE, when selected, is high for the active generator burst.</div>
                 </>
               ) : (
                 <label className="field">
                   <span>TX pin</span>
-                  <input type="number" min={0} max={15} value={cfg.tx_pin}
-                    onChange={(e) => set({ tx_pin: Number(e.target.value) })} />
+                  <PinSelect value={cfg.tx_pin} onChange={(pin) => set({ tx_pin: pin! })} />
                 </label>
               )}
             </>
@@ -307,10 +338,8 @@ export function GeneratorPage() {
               <label className="field">
                 <span>SDA channel / SCL channel</span>
                 <span className="button-row">
-                  <input type="number" min={0} max={15} value={cfg.tx_pin}
-                    onChange={(e) => set({ tx_pin: Number(e.target.value) })} />
-                  <input type="number" min={0} max={15} value={cfg.scl_pin}
-                    onChange={(e) => set({ scl_pin: Number(e.target.value) })} />
+                  <PinSelect value={cfg.tx_pin} onChange={(pin) => set({ tx_pin: pin! })} />
+                  <PinSelect value={cfg.scl_pin} onChange={(pin) => set({ scl_pin: pin! })} />
                 </span>
               </label>
             </>
@@ -325,31 +354,27 @@ export function GeneratorPage() {
               <label className="field">
                 <span>MOSI pin / SCLK pin</span>
                 <span className="button-row">
-                  <input type="number" min={0} max={15} value={cfg.tx_pin}
-                    onChange={(e) => set({ tx_pin: Number(e.target.value) })} />
-                  <input type="number" min={0} max={15} value={cfg.scl_pin}
-                    onChange={(e) => set({ scl_pin: Number(e.target.value) })} />
+                  <PinSelect value={cfg.tx_pin} onChange={(pin) => set({ tx_pin: pin! })} />
+                  <PinSelect value={cfg.scl_pin} onChange={(pin) => set({ scl_pin: pin! })} />
                 </span>
               </label>
               <label className="field">
                 <span>Optional CS pin / MISO input pin</span>
                 <span className="button-row">
-                  <input type="number" min={0} max={25} placeholder="sensor CS"
-                    value={cfg.extra?.cs_pin ?? ''}
-                    onChange={(e) => setExtra({ cs_pin: e.target.value === '' ? undefined : Number(e.target.value),
-                      cs_capture_channel: e.target.value === '' ? undefined : (cfg.extra?.cs_capture_channel ?? 14) })} />
-                  <input type="number" min={0} max={25} value={cfg.extra?.miso_pin ?? 23}
-                    onChange={(e) => setExtra({ miso_pin: Number(e.target.value) })} />
+                  <PinSelect max={25} none="Sensor CS" label="CS pin" value={cfg.extra?.cs_pin}
+                    onChange={(cs_pin) => setExtra({ cs_pin,
+                      cs_capture_channel: cs_pin === undefined ? undefined : (cfg.extra?.cs_capture_channel ?? 14) })} />
+                  <PinSelect max={25} label="MISO input pin" value={cfg.extra?.miso_pin ?? 23}
+                    onChange={(miso_pin) => setExtra({ miso_pin })} />
                 </span>
               </label>
               <label className="field">
                 <span>CS capture channel / MISO capture channel</span>
                 <span className="button-row">
-                  <input type="number" min={0} max={15} placeholder="optional"
-                    value={cfg.extra?.cs_capture_channel ?? ''}
-                    onChange={(e) => setExtra({ cs_capture_channel: e.target.value === '' ? undefined : Number(e.target.value) })} />
-                  <input type="number" min={0} max={15} value={cfg.extra?.miso_capture_channel ?? 15}
-                    onChange={(e) => setExtra({ miso_capture_channel: Number(e.target.value) })} />
+                  <ChannelSelect none="Not captured" label="CS capture channel" value={cfg.extra?.cs_capture_channel}
+                    onChange={(cs_capture_channel) => setExtra({ cs_capture_channel })} />
+                  <ChannelSelect label="MISO capture channel" value={cfg.extra?.miso_capture_channel ?? 15}
+                    onChange={(miso_capture_channel) => setExtra({ miso_capture_channel })} />
                 </span>
               </label>
               {status?.device_kind !== 'mock' && (
@@ -366,10 +391,8 @@ export function GeneratorPage() {
               <label className="field">
                 <span>SWDIO pin / SWCLK pin</span>
                 <span className="button-row">
-                  <input type="number" min={0} max={15} value={cfg.tx_pin}
-                    onChange={(e) => set({ tx_pin: Number(e.target.value) })} />
-                  <input type="number" min={0} max={15} value={cfg.scl_pin}
-                    onChange={(e) => set({ scl_pin: Number(e.target.value) })} />
+                  <PinSelect value={cfg.tx_pin} onChange={(pin) => set({ tx_pin: pin! })} />
+                  <PinSelect value={cfg.scl_pin} onChange={(pin) => set({ scl_pin: pin! })} />
                 </span>
               </label>
               <label className="field">
@@ -580,8 +603,7 @@ export function GeneratorPage() {
               </label>
               <label className="field">
                 <span>Output pin</span>
-                <input type="number" min={0} max={15} value={cfg.tx_pin}
-                  onChange={(e) => set({ tx_pin: Number(e.target.value) })} />
+                <PinSelect value={cfg.tx_pin} onChange={(pin) => set({ tx_pin: pin! })} />
               </label>
               <div className="hint">
                 Bit-banger playback of the data bytes above, MSB-first, one bit per

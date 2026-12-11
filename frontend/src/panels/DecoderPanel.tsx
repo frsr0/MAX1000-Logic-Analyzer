@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import type { WaveformPayload } from '../api/binary';
-import type { DecoderDescription } from '../api/types';
+import type { DecoderInstance, DecoderDescription } from '../api/types';
 import { useApp } from '../state/appStore';
 import { waveformView } from '../state/waveformStore';
 
@@ -90,6 +90,13 @@ export function DecoderPanel() {
     } catch (e: any) { toast('error', e.message); }
   };
 
+  const tryAutoBaud = async (inst: DecoderInstance) => {
+    try {
+      await api.patchDecoder(activeSession.id, inst.id, { settings: { auto_baud: true } });
+      await run(inst.id);
+    } catch (e: any) { toast('error', e.message); }
+  };
+
   const savePreset = (decId: string) => {
     const inst = activeSession.decoders.find((d) => d.id === decId);
     if (!inst) return;
@@ -135,6 +142,12 @@ export function DecoderPanel() {
             {d.region ? `  region ${d.region[0]}–${d.region[1]}` : ''}
           </div>
           {d.error && <div className="finding error">{d.error}</div>}
+          {wrongBaudLikely(d) && (
+            <div className="finding info" role="status">
+              <span>{d.event_count ? 'Many of these bytes have errors' : 'Nothing was decoded'}: the baud rate may be wrong. </span>
+              <button className="link-button" onClick={() => void tryAutoBaud(d)}>Try Auto-baud</button>
+            </div>
+          )}
           <div className="button-row">
             <button onClick={() => run(d.id)}>Run</button>
             {selection && <button onClick={() => run(d.id, selection)}>Run on selection</button>}
@@ -199,6 +212,9 @@ export function DecoderPanel() {
               )}
             </label>
           ))}
+          {typeId === 'uart' && !settings.auto_baud && (
+            <div className="hint">Not sure of the baud rate? Tick Auto-baud.</div>
+          )}
           <div className="button-row">
             <button className="primary" onClick={() => add()}>Add & run</button>
             {selection && <button onClick={() => add(selection)}>Add & run on selection</button>}
@@ -208,6 +224,12 @@ export function DecoderPanel() {
       )}
     </div>
   );
+}
+
+/** A finished UART decode that mostly failed, with a fixed baud rate. */
+function wrongBaudLikely(inst: DecoderInstance): boolean {
+  return inst.decoder_id === 'uart' && inst.status === 'done' && !inst.settings.auto_baud
+    && (inst.event_count === 0 || (inst.quality_score ?? 1) < 0.9);
 }
 
 export type ProtocolSuggestion = {

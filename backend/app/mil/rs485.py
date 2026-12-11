@@ -22,7 +22,7 @@ import math
 import threading
 import time
 from types import SimpleNamespace
-from typing import Literal, Optional
+from typing import Literal, NamedTuple, Optional
 
 import numpy as np
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -561,10 +561,11 @@ def _reply(events: list, sent: list) -> dict:
     }
 
 
-def _save_session(device, request, settings, rate, wf, decodes, store) -> str:
+def _save_session(metadata, request, settings, rate, wf, decodes,
+                  store) -> str:
     session = Session(
         name=f"RS-485 {request.action} at {request.baud} baud",
-        device=device.get_metadata(), settings=settings, sample_rate=rate,
+        device=metadata, settings=settings, sample_rate=rate,
         num_samples=wf.num_samples, tags=["rs485", "hardware-lab"])
     adc = [int(key[1:]) for key in wf.analog]
     analog = default_analog_channels(len(adc), adc_channels=adc)
@@ -597,6 +598,27 @@ def _save_session(device, request, settings, rate, wf, decodes, store) -> str:
     return session.id
 
 
+class Capture(NamedTuple):
+    """The samples of one run, kept to be decoded again or saved later."""
+    id: str
+    request: Rs485ModuleRequest
+    metadata: object
+    mock: bool
+    settings: CaptureSettings
+    rate: float
+    a: np.ndarray
+    b: np.ndarray
+    digital: Optional[np.ndarray]
+    warnings: tuple
+    triggered: Optional[bool]
+
+
+# What a later decode may change; pins, inputs and the message are the run's own.
+DECODE_FIELDS = (*UartFormat.model_fields, "threshold_v", "polarity", "modbus")
+# Only the latest run is kept.
+_held: Optional[Capture] = None
+
+
 def run_rs485(device, request: Rs485ModuleRequest, store,
               cancel: Optional[threading.Event] = None) -> dict:
     cancel = cancel or threading.Event()
@@ -618,6 +640,40 @@ def run_rs485(device, request: Rs485ModuleRequest, store,
         a, b = a[SETTLE_SAMPLES:], b[SETTLE_SAMPLES:]
         if digital is not None:
             digital = digital[SETTLE_SAMPLES:]
+    global _held
+    _held = Capture(new_id("cap"), request, device.get_metadata(), mock,
+                    settings, rate, a, b, digital, tuple(warnings), triggered)
+    return _analyse(_held, request, store)
+
+
+def decode_rs485(capture_id: str, wanted: Rs485ModuleRequest, store) -> dict:
+    """The held capture decoded with *wanted*'s format; wanted.save keeps it."""
+    held = _held
+    if held is None or held.id != capture_id:
+        raise HardwareError("That capture is no longer held: capture again")
+    if held.rate / wanted.baud < MIN_SAMPLES_PER_BIT:
+        raise HardwareError(
+            f"This capture was sampled at {held.rate:,.0f} S/s, too slow to "
+            f"decode {wanted.baud} baud: capture again")
+    merged = {**held.request.model_dump(),
+              **{name: getattr(wanted, name) for name in DECODE_FIELDS},
+              "save": wanted.save}
+    extra = []
+    try:
+        request = Rs485ModuleRequest(**merged)
+    except ValueError:
+        request = Rs485ModuleRequest(
+            **{**merged, "action": "listen", "data_hex": ""})
+        extra = ["The bytes sent do not fit this serial format, so they are "
+                 "not checked"]
+    return _analyse(held._replace(warnings=held.warnings + tuple(extra)),
+                    request, store)
+
+
+def _analyse(capture: Capture, request: Rs485ModuleRequest, store) -> dict:
+    (capture_id, _, metadata, mock, settings, rate, a, b, digital, warnings,
+     triggered) = capture
+    warnings = list(warnings)
     key_a, key_b = f"a{request.a_adc}", f"a{request.b_adc}"
     wf = WaveformData(sample_rate=rate, digital=digital,
                       analog={key_a: a, key_b: b})
@@ -687,7 +743,7 @@ def run_rs485(device, request: Rs485ModuleRequest, store,
                 "the pins float for a moment: add a pull-down on DE, or capture "
                 "a fixed window")
 
-    session_id = (_save_session(device, request, settings, rate, wf, decodes,
+    session_id = (_save_session(metadata, request, settings, rate, wf, decodes,
                                 store) if request.save else None)
 
     def rows(events):
@@ -697,6 +753,7 @@ def run_rs485(device, request: Rs485ModuleRequest, store,
 
     return {
         "mock": mock,
+        "capture_id": capture_id,
         "session_id": session_id,
         "action": request.action,
         "sample_rate": rate,
