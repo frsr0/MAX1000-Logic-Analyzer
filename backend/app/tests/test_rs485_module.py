@@ -12,6 +12,7 @@ from app.hardware.mock_device import MockDevice
 from app.mil.rs485 import frame_symbols
 from app.mil.rs485_bridge import (MemoryPort, Rs485Bridge, Rs485BridgeConfig,
                                   UartStream)
+from app.mil.rs485_monitor import Rs485Monitor, Rs485MonitorConfig
 from app.mil import rs485
 from app.mil.rs485 import Rs485ModuleRequest, frame_symbols, plan_drive, run_rs485
 
@@ -439,6 +440,68 @@ def test_mcp_tools_open_send_receive_and_close(monkeypatch):
             server.rs485_send(data_hex="00" * 81)
     finally:
         server.rs485_close()
+    assert not manager.reserved
+
+
+class BusHardware(FakeHardware):
+    """RO carries each block of bits in turn, then stays idle."""
+
+    def __init__(self, blocks):
+        super().__init__()
+        self.blocks = list(blocks)
+
+    def rs485_module_drive(self, **kwargs):
+        self.calls.append("hold")
+
+    def stream_capture(self, settings, stop_evt=None):
+        while not stop_evt.is_set():
+            bits = (self.blocks.pop(0) if self.blocks
+                    else np.ones(20_000, np.uint8))
+            yield CaptureResult(sample_rate=2_000_000.0,
+                                digital=bits.astype(np.uint16) << 15)
+            stop_evt.wait(0.002)
+
+
+def _logged(monitor, count):
+    deadline = time.monotonic() + 5
+    while monitor.log()["frames_total"] < count and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return monitor.log()["frames"]
+
+
+def test_monitor_splits_frames_at_gaps_and_checks_modbus():
+    spb = 2_000_000 / 9600
+    request = bytes.fromhex("010300000002C40B")
+    # Two frames 20 ms apart, the first split across stream chunks.
+    first = _uart_bits(request, spb)
+    quiet = np.ones(40_000, np.uint8)
+    bits = np.concatenate([first, quiet, _uart_bits(b"hi", spb)])
+    device = BusHardware(np.array_split(bits, 9))
+    manager = Manager(device)
+    monitor = Rs485Monitor()
+    monitor.start(Rs485MonitorConfig(), manager)
+    frames = _logged(monitor, 2)
+    status = monitor.stop()
+    assert [f["data_hex"] for f in frames] == [request.hex(" "), "68 69"]
+    assert frames[0]["modbus"]["label"] == "addr 1  Read Holding Regs"
+    assert frames[0]["modbus"]["crc_ok"] and not frames[1]["modbus"]["crc_ok"]
+    gap = frames[1]["t_s"] - frames[0]["t_s"]
+    assert gap == pytest.approx((len(first) + len(quiet)) / 2_000_000, abs=0.001)
+    assert monitor.log(since=frames[0]["seq"])["frames"][0]["data_hex"] == "68 69"
+    assert status["error"] is None and not manager.reserved
+    assert device.calls == ["hold", "release"]
+    assert monitor.clear()["frames_total"] == 2 and monitor.log()["frames"] == []
+
+
+def test_monitor_on_the_mock_device_logs_frames():
+    manager = Manager(_mock())
+    monitor = Rs485Monitor()
+    monitor.start(Rs485MonitorConfig(), manager)
+    with pytest.raises(HardwareError, match="already running"):
+        monitor.start(Rs485MonitorConfig(), manager)
+    frames = _logged(monitor, 2)
+    monitor.stop()
+    assert all(frame["modbus"]["crc_ok"] for frame in frames)
     assert not manager.reserved
 
 

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api/client';
 import type { Rs485Result } from '../api/types';
 import { useApp } from '../state/appStore';
+import { framesCsv } from './Rs485Monitor';
 import { MilRs485Card } from './MilRs485Card';
 import {
   DEFAULT_CONFIG, clampView, configProblem, firstByteView, hexBytes, textToHex, tracePath,
@@ -95,6 +96,24 @@ describe('MilRs485Card', () => {
     expect(run).toHaveBeenCalledWith(expect.objectContaining({ trigger: true, trigger_v: 1.5, quiet_ms: 5 }));
     fireEvent.change(screen.getByLabelText('Capture'), { target: { value: 'window' } });
     expect(screen.queryByLabelText('Trigger when A − B exceeds (V)')).toBeNull();
+  });
+
+  it('starts the monitor and logs the frames it reads', async () => {
+    const status = { running: true, baud: 9600, mock: true, frames_total: 1, gaps: 0, error: null };
+    const frame = {
+      seq: 1, time: 1_700_000_000.25, t_s: 0.25, length: 2, data_hex: '68 69', text: 'hi', errors: 0,
+      modbus: { label: 'short (2 bytes)', crc_ok: false },
+    };
+    vi.spyOn(api, 'milRs485MonitorLog')
+      .mockResolvedValueOnce({ ...status, running: false, frames_total: 0, frames: [], next_since: 0 })
+      .mockResolvedValue({ ...status, frames: [frame], next_since: 1 });
+    const start = vi.spyOn(api, 'milRs485MonitorStart').mockResolvedValue(status);
+    render(<MilRs485Card />);
+    await click('Start monitoring');
+    expect(start).toHaveBeenCalledWith(expect.objectContaining({ ro_pin: 15, baud: 9600, gap_chars: 3.5, modbus: true }));
+    expect(screen.getByRole('table', { name: 'RS-485 frame log' })).toBeTruthy();
+    expect(screen.getByText('68 69')).toBeTruthy();
+    expect(framesCsv([frame]).split('\n')[1]).toBe('1,2023-11-14T22:13:20.250Z,0.25,2,0,"68 69","short (2 bytes)","hi"');
   });
 
   it('blocks a run on a pin clash', () => {

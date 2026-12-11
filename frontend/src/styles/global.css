@@ -854,3 +854,4 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .pairing-card h2 { margin-top: 0; color: var(--accent); }
 .pairing-card form { display: flex; gap: 8px; margin-top: 16px; }
 .pairing-card input { flex: 1; }
+.rs485-bad td { color: var(--warn); }

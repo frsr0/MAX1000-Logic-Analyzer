@@ -521,6 +521,42 @@ export interface Rs485BridgeStatus {
   error: string | null;
 }
 
+export interface Rs485MonitorConfig {
+  de_pin: number | null;
+  re_pin: number | null;
+  ro_pin: number;
+  baud: number;
+  parity: 'none' | 'even' | 'odd';
+  stop_bits: 1 | 2;
+  gap_chars: number;
+  modbus: boolean;
+}
+
+export interface Rs485MonitorStatus {
+  running: boolean;
+  baud: number | null;
+  mock: boolean;
+  frames_total: number;
+  gaps: number;
+  error: string | null;
+}
+
+export interface Rs485Frame {
+  seq: number;
+  time: number;
+  t_s: number;
+  length: number;
+  data_hex: string;
+  text: string;
+  errors: number;
+  modbus: { label: string; crc_ok: boolean } | null;
+}
+
+export interface Rs485MonitorLog extends Rs485MonitorStatus {
+  frames: Rs485Frame[];
+  next_since: number;
+}
+
 export interface Rs485Byte {
   start_s: number;
   end_s: number;

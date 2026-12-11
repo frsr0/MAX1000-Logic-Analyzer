@@ -79,6 +79,25 @@ or to GND on the board, set RE to not connected.
 Polarity follows the MAX485: A above B is a 1 (idle). "Auto" also tries the
 swapped order.
 
+## Bus monitor
+
+"Start monitoring" listens on RO without sending, with DE and RE held low, and
+logs every frame as it happens: its time, bytes and text, and with "Check
+frames as Modbus RTU" the address, function and CRC. Nothing is missed between
+frames. Only RO is needed; A and B are not recorded.
+
+A frame ends after a quiet gap of 3.5 characters (adjustable); above 19200 baud
+the gap is at least 1.75 ms, as Modbus RTU defines it, so frames closer than
+that are joined. The app keeps the last 5000 frames until it restarts, shows
+1000 and exports them as CSV. The monitor owns the hardware while it runs.
+
+Over MCP: `rs485_monitor_start`, `rs485_monitor_log` (pass `next_since` back for
+newer frames) and `rs485_monitor_stop`.
+
+On the board, with the module sending the test frames itself, frames at 9600,
+38400 and 115200 baud were logged exactly and split correctly. It has not
+watched a second device.
+
 ## COM port bridge
 
 Another program can send and receive on the bus through a virtual COM pair.

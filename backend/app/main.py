@@ -29,6 +29,7 @@ from .state import capture_manager
 from .mil.accelerometer import accelerometer
 from .security import TOKEN_FILE, AccessGuard, extra_origins, pairing_url
 from .mil.rs485_bridge import rs485_bridge
+from .mil.rs485_monitor import rs485_monitor
 from .serial import virtual_com_manager
 from .websocket import status_ws
 from .websocket.manager import manager
@@ -88,6 +89,7 @@ async def lifespan(app: FastAPI):
     max6675_logger.shutdown()
     accelerometer.stop()
     rs485_bridge.stop()
+    rs485_monitor.stop()
     virtual_com_manager.stop()
     capture_manager.disconnect()
     log.info("Backend stopped")

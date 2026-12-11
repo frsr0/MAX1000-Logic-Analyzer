@@ -5,7 +5,7 @@ import type {
   DecoderEvent, DecoderInstance, DeviceCapabilities, DeviceDescriptor,
   DeviceMetadata, GeneratorConfig, GeneratorRouteCapability, LogEntry, Marker, MeasurementInstance,
   MeasurementType, MilConfig, MilPresetSummary, MilRuntimeStatus,
-  MilTransactionResponse, MilAccelerometerConfig, MilAccelerometerStatus, Mcp4725TestResult, Mcp4725WaveformConfig, Mcp4725WaveformResult, Rs485BridgeConfig, Rs485BridgeStatus, Rs485Config, Rs485Result, Session, SessionSummary, VirtualBridgeStatus,
+  MilTransactionResponse, MilAccelerometerConfig, MilAccelerometerStatus, Mcp4725TestResult, Mcp4725WaveformConfig, Mcp4725WaveformResult, Rs485BridgeConfig, Rs485BridgeStatus, Rs485Config, Rs485MonitorConfig, Rs485MonitorLog, Rs485MonitorStatus, Rs485Result, Session, SessionSummary, VirtualBridgeStatus,
   VirtualComPairCreateResponse, Max6675Config, Max6675Data, Max6675Note, Max6675NotesResponse, Max6675ReadResult, Max6675Status,
 } from './types';
 import { parseWaveformPayload, WaveformPayload } from './binary';
@@ -243,6 +243,10 @@ export const api = {
   milRs485Bridge: () => get<Rs485BridgeStatus>('/api/mil/rs485/bridge'),
   milRs485BridgeStart: (body: Rs485BridgeConfig) => post<Rs485BridgeStatus>('/api/mil/rs485/bridge/start', body),
   milRs485BridgeStop: () => post<Rs485BridgeStatus>('/api/mil/rs485/bridge/stop'),
+  milRs485MonitorLog: (since: number) => get<Rs485MonitorLog>(`/api/mil/rs485/monitor?since=${since}`),
+  milRs485MonitorStart: (body: Rs485MonitorConfig) => post<Rs485MonitorStatus>('/api/mil/rs485/monitor/start', body),
+  milRs485MonitorStop: () => post<Rs485MonitorStatus>('/api/mil/rs485/monitor/stop'),
+  milRs485MonitorClear: () => post<Rs485MonitorStatus>('/api/mil/rs485/monitor/clear'),
   // This endpoint contains a live sample timestamp. Explicitly bypass the
   // browser/proxy HTTP cache so a cached response cannot make the card show
   // seconds-old data while the transport is healthy.

@@ -35,6 +35,7 @@ from ..mil.max6675 import Max6675Busy, Max6675Config
 from ..api.mil import mil_rs485_run
 from ..mil.rs485 import Rs485ModuleRequest
 from ..mil.rs485_bridge import SEND_CHUNK, Rs485BridgeConfig, rs485_bridge
+from ..mil.rs485_monitor import Rs485MonitorConfig, rs485_monitor
 from ..websocket.manager import manager
 
 
@@ -54,7 +55,8 @@ mcp = MCPServer(
         "A MAX485 RS-485 module has two kinds of tool (connect_analyser "
         "first): rs485_scope captures and decodes the A/B voltages once; "
         "rs485_open, then rs485_send and rs485_receive, talk on the bus like "
-        "a serial port until rs485_close. "
+        "a serial port until rs485_close. To only watch the bus, use "
+        "rs485_monitor_start, rs485_monitor_log and rs485_monitor_stop. "
         "show_app_page switches the app window to a page (capture, sessions, "
         "device, generator, mil, diagnostics) so the user can watch; for mil "
         "(the Hardware lab launchpad) pass app to open one of its apps "
@@ -748,6 +750,42 @@ def rs485_scope(config: dict[str, Any] | None = None,
         "ro": (None if ro is None else _bus_bytes(
             bytes(row["byte"] for row in ro if not row["error"]))),
     }
+
+
+@_tool()
+def rs485_monitor_start(baud: int = 9600, parity: str = "none",
+                        stop_bits: int = 1, ro_pin: int = 15,
+                        de_pin: int | None = 17, re_pin: int | None = 16,
+                        gap_chars: float = 3.5, modbus: bool = True,
+                        force_control: bool = False) -> dict:
+    """Watch the RS-485 bus without sending: log each frame with its time.
+
+    DE and RE are held low. A frame ends after gap_chars character times of
+    quiet. modbus adds the Modbus RTU address, function and CRC check. Holds
+    the hardware until rs485_monitor_stop. Connect a device first.
+    """
+    _claim_control(force_control)
+    return rs485_monitor.start(Rs485MonitorConfig(
+        baud=baud, parity=parity, stop_bits=stop_bits, ro_pin=ro_pin,
+        de_pin=de_pin, re_pin=re_pin, gap_chars=gap_chars, modbus=modbus),
+        capture_manager)
+
+
+@_tool()
+def rs485_monitor_log(since: int = 0, limit: int = 200) -> dict:
+    """Frames the monitor has logged after sequence number *since*.
+
+    Pass next_since from the last call to get only newer frames. The log keeps
+    the latest 5000 and stays readable after the monitor stops.
+    """
+    return rs485_monitor.log(since, limit)
+
+
+@_tool()
+def rs485_monitor_stop(force_control: bool = False) -> dict:
+    """Stop the RS-485 monitor and release the hardware."""
+    _claim_control(force_control)
+    return rs485_monitor.stop()
 
 
 UI_PAGES = ("capture", "sessions", "device", "generator", "mil", "diagnostics")

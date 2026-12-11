@@ -9,6 +9,7 @@ from ..mil.mcp4725 import (Mcp4725TestRequest, Mcp4725WaveformRequest,
                            run_waveform, test_mcp4725)
 from ..mil.rs485 import Rs485ModuleRequest, run_rs485
 from ..mil.rs485_bridge import Rs485BridgeConfig, rs485_bridge
+from ..mil.rs485_monitor import Rs485MonitorConfig, rs485_monitor
 from ..mil.accelerometer import AccelerometerConfig, accelerometer
 from ..mil.max6675 import (Max6675Busy, Max6675Config, Max6675Logger,
                              Max6675NoteRequest)
@@ -75,6 +76,8 @@ def mil_rs485_run(req: Rs485ModuleRequest,
     require_control(client_id)
     if rs485_bridge.running:
         raise HTTPException(409, "Close the RS-485 bridge first (rs485_close over MCP)")
+    if rs485_monitor.running:
+        raise HTTPException(409, "Stop the RS-485 monitor first")
     if accelerometer.status().get("running"):
         raise HTTPException(409, "Stop the live accelerometer before using RS-485")
     with capture_manager._cap_lock:
@@ -119,6 +122,33 @@ def mil_rs485_bridge_start(config: Rs485BridgeConfig,
 def mil_rs485_bridge_stop(client_id: str = Depends(client_id_header)):
     require_control(client_id)
     return rs485_bridge.stop()
+
+
+@router.get("/api/mil/rs485/monitor")
+def mil_rs485_monitor_log(since: int = 0, limit: int = 500):
+    return rs485_monitor.log(since, limit)
+
+
+@router.post("/api/mil/rs485/monitor/start")
+def mil_rs485_monitor_start(config: Rs485MonitorConfig,
+                            client_id: str = Depends(client_id_header)):
+    require_control(client_id)
+    try:
+        return rs485_monitor.start(config, capture_manager)
+    except HardwareError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.post("/api/mil/rs485/monitor/stop")
+def mil_rs485_monitor_stop(client_id: str = Depends(client_id_header)):
+    require_control(client_id)
+    return rs485_monitor.stop()
+
+
+@router.post("/api/mil/rs485/monitor/clear")
+def mil_rs485_monitor_clear(client_id: str = Depends(client_id_header)):
+    require_control(client_id)
+    return rs485_monitor.clear()
 
 
 @router.get("/api/mil/accelerometer/status")

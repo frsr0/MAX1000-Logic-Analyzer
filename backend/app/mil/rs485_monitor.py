@@ -1,0 +1,231 @@
+"""Listen-only RS-485 bus monitor: a timestamped log of frames from RO.
+
+DE and RE are held low and RO is streamed live (as the COM bridge does), so
+nothing is missed between frames. A frame ends at a quiet gap on the bus,
+3.5 characters by default, and is checked as Modbus RTU when asked.
+"""
+from __future__ import annotations
+
+import collections
+import logging
+import threading
+import time
+from typing import Literal, Optional
+
+from pydantic import BaseModel, Field, model_validator
+
+from ..capture.session import CaptureSettings
+from ..decoders.modbus import FUNC_NAMES, modbus_crc16
+from ..hardware.base import HardwareError
+from .rs485 import MAX_PIN, MAX_RO_PIN, Rs485ModuleRequest, plan_drive
+from .rs485_bridge import SAMPLE_RATE, UartStream
+
+log = logging.getLogger("msa.mil.rs485_monitor")
+
+LOG_LIMIT = 5000            # frames kept
+FRAME_LIMIT = 512           # bytes in one frame before it is cut
+# Modbus RTU fixes the frame gap at 1.75 ms above 19200 baud.
+FAST_GAP_S = 0.00175
+
+
+class Rs485MonitorConfig(BaseModel):
+    de_pin: Optional[int] = Field(default=17, ge=0, le=MAX_PIN)
+    re_pin: Optional[int] = Field(default=16, ge=0, le=MAX_PIN)
+    ro_pin: int = Field(default=15, ge=0, le=MAX_RO_PIN)
+    baud: int = Field(default=9600, ge=2400, le=115200)
+    parity: Literal["none", "even", "odd"] = "none"
+    stop_bits: Literal[1, 2] = 1
+    gap_chars: float = Field(default=3.5, ge=1.0, le=1000.0)
+    modbus: bool = True
+
+    @model_validator(mode="after")
+    def _pins(self):
+        pins = [p for p in (self.de_pin, self.re_pin, self.ro_pin)
+                if p is not None]
+        if len(pins) != len(set(pins)):
+            raise ValueError("DE, RE and RO must use different pins")
+        return self
+
+    @property
+    def char_bits(self) -> int:
+        return 9 + (self.parity != "none") + self.stop_bits
+
+    @property
+    def gap_s(self) -> float:
+        gap = self.gap_chars * self.char_bits / self.baud
+        return max(gap, FAST_GAP_S) if self.baud > 19200 else gap
+
+
+def modbus_summary(data: bytes) -> dict:
+    """What a Modbus RTU frame says, or that these bytes are not one."""
+    if len(data) < 4:
+        return {"label": f"short ({len(data)} bytes)", "crc_ok": False}
+    crc_ok = modbus_crc16(data[:-2]) == (data[-2] | data[-1] << 8)
+    function = data[1]
+    name = FUNC_NAMES.get(function & 0x7F, f"func {function & 0x7F}")
+    exception = bool(function & 0x80)
+    label = f"addr {data[0]}  {name}" + (" EXC" if exception else "")
+    return {"label": label + ("" if crc_ok else "  CRC!"), "crc_ok": crc_ok,
+            "address": data[0], "function": function, "exception": exception}
+
+
+class Rs485Monitor:
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+        self._config: Optional[Rs485MonitorConfig] = None
+        self._frames: collections.deque = collections.deque(maxlen=LOG_LIMIT)
+        self._seq = 0
+        self._pending: list = []        # (start, end, byte, ok) in samples
+        self._started = 0.0
+        self.gaps = 0
+        self.error: Optional[str] = None
+        self.mock = False
+
+    @property
+    def running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    def status(self) -> dict:
+        return {"running": self.running,
+                "baud": self._config.baud if self._config else None,
+                "mock": self.mock, "frames_total": self._seq,
+                "gaps": self.gaps, "error": self.error}
+
+    def log(self, since: int = 0, limit: int = 500) -> dict:
+        """Frames with seq above *since*, oldest first, and the status."""
+        with self._lock:
+            newer = [f for f in self._frames if f["seq"] > since]
+        frames = newer[:max(1, min(limit, LOG_LIMIT))]
+        return {**self.status(), "frames": frames,
+                "next_since": frames[-1]["seq"] if frames else since}
+
+    def clear(self) -> dict:
+        with self._lock:
+            self._frames.clear()
+        return self.status()
+
+    def start(self, config: Rs485MonitorConfig, manager) -> dict:
+        """Take the hardware and log frames until stop()."""
+        with self._lock:
+            if self.running:
+                raise HardwareError("The RS-485 monitor is already running")
+            device = manager.require_device()
+            if not manager.reserve_accelerometer():
+                raise HardwareError("The hardware is busy: stop the capture, "
+                                    "bridge or live stream first")
+            self._config = config
+            self._pending = []
+            self.gaps, self.error = 0, None
+            self.mock = bool(device.get_metadata().mock)
+            self._started = time.time()
+            self._stop = threading.Event()
+            self._thread = threading.Thread(
+                target=self._run, args=(config, device, manager),
+                name="rs485-monitor", daemon=True)
+            self._thread.start()
+        return self.status()
+
+    def stop(self) -> dict:
+        self._stop.set()
+        thread = self._thread
+        if thread is not None:
+            thread.join(timeout=5)
+        return self.status()
+
+    def _run(self, config, device, manager) -> None:
+        stream = None
+        rate = float(SAMPLE_RATE)
+        try:
+            if self.mock:
+                self._run_mock()
+                return
+            hold = plan_drive(Rs485ModuleRequest(
+                di_pin=None, de_pin=config.de_pin, re_pin=config.re_pin,
+                ro_pin=config.ro_pin))
+            if hold is not None:
+                device.rs485_module_drive(**hold)
+            stream = device.stream_capture(CaptureSettings(
+                mode="digital_narrow", sample_rate=SAMPLE_RATE,
+                num_samples=4096, enabled_digital=[config.ro_pin]),
+                stop_evt=self._stop)
+            decoder = None
+            position = 0
+            for chunk in stream:
+                if self._stop.is_set():
+                    break
+                rate = chunk.sample_rate
+                if decoder is None:
+                    decoder = UartStream(rate / config.baud, config.parity)
+                self.gaps += chunk.gaps
+                position += len(chunk.digital)
+                self._add(decoder.feed_timed((chunk.digital >> config.ro_pin) & 1),
+                          rate)
+                if not decoder.busy:
+                    self._close_if_quiet(position, rate)
+        except Exception as exc:
+            log.exception("RS-485 monitor stopped")
+            self.error = str(exc)
+        finally:
+            self._close(rate)
+            for close in (getattr(stream, "close", None),
+                          None if self.mock
+                          else getattr(device, "rs485_module_release", None)):
+                try:
+                    if close is not None:
+                        close()
+                except Exception:
+                    log.exception("RS-485 monitor cleanup failed")
+            manager.release_accelerometer()
+
+    def _add(self, decoded: list, rate: float) -> None:
+        """Group decoded (start sample, byte, ok) into frames."""
+        config = self._config
+        gap = config.gap_s * rate
+        length = config.char_bits * rate / config.baud
+        for start, value, ok in decoded:
+            if self._pending and (start - self._pending[-1][1] > gap
+                                  or len(self._pending) >= FRAME_LIMIT):
+                self._close(rate)
+            self._pending.append((start, start + length, value, ok))
+
+    def _close_if_quiet(self, position: int, rate: float) -> None:
+        if self._pending and position - self._pending[-1][1] > self._config.gap_s * rate:
+            self._close(rate)
+
+    def _close(self, rate: float) -> None:
+        if not self._pending:
+            return
+        data = bytes(item[2] for item in self._pending)
+        errors = sum(not item[3] for item in self._pending)
+        start = self._pending[0][0] / rate
+        self._pending = []
+        self._record(data, errors, start)
+
+    def _record(self, data: bytes, errors: int, start_s: float) -> None:
+        with self._lock:
+            self._seq += 1
+            self._frames.append({
+                "seq": self._seq,
+                "time": self._started + start_s,
+                "t_s": round(start_s, 6),
+                "length": len(data),
+                "data_hex": data.hex(" "),
+                "text": "".join(chr(b) if 32 <= b < 127 else "." for b in data),
+                "errors": errors,
+                "modbus": modbus_summary(data) if self._config.modbus else None,
+            })
+
+    def _run_mock(self) -> None:
+        """No bus: a Modbus request and its reply every half second."""
+        frames = (bytes.fromhex("010300000002C40B"),
+                  bytes.fromhex("01030400010002") + modbus_crc16(
+                      bytes.fromhex("01030400010002")).to_bytes(2, "little"))
+        count = 0
+        while not self._stop.wait(0.25):
+            self._record(frames[count % 2], 0, time.time() - self._started)
+            count += 1
+
+
+rs485_monitor = Rs485Monitor()

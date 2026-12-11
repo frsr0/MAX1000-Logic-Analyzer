@@ -1,0 +1,147 @@
+import { useEffect, useRef, useState } from 'react';
+import { api } from '../api/client';
+import type { Rs485Config, Rs485Frame, Rs485MonitorStatus } from '../api/types';
+import { useApp } from '../state/appStore';
+
+const SHOWN = 1000;
+
+export function framesCsv(frames: Rs485Frame[]): string {
+  const quote = (value: string) => `"${value.replace(/"/g, '""')}"`;
+  const rows = frames.map((frame) => [
+    frame.seq, new Date(frame.time * 1000).toISOString(), frame.t_s, frame.length, frame.errors,
+    quote(frame.data_hex), quote(frame.modbus?.label ?? ''), quote(frame.text),
+  ].join(','));
+  return ['seq,time,seconds,length,errors,hex,modbus,text', ...rows].join('\n');
+}
+
+/** A listen-only log of every frame on the bus, as it happens. */
+export function Rs485Monitor({ config }: { config: Rs485Config }) {
+  const controlMode = useApp((s) => s.controlMode);
+  const toast = useApp((s) => s.toast);
+  const [modbus, setModbus] = useState(true);
+  const [gapChars, setGapChars] = useState(3.5);
+  const [status, setStatus] = useState<Rs485MonitorStatus | null>(null);
+  const [frames, setFrames] = useState<Rs485Frame[]>([]);
+  const since = useRef(0);
+  const box = useRef<HTMLDivElement>(null);
+  const running = status?.running ?? false;
+
+  useEffect(() => {
+    let alive = true;
+    let reading = false;
+    const read = () => {
+      if (reading) return;
+      reading = true;
+      api.milRs485MonitorLog(since.current)
+        .then(({ frames: next, next_since, ...rest }) => {
+          if (!alive) return;
+          since.current = next_since;
+          setStatus(rest);
+          if (next.length) setFrames((old) => [...old, ...next].slice(-SHOWN));
+        })
+        .catch(() => {})
+        .finally(() => { reading = false; });
+    };
+    read();
+    const timer = running ? window.setInterval(read, 500) : null;
+    return () => {
+      alive = false;
+      if (timer !== null) window.clearInterval(timer);
+    };
+  }, [running]);
+
+  // Follow the newest frame.
+  useEffect(() => {
+    if (box.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [frames]);
+
+  const toggle = async () => {
+    try {
+      if (running) {
+        setStatus(await api.milRs485MonitorStop());
+        return;
+      }
+      setStatus(await api.milRs485MonitorStart({
+        de_pin: config.de_pin, re_pin: config.re_pin, ro_pin: config.ro_pin!, baud: config.baud,
+        parity: config.parity, stop_bits: config.stop_bits, gap_chars: gapChars, modbus,
+      }));
+    } catch (error: any) {
+      toast('error', error.message);
+    }
+  };
+
+  const clear = async () => {
+    try {
+      await api.milRs485MonitorClear();
+      setFrames([]);
+    } catch (error: any) {
+      toast('error', error.message);
+    }
+  };
+
+  const exportCsv = () => {
+    const url = URL.createObjectURL(new Blob([framesCsv(frames)], { type: 'text/csv' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'rs485-monitor.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div>
+      <h4>Bus monitor</h4>
+      <p className="hint">
+        Listens on RO without sending and logs each frame as it happens, with DE and RE held low. A frame ends
+        after a quiet gap. It uses the pins and baud rate set above.
+      </p>
+      <div className="mil-layout">
+        <label className="field"><span>Frame gap (characters)</span>
+          <input type="number" min={1} max={1000} step={0.5} value={gapChars} disabled={running}
+            onChange={(event) => setGapChars(Number(event.target.value))} />
+        </label>
+        <label className="field checkbox">
+          <input type="checkbox" checked={modbus} disabled={running} onChange={(event) => setModbus(event.target.checked)} />
+          <span>Check frames as Modbus RTU</span>
+        </label>
+      </div>
+      <div className="button-row wrap">
+        <button className="primary" disabled={!controlMode || (!running && config.ro_pin === null)}
+          onClick={() => void toggle()}>{running ? 'Stop monitoring' : 'Start monitoring'}</button>
+        <button disabled={!controlMode || !frames.length} onClick={() => void clear()}>Clear log</button>
+        <button disabled={!frames.length} onClick={exportCsv}>Export CSV</button>
+      </div>
+      {config.ro_pin === null && <p className="hint">The monitor needs RO connected.</p>}
+      {status && (running || status.error || frames.length > 0) && (
+        <p className="hint" role="status">
+          {running ? `Monitoring at ${status.baud} baud` : 'Monitor stopped'}
+          {status.mock ? ' (simulated, no bus)' : ''} · {status.frames_total} frames
+          {status.gaps > 0 && ` · ${status.gaps} gaps in the stream, some bytes may be lost`}
+          {status.error && ` · ${status.error}`}
+        </p>
+      )}
+      {frames.length > 0 && (
+        <div ref={box} style={{ maxHeight: 320, overflow: 'auto' }}>
+          <table aria-label="RS-485 frame log">
+            <thead>
+              <tr><th>Time</th><th>Bytes</th>{modbus && <th>Modbus</th>}<th>Text</th></tr>
+            </thead>
+            <tbody>
+              {frames.map((frame) => {
+                const bad = frame.errors > 0 || frame.modbus?.crc_ok === false;
+                return (
+                  <tr key={frame.seq} className={bad ? 'rs485-bad' : undefined}>
+                    <td>{new Date(frame.time * 1000).toLocaleTimeString()}.{String(Math.floor((frame.time % 1) * 1000)).padStart(3, '0')}</td>
+                    <td><code>{frame.data_hex.toUpperCase()}</code></td>
+                    {modbus && <td>{frame.modbus?.label}</td>}
+                    <td><code>{frame.text}</code>{frame.errors > 0 && ` (${frame.errors} framing errors)`}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}

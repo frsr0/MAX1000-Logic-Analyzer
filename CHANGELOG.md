@@ -25,6 +25,9 @@ The app waits for a signal by default: it streams live, starts when A − B
 exceeds a level and stops after the bus has been quiet, so a slow or long
 message fits where the 21 ms window could not hold it.
 
+A bus monitor in the same app listens without sending and logs each frame with
+its time, checked as Modbus RTU, in the app or over MCP.
+
 A COM port bridge in the same app sends what another program writes to a
 virtual COM port and returns what the bus says. The same is available over MCP
 (`rs485_open`, `rs485_send`, `rs485_receive`, `rs485_close`), and

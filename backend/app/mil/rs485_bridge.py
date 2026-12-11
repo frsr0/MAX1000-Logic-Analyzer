@@ -78,19 +78,29 @@ class UartStream:
         self.parity = parity
         self.frame_bits = 10 + (parity != "none")
         self._held = np.ones(1, dtype=np.int8)
+        self._origin = -1               # sample index of _held[0]
+        self.busy = False               # a character is still arriving
 
     def feed(self, bits: np.ndarray):
         """(bytes, framing or parity errors) completed by these samples."""
+        decoded = self.feed_timed(bits)
+        return (bytes(value for _, value, ok in decoded if ok),
+                sum(not ok for _, _, ok in decoded))
+
+    def feed_timed(self, bits: np.ndarray) -> list:
+        """(start sample, byte, ok) of each character these samples complete."""
         data = np.concatenate([self._held, bits.astype(np.int8)])
         need = int(self.frame_bits * self.spb) + 1
         offsets = (self.spb * (np.arange(self.frame_bits) + 0.5)).astype(np.int64)
-        out, errors, done = bytearray(), 0, 0
+        out, done = [], 0
+        self.busy = False
         keep = len(data) - 1
         for edge in np.flatnonzero((data[:-1] == 1) & (data[1:] == 0)) + 1:
             if edge < done:
                 continue
             if edge + need > len(data):
                 keep = int(edge) - 1
+                self.busy = True
                 break
             frame = data[edge + offsets]
             if frame[0]:
@@ -101,13 +111,11 @@ class UartStream:
             if self.parity != "none":
                 odd_ones = int(frame[1:10].sum()) & 1
                 bad = bad or odd_ones != (self.parity == "odd")
-            if bad:
-                errors += 1
-            else:
-                out.append(value)
+            out.append((self._origin + int(edge), value, not bad))
             done = int(edge + (self.frame_bits - 0.5) * self.spb)
         self._held = data[max(0, keep):]
-        return bytes(out), errors
+        self._origin += max(0, keep)
+        return out
 
 
 class MemoryPort:
