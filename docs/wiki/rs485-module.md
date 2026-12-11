@@ -4,7 +4,13 @@ The **Hardware lab → MAX485 RS-485 module** app works with the common MAX485
 breakout (DI, DE, RE, RO logic pins; A and B bus terminals). It sends bytes or
 listens, captures A and B on two analog inputs, and decodes them as async
 serial, with optional Modbus RTU frames. The mock device runs the same flow
-with a synthetic bus. **It has not yet been run against a module on a board.**
+with a synthetic bus.
+
+On the board (image generation 10), with RO, RE, DE and DI on PMOD/1–4, a
+9600-baud send was read back byte for byte on RO. One bus line reached AIN4 and
+followed DI; **A/B decoding on two analog inputs has not been run on a board.**
+An unconnected analog input can mirror whichever input was converted before it,
+so check that A and B move in opposite directions.
 
 ## Voltages first
 

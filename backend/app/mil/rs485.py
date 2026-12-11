@@ -48,6 +48,9 @@ HOLD_SYMBOL_RATE = 1_000_000
 HOLD_SYMBOLS = 8
 OVERSAMPLE = 16
 MIN_SAMPLES_PER_BIT = 4.0
+# The first analog samples of a capture have not settled (seen on the board:
+# a 1.2 V blip that hid a flat bus), so they are dropped from every channel.
+SETTLE_SAMPLES = 8
 MOCK_LISTEN_FRAME = bytes.fromhex("010300000002C40B")
 
 
@@ -285,6 +288,9 @@ def _save_session(device, request, settings, rate, wf, decodes, store) -> str:
 
 def run_rs485(device, request: Rs485ModuleRequest, store) -> dict:
     mock, settings, rate, a, b, digital, warnings = _capture(device, request)
+    a, b = a[SETTLE_SAMPLES:], b[SETTLE_SAMPLES:]
+    if digital is not None:
+        digital = digital[SETTLE_SAMPLES:]
     key_a, key_b = f"a{request.a_adc}", f"a{request.b_adc}"
     wf = WaveformData(sample_rate=rate, digital=digital,
                       analog={key_a: a, key_b: b})
@@ -318,8 +324,12 @@ def run_rs485(device, request: Rs485ModuleRequest, store) -> dict:
     if max(float(a.max()), float(b.max())) >= ceiling:
         warnings.append("A or B reaches the ADC's 3.3 V limit: use a larger divider")
     if float(np.abs(a - b).max()) <= request.threshold_v:
-        warnings.append("A and B never differ by more than the threshold: "
-                        "the bus is idle or not wired")
+        if ro_events:
+            warnings.append("RO carries data but A and B do not differ: check "
+                            "the wires from A and B to the analog inputs")
+        else:
+            warnings.append("A and B never differ by more than the threshold: "
+                            "the bus is idle or not wired")
 
     passed = None
     if request.action == "send":

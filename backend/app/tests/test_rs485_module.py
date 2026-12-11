@@ -135,6 +135,39 @@ def test_hardware_run_scales_by_the_divider_and_releases(tmp_path):
     assert any("idle or not wired" in w for w in result["warnings"])
 
 
+def test_unsettled_first_samples_do_not_hide_a_flat_bus(tmp_path):
+    class Blip(FakeHardware):
+        def capture(self, settings):
+            result = super().capture(settings)
+            result.analog["a1"] = result.analog["a1"].copy()
+            result.analog["a1"][:3] = 1.2
+            return result
+
+    result = run_rs485(Blip(), Rs485ModuleRequest(ro_pin=None),
+                       SessionStore(tmp_path))
+    assert any("idle or not wired" in w for w in result["warnings"])
+
+
+def test_second_output_is_enabled_in_the_pin_mux():
+    from app.hardware.existing_host_adapter import ExistingHostAdapter
+    from driver.spi_protocol import GEN_FLAG_SPI_TEST
+
+    calls = []
+
+    class Driver:
+        def _aux_pins(self, **kwargs):
+            pass
+
+        def set_live_gen(self, packed, **kwargs):
+            calls.append(kwargs["flags"])
+
+    adapter = ExistingHostAdapter()
+    adapter._dev = Driver()
+    adapter.rs485_module_drive([1] * 4, 9600, 18, 16, 17)
+    adapter.rs485_module_drive([2] * 4, 9600, 17)
+    assert calls == [GEN_FLAG_SPI_TEST, 0]
+
+
 def test_pins_are_released_when_the_capture_fails(tmp_path):
     device = FakeHardware(fail=True)
     with pytest.raises(HardwareError, match="usb fell off"):

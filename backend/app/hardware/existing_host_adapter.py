@@ -1381,6 +1381,7 @@ class ExistingHostAdapter(HardwareDevice):
         """
         from driver import bit_bang
         from driver.ols_spi_device import GEN_SCL_PARK
+        from driver.spi_protocol import GEN_FLAG_SPI_TEST
 
         with self._lock:
             if self._dev is None:
@@ -1390,7 +1391,10 @@ class ExistingHostAdapter(HardwareDevice):
                 self._dev.set_live_gen(
                     bit_bang.pack_symbols(symbols), symbol_rate=symbol_rate,
                     tx_pin=out0_pin,
-                    scl_pin=GEN_SCL_PARK if out1_pin is None else out1_pin)
+                    scl_pin=GEN_SCL_PARK if out1_pin is None else out1_pin,
+                    # The pin mux drives the second output only in the SPI,
+                    # I2C or pair modes; without this it floats.
+                    flags=0 if out1_pin is None else GEN_FLAG_SPI_TEST)
             except (RuntimeError, ValueError) as exc:
                 raise HardwareError(str(exc)) from exc
 
