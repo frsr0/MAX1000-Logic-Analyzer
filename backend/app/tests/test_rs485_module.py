@@ -251,7 +251,6 @@ def test_triggered_mock_run(tmp_path, a_adc, b_adc, has_ro):
         a_adc=a_adc, b_adc=b_adc), SessionStore(tmp_path))
     assert result["passed"] is True and result["triggered"] is True
     assert (result["ro"] is not None) is has_ro
-    assert any("RO is not captured" in w for w in result["warnings"]) is not has_ro
 
 
 class LiveHardware(FakeHardware):

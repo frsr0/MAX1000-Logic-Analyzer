@@ -3,6 +3,8 @@ import { api } from '../api/client';
 import type { Rs485Config, Rs485Frame, Rs485MonitorStatus } from '../api/types';
 import { useApp } from '../state/appStore';
 import { uartFormat } from './rs485Scope';
+import { SHOW_KINDS, formatWords } from './rs485Show';
+import type { ShowKind } from './rs485Show';
 
 const SHOWN = 1000;
 
@@ -16,7 +18,8 @@ export function framesCsv(frames: Rs485Frame[]): string {
 }
 
 /** A listen-only log of every frame on the bus, as it happens. */
-export function Rs485Monitor({ config }: { config: Rs485Config }) {
+export function Rs485Monitor({ config, show = ['hex', 'ascii'] }: { config: Rs485Config; show?: ShowKind[] }) {
+  const kinds = SHOW_KINDS.filter((item) => show.includes(item.kind));
   const controlMode = useApp((s) => s.controlMode);
   const toast = useApp((s) => s.toast);
   const [modbus, setModbus] = useState(true);
@@ -126,7 +129,10 @@ export function Rs485Monitor({ config }: { config: Rs485Config }) {
         <div ref={box} className="rs485-log" style={{ maxHeight: 320, overflow: 'auto' }}>
           <table aria-label="RS-485 frame log">
             <thead>
-              <tr><th>Time</th><th>Bytes</th>{modbus && <th>Modbus</th>}<th>Text</th></tr>
+              <tr>
+                <th>Time</th>{kinds.map((item) => <th key={item.kind}>{item.label}</th>)}
+                {modbus && <th>Modbus</th>}<th />
+              </tr>
             </thead>
             <tbody>
               {frames.map((frame) => {
@@ -134,9 +140,14 @@ export function Rs485Monitor({ config }: { config: Rs485Config }) {
                 return (
                   <tr key={frame.seq} className={bad ? 'rs485-bad' : undefined}>
                     <td>{new Date(frame.time * 1000).toLocaleTimeString([], { hour12: false })}.{String(Math.floor((frame.time % 1) * 1000)).padStart(3, '0')}</td>
-                    <td><code>{frame.data_hex.toUpperCase()}</code></td>
+                    {kinds.map((item) => (
+                      <td key={item.kind}><code>{formatWords(
+                        frame.data_hex.split(' ').filter(Boolean).map((hex) => parseInt(hex, 16)),
+                        item.kind, config.data_bits,
+                      )}</code></td>
+                    ))}
                     {modbus && <td>{frame.modbus?.label}</td>}
-                    <td><code>{frame.text}</code>{frame.errors > 0 && ` (${frame.errors} framing errors)`}</td>
+                    <td>{frame.errors > 0 && `${frame.errors} framing errors`}</td>
                   </tr>
                 );
               })}

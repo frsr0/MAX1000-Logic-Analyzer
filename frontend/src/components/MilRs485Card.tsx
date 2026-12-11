@@ -6,6 +6,10 @@ import { useMilAppBadge } from '../mil/useMilAppBadge';
 import { PIN_OPTIONS } from './milPins';
 import { Rs485Bridge } from './Rs485Bridge';
 import { Rs485Monitor } from './Rs485Monitor';
+import { Rs485Transcript, appendLines, transcriptLines } from './Rs485Transcript';
+import type { Rs485Line } from './Rs485Transcript';
+import { SHOW_KINDS, formatWords, loadShow, saveShow, toggleShow } from './rs485Show';
+import type { ShowKind } from './rs485Show';
 import {
   DEFAULT_CONFIG, MAX_BAUD, MIN_BAUD, SCOPE, clampView, configProblem, firstByteView, hexWords, range,
   textToHex, toHex, tracePath, xAt,
@@ -51,8 +55,8 @@ function PinSelect({ label, value, onChange, maxPin = 22 }: {
   );
 }
 
-function ByteMarks({ bytes, view, rate, y, dataBits }: {
-  bytes: Rs485Byte[]; view: ScopeView; rate: number; y: number; dataBits?: number;
+function ByteMarks({ bytes, view, rate, y, dataBits, kind }: {
+  bytes: Rs485Byte[]; view: ScopeView; rate: number; y: number; dataBits?: number; kind: ShowKind;
 }) {
   return (
     <g>
@@ -63,13 +67,14 @@ function ByteMarks({ bytes, view, rate, y, dataBits }: {
         const left = Math.max(SCOPE.left, xAt(view, from));
         const width = Math.min(SCOPE.width - SCOPE.right, xAt(view, to)) - left;
         if (width < 2) return null;
+        const label = formatWords([byte.byte], kind, dataBits);
         return (
           <g key={index}>
             <rect x={left} y={y} width={width} height={16} fill="none"
               stroke={byte.error ? '#e57373' : 'currentColor'} opacity="0.6" />
-            {width >= 18 && (
+            {width >= Math.max(18, label.length * 7) && (
               <text className={byte.error ? 'rs485-byte-error' : 'rs485-byte'}
-                x={left + width / 2} y={y + 12} textAnchor="middle">{toHex([byte.byte], dataBits)}</text>
+                x={left + width / 2} y={y + 12} textAnchor="middle">{label}</text>
             )}
           </g>
         );
@@ -78,7 +83,9 @@ function ByteMarks({ bytes, view, rate, y, dataBits }: {
   );
 }
 
-function Scope({ result, threshold, view }: { result: Rs485Result; threshold: number; view: ScopeView }) {
+function Scope({ result, threshold, view, kind }: {
+  result: Rs485Result; threshold: number; view: ScopeView; kind: ShowKind;
+}) {
   const rate = result.sample_rate;
   const diff = result.a_v.map((a, index) => a - result.b_v[index]);
   const [low, high] = range(result.a_v, result.b_v);
@@ -87,27 +94,29 @@ function Scope({ result, threshold, view }: { result: Rs485Result; threshold: nu
   const timeText = (sample: number) => `${((sample / rate) * 1000).toFixed(2)} ms`;
   const right = SCOPE.width - SCOPE.right;
   return (
-    <svg className="rs485-scope" viewBox={`0 0 ${SCOPE.width} ${SCOPE.height}`} role="img"
-      aria-label="RS-485 scope: A, B, A minus B, RO and decoded bytes">
+    <svg className="rs485-scope" viewBox={`0 0 ${SCOPE.width} ${result.ro ? SCOPE.height : SCOPE.height - 90}`}
+      role="img" aria-label="RS-485 scope: A, B, A minus B and decoded bytes">
       <text x="4" y="22">{high.toFixed(1)} V</text>
       <text x="4" y="140">{low.toFixed(1)} V</text>
       <text x="4" y="82">A, B</text>
       <path d={tracePath(result.a_v, view, low, high, 16, 124)} fill="none" stroke="#ffd54f" strokeWidth="1.5" />
       <path d={tracePath(result.b_v, view, low, high, 16, 124)} fill="none" stroke="#4fc3f7" strokeWidth="1.5" />
-      <ByteMarks bytes={result.bytes} view={view} rate={rate} y={146} dataBits={result.data_bits} />
+      <ByteMarks bytes={result.bytes} view={view} rate={rate} y={146} dataBits={result.data_bits} kind={kind} />
       <text x="4" y="224">A − B</text>
       {[0, threshold, -threshold].map((level, index) => (
         <line key={index} x1={SCOPE.left} x2={right} y1={diffY(level)} y2={diffY(level)}
           stroke="currentColor" opacity={index ? 0.25 : 0.4} strokeDasharray={index ? '3 4' : undefined} />
       ))}
       <path d={tracePath(diff, view, diffLow, diffHigh, 170, 100)} fill="none" stroke="#81c784" strokeWidth="1.5" />
-      <text x="4" y="308">RO</text>
-      {result.ro
-        ? <path d={tracePath(result.ro, view, 0, 1, 290, 30)} fill="none" stroke="#ba68c8" strokeWidth="1.5" />
-        : <text x={SCOPE.left} y="308">not captured</text>}
-      <ByteMarks bytes={result.ro_bytes ?? []} view={view} rate={rate} y={328} dataBits={result.data_bits} />
-      <text x={SCOPE.left} y="372">{timeText(view.start)}</text>
-      <text x={right} y="372" textAnchor="end">{timeText(view.start + view.length)}</text>
+      {result.ro && (
+        <>
+          <text x="4" y="308">RO</text>
+          <path d={tracePath(result.ro, view, 0, 1, 290, 30)} fill="none" stroke="#ba68c8" strokeWidth="1.5" />
+          <ByteMarks bytes={result.ro_bytes!} view={view} rate={rate} y={328} dataBits={result.data_bits} kind={kind} />
+        </>
+      )}
+      <text x={SCOPE.left} y={result.ro ? 372 : 282}>{timeText(view.start)}</text>
+      <text x={right} y={result.ro ? 372 : 282} textAnchor="end">{timeText(view.start + view.length)}</text>
     </svg>
   );
 }
@@ -117,6 +126,9 @@ export function MilRs485Card() {
   const [config, setConfig] = useState<Rs485Config>(loadConfig);
   const [text, setText] = useState('');
   const [result, setResult] = useState<Rs485Result | null>(null);
+  const [lines, setLines] = useState<Rs485Line[]>([]);
+  const [show, setShow] = useState<ShowKind[]>(loadShow);
+  useEffect(() => saveShow(show), [show]);
   const [view, setView] = useState<ScopeView>({ start: 0, length: 1 });
   const [busy, setBusy] = useState(false);
   const [repeating, setRepeating] = useState(false);
@@ -155,6 +167,7 @@ export function MilRs485Card() {
     try {
       const next = await api.milRs485Run({ ...latest.current, save });
       setResult(next);
+      setLines((old) => appendLines(old, transcriptLines(next, new Date())));
       // A repeating scope keeps the user's zoom; a single run starts at the data.
       setView((current) => (live.current && hasView.current
         ? clampView(next.a_v.length, current.start, current.length)
@@ -198,7 +211,6 @@ export function MilRs485Card() {
   const send = config.action !== 'listen';
   const exchange = config.action === 'exchange';
   const live_capture = config.trigger || exchange;
-  const reply = result?.reply?.filter((byte) => !byte.error).map((byte) => byte.byte) ?? [];
 
   return (
     <section className="card" aria-labelledby="rs485-title">
@@ -353,12 +365,21 @@ export function MilRs485Card() {
         </div>
       )}
 
+      <div className="button-row wrap" role="group" aria-label="Show decoded data as">
+        <span className="hint">Show decoded data as</span>
+        {SHOW_KINDS.map((item) => (
+          <label className="field checkbox" key={item.kind}>
+            <input type="checkbox" checked={show.includes(item.kind)}
+              onChange={() => setShow((current) => toggleShow(current, item.kind))} />
+            <span>{item.label}</span>
+          </label>
+        ))}
+      </div>
+
       {problem && <div className="finding warning">{problem}</div>}
       {config.a_adc + config.b_adc !== 3 && !problem && (
         <p className="hint">
-          These inputs need FPGA image generation 8. {live_capture
-            ? 'RO is not captured while waiting for a signal on them.'
-            : 'A fixed window is about 21 ms at most.'}
+          These inputs need FPGA image generation 8.{!live_capture && ' A fixed window is about 21 ms at most.'}
         </p>
       )}
       <div className="button-row wrap">
@@ -382,20 +403,6 @@ export function MilRs485Card() {
             {result.passed === false && <div>The bytes sent ({toHex(hexWords(result.sent_hex ?? '', result.data_bits ?? 8) ?? [], result.data_bits)}) were not read back on A/B.</div>}
           </div>
           {result.warnings.map((warning) => <div key={warning} className="finding warning">{warning}</div>)}
-          {result.reply && (
-            <div className={`finding ${reply.length ? 'info' : 'warning'}`}>
-              <strong>Reply</strong>
-              {reply.length > 0 ? (
-                <>
-                  {' after '}{result.reply_after_ms} ms
-                  <p className="rs485-decoded">{toHex(reply, result.data_bits)}</p>
-                  <p className="rs485-decoded">
-                    {reply.map((word) => (word >= 32 && word < 127 ? String.fromCharCode(word) : '.')).join('')}
-                  </p>
-                </>
-              ) : <div>{result.passed ? 'Nothing answered.' : 'The message did not read back, so no reply can be told apart.'}</div>}
-            </div>
-          )}
           <div className="rs485-view-controls">
             <button onClick={() => zoom(0.5)}>Zoom in</button>
             <button onClick={() => zoom(2)}>Zoom out</button>
@@ -404,20 +411,15 @@ export function MilRs485Card() {
             <input type="range" aria-label="Scroll the scope" min={0} max={Math.max(0, total - view.length)}
               value={view.start} onChange={(event) => setView(clampView(total, Number(event.target.value), view.length))} />
           </div>
-          <Scope result={result} threshold={config.threshold_v} view={clampView(total, view.start, view.length)} />
-          <small className="hint">A yellow, B blue, A − B green, RO purple. Voltages are at the bus, after the divider ratio.</small>
-          <h4>Decoded on A/B</h4>
-          <p className="rs485-decoded">{good.length ? toHex(good, result.data_bits) : 'No bytes decoded.'}</p>
-          {good.length > 0 && (
-            <p className="rs485-decoded">
-              {good.map((byte) => (byte >= 32 && byte < 127 ? String.fromCharCode(byte) : '.')).join('')}
-            </p>
-          )}
+          <Scope result={result} threshold={config.threshold_v} view={clampView(total, view.start, view.length)}
+            kind={show[0]} />
+          <small className="hint">A yellow, B blue, A − B green{result.ro && ', RO purple'}. Voltages are at the bus, after the divider ratio.</small>
+          <Rs485Transcript lines={lines} show={show} onClear={() => setLines([])} />
           {result.ro_bytes && (
             <>
               <h4>Decoded on RO</h4>
               <p className="rs485-decoded">
-                {toHex(result.ro_bytes.filter((byte) => !byte.error).map((byte) => byte.byte), result.data_bits)
+                {formatWords(result.ro_bytes.filter((byte) => !byte.error).map((byte) => byte.byte), show[0], result.data_bits)
                   || 'No bytes decoded.'}
               </p>
             </>
@@ -433,7 +435,7 @@ export function MilRs485Card() {
           )}
         </div>
       )}
-      <Rs485Monitor config={config} />
+      <Rs485Monitor config={config} show={show} />
       <Rs485Bridge config={config} />
     </section>
   );

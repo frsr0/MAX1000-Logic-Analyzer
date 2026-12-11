@@ -481,10 +481,6 @@ def _capture_triggered(device, request: Rs485ModuleRequest):
     if window.limited:
         warnings.append(f"Stopped at the {request.max_ms:g} ms limit with the "
                         "bus still active")
-    if request.ro_pin is not None and digital is None:
-        warnings.append(
-            "RO is not captured while waiting for a trigger on these inputs: "
-            "the live stream carries only the two analog inputs")
     settings = settings.model_copy(update={"num_samples": len(a)})
     return (mock, settings, rate, a, b, digital,
             list(dict.fromkeys(warnings)), window.triggered)

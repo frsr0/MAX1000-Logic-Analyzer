@@ -184,7 +184,7 @@ describe('MilRs485Card edges', () => {
     set('Polarity', 'B>A is 1');
     set('Bytes to send (hex)', '00');
     set('Or type text', 'U');
-    expect(screen.getByText(/RO is not captured while waiting/)).toBeTruthy();
+    expect(screen.getByText(/FPGA image generation 8/)).toBeTruthy();
     set('Capture', 'window');
     expect(screen.getByText(/about 21 ms at most/)).toBeTruthy();
     set('Action', 'listen');
@@ -215,7 +215,7 @@ describe('MilRs485Card edges', () => {
     });
     render(<MilRs485Card />);
     await click('Send and scope');
-    expect(screen.getAllByText('No bytes decoded.').length).toBe(2);
+    expect(screen.getAllByText('No bytes decoded.').length).toBe(1);
     expect(screen.getByText('No frames found.')).toBeTruthy();
   });
 
