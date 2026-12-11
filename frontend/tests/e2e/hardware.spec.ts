@@ -827,7 +827,7 @@ test('signal generator loopback shows waveform and decode', async ({ page }) => 
   // Self-sufficient in BOTH modes: run the real Send and capture (mock harness
   // or live hardware) instead of opening a pre-existing session — the backend
   // creates the 'Generator self-test (uart)' session this flow produces.
-  await page.getByLabel('TX pin').fill('3');
+  await page.getByLabel('TX pin').selectOption('3');
   await page.getByRole('button', { name: 'Send and capture' }).click({ timeout: 15_000 });
   const generatorResult = page.locator('.card').filter({
     has: page.getByRole('heading', { name: 'Result' }),
