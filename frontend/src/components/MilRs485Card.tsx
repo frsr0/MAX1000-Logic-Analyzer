@@ -263,7 +263,25 @@ export function MilRs485Card() {
             <option value="listen">Listen only</option>
           </select>
         </label>
-        {!send && (
+        <label className="field"><span>Capture</span>
+          <select value={config.trigger ? 'trigger' : 'window'}
+            onChange={(event) => update({ trigger: event.target.value === 'trigger' })}>
+            <option value="trigger">Wait for a signal (live)</option>
+            <option value="window">Fixed window</option>
+          </select>
+        </label>
+        {config.trigger && ([
+          ['trigger_v', 'Trigger when A − B exceeds (V)', 0.05, 20, 0.05],
+          ['quiet_ms', 'Stop after quiet for (ms)', 0.1, 1000, 0.1],
+          ['max_ms', 'Longest capture (ms)', 10, 2000, 10],
+          ['wait_s', 'Give up after (s)', 1, 60, 1],
+        ] as const).map(([key, label, min, max, step]) => (
+          <label className="field" key={key}><span>{label}</span>
+            <input type="number" min={min} max={max} step={step} value={config[key]}
+              onChange={(event) => update({ [key]: Number(event.target.value) })} />
+          </label>
+        ))}
+        {!send && !config.trigger && (
           <label className="field"><span>Listen window (ms)</span>
             <input type="number" min={5} max={1000} step={5} value={config.window_ms}
               onChange={(event) => update({ window_ms: Number(event.target.value) })} />
@@ -292,7 +310,11 @@ export function MilRs485Card() {
 
       {problem && <div className="finding warning">{problem}</div>}
       {config.a_adc + config.b_adc !== 3 && !problem && (
-        <p className="hint">These inputs need FPGA image generation 8 and capture about 21 ms at most.</p>
+        <p className="hint">
+          These inputs need FPGA image generation 8. {config.trigger
+            ? 'RO is not captured while waiting for a signal on them.'
+            : 'A fixed window is about 21 ms at most.'}
+        </p>
       )}
       <div className="button-row wrap">
         <button className="primary" disabled={busy || repeating || !controlMode || !!problem}

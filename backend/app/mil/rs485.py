@@ -17,6 +17,9 @@ The pins are released (floating) between runs, so DE needs a pull-down.
 """
 from __future__ import annotations
 
+import math
+import threading
+import time
 from types import SimpleNamespace
 from typing import Literal, Optional
 
@@ -32,6 +35,7 @@ from ..decoders.base import DecodeContext
 from ..hardware.adc_rates import (PACKED_PAIR_MIN_GENERATION, decimation_for,
                                   pair_rate_hz, scan_frame_rate_hz)
 from ..hardware.base import HardwareError
+from ..hardware.existing_host_adapter import LIVE_DIGITAL_MAX_RATE_HZ
 from ..hardware.max1000_board import DIGITAL_PIN_MAP, analog_channel_info
 
 # Highest-numbered external pool pin, and the highest one a capture samples:
@@ -52,6 +56,11 @@ MIN_SAMPLES_PER_BIT = 4.0
 # a 1.2 V blip that hid a flat bus), so they are dropped from every channel.
 SETTLE_SAMPLES = 8
 MOCK_LISTEN_FRAME = bytes.fromhex("010300000002C40B")
+# Triggered capture: signal kept from before the trigger, the stream time
+# skipped before arming, and the idle shown when nothing ever triggers.
+PRE_TRIGGER_S = 0.002
+ARM_AFTER_S = 0.02
+IDLE_SHOWN_S = 0.02
 
 
 class Rs485ModuleRequest(BaseModel):
@@ -71,6 +80,13 @@ class Rs485ModuleRequest(BaseModel):
     threshold_v: float = Field(default=0.2, ge=0.0, le=5.0)
     polarity: Literal["auto", "A>B is 1", "B>A is 1"] = "auto"
     window_ms: float = Field(default=100.0, ge=5.0, le=1000.0)
+    # Instead of a fixed window: stream live, start when |A - B| at the bus
+    # exceeds trigger_v and stop once it has stayed under it for quiet_ms.
+    trigger: bool = False
+    trigger_v: float = Field(default=0.5, ge=0.05, le=20.0)
+    quiet_ms: float = Field(default=5.0, ge=0.1, le=1000.0)
+    max_ms: float = Field(default=500.0, ge=10.0, le=2000.0)
+    wait_s: float = Field(default=10.0, ge=1.0, le=60.0)
     modbus: bool = False
     # Off while the app repeats runs, so they do not fill the session list.
     save: bool = True
@@ -234,6 +250,227 @@ def _capture(device, request: Rs485ModuleRequest):
     return mock, settings, result.sample_rate, a, b, digital, list(result.warnings)
 
 
+class TriggerWindow:
+    """Cuts one signal out of a live stream of A, B (bus volts) and RO chunks.
+
+    It starts PRE_TRIGGER_S before |A - B| first exceeds the level (two samples
+    in a row, so one noisy sample cannot start it) and ends once |A - B| has
+    stayed at or under the level for the quiet time, or at the longest capture.
+    """
+
+    def __init__(self, rate: float, level: float, quiet_s: float,
+                 max_s: float):
+        self.level = level
+        self.quiet = max(1, int(round(quiet_s * rate)))
+        self.longest = int(round(max_s * rate))
+        self.pre = int(round(PRE_TRIGGER_S * rate))
+        self.keep = max(self.pre, int(round(IDLE_SHOWN_S * rate)))
+        self.skip = int(round(ARM_AFTER_S * rate))
+        self.seen = 0               # samples fed
+        self.triggered = False
+        self.done = False
+        self.limited = False        # stopped at the longest capture
+        self.at_once = False        # already over the level when armed
+        self._parts: list = []      # [a, b, digital] chunks held
+        self._length = 0
+        self._last_over = 0
+
+    def feed(self, a, b, digital) -> bool:
+        over = np.abs(a - b) > self.level
+        first = self.seen
+        self.seen += len(a)
+        if not self.triggered:
+            start = max(0, self.skip - first)
+            hits = np.flatnonzero(over[start:-1] & over[start + 1:]) + start
+            if not hits.size:
+                self._hold(a, b, digital)
+                while (len(self._parts) > 1
+                       and self._length - len(self._parts[0][0]) >= self.keep):
+                    self._length -= len(self._parts.pop(0)[0])
+                return False
+            self.triggered = True
+            self.at_once = first + int(hits[0]) <= self.skip + 1
+            self._hold(a, b, digital)
+            trigger = self._length - len(a) + int(hits[0])
+            cut = max(0, trigger - self.pre)
+            a, b, digital = self.arrays()
+            self._parts, self._length = [], 0
+            self._hold(a[cut:], b[cut:],
+                       None if digital is None else digital[cut:])
+            self._last_over = trigger - cut
+            new = np.flatnonzero(np.abs(a[cut:] - b[cut:]) > self.level)
+        else:
+            self._hold(a, b, digital)
+            new = np.flatnonzero(over) + self._length - len(a)
+        marks = np.concatenate([[self._last_over],
+                                new[new > self._last_over]]).astype(np.int64)
+        gaps = np.flatnonzero(np.diff(marks) > self.quiet)
+        self._last_over = int(marks[gaps[0]] if gaps.size else marks[-1])
+        end = self._last_over + self.quiet
+        if gaps.size or self._length >= end:
+            self.done = True
+        if self._length >= self.longest and end >= self.longest:
+            self.done, self.limited = True, True
+        if self.done:
+            self._length = min(self._length, end, self.longest)
+        return self.done
+
+    def _hold(self, a, b, digital) -> None:
+        self._parts.append([a, b, digital])
+        self._length += len(a)
+
+    def arrays(self):
+        a, b, digital = (
+            None if column[0] is None else np.concatenate(column)
+            for column in zip(*self._parts))
+        cut = slice(0, self._length)
+        return a[cut], b[cut], None if digital is None else digital[cut]
+
+
+def _live_plan(device, request: Rs485ModuleRequest):
+    """Live settings and rate. Mixed mode (with RO) when it can, else the pair."""
+    caps = (SimpleNamespace(image_generation=PACKED_PAIR_MIN_GENERATION)
+            if device.get_metadata().mock else device.get_capabilities())
+    rate = None
+    mode = "analog_pair_continuous"
+    if {request.a_adc, request.b_adc} == {1, 2}:
+        full = scan_frame_rate_hz(caps)
+        keep = max(decimation_for(caps, full, float(request.baud * OVERSAMPLE)),
+                   math.ceil(full / (LIVE_DIGITAL_MAX_RATE_HZ / 3)))
+        if full / keep / request.baud >= MIN_SAMPLES_PER_BIT:
+            mode, rate = "mixed_continuous", full / keep
+    if rate is None:
+        rate = pair_rate_hz(caps)
+    if rate / request.baud < MIN_SAMPLES_PER_BIT:
+        raise HardwareError(
+            f"Live capture samples at {rate:,.0f} S/s, too slow to decode "
+            f"{request.baud} baud; use "
+            f"{int(rate / MIN_SAMPLES_PER_BIT):,} baud or less")
+    settings = CaptureSettings(
+        mode=mode, sample_rate=rate, num_samples=4096,
+        analog_pair=[request.a_adc, request.b_adc])
+    return settings, rate
+
+
+def _live_chunks(device, request, settings, rate, drive, warnings):
+    """(a, b, digital) bus-volt chunks from the live stream.
+
+    A send is put on the bus once, after the capture has armed.
+    """
+    # Hold DE and RE low while waiting: a floating DE can drive the bus.
+    hold = plan_drive(request.model_copy(update={"action": "listen"}))
+    key_a, key_b = f"a{request.a_adc}", f"a{request.b_adc}"
+    scale = np.float32(request.divider)
+    sent = request.action != "send"
+    seen = 0
+    stop = threading.Event()
+    stream = None
+    driven = False
+    try:
+        if hold is not None:
+            device.rs485_module_drive(**hold)
+            driven = True
+        stream = device.stream_capture(settings, stop_evt=stop)
+        for chunk in stream:
+            a, b = chunk.analog[key_a], chunk.analog[key_b]
+            n = min(len(a), len(b))
+            digital = None
+            if request.ro_pin is not None and chunk.digital is not None:
+                n = min(n, len(chunk.digital))
+                digital = chunk.digital[:n]
+            if chunk.gaps:
+                warnings.append("The live stream lost samples during the capture")
+            seen += n
+            yield a[:n] * scale, b[:n] * scale, digital
+            if not sent and seen > 2 * ARM_AFTER_S * rate:
+                sent = True
+                device.rs485_module_drive(**drive)
+                driven = True
+                time.sleep(len(drive["symbols"]) / request.baud)
+                if hold is not None:
+                    device.rs485_module_drive(**hold)
+                else:
+                    device.rs485_module_release()
+                    driven = False
+    except HardwareError:
+        raise
+    except Exception as exc:
+        raise HardwareError(f"RS-485 live capture failed: {exc}") from exc
+    finally:
+        stop.set()
+        if stream is not None:
+            getattr(stream, "close", lambda: None)()
+        if driven:
+            device.rs485_module_release()
+
+
+def _mock_chunks(request, rate):
+    """Quiet bus, one frame, quiet bus."""
+    data = (bytes.fromhex(request.data_hex) if request.action == "send"
+            else MOCK_LISTEN_FRAME)
+    frame = len(frame_symbols(data, request.parity, request.stop_bits, 1))
+    a, b, digital = _simulate(request, rate, int(frame * rate / request.baud))
+    quiet = np.full(int((0.05 + request.quiet_ms / 1000) * rate), 2.5,
+                    dtype=np.float32)
+    a = np.concatenate([quiet, a, quiet])
+    b = np.concatenate([quiet, b, quiet])
+    if digital is not None:
+        idle = np.full(len(quiet), 1 << request.ro_pin, dtype=np.uint16)
+        digital = np.concatenate([idle, digital, idle])
+    for i in range(0, len(a), 4096):
+        yield (a[i:i + 4096], b[i:i + 4096],
+               None if digital is None else digital[i:i + 4096])
+
+
+def _capture_triggered(device, request: Rs485ModuleRequest):
+    mock = bool(device.get_metadata().mock)
+    settings, rate = _live_plan(device, request)
+    warnings: list = []
+    if mock:
+        chunks = _mock_chunks(request, rate)
+        if settings.mode != "mixed_continuous":
+            # As on the board: the pair stream carries no digital pins.
+            chunks = ((a, b, None) for a, b, _ in chunks)
+    else:
+        if not all(callable(getattr(device, name, None))
+                   for name in ("rs485_module_drive", "stream_capture")):
+            raise HardwareError("The connected device does not support this app")
+        drive = plan_drive(request) if request.action == "send" else None
+        chunks = _live_chunks(device, request, settings, rate, drive, warnings)
+    window = TriggerWindow(rate, request.trigger_v, request.quiet_ms / 1000,
+                           request.max_ms / 1000)
+    started = time.monotonic()
+    try:
+        for a, b, digital in chunks:
+            if window.feed(a, b, digital):
+                break
+            waited = max(window.seen / rate, time.monotonic() - started)
+            if not window.triggered and waited >= request.wait_s:
+                break
+    finally:
+        chunks.close()
+    if not window.seen:
+        raise HardwareError("The live stream returned no samples")
+    a, b, digital = window.arrays()
+    if not window.triggered:
+        warnings.append(
+            f"A and B never differed by more than {request.trigger_v:g} V in "
+            f"{request.wait_s:g} s; this is the idle bus")
+    elif window.at_once:
+        warnings.append("The bus was already over the trigger level when the "
+                        "capture started, so its beginning may be missing")
+    if window.limited:
+        warnings.append(f"Stopped at the {request.max_ms:g} ms limit with the "
+                        "bus still active")
+    if request.ro_pin is not None and digital is None:
+        warnings.append(
+            "RO is not captured while waiting for a trigger on these inputs: "
+            "the live stream carries only the two analog inputs")
+    settings = settings.model_copy(update={"num_samples": len(a)})
+    return (mock, settings, rate, a, b, digital,
+            list(dict.fromkeys(warnings)), window.triggered)
+
+
 def _decode(decoder_id: str, wf: WaveformData, channels: dict, settings: dict,
             upstream=None):
     decoder = decoder_registry.get(decoder_id)
@@ -284,18 +521,23 @@ def _save_session(device, request, settings, rate, wf, decodes, store) -> str:
 
 
 def run_rs485(device, request: Rs485ModuleRequest, store) -> dict:
-    mock, settings, rate, a, b, digital, warnings = _capture(device, request)
-    # A send window holds 2.2 repeats; 1.2 still contain one whole message.
-    enough = 0.55 if request.action == "send" else 0.9
-    if len(a) < enough * settings.num_samples:
-        warnings.append(
-            f"Only {len(a) / rate * 1000:.0f} ms of the "
-            f"{settings.num_samples / rate * 1000:.0f} ms window was captured: "
-            "these inputs capture about 21 ms at most. Use AIN3 and AIN1, or "
-            "a faster baud rate")
-    a, b = a[SETTLE_SAMPLES:], b[SETTLE_SAMPLES:]
-    if digital is not None:
-        digital = digital[SETTLE_SAMPLES:]
+    triggered = None
+    if request.trigger:
+        (mock, settings, rate, a, b, digital, warnings,
+         triggered) = _capture_triggered(device, request)
+    else:
+        mock, settings, rate, a, b, digital, warnings = _capture(device, request)
+        # A send window holds 2.2 repeats; 1.2 still contain one whole message.
+        enough = 0.55 if request.action == "send" else 0.9
+        if len(a) < enough * settings.num_samples:
+            warnings.append(
+                f"Only {len(a) / rate * 1000:.0f} ms of the "
+                f"{settings.num_samples / rate * 1000:.0f} ms window was "
+                "captured: these inputs capture about 21 ms at most. Wait for "
+                "a signal instead, or use a faster baud rate")
+        a, b = a[SETTLE_SAMPLES:], b[SETTLE_SAMPLES:]
+        if digital is not None:
+            digital = digital[SETTLE_SAMPLES:]
     key_a, key_b = f"a{request.a_adc}", f"a{request.b_adc}"
     wf = WaveformData(sample_rate=rate, digital=digital,
                       analog={key_a: a, key_b: b})
@@ -308,6 +550,10 @@ def run_rs485(device, request: Rs485ModuleRequest, store) -> dict:
         {**serial, "threshold_v": request.threshold_v,
          "polarity": request.polarity})
     decodes = [("rs485", "RS-485 bus", bus_channels, bus_settings, bus)]
+    # Nothing triggered: what is shown is the idle bus, whose noise would
+    # otherwise "decode".
+    if triggered is False:
+        bus.events.clear()
     polarity = (bus.events[0]["fields"]["polarity"] if bus.events
                 else request.polarity)
 
@@ -315,6 +561,8 @@ def run_rs485(device, request: Rs485ModuleRequest, store) -> dict:
     if digital is not None:
         ro_channels = {"rx": f"d{request.ro_pin}"}
         ro, ro_settings = _decode("uart", wf, ro_channels, serial)
+        if triggered is False:
+            ro.events.clear()
         ro_events = ro.events
         decodes.append(("uart", "RS-485 RO", ro_channels, ro_settings, ro))
 
@@ -328,7 +576,8 @@ def run_rs485(device, request: Rs485ModuleRequest, store) -> dict:
     ceiling = (ADC_VREF - 0.02) * request.divider
     if max(float(a.max()), float(b.max())) >= ceiling:
         warnings.append("A or B reaches the ADC's 3.3 V limit: use a larger divider")
-    if float(np.abs(a - b).max()) <= request.threshold_v:
+    if (triggered is not False
+            and float(np.abs(a - b).max()) <= request.threshold_v):
         if ro_events:
             warnings.append("RO carries data but A and B do not differ: check "
                             "the wires from A and B to the analog inputs")
@@ -351,6 +600,11 @@ def run_rs485(device, request: Rs485ModuleRequest, store) -> dict:
     if request.action == "send":
         sent = bytes.fromhex(request.data_hex)
         passed = not together and sent in _bytes(bus.events)
+        if triggered and not passed:
+            warnings.append(
+                "Switching a send on during a live capture can garble it, since "
+                "the pins float for a moment: add a pull-down on DE, or capture "
+                "a fixed window")
 
     session_id = (_save_session(device, request, settings, rate, wf, decodes,
                                 store) if request.save else None)
@@ -378,5 +632,6 @@ def run_rs485(device, request: Rs485ModuleRequest, store) -> dict:
                      "error": e["severity"] != "normal"} for e in frames]),
         "sent_hex": request.data_hex if request.action == "send" else None,
         "passed": passed,
+        "triggered": triggered,
         "warnings": warnings,
     }

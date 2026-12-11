@@ -12,6 +12,8 @@ On the board (image generation 10), with RO, RE, DE and DI on PMOD/1–4:
 - With A on AIN4 (J1/6) and B on AIN3 (J1/5), ratio 2, both lines swung 1.6–4.8 V
   in opposite directions. Sends at 9600, 38400 and 115200 baud decoded from A/B
   and from RO together, and RO lined up with the bus within one sample (2 µs).
+- With the same wiring, waiting for a signal caught sends at 2400, 9600 and
+  38400 baud; at 115200 about half the runs decoded.
 - The mixed capture with both A/B inputs wired (AIN3 + AIN1) has not been run on
   a board.
 
@@ -59,6 +61,16 @@ or to GND on the board, set RE to not connected.
   when the bytes sent are decoded from A/B.
 - **Listen:** DE and RE are held low for the window you choose. DI is not
   driven.
+- **Wait for a signal (live)** is the app's default capture. DE and RE are held
+  low and the analog inputs are streamed. The capture starts 2 ms before
+  |A − B| first exceeds the trigger level (volts at the bus) and ends once it
+  has stayed under it for the quiet time, up to the longest capture (2 s). With
+  nothing over the level before the give-up time, the idle bus is shown. A send
+  is put on the bus once, after the capture has armed, so the decode can hold a
+  partial repeat and noise from pins that float while it is switched (seen to
+  garble sends at 115200; a fixed window does not). RO is captured only with A and B on AIN3 and AIN1 and at 38400
+  baud or less; other inputs stream the two analog channels alone.
+- **Fixed window** captures a set time instead, with RO on any inputs.
 - A and B are sampled at up to 496 kS/s each, so 2400 to 115200 baud. Images
   before generation 7 sample ten times slower and refuse the faster rates.
 - "Repeat" runs again every 250 ms without saving. A single run saves a

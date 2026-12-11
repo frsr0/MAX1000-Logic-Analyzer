@@ -7,7 +7,8 @@ export const SCOPE = { width: 960, height: 380, left: 52, right: 8 };
 export const DEFAULT_CONFIG: Rs485Config = {
   action: 'send', di_pin: 18, de_pin: 17, re_pin: 16, ro_pin: 15, a_adc: 1, b_adc: 2,
   divider: 2, data_hex: '01 03 00 00 00 02 C4 0B', baud: 9600, parity: 'none', stop_bits: 1,
-  threshold_v: 0.2, polarity: 'auto', window_ms: 100, modbus: false, save: true,
+  threshold_v: 0.2, polarity: 'auto', window_ms: 100,
+  trigger: true, trigger_v: 0.5, quiet_ms: 5, max_ms: 500, wait_s: 10, modbus: false, save: true,
 };
 
 export function hexBytes(text: string): number[] | null {
@@ -31,7 +32,14 @@ export function configProblem(config: Rs485Config): string | null {
   if (config.a_adc === config.b_adc) return 'A and B must use different analog inputs.';
   if (!(config.divider >= 1 && config.divider <= 20)) return 'The divider ratio must be 1 to 20.';
   if (!(config.threshold_v >= 0 && config.threshold_v <= 5)) return 'The threshold must be 0 to 5 V.';
+  if (config.trigger) {
+    if (!(config.trigger_v >= 0.05 && config.trigger_v <= 20)) return 'The trigger level must be 0.05 to 20 V.';
+    if (!(config.quiet_ms >= 0.1 && config.quiet_ms <= 1000)) return 'The quiet time must be 0.1 to 1000 ms.';
+    if (!(config.max_ms >= 10 && config.max_ms <= 2000)) return 'The longest capture must be 10 to 2000 ms.';
+    if (!(config.wait_s >= 1 && config.wait_s <= 60)) return 'The give-up time must be 1 to 60 s.';
+  }
   if (config.action === 'listen') {
+    if (config.trigger) return null;
     return config.window_ms >= 5 && config.window_ms <= 1000 ? null : 'The listen window must be 5 to 1000 ms.';
   }
   if (config.di_pin === null) return 'Sending needs a DI pin.';

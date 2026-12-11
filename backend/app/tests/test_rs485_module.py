@@ -199,6 +199,93 @@ def test_a_short_capture_is_reported(tmp_path):
     assert any("window was captured" in w for w in result["warnings"])
 
 
+def _fed(window, a, chunk=64):
+    flat = np.zeros_like(a)
+    for i in range(0, len(a), chunk):
+        if window.feed(a[i:i + chunk], flat[i:i + chunk], None):
+            break
+    return window
+
+
+def test_trigger_window_keeps_the_signal_and_waits_for_quiet():
+    # 100 kS/s: 2 ms before the trigger, arming after 20 ms, 5 ms of quiet.
+    a = np.zeros(20_000, dtype=np.float32)
+    a[5000:5100] = 3.0
+    a[5400:5500] = 3.0          # 3 ms later: still the same signal
+    a[9000:9100] = 3.0          # 35 ms later: not part of it
+    window = _fed(rs485.TriggerWindow(100_000, 0.5, 0.005, 0.5), a)
+    kept, _, _ = window.arrays()
+    assert window.triggered and window.done and not window.limited
+    # 200 before the trigger, up to 500 after the last sample over the level.
+    assert len(kept) == 200 + 499 + 500
+    assert kept[200] == 3.0 and kept[199] == 0.0
+
+
+def test_trigger_window_stops_at_the_longest_capture_and_ignores_one_sample():
+    a = np.zeros(20_000, dtype=np.float32)
+    a[3000] = 3.0               # a single noisy sample does not trigger
+    a[5000:] = 3.0
+    window = _fed(rs485.TriggerWindow(100_000, 0.5, 0.005, 0.02), a)
+    assert window.limited and len(window.arrays()[0]) == 2000
+    quiet = _fed(rs485.TriggerWindow(100_000, 0.5, 0.005, 0.02),
+                 np.zeros(20_000, dtype=np.float32))
+    assert not quiet.triggered and len(quiet.arrays()[0]) < 2100
+
+
+@pytest.mark.parametrize("a_adc,b_adc,has_ro", [(1, 2, True), (3, 4, False)])
+def test_triggered_mock_run(tmp_path, a_adc, b_adc, has_ro):
+    result = run_rs485(_mock(), Rs485ModuleRequest(
+        action="send", data_hex="0A0B0C", trigger=True,
+        a_adc=a_adc, b_adc=b_adc), SessionStore(tmp_path))
+    assert result["passed"] is True and result["triggered"] is True
+    assert (result["ro"] is not None) is has_ro
+    assert any("RO is not captured" in w for w in result["warnings"]) is not has_ro
+
+
+class LiveHardware(FakeHardware):
+    """Streams an idle bus; the burst appears only once a send is driven."""
+
+    def rs485_module_drive(self, **kwargs):
+        self.calls.append("send" if kwargs["symbol_rate"] == 9600 else "hold")
+
+    def stream_capture(self, settings, stop_evt=None):
+        self.calls.append(settings.mode)
+        rate = 500_000.0
+        n = 0
+        try:
+            while not stop_evt.is_set():
+                a = np.full(4096, 1.0, dtype=np.float32)
+                b = a.copy()
+                if "send" in self.calls and n < 8192:
+                    a[:] = np.where(np.arange(4096) % 104 < 52, 2.0, 0.5)
+                    b[:] = 2.5 - a
+                    n += 4096
+                yield CaptureResult(sample_rate=rate,
+                                    analog={"a3": a, "a1": b})
+        finally:
+            self.calls.append("closed")
+
+
+def test_triggered_send_is_driven_once_after_arming_and_released(tmp_path):
+    device = LiveHardware()
+    result = run_rs485(device, Rs485ModuleRequest(
+        action="send", data_hex="55", trigger=True, a_adc=3, b_adc=1,
+        ro_pin=None), SessionStore(tmp_path))
+    assert result["triggered"] is True
+    assert device.calls == ["hold", "analog_pair_continuous", "send", "hold",
+                            "closed", "release"]
+
+
+def test_a_trigger_that_never_comes_shows_the_idle_bus(tmp_path):
+    device = LiveHardware()
+    result = run_rs485(device, Rs485ModuleRequest(
+        trigger=True, wait_s=1, a_adc=3, b_adc=1, ro_pin=None),
+        SessionStore(tmp_path))
+    assert result["triggered"] is False and result["bytes"] == []
+    assert any("idle bus" in w for w in result["warnings"])
+    assert device.calls[-2:] == ["closed", "release"]
+
+
 def test_second_output_is_enabled_in_the_pin_mux():
     from app.hardware.existing_host_adapter import ExistingHostAdapter
     from driver.spi_protocol import GEN_FLAG_SPI_TEST

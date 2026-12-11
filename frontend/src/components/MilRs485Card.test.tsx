@@ -47,7 +47,7 @@ describe('rs485 helpers', () => {
     expect(configProblem({ ...DEFAULT_CONFIG, a_adc: 3, b_adc: 4 })).toBeNull();
     expect(configProblem({ ...DEFAULT_CONFIG, di_pin: null })).toMatch(/DI pin/);
     expect(configProblem({ ...DEFAULT_CONFIG, data_hex: '' })).toMatch(/at least one/);
-    expect(configProblem({ ...DEFAULT_CONFIG, action: 'listen', window_ms: 2 })).toMatch(/window/);
+    expect(configProblem({ ...DEFAULT_CONFIG, trigger: false, action: 'listen', window_ms: 2 })).toMatch(/window/);
   });
 
   it('keeps the view inside the capture and bins long traces', () => {
@@ -85,6 +85,16 @@ describe('MilRs485Card', () => {
     render(<MilRs485Card />);
     await click('Send and scope');
     expect(run).toHaveBeenCalledWith(expect.objectContaining({ di_pin: 3, re_pin: null }));
+  });
+
+  it('waits for a signal by default and offers a fixed window instead', async () => {
+    const run = vi.spyOn(api, 'milRs485Run').mockResolvedValue(result);
+    render(<MilRs485Card />);
+    fireEvent.change(screen.getByLabelText('Trigger when A − B exceeds (V)'), { target: { value: '1.5' } });
+    await click('Send and scope');
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ trigger: true, trigger_v: 1.5, quiet_ms: 5 }));
+    fireEvent.change(screen.getByLabelText('Capture'), { target: { value: 'window' } });
+    expect(screen.queryByLabelText('Trigger when A − B exceeds (V)')).toBeNull();
   });
 
   it('blocks a run on a pin clash', () => {

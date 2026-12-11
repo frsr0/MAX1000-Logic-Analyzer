@@ -485,6 +485,11 @@ export interface Rs485Config {
   threshold_v: number;
   polarity: 'auto' | 'A>B is 1' | 'B>A is 1';
   window_ms: number;
+  trigger: boolean;
+  trigger_v: number;
+  quiet_ms: number;
+  max_ms: number;
+  wait_s: number;
   modbus: boolean;
   save: boolean;
 }

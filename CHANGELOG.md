@@ -9,6 +9,10 @@ route. A and B can be any two analog inputs, with RO captured beside them: the
 two-channel analog capture can now return the digital pins too. On the board a
 9600-baud send was decoded from A/B and from RO.
 
+The app waits for a signal by default: it streams live, starts when A − B
+exceeds a level and stops after the bus has been quiet, so a slow or long
+message fits where the 21 ms window could not hold it.
+
 Two fixes found on the way:
 
 - The raw Bit Banger's second (clock) output was never driven onto its pin; it
