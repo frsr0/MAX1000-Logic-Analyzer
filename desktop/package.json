@@ -10,8 +10,8 @@
     "dist:installer": "electron-builder --win nsis"
   },
   "devDependencies": {
-    "electron": "^39.2.7",
-    "electron-builder": "^26.0.12"
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "com.ols.max1000",
@@ -31,13 +31,27 @@
       "target": [
         {
           "target": "portable",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "artifactName": "OLS-Logic-Analyzer-${version}-${arch}.${ext}"
     },
     "portable": {
       "requestExecutionLevel": "user"
+    }
+  },
+  "overrides": {
+    "@electron/asar": "^4.3.4",
+    "@electron/universal": "^3.0.4",
+    "global-agent": "^4.1.8",
+    "tar": "^8.1.7",
+    "app-builder-lib": {
+      "minimatch": "^11.0.12",
+      "filelist": {
+        "minimatch": "^5.1.9"
+      }
     }
   }
 }
