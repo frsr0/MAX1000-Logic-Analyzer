@@ -24,18 +24,11 @@ export function textToHex(text: string): string {
   return toHex(Array.from(new TextEncoder().encode(text)));
 }
 
-export function usesMixedCapture(config: Rs485Config): boolean {
-  return config.a_adc + config.b_adc === 3;
-}
-
 /** The first reason the backend would refuse this config, or null. */
 export function configProblem(config: Rs485Config): string | null {
   const pins = [config.di_pin, config.de_pin, config.re_pin, config.ro_pin].filter((pin) => pin !== null);
   if (new Set(pins).size !== pins.length) return 'DI, DE, RE and RO must use different pins.';
   if (config.a_adc === config.b_adc) return 'A and B must use different analog inputs.';
-  if (config.ro_pin !== null && !usesMixedCapture(config)) {
-    return 'RO is captured only with A and B on AIN3 and AIN1. Use those inputs or set RO to not connected.';
-  }
   if (!(config.divider >= 1 && config.divider <= 20)) return 'The divider ratio must be 1 to 20.';
   if (!(config.threshold_v >= 0 && config.threshold_v <= 5)) return 'The threshold must be 0 to 5 V.';
   if (config.action === 'listen') {

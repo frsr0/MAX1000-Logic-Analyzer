@@ -49,7 +49,6 @@ def test_listen_holds_controls_low_and_never_drives_di():
     {"di_pin": 17},
     {"a_adc": 2},
     {"ro_pin": 16},
-    {"a_adc": 3},
     {"action": "send"},
     {"action": "send", "data_hex": "5"},
     {"action": "send", "data_hex": "55", "di_pin": None},
@@ -60,8 +59,31 @@ def test_invalid_requests_are_refused(fields):
         Rs485ModuleRequest(**fields)
 
 
-def test_other_inputs_are_allowed_without_ro():
-    Rs485ModuleRequest(a_adc=3, b_adc=4, ro_pin=None)
+@pytest.mark.parametrize("ro_pin", [15, None])
+def test_ro_is_captured_with_any_pair_of_analog_inputs(ro_pin):
+    request = Rs485ModuleRequest(a_adc=3, b_adc=4, ro_pin=ro_pin)
+    settings, _ = rs485._plan_capture(FakeHardware(), request, None)
+    assert settings.mode == "analog_pair"
+    assert settings.analog_pair_digital is (ro_pin is not None)
+
+
+def test_pair_digital_is_placed_on_the_analog_time_base():
+    from app.hardware.strategies.analog_pair import (PACKED_ANALOG_START_S,
+                                                     digital_on_analog_time)
+
+    clk, rate = 200e6, 500e3
+    rise = int(round((PACKED_ANALOG_START_S + 10 / rate) * clk))
+    words = []
+    # Slice 3 holds channel 15: low until the tenth analog sample, then high.
+    for value, cycles in ((0, rise - 100), (8, 20_000)):
+        while cycles > 0:
+            run = min(cycles, 512)
+            words.append(0x8000 | (3 << 13) | (value << 9) | (run - 1))
+            cycles -= run
+    data = np.array(words, dtype="<u2").tobytes()
+    digital = digital_on_analog_time(data, clk, rate, 20)
+    # The slice rose 100 cycles before sample 10 was taken.
+    assert (digital >> 15).tolist() == [0] * 10 + [1] * 10
 
 
 def _mock():

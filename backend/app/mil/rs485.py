@@ -95,10 +95,6 @@ class Rs485ModuleRequest(BaseModel):
             raise ValueError("DI, DE, RE and RO must use different pins")
         if self.a_adc == self.b_adc:
             raise ValueError("A and B must use different analog inputs")
-        if self.ro_pin is not None and {self.a_adc, self.b_adc} != {1, 2}:
-            raise ValueError(
-                "RO is captured with A and B only on AIN3 and AIN1; use those "
-                "two inputs or set RO to not connected")
         if self.action == "send":
             if self.di_pin is None:
                 raise ValueError("Sending needs a DI pin")
@@ -178,7 +174,8 @@ def _plan_capture(device, request: Rs485ModuleRequest, drive: Optional[dict]):
     samples = max(256, min(MAX_CAPTURE_SAMPLES, int(round(window_s * rate))))
     settings = CaptureSettings(
         mode=mode, sample_rate=asked, num_samples=samples,
-        analog_pair=[request.a_adc, request.b_adc])
+        analog_pair=[request.a_adc, request.b_adc],
+        analog_pair_digital=mode == "analog_pair" and request.ro_pin is not None)
     return settings, rate
 
 
@@ -288,7 +285,9 @@ def _save_session(device, request, settings, rate, wf, decodes, store) -> str:
 
 def run_rs485(device, request: Rs485ModuleRequest, store) -> dict:
     mock, settings, rate, a, b, digital, warnings = _capture(device, request)
-    if len(a) < 0.9 * settings.num_samples:
+    # A send window holds 2.2 repeats; 1.2 still contain one whole message.
+    enough = 0.55 if request.action == "send" else 0.9
+    if len(a) < enough * settings.num_samples:
         warnings.append(
             f"Only {len(a) / rate * 1000:.0f} ms of the "
             f"{settings.num_samples / rate * 1000:.0f} ms window was captured: "

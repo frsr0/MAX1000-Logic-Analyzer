@@ -764,7 +764,10 @@ class ExistingHostAdapter(HardwareDevice):
             # are skipped there (packed_decode below yields the requested
             # length).
             result.truncated = bool(getattr(dev, "last_capture_truncated", False))
-            if result.digital is not None and not settings.packed_mode:
+            # Nor for a pair capture's digital pins: they follow the analog
+            # sample count, which has its own limit.
+            if (result.digital is not None and not settings.packed_mode
+                    and not settings.analog_pair_digital):
                 requested = int(settings.num_samples)
                 committed = int(len(result.digital))
                 if result.truncated:

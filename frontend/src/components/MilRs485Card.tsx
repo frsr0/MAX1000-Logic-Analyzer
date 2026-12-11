@@ -6,7 +6,7 @@ import { useMilAppBadge } from '../mil/useMilAppBadge';
 import { PIN_OPTIONS } from './milPins';
 import {
   DEFAULT_CONFIG, SCOPE, clampView, configProblem, firstByteView, hexBytes, range, textToHex,
-  toHex, tracePath, usesMixedCapture, xAt,
+  toHex, tracePath, xAt,
 } from './rs485Scope';
 import type { ScopeView } from './rs485Scope';
 
@@ -291,8 +291,8 @@ export function MilRs485Card() {
       )}
 
       {problem && <div className="finding warning">{problem}</div>}
-      {!usesMixedCapture(config) && !problem && (
-        <p className="hint">These inputs use the two-channel analog capture, which needs FPGA image generation 8.</p>
+      {config.a_adc + config.b_adc !== 3 && !problem && (
+        <p className="hint">These inputs need FPGA image generation 8 and capture about 21 ms at most.</p>
       )}
       <div className="button-row wrap">
         <button className="primary" disabled={busy || repeating || !controlMode || !!problem}

@@ -77,6 +77,15 @@ class AnalogAllCaptureStrategy(CaptureStrategy):
                 analog[f"a{adc_ch}"] = adc_to_volts(codes)
         return analog
 
+    def _window_s(self, dev: CaptureDevice, settings: CaptureSettings) -> float:
+        """Capture time that yields the requested samples per channel."""
+        return max(int(settings.num_samples), 1) / self._sample_rate(dev)
+
+    def _with_digital(self, dev: CaptureDevice, settings: CaptureSettings,
+                      data: bytes, analog: dict):
+        """The analog channels, and the digital words to go with them."""
+        return analog, None
+
     def _do_capture(
         self,
         dev: CaptureDevice,
@@ -92,7 +101,7 @@ class AnalogAllCaptureStrategy(CaptureStrategy):
         # capture runs at sample_clk whatever rate is asked (measured on the
         # board: a lower rate cut the window short in proportion), so the
         # budget is the window at that clock. It caps a window at about 21 ms.
-        window_s = max(nsamp, 1) / self._sample_rate(dev)
+        window_s = self._window_s(dev, settings)
         rate = float(dev.sample_clk)
         word_budget = max(1024, min(PACKED_MAX_WORDS,
                                     int(window_s * rate)))
@@ -119,10 +128,11 @@ class AnalogAllCaptureStrategy(CaptureStrategy):
                 "Packed analog capture returned no complete frames")
 
         analog = self._analog_from_lanes(lanes, settings)
+        analog, digital = self._with_digital(dev, settings, data, analog)
 
         return CaptureResult(
             sample_rate=self._sample_rate(dev),
-            digital=None,
+            digital=digital,
             analog=analog,
             divider=max(0, round(dev.sample_clk / rate) - 1),
         )

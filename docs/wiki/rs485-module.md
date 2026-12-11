@@ -10,8 +10,10 @@ On the board (image generation 10), with RO, RE, DE and DI on PMOD/1–4:
 
 - A send was read back byte for byte on RO at 9600 and 115200 baud.
 - With A on AIN4 (J1/6) and B on AIN3 (J1/5), ratio 2, both lines swung 1.6–4.8 V
-  in opposite directions and a 9600-baud send decoded from A/B.
-- RO together with A/B (AIN3 + AIN1) has not been run on a board.
+  in opposite directions. Sends at 9600, 38400 and 115200 baud decoded from A/B
+  and from RO together, and RO lined up with the bus within one sample (2 µs).
+- The mixed capture with both A/B inputs wired (AIN3 + AIN1) has not been run on
+  a board.
 
 An unconnected analog input mirrors whichever input was converted before it, so
 a signal there does not prove a wire. The app fails a run whose A and B move
@@ -45,9 +47,9 @@ most.
 | B | AIN1 (J1/3), through a divider |
 
 All are selectable. RO can be any of D0–D14 or PIO_01 (the pins a capture
-samples) and needs A and B on AIN3 and AIN1. Other analog inputs work with RO
-set to not connected, and need image generation 8. If RE is wired to DE or to
-GND on the board, set RE to not connected.
+samples). A and B can be any two analog inputs; a pair other than AIN3 + AIN1
+needs image generation 8 and captures about 21 ms at most. If RE is wired to DE
+or to GND on the board, set RE to not connected.
 
 ## How a run works
 

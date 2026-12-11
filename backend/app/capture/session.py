@@ -104,6 +104,9 @@ class CaptureSettings(BaseModel):
     # The two analog inputs of analog_pair modes, by analog channel number
     # (1..4 = a1..a4 = AIN3, AIN1, AIN4, AIN6, as in four-channel mode).
     analog_pair: List[int] = Field(default_factory=lambda: [1, 2])
+    # Also return the 16 digital channels, on the analog time base (single
+    # analog_pair captures only).
+    analog_pair_digital: bool = False
     enabled_digital: List[Annotated[int, Field(ge=0, le=15)]] = Field(
         default_factory=lambda: list(range(16)), max_length=16)
     trigger: TriggerConfig = Field(default_factory=TriggerConfig)

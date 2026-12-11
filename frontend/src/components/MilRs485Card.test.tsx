@@ -43,8 +43,8 @@ describe('rs485 helpers', () => {
     expect(configProblem(DEFAULT_CONFIG)).toBeNull();
     expect(configProblem({ ...DEFAULT_CONFIG, de_pin: 18 })).toMatch(/different pins/);
     expect(configProblem({ ...DEFAULT_CONFIG, b_adc: 1 })).toMatch(/different analog/);
-    expect(configProblem({ ...DEFAULT_CONFIG, a_adc: 3 })).toMatch(/RO is captured only/);
-    expect(configProblem({ ...DEFAULT_CONFIG, a_adc: 3, ro_pin: null })).toBeNull();
+    // RO is captured with any pair of analog inputs.
+    expect(configProblem({ ...DEFAULT_CONFIG, a_adc: 3, b_adc: 4 })).toBeNull();
     expect(configProblem({ ...DEFAULT_CONFIG, di_pin: null })).toMatch(/DI pin/);
     expect(configProblem({ ...DEFAULT_CONFIG, data_hex: '' })).toMatch(/at least one/);
     expect(configProblem({ ...DEFAULT_CONFIG, action: 'listen', window_ms: 2 })).toMatch(/window/);
