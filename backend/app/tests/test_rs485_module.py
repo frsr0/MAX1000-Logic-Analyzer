@@ -1,4 +1,5 @@
 """MAX485 module app: pin routing, capture, decode and the endpoint rules."""
+import threading
 import time
 
 import numpy as np
@@ -9,7 +10,7 @@ from app.capture.session_store import SessionStore
 from app.hardware.base import CaptureResult, HardwareError
 from app.hardware.mock_device import MockDevice
 from app.mil.rs485 import frame_symbols
-from app.mil.rs485_bridge import (Rs485Bridge, Rs485BridgeConfig,
+from app.mil.rs485_bridge import (MemoryPort, Rs485Bridge, Rs485BridgeConfig,
                                   UartStream)
 from app.mil import rs485
 from app.mil.rs485 import Rs485ModuleRequest, frame_symbols, plan_drive, run_rs485
@@ -404,6 +405,41 @@ def test_bridge_gives_the_hardware_back_when_the_port_will_not_open():
     assert not manager.reserved
     with pytest.raises(ValidationError):
         Rs485BridgeConfig(port="loop://")
+
+
+def test_memory_port_returns_one_message_at_a_time():
+    port = MemoryPort()
+    assert port.take(0.05, 0.05, 100) == b""
+    port.write(b"abc")
+    threading.Timer(0.02, port.write, (b"def",)).start()
+    assert port.take(1, 0.2, 100) == b"abcdef"
+    port.send(b"xy")
+    assert port.in_waiting == 2 and port.read(10) == b"xy"
+    port.write(bytes(70_000))
+    assert port.lost == 70_000 - 65_536
+
+
+def test_mcp_tools_open_send_receive_and_close(monkeypatch):
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from app.mcp import server
+
+    config = Rs485BridgeConfig(port="mcp")
+    manager = Manager(BridgeHardware(config))
+    monkeypatch.setattr(server, "capture_manager", manager)
+    monkeypatch.setattr(server, "_claim_control", lambda force=False: {})
+    with pytest.raises(ToolError, match="rs485_open"):
+        server.rs485_receive(timeout_ms=0)
+    assert server.rs485_open()["running"]
+    try:
+        out = server.rs485_send(text="hello", quiet_ms=100)
+        assert out["sent_hex"] == "68 65 6c 6c 6f"
+        assert out["reply"]["text"] == "reply"
+        with pytest.raises(ToolError, match="80 bytes"):
+            server.rs485_send(data_hex="00" * 81)
+    finally:
+        server.rs485_close()
+    assert not manager.reserved
 
 
 def test_second_output_is_enabled_in_the_pin_mux():

@@ -74,7 +74,7 @@ def mil_rs485_run(req: Rs485ModuleRequest,
                   client_id: str = Depends(client_id_header)):
     require_control(client_id)
     if rs485_bridge.running:
-        raise HTTPException(409, "Stop the RS-485 COM bridge first")
+        raise HTTPException(409, "Close the RS-485 bridge first (rs485_close over MCP)")
     if accelerometer.status().get("running"):
         raise HTTPException(409, "Stop the live accelerometer before using RS-485")
     with capture_manager._cap_lock:

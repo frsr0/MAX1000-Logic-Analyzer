@@ -14,7 +14,9 @@ exceeds a level and stops after the bus has been quiet, so a slow or long
 message fits where the 21 ms window could not hold it.
 
 A COM port bridge in the same app sends what another program writes to a
-virtual COM port and returns what the bus says.
+virtual COM port and returns what the bus says. The same is available over MCP
+(`rs485_open`, `rs485_send`, `rs485_receive`, `rs485_close`), and
+`rs485_scope` runs a capture.
 
 Two fixes found on the way:
 

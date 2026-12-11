@@ -32,6 +32,9 @@ from ..serial import (ftdi_interface_layout, list_ftdi_devices,
 from ..state import capture_manager, store
 from ..api.mil import max6675_logger
 from ..mil.max6675 import Max6675Busy, Max6675Config
+from ..api.mil import mil_rs485_run
+from ..mil.rs485 import Rs485ModuleRequest
+from ..mil.rs485_bridge import SEND_CHUNK, Rs485BridgeConfig, rs485_bridge
 from ..websocket.manager import manager
 
 
@@ -48,6 +51,10 @@ mcp = MCPServer(
         "The MAX6675 thermocouple logger has its own tools: max6675_status, "
         "max6675_set_config, max6675_read_once (needs connect_analyser), "
         "max6675_start/stop/clear, max6675_add_note/notes and max6675_data. "
+        "A MAX485 RS-485 module has two kinds of tool (connect_analyser "
+        "first): rs485_scope captures and decodes the A/B voltages once; "
+        "rs485_open, then rs485_send and rs485_receive, talk on the bus like "
+        "a serial port until rs485_close. "
         "show_app_page switches the app window to a page (capture, sessions, "
         "device, generator, mil, diagnostics) so the user can watch; for mil "
         "(the Hardware lab launchpad) pass app to open one of its apps "
@@ -619,6 +626,128 @@ def max6675_notes() -> dict:
 def max6675_data(since: int = 0, limit: int = 5000) -> dict:
     """Return stored MAX6675 readings from row ``since``; limit is 1-20000."""
     return max6675_logger.data(since=max(0, since), limit=max(1, min(limit, 20000)))
+
+
+def _bus_bytes(data: bytes) -> dict:
+    return {"count": len(data), "data_hex": data.hex(" "),
+            "text": "".join(chr(b) if 32 <= b < 127 else "." for b in data)}
+
+
+def _receive(timeout_ms: int, quiet_ms: int, max_bytes: int) -> dict:
+    port = rs485_bridge.memory_port()
+    data = port.take(max(0, min(timeout_ms, 30_000)) / 1000,
+                     # The stream delivers every 50 ms, so a shorter gap
+                     # would split messages.
+                     max(80, min(quiet_ms, 5_000)) / 1000,
+                     max(1, min(max_bytes, 4096)))
+    status = rs485_bridge.status()
+    return {**_bus_bytes(data), "rx_errors": status["rx_errors"],
+            "unread_lost": port.lost, "simulated": status["mock"],
+            "error": status["error"]}
+
+
+@_tool()
+def rs485_open(baud: int = 9600, parity: str = "none", stop_bits: int = 1,
+               di_pin: int = 18, de_pin: int | None = 17,
+               re_pin: int | None = 16, ro_pin: int = 15, echo: bool = False,
+               force_control: bool = False) -> dict:
+    """Open the RS-485 bus through a MAX485 module, for send and receive.
+
+    Pins are 0-22 (D0-D14 = 0-14, PMOD 1-8 = 15-22); RO must be 0-15. Set
+    re_pin to null if RE is tied to DE or GND. parity is none, even or odd.
+    echo also returns your own bytes, heard back on RO: it checks the wiring
+    with nothing else on the bus. The bus is held until rs485_close, and
+    captures and the other apps wait. Connect a device first.
+    """
+    _claim_control(force_control)
+    config = Rs485BridgeConfig(
+        port="mcp", baud=baud, parity=parity, stop_bits=stop_bits,
+        di_pin=di_pin, de_pin=de_pin, re_pin=re_pin, ro_pin=ro_pin, echo=echo)
+    return rs485_bridge.start(config, capture_manager)
+
+
+@_tool()
+def rs485_send(data_hex: str = "", text: str = "", reply_timeout_ms: int = 1000,
+               quiet_ms: int = 150, force_control: bool = False) -> dict:
+    """Send bytes on the open RS-485 bus and return the reply.
+
+    Give data_hex ("01 03 00 00 00 02 C4 0B") or text, at most 80 bytes (one
+    unbroken frame). Unread bytes are discarded first. The reply ends after
+    quiet_ms without a byte; reply_timeout_ms 0 does not wait for one. CRCs
+    are not added: include them in data_hex.
+    """
+    _claim_control(force_control)
+    if bool(data_hex) == bool(text):
+        raise ValueError("Give either data_hex or text")
+    data = bytes.fromhex(data_hex) if data_hex else text.encode()
+    if len(data) > SEND_CHUNK:
+        raise ValueError(f"At most {SEND_CHUNK} bytes go out as one frame")
+    port = rs485_bridge.memory_port()
+    before = rs485_bridge.tx_bytes
+    port.clear()
+    port.send(data)
+    deadline = time.monotonic() + 3
+    while rs485_bridge.tx_bytes < before + len(data):
+        if not rs485_bridge.running or time.monotonic() > deadline:
+            raise ValueError(rs485_bridge.error or "The bytes were not sent")
+        time.sleep(0.01)
+    result: dict = {"sent_hex": data.hex(" ")}
+    if reply_timeout_ms > 0:
+        result["reply"] = _receive(reply_timeout_ms, quiet_ms, 4096)
+    return result
+
+
+@_tool()
+def rs485_receive(timeout_ms: int = 5000, quiet_ms: int = 150,
+                  max_bytes: int = 4096) -> dict:
+    """Return the next bytes heard on the open RS-485 bus.
+
+    Waits up to timeout_ms (30 s at most) for the first byte, then until
+    quiet_ms pass without another. Bytes heard since the last read are kept.
+    """
+    return _receive(timeout_ms, quiet_ms, max_bytes)
+
+
+@_tool()
+def rs485_status() -> dict:
+    """Whether the RS-485 bus is open, and its byte and error counts."""
+    return rs485_bridge.status()
+
+
+@_tool()
+def rs485_close(force_control: bool = False) -> dict:
+    """Close the RS-485 bus and release the hardware."""
+    _claim_control(force_control)
+    return rs485_bridge.stop()
+
+
+@_tool()
+def rs485_scope(config: dict[str, Any] | None = None,
+                force_control: bool = False) -> dict:
+    """Capture the RS-485 A/B voltages once, decode them and save a session.
+
+    config keys, all optional: action "listen" (default) or "send" with
+    data_hex; di_pin, de_pin, re_pin, ro_pin; a_adc and b_adc (1=AIN3,
+    2=AIN1, 3=AIN4, 4=AIN6); divider (bus volts per ADC volt); baud, parity,
+    stop_bits; modbus; trigger true to wait for |A-B| to exceed trigger_v and
+    stop after quiet_ms of quiet (max_ms, wait_s), else window_ms. Returns the
+    decoded bytes and warnings; read the waveform from session_id.
+    """
+    _claim_control(force_control)
+    request = Rs485ModuleRequest.model_validate(config or {})
+    result = mil_rs485_run(request, MCP_CLIENT_ID)
+    heard = bytes(row["byte"] for row in result["bytes"] if not row["error"])
+    keys = ("mock", "session_id", "action", "sample_rate", "baud", "polarity",
+            "triggered", "passed", "sent_hex", "warnings", "frames")
+    ro = result["ro_bytes"]
+    return {
+        **{key: result[key] for key in keys},
+        "captured_ms": round(len(result["a_v"]) / result["sample_rate"] * 1000, 2),
+        "bus": _bus_bytes(heard),
+        "bus_errors": sum(row["error"] for row in result["bytes"]),
+        "ro": (None if ro is None else _bus_bytes(
+            bytes(row["byte"] for row in ro if not row["error"]))),
+    }
 
 
 UI_PAGES = ("capture", "sessions", "device", "generator", "mil", "diagnostics")

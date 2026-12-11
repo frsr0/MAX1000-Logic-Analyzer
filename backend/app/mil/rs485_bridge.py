@@ -4,6 +4,8 @@ Bytes an application writes to the port's other end are sent on DI with DE
 high; bytes on RO are written back to it. RO is streamed live (one packed
 digital channel) and decoded here, so nothing is lost between sends. With a
 virtual pair (com0com) the bridge holds one end and the application the other.
+The port "mcp" needs no driver: it is a buffer the MCP tools send into and read
+from (MemoryPort).
 
 Transmit and receive take turns in one thread, so each direction can wait
 about 50 ms (one stream chunk).
@@ -33,7 +35,10 @@ SEND_CHUNK = 80
 SEND_IDLE_BITS = 2
 # How long after a send its bytes can still come back as an echo.
 ECHO_WINDOW_S = 1.0
-_PORT_RE = re.compile(r"^(COM[1-9][0-9]{0,2}|/dev/[\w./-]+)$", re.IGNORECASE)
+_PORT_RE = re.compile(r"^(mcp|COM[1-9][0-9]{0,2}|/dev/[\w./-]+)$",
+                      re.IGNORECASE)
+# Received bytes a MemoryPort keeps until they are read.
+MEMORY_LIMIT = 65536
 
 
 class Rs485BridgeConfig(BaseModel):
@@ -105,7 +110,71 @@ class UartStream:
         return bytes(out), errors
 
 
+class MemoryPort:
+    """The bridge's end of a port that lives in this process."""
+
+    def __init__(self):
+        self._cond = threading.Condition()
+        self._tx = bytearray()       # to send on the bus
+        self._rx = bytearray()       # heard on the bus, not read yet
+        self.lost = 0                # unread bytes pushed out by newer ones
+
+    # The bridge's side, as pyserial has it.
+    @property
+    def in_waiting(self) -> int:
+        with self._cond:
+            return len(self._tx)
+
+    def read(self, count: int) -> bytes:
+        with self._cond:
+            data = bytes(self._tx[:count])
+            del self._tx[:count]
+            return data
+
+    def write(self, data: bytes) -> None:
+        with self._cond:
+            self._rx += data
+            over = len(self._rx) - MEMORY_LIMIT
+            if over > 0:
+                del self._rx[:over]
+                self.lost += over
+            self._cond.notify_all()
+
+    def close(self) -> None:
+        with self._cond:
+            self._cond.notify_all()
+
+    # The caller's side.
+    def send(self, data: bytes) -> None:
+        with self._cond:
+            self._tx += data
+
+    def clear(self) -> None:
+        with self._cond:
+            self._rx.clear()
+
+    def take(self, timeout_s: float, quiet_s: float, limit: int) -> bytes:
+        """Wait for a message: the first byte, then a gap of *quiet_s*."""
+        end = time.monotonic() + timeout_s
+        with self._cond:
+            while not self._rx:
+                left = end - time.monotonic()
+                if left <= 0:
+                    return b""
+                self._cond.wait(left)
+            while len(self._rx) < limit and time.monotonic() < end:
+                have = len(self._rx)
+                self._cond.wait(quiet_s)
+                if len(self._rx) == have:
+                    break
+            data = bytes(self._rx[:limit])
+            del self._rx[:limit]
+            return data
+
+
 def _open_port(config: Rs485BridgeConfig):
+    if config.port.lower() == "mcp":
+        return MemoryPort()
     import serial
 
     return serial.Serial(config.port, baudrate=config.baud, timeout=0,
@@ -119,6 +188,7 @@ class Rs485Bridge:
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._config: Optional[Rs485BridgeConfig] = None
+        self._port = None
         self._reset()
 
     def _reset(self) -> None:
@@ -165,6 +235,7 @@ class Rs485Bridge:
                     f"Cannot open {config.port}: {exc}") from exc
             self._reset()
             self._config = config
+            self._port = port
             self.mock = bool(device.get_metadata().mock)
             self._stop = threading.Event()
             self._thread = threading.Thread(
@@ -172,6 +243,15 @@ class Rs485Bridge:
                 name="rs485-bridge", daemon=True)
             self._thread.start()
         return self.status()
+
+    def memory_port(self) -> MemoryPort:
+        """The running bridge's MemoryPort; raises if there is none."""
+        port = self._port
+        if not self.running or not isinstance(port, MemoryPort):
+            raise HardwareError(
+                self.error or "The RS-485 bus is not open over MCP: call "
+                "rs485_open first")
+        return port
 
     def stop(self) -> dict:
         self._stop.set()

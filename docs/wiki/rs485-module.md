@@ -103,3 +103,23 @@ program.
 On the board, with a stand-in for the port and echo on, 8, 40 and 200 byte
 messages came back exactly at 2400, 9600 and 115200 baud. It has not been run
 through a com0com pair or against a second RS-485 device.
+
+## Over MCP
+
+An MCP client needs no COM port or driver. Connect it to the running app at
+`/mcp/` with the access token, then `connect_analyser`.
+
+| Tool | What it does |
+|---|---|
+| `rs485_open` | Take the bus at a baud rate and pins; `echo` returns your own bytes |
+| `rs485_send` | Send up to 80 bytes (hex or text) and return the reply |
+| `rs485_receive` | Wait for the next bytes heard |
+| `rs485_status` | Open or not, byte and error counts |
+| `rs485_close` | Release the hardware |
+| `rs485_scope` | One A/B voltage capture with decode, saved as a session |
+
+It is the COM bridge with a buffer in place of the port, so the same limits
+apply. CRCs are not added to what you send. `rs485_scope` needs the bus closed.
+
+On the board, through an MCP client over stdio with echo on, text and a Modbus
+request came back exactly, and `rs485_scope` passed a triggered send.
