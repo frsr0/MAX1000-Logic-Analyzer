@@ -1,0 +1,52 @@
+# MAX485 RS-485 module
+
+The **Hardware lab → MAX485 RS-485 module** app works with the common MAX485
+breakout (DI, DE, RE, RO logic pins; A and B bus terminals). It sends bytes or
+listens, captures A and B on two analog inputs, and decodes them as async
+serial, with optional Modbus RTU frames. The mock device runs the same flow
+with a synthetic bus. **It has not yet been run against a module on a board.**
+
+## Voltages first
+
+The MAX485 is a 5 V part. The MAX1000 pins and analog inputs take 3.3 V at
+most.
+
+- RO swings to the module's supply. With the module on 5 V, divide it: 1 kΩ
+  from RO to the FPGA pin, 2 kΩ from the pin to GND.
+- Feed A and B to the analog inputs only through equal dividers. Two 10 kΩ
+  resistors per line give ratio 2, the app's default (up to 6.6 V on the bus).
+  Voltages below ground are clipped at 0 V.
+- DI, DE and RE can be driven by the FPGA's 3.3 V outputs directly.
+- Add 10 kΩ from DE to GND. The FPGA releases the pins between runs.
+
+## Wiring
+
+| Module | Default in the app |
+|---|---|
+| RO | PIO_01 (PMOD/1) |
+| RE | PIO_02 (PMOD/2) |
+| DE | PIO_03 (PMOD/3) |
+| DI | PIO_04 (PMOD/4) |
+| A | AIN3 (J1/5), through a divider |
+| B | AIN1 (J1/3), through a divider |
+
+All are selectable. RO can be any of D0–D14 or PIO_01 (the pins a capture
+samples) and needs A and B on AIN3 and AIN1. Other analog inputs work with RO
+set to not connected, and need image generation 8. If RE is wired to DE or to
+GND on the board, set RE to not connected.
+
+## How a run works
+
+- **Send:** the generator repeats the message on DI with RE low, and DE high
+  while it runs. With RE not connected, DE is the second generator output and
+  RO is silent while sending (the module disables its receiver). A run passes
+  when the bytes sent are decoded from A/B.
+- **Listen:** DE and RE are held low for the window you choose. DI is not
+  driven.
+- A and B are sampled at up to 496 kS/s each, so 2400 to 115200 baud. Images
+  before generation 7 sample ten times slower and refuse the faster rates.
+- "Repeat" runs again every 250 ms without saving. A single run saves a
+  session you can open in the Capture view.
+
+Polarity follows the MAX485: A above B is a 1 (idle). "Auto" also tries the
+swapped order.

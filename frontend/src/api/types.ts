@@ -469,6 +469,51 @@ export interface Mcp4725WaveformConfig {
   tolerance_v: number;
 }
 
+export interface Rs485Config {
+  action: 'listen' | 'send';
+  di_pin: number | null;
+  de_pin: number | null;
+  re_pin: number | null;
+  ro_pin: number | null;
+  a_adc: 1 | 2 | 3 | 4;
+  b_adc: 1 | 2 | 3 | 4;
+  divider: number;
+  data_hex: string;
+  baud: number;
+  parity: 'none' | 'even' | 'odd';
+  stop_bits: 1 | 2;
+  threshold_v: number;
+  polarity: 'auto' | 'A>B is 1' | 'B>A is 1';
+  window_ms: number;
+  modbus: boolean;
+  save: boolean;
+}
+
+export interface Rs485Byte {
+  start_s: number;
+  end_s: number;
+  byte: number;
+  error: boolean;
+}
+
+export interface Rs485Result {
+  mock: boolean;
+  session_id: string | null;
+  action: 'listen' | 'send';
+  sample_rate: number;
+  baud: number;
+  polarity: string;
+  a_v: number[];
+  b_v: number[];
+  ro: number[] | null;
+  bytes: Rs485Byte[];
+  ro_bytes: Rs485Byte[] | null;
+  frames: { start_s: number; label: string; error: boolean }[] | null;
+  sent_hex: string | null;
+  passed: boolean | null;
+  warnings: string[];
+}
+
 export interface Mcp4725WaveformResult {
   mock: boolean;
   passed: boolean;

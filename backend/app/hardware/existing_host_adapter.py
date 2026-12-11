@@ -1371,6 +1371,37 @@ class ExistingHostAdapter(HardwareDevice):
             # finish on their own, so only live mode needs the explicit stop.
             self._dev.clear_live_gen()
 
+    def rs485_module_drive(self, symbols: list, symbol_rate: int,
+                           out0_pin: int, out1_pin: Optional[int] = None,
+                           de_pin: Optional[int] = None) -> None:
+        """Repeat *symbols* on up to two pins, holding *de_pin* high with them.
+
+        The pattern survives the reset at the start of a capture; the caller
+        ends it with rs485_module_release.
+        """
+        from driver import bit_bang
+        from driver.ols_spi_device import GEN_SCL_PARK
+
+        with self._lock:
+            if self._dev is None:
+                raise HardwareError("Device not connected")
+            try:
+                self._dev._aux_pins(de_pin=de_pin)
+                self._dev.set_live_gen(
+                    bit_bang.pack_symbols(symbols), symbol_rate=symbol_rate,
+                    tx_pin=out0_pin,
+                    scl_pin=GEN_SCL_PARK if out1_pin is None else out1_pin)
+            except (RuntimeError, ValueError) as exc:
+                raise HardwareError(str(exc)) from exc
+
+    def rs485_module_release(self) -> None:
+        """Stop the pattern and drop the DE route, floating all driven pins."""
+        with self._lock:
+            if self._dev is None:
+                return
+            self._dev.clear_live_gen()
+            self._dev._aux_pins()
+
     def mcp4725_write_and_measure(self, address: int, code: int,
                                   sda_pin: int = 5, scl_pin: int = 4,
                                   adc_channel: int = 3) -> np.ndarray:

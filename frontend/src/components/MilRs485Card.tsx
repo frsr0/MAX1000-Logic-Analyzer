@@ -1,0 +1,354 @@
+import { useEffect, useRef, useState } from 'react';
+import { api } from '../api/client';
+import type { Rs485Byte, Rs485Config, Rs485Result } from '../api/types';
+import { useApp } from '../state/appStore';
+import { useMilAppBadge } from '../mil/useMilAppBadge';
+import { PIN_OPTIONS } from './milPins';
+import {
+  DEFAULT_CONFIG, SCOPE, clampView, configProblem, firstByteView, hexBytes, range, textToHex,
+  toHex, tracePath, usesMixedCapture, xAt,
+} from './rs485Scope';
+import type { ScopeView } from './rs485Scope';
+
+const CONFIG_KEY = 'msa_rs485_config';
+const REPEAT_PAUSE_MS = 250;
+const BAUD_CHOICES = [2400, 4800, 9600, 19200, 38400, 57600, 115200];
+const ADC_OPTIONS = [
+  { channel: 1, label: 'AIN3 (J1/5)' },
+  { channel: 2, label: 'AIN1 (J1/3)' },
+  { channel: 3, label: 'AIN4 (J1/6)' },
+  { channel: 4, label: 'AIN6 (J1/8)' },
+];
+
+function loadConfig(): Rs485Config {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(CONFIG_KEY) ?? 'null');
+    return saved ? { ...DEFAULT_CONFIG, ...saved } : DEFAULT_CONFIG;
+  } catch {
+    return DEFAULT_CONFIG;
+  }
+}
+
+function pinName(pin: number | null): string {
+  return PIN_OPTIONS.find((option) => option.pin === pin)?.label ?? 'not connected';
+}
+
+function PinSelect({ label, value, onChange, maxPin = 22 }: {
+  label: string; value: number | null; onChange: (pin: number | null) => void; maxPin?: number;
+}) {
+  return (
+    <label className="field"><span>{label}</span>
+      <select value={value ?? ''}
+        onChange={(event) => onChange(event.target.value === '' ? null : Number(event.target.value))}>
+        <option value="">Not connected</option>
+        {PIN_OPTIONS.filter((option) => option.pin <= maxPin).map((option) => (
+          <option key={option.pin} value={option.pin}>{option.label}</option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function ByteMarks({ bytes, view, rate, y }: {
+  bytes: Rs485Byte[]; view: ScopeView; rate: number; y: number;
+}) {
+  return (
+    <g>
+      {bytes.map((byte, index) => {
+        const from = byte.start_s * rate;
+        const to = byte.end_s * rate;
+        if (to < view.start || from > view.start + view.length) return null;
+        const left = Math.max(SCOPE.left, xAt(view, from));
+        const width = Math.min(SCOPE.width - SCOPE.right, xAt(view, to)) - left;
+        if (width < 2) return null;
+        return (
+          <g key={index}>
+            <rect x={left} y={y} width={width} height={16} fill="none"
+              stroke={byte.error ? '#e57373' : 'currentColor'} opacity="0.6" />
+            {width >= 18 && (
+              <text className={byte.error ? 'rs485-byte-error' : 'rs485-byte'}
+                x={left + width / 2} y={y + 12} textAnchor="middle">{toHex([byte.byte])}</text>
+            )}
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
+function Scope({ result, threshold, view }: { result: Rs485Result; threshold: number; view: ScopeView }) {
+  const rate = result.sample_rate;
+  const diff = result.a_v.map((a, index) => a - result.b_v[index]);
+  const [low, high] = range(result.a_v, result.b_v);
+  const [diffLow, diffHigh] = range(diff, diff.map((value) => -value));
+  const diffY = (value: number) => 270 - ((value - diffLow) / (diffHigh - diffLow)) * 100;
+  const timeText = (sample: number) => `${((sample / rate) * 1000).toFixed(2)} ms`;
+  const right = SCOPE.width - SCOPE.right;
+  return (
+    <svg className="rs485-scope" viewBox={`0 0 ${SCOPE.width} ${SCOPE.height}`} role="img"
+      aria-label="RS-485 scope: A, B, A minus B, RO and decoded bytes">
+      <text x="4" y="22">{high.toFixed(1)} V</text>
+      <text x="4" y="140">{low.toFixed(1)} V</text>
+      <text x="4" y="82">A, B</text>
+      <path d={tracePath(result.a_v, view, low, high, 16, 124)} fill="none" stroke="#ffd54f" strokeWidth="1.5" />
+      <path d={tracePath(result.b_v, view, low, high, 16, 124)} fill="none" stroke="#4fc3f7" strokeWidth="1.5" />
+      <ByteMarks bytes={result.bytes} view={view} rate={rate} y={146} />
+      <text x="4" y="224">A − B</text>
+      {[0, threshold, -threshold].map((level, index) => (
+        <line key={index} x1={SCOPE.left} x2={right} y1={diffY(level)} y2={diffY(level)}
+          stroke="currentColor" opacity={index ? 0.25 : 0.4} strokeDasharray={index ? '3 4' : undefined} />
+      ))}
+      <path d={tracePath(diff, view, diffLow, diffHigh, 170, 100)} fill="none" stroke="#81c784" strokeWidth="1.5" />
+      <text x="4" y="308">RO</text>
+      {result.ro
+        ? <path d={tracePath(result.ro, view, 0, 1, 290, 30)} fill="none" stroke="#ba68c8" strokeWidth="1.5" />
+        : <text x={SCOPE.left} y="308">not captured</text>}
+      <ByteMarks bytes={result.ro_bytes ?? []} view={view} rate={rate} y={328} />
+      <text x={SCOPE.left} y="372">{timeText(view.start)}</text>
+      <text x={right} y="372" textAnchor="end">{timeText(view.start + view.length)}</text>
+    </svg>
+  );
+}
+
+export function MilRs485Card() {
+  const { controlMode, toast, openSession, setPage } = useApp();
+  const [config, setConfig] = useState<Rs485Config>(loadConfig);
+  const [text, setText] = useState('');
+  const [result, setResult] = useState<Rs485Result | null>(null);
+  const [view, setView] = useState<ScopeView>({ start: 0, length: 1 });
+  const [busy, setBusy] = useState(false);
+  const [repeating, setRepeating] = useState(false);
+  const timer = useRef<number | null>(null);
+  const live = useRef(false);
+  const latest = useRef(config);
+  const hasView = useRef(false);
+  latest.current = config;
+  const problem = configProblem(config);
+  useMilAppBadge('rs485', repeating ? 'scoping' : null);
+
+  const update = (patch: Partial<Rs485Config>) => setConfig((current) => ({ ...current, ...patch }));
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
+    } catch {
+      // Storage may be unavailable; the settings then last until reload.
+    }
+  }, [config]);
+
+  const stopRepeat = () => {
+    live.current = false;
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = null;
+    setRepeating(false);
+  };
+
+  useEffect(() => () => {
+    live.current = false;
+    if (timer.current !== null) window.clearTimeout(timer.current);
+  }, []);
+
+  const run = async (save: boolean) => {
+    setBusy(true);
+    try {
+      const next = await api.milRs485Run({ ...latest.current, save });
+      setResult(next);
+      // A repeating scope keeps the user's zoom; a single run starts at the data.
+      setView((current) => (live.current && hasView.current
+        ? clampView(next.a_v.length, current.start, current.length)
+        : firstByteView(next.bytes, next.sample_rate, next.baud, next.a_v.length)));
+      hasView.current = true;
+      if (live.current) {
+        timer.current = window.setTimeout(() => {
+          if (!live.current) return;
+          if (configProblem(latest.current)) stopRepeat();
+          else void run(false);
+        }, REPEAT_PAUSE_MS);
+      }
+    } catch (error: any) {
+      stopRepeat();
+      toast('error', error.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const startRepeat = () => {
+    live.current = true;
+    setRepeating(true);
+    void run(false);
+  };
+
+  const openScope = async () => {
+    try {
+      await openSession(result!.session_id!);
+      setPage('capture');
+    } catch (error: any) {
+      toast('error', error.message);
+    }
+  };
+
+  const total = result?.a_v.length ?? 0;
+  const zoom = (factor: number) => setView((current) => clampView(
+    total, current.start + (current.length * (1 - factor)) / 2, current.length * factor));
+  const good = result?.bytes.filter((byte) => !byte.error).map((byte) => byte.byte) ?? [];
+  const errors = (result?.bytes.length ?? 0) - good.length;
+  const send = config.action === 'send';
+
+  return (
+    <section className="card" aria-labelledby="rs485-title">
+      <h3 id="rs485-title">MAX485 RS-485 module</h3>
+      <div className="finding warning">
+        The module runs from 5 V, so its RO output swings to 5 V. The MAX1000 pins and analog inputs take
+        3.3 V at most: divide RO down (1 kΩ from RO to the pin, 2 kΩ from the pin to GND), and feed A and B
+        to the analog inputs only through dividers.
+      </div>
+      <p className="hint">
+        Wire DI to {pinName(config.di_pin)}, DE to {pinName(config.de_pin)}, RE to {config.re_pin === null
+          ? 'DE (or GND to always listen)' : pinName(config.re_pin)}, RO through its divider
+        to {pinName(config.ro_pin)}. Connect A through a divider to {ADC_OPTIONS[config.a_adc - 1].label} and B
+        through an equal one to {ADC_OPTIONS[config.b_adc - 1].label}; two 10 kΩ resistors each give a ratio of
+        2. Share GND. Add 10 kΩ from DE to GND: the pins float between runs.
+      </p>
+
+      <div className="mil-layout">
+        <PinSelect label="DI (driver input)" value={config.di_pin} onChange={(di_pin) => update({ di_pin })} />
+        <PinSelect label="DE (driver enable)" value={config.de_pin} onChange={(de_pin) => update({ de_pin })} />
+        <PinSelect label="RE (receiver enable)" value={config.re_pin} onChange={(re_pin) => update({ re_pin })} />
+        <PinSelect label="RO (receiver output)" value={config.ro_pin} maxPin={15}
+          onChange={(ro_pin) => update({ ro_pin })} />
+        <label className="field"><span>A analog input</span>
+          <select value={config.a_adc} onChange={(event) => update({ a_adc: Number(event.target.value) as Rs485Config['a_adc'] })}>
+            {ADC_OPTIONS.map((option) => <option key={option.channel} value={option.channel}>{option.label}</option>)}
+          </select>
+        </label>
+        <label className="field"><span>B analog input</span>
+          <select value={config.b_adc} onChange={(event) => update({ b_adc: Number(event.target.value) as Rs485Config['b_adc'] })}>
+            {ADC_OPTIONS.map((option) => <option key={option.channel} value={option.channel}>{option.label}</option>)}
+          </select>
+        </label>
+        <label className="field"><span>A/B divider ratio</span>
+          <input type="number" min={1} max={20} step={0.1} value={config.divider}
+            onChange={(event) => update({ divider: Number(event.target.value) })} />
+        </label>
+        <label className="field"><span>Baud rate</span>
+          <select value={config.baud} onChange={(event) => update({ baud: Number(event.target.value) })}>
+            {BAUD_CHOICES.map((baud) => <option key={baud} value={baud}>{baud}</option>)}
+          </select>
+        </label>
+        <label className="field"><span>Parity</span>
+          <select value={config.parity} onChange={(event) => update({ parity: event.target.value as Rs485Config['parity'] })}>
+            <option value="none">None</option><option value="even">Even</option><option value="odd">Odd</option>
+          </select>
+        </label>
+        <label className="field"><span>Stop bits</span>
+          <select value={config.stop_bits} onChange={(event) => update({ stop_bits: Number(event.target.value) as 1 | 2 })}>
+            <option value={1}>1</option><option value={2}>2</option>
+          </select>
+        </label>
+        <label className="field"><span>Decode threshold (V)</span>
+          <input type="number" min={0} max={5} step={0.05} value={config.threshold_v}
+            onChange={(event) => update({ threshold_v: Number(event.target.value) })} />
+        </label>
+        <label className="field"><span>Polarity</span>
+          <select value={config.polarity} onChange={(event) => update({ polarity: event.target.value as Rs485Config['polarity'] })}>
+            <option value="auto">Auto</option>
+            <option value="A>B is 1">A above B is 1 (MAX485)</option>
+            <option value="B>A is 1">B above A is 1 (swapped)</option>
+          </select>
+        </label>
+        <label className="field"><span>Action</span>
+          <select value={config.action} onChange={(event) => update({ action: event.target.value as Rs485Config['action'] })}>
+            <option value="send">Send and scope</option>
+            <option value="listen">Listen only</option>
+          </select>
+        </label>
+        {!send && (
+          <label className="field"><span>Listen window (ms)</span>
+            <input type="number" min={5} max={1000} step={5} value={config.window_ms}
+              onChange={(event) => update({ window_ms: Number(event.target.value) })} />
+          </label>
+        )}
+        <label className="field checkbox">
+          <input type="checkbox" checked={config.modbus} onChange={(event) => update({ modbus: event.target.checked })} />
+          <span>Decode Modbus RTU frames</span>
+        </label>
+      </div>
+
+      {send && (
+        <div className="mil-layout">
+          <label className="field"><span>Bytes to send (hex)</span>
+            <input value={config.data_hex} spellCheck={false}
+              onChange={(event) => update({ data_hex: event.target.value })} />
+          </label>
+          <label className="field"><span>Or type text</span>
+            <input value={text} onChange={(event) => {
+              setText(event.target.value);
+              update({ data_hex: textToHex(event.target.value) });
+            }} />
+          </label>
+        </div>
+      )}
+
+      {problem && <div className="finding warning">{problem}</div>}
+      {!usesMixedCapture(config) && !problem && (
+        <p className="hint">These inputs use the two-channel analog capture, which needs FPGA image generation 8.</p>
+      )}
+      <div className="button-row wrap">
+        <button className="primary" disabled={busy || repeating || !controlMode || !!problem}
+          onClick={() => void run(true)}>{send ? 'Send and scope' : 'Scope the bus'}</button>
+        {repeating
+          ? <button onClick={stopRepeat}>Stop repeating</button>
+          : <button disabled={busy || !controlMode || !!problem} onClick={startRepeat}>Repeat</button>}
+        {result?.session_id && !repeating && <button onClick={() => void openScope()}>Open in Capture view</button>}
+      </div>
+
+      {result && (
+        <div role="status">
+          <div className={`finding ${result.passed === false || errors ? 'warning' : 'info'}`}>
+            <strong>{result.mock ? 'SIMULATED' : 'HARDWARE'}
+              {result.passed === null ? '' : result.passed ? ' PASS' : ' FAIL'}</strong>
+            {' · '}{good.length} bytes · {errors} with errors · {result.baud} baud
+            {' · '}{(result.sample_rate / 1000).toFixed(0)} kS/s · {result.polarity}
+            {result.passed === false && <div>The bytes sent ({toHex(hexBytes(result.sent_hex ?? '') ?? [])}) were not read back on A/B.</div>}
+          </div>
+          {result.warnings.map((warning) => <div key={warning} className="finding warning">{warning}</div>)}
+          <div className="rs485-view-controls">
+            <button onClick={() => zoom(0.5)}>Zoom in</button>
+            <button onClick={() => zoom(2)}>Zoom out</button>
+            <button onClick={() => setView(clampView(total, 0, total))}>Whole capture</button>
+            <button onClick={() => setView(firstByteView(result.bytes, result.sample_rate, result.baud, total))}>First byte</button>
+            <input type="range" aria-label="Scroll the scope" min={0} max={Math.max(0, total - view.length)}
+              value={view.start} onChange={(event) => setView(clampView(total, Number(event.target.value), view.length))} />
+          </div>
+          <Scope result={result} threshold={config.threshold_v} view={clampView(total, view.start, view.length)} />
+          <small className="hint">A yellow, B blue, A − B green, RO purple. Voltages are at the bus, after the divider ratio.</small>
+          <h4>Decoded on A/B</h4>
+          <p className="rs485-decoded">{good.length ? toHex(good) : 'No bytes decoded.'}</p>
+          {good.length > 0 && (
+            <p className="rs485-decoded">
+              {good.map((byte) => (byte >= 32 && byte < 127 ? String.fromCharCode(byte) : '.')).join('')}
+            </p>
+          )}
+          {result.ro_bytes && (
+            <>
+              <h4>Decoded on RO</h4>
+              <p className="rs485-decoded">
+                {toHex(result.ro_bytes.filter((byte) => !byte.error).map((byte) => byte.byte)) || 'No bytes decoded.'}
+              </p>
+            </>
+          )}
+          {result.frames && (
+            <>
+              <h4>Modbus RTU frames</h4>
+              {result.frames.length === 0 && <p>No frames found.</p>}
+              <ul>{result.frames.map((frame) => (
+                <li key={frame.start_s}>{(frame.start_s * 1000).toFixed(2)} ms · {frame.label}</li>
+              ))}</ul>
+            </>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

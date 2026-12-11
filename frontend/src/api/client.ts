@@ -5,7 +5,7 @@ import type {
   DecoderEvent, DecoderInstance, DeviceCapabilities, DeviceDescriptor,
   DeviceMetadata, GeneratorConfig, GeneratorRouteCapability, LogEntry, Marker, MeasurementInstance,
   MeasurementType, MilConfig, MilPresetSummary, MilRuntimeStatus,
-  MilTransactionResponse, MilAccelerometerConfig, MilAccelerometerStatus, Mcp4725TestResult, Mcp4725WaveformConfig, Mcp4725WaveformResult, Session, SessionSummary, VirtualBridgeStatus,
+  MilTransactionResponse, MilAccelerometerConfig, MilAccelerometerStatus, Mcp4725TestResult, Mcp4725WaveformConfig, Mcp4725WaveformResult, Rs485Config, Rs485Result, Session, SessionSummary, VirtualBridgeStatus,
   VirtualComPairCreateResponse, Max6675Config, Max6675Data, Max6675Note, Max6675NotesResponse, Max6675ReadResult, Max6675Status,
 } from './types';
 import { parseWaveformPayload, WaveformPayload } from './binary';
@@ -239,6 +239,7 @@ export const api = {
     post<Mcp4725TestResult>('/api/mil/mcp4725/test', body),
   milMcp4725Waveform: (body: Mcp4725WaveformConfig) =>
     post<Mcp4725WaveformResult>('/api/mil/mcp4725/waveform', body),
+  milRs485Run: (body: Rs485Config) => post<Rs485Result>('/api/mil/rs485/run', body),
   // This endpoint contains a live sample timestamp. Explicitly bypass the
   // browser/proxy HTTP cache so a cached response cannot make the card show
   // seconds-old data while the transport is healthy.

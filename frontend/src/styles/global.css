@@ -648,6 +648,13 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .max6675-notes-input { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin: 8px 0; }
 .max6675-notes-input > .field { width: 320px; max-width: 100%; }
 .max6675-notes { font-size: 12px; margin: 4px 0 12px; padding-left: 18px; }
+.rs485-scope { display: block; width: 100%; height: auto; font-size: 11px; background: rgba(8, 12, 22, 0.6); border: 1px solid var(--border-soft); border-radius: 6px; }
+.rs485-scope text { fill: var(--text-dim); }
+.rs485-scope text.rs485-byte { fill: var(--text); }
+.rs485-scope text.rs485-byte-error { fill: #ffaaaa; }
+.rs485-view-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.rs485-view-controls input[type='range'] { flex: 1; min-width: 160px; }
+.rs485-decoded { font-family: monospace; overflow-wrap: anywhere; }
 .max6675-events { font-size: 12px; margin: 8px 0 12px; }
 .mil-accelerometer-card { margin-bottom: 12px; }
 .mil-accelerometer-body { display: grid; grid-template-columns: minmax(260px, 0.9fr) minmax(280px, 1.1fr); gap: 18px; align-items: center; }

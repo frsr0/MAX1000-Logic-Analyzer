@@ -30,7 +30,7 @@ it('lists a tile for every registered app on the launchpad', () => {
     expect(screen.getByRole('button', { name: new RegExp(app.title) })).toBeTruthy();
     expect(screen.getByText(app.description)).toBeTruthy();
   }
-  expect(MIL_APPS.map((a) => a.id)).toEqual(['accelerometer', 'mcp4725', 'max6675', 'emulator']);
+  expect(MIL_APPS.map((a) => a.id)).toEqual(['accelerometer', 'mcp4725', 'max6675', 'rs485', 'emulator']);
   expect(findMilApp('nope')).toBeUndefined();
 });
 

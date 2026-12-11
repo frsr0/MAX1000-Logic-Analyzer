@@ -14,6 +14,7 @@ import type { ComponentType, ReactNode } from 'react';
 import { MilAccelerometerCard } from '../components/MilAccelerometerCard';
 import { MilMax6675Card } from '../components/MilMax6675Card';
 import { MilMcp4725Card } from '../components/MilMcp4725Card';
+import { MilRs485Card } from '../components/MilRs485Card';
 import { MilEmulatorApp } from './MilEmulatorApp';
 
 export interface MilAppDef {
@@ -52,6 +53,13 @@ export const MIL_APPS: readonly MilAppDef[] = [
     description: 'Log, chart and alarm on thermocouple temperatures.',
     icon: svg(<><path d="M10 14.5V5a2 2 0 0 1 4 0v9.5a4 4 0 1 1-4 0Z" /><path d="M12 9v7" /></>),
     Component: MilMax6675Card,
+  },
+  {
+    id: 'rs485',
+    title: 'MAX485 RS-485 module',
+    description: 'Drive a MAX485 board and scope and decode its A/B bus.',
+    icon: svg(<><path d="M3 9h4V5h4v4h3V5h4v4h3" /><path d="M3 15h4v4h4v-4h3v4h4v-4h3" /></>),
+    Component: MilRs485Card,
   },
   {
     id: 'emulator',

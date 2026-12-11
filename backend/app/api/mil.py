@@ -7,6 +7,7 @@ from fastapi.responses import StreamingResponse
 from ..mil.model import MilLoadRequest, MilTransactionRequest
 from ..mil.mcp4725 import (Mcp4725TestRequest, Mcp4725WaveformRequest,
                            run_waveform, test_mcp4725)
+from ..mil.rs485 import Rs485ModuleRequest, run_rs485
 from ..mil.accelerometer import AccelerometerConfig, accelerometer
 from ..mil.max6675 import (Max6675Busy, Max6675Config, Max6675Logger,
                              Max6675NoteRequest)
@@ -59,6 +60,35 @@ def mil_mcp4725_waveform(req: Mcp4725WaveformRequest,
             result = run_waveform(device, req, capture_manager.store)
         except HardwareError as exc:
             raise HTTPException(502, str(exc)) from exc
+        capture_manager.last_session_id = result["session_id"]
+        session = capture_manager.store.get(result["session_id"])
+        if session is not None:
+            websocket_manager.publish_threadsafe(
+                "status", "session_created", session.summary())
+        return result
+
+
+@router.post("/api/mil/rs485/run")
+def mil_rs485_run(req: Rs485ModuleRequest,
+                  client_id: str = Depends(client_id_header)):
+    require_control(client_id)
+    if accelerometer.status().get("running"):
+        raise HTTPException(409, "Stop the live accelerometer before using RS-485")
+    with capture_manager._cap_lock:
+        if capture_manager.capture_state in ("armed", "capturing"):
+            raise HTTPException(409, "Stop the current capture before using RS-485")
+        if capture_manager._accelerometer_reserved:
+            raise HTTPException(409, "Stop the live accelerometer before using RS-485")
+        try:
+            device = capture_manager.require_device()
+            status = getattr(device, "generator_status", None)
+            if callable(status) and getattr(status(), "running", False):
+                raise HTTPException(409, "Stop the signal generator before using RS-485")
+            result = run_rs485(device, req, capture_manager.store)
+        except HardwareError as exc:
+            raise HTTPException(502, str(exc)) from exc
+        if result["session_id"] is None:
+            return result
         capture_manager.last_session_id = result["session_id"]
         session = capture_manager.store.get(result["session_id"])
         if session is not None:

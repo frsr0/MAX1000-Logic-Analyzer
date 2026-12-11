@@ -1,0 +1,176 @@
+"""MAX485 module app: pin routing, capture, decode and the endpoint rules."""
+import numpy as np
+import pytest
+from pydantic import ValidationError
+
+from app.capture.session_store import SessionStore
+from app.hardware.base import CaptureResult, HardwareError
+from app.hardware.mock_device import MockDevice
+from app.mil import rs485
+from app.mil.rs485 import Rs485ModuleRequest, frame_symbols, plan_drive, run_rs485
+
+
+@pytest.mark.parametrize("parity,stop_bits", [("none", 1), ("even", 2), ("odd", 1)])
+def test_frame_symbols_hold_second_output_and_need_no_padding(parity, stop_bits):
+    symbols = frame_symbols(b"\x00\xa5\xff", parity, stop_bits, 0)
+    assert len(symbols) % 4 == 0
+    assert {s >> 1 for s in symbols} == {0}
+    assert {s >> 1 for s in frame_symbols(b"\x55", parity, stop_bits, 1)} == {1}
+
+
+def test_longest_message_fits_the_generator_fifo():
+    assert len(frame_symbols(bytes(rs485.MAX_SEND_BYTES), "even", 2, 1)) <= 1024
+
+
+def test_send_routes_di_re_and_de():
+    drive = plan_drive(Rs485ModuleRequest(action="send", data_hex="55"))
+    assert (drive["out0_pin"], drive["out1_pin"], drive["de_pin"]) == (18, 16, 17)
+    assert {s >> 1 for s in drive["symbols"]} == {0}       # RE low: listening
+
+
+def test_send_with_re_wired_to_de_holds_de_high():
+    drive = plan_drive(Rs485ModuleRequest(action="send", data_hex="55",
+                                          re_pin=None))
+    assert (drive["out1_pin"], drive["de_pin"]) == (17, None)
+    assert {s >> 1 for s in drive["symbols"]} == {1}
+
+
+def test_listen_holds_controls_low_and_never_drives_di():
+    drive = plan_drive(Rs485ModuleRequest())
+    assert (drive["out0_pin"], drive["out1_pin"]) == (17, 16)
+    assert set(drive["symbols"]) == {0}
+    single = plan_drive(Rs485ModuleRequest(re_pin=None))
+    assert (single["out0_pin"], single["out1_pin"]) == (17, None)
+    assert {s & 1 for s in single["symbols"]} == {0}
+    assert plan_drive(Rs485ModuleRequest(de_pin=None, re_pin=None)) is None
+
+
+@pytest.mark.parametrize("fields", [
+    {"di_pin": 17},
+    {"a_adc": 2},
+    {"ro_pin": 16},
+    {"a_adc": 3},
+    {"action": "send"},
+    {"action": "send", "data_hex": "5"},
+    {"action": "send", "data_hex": "55", "di_pin": None},
+    {"data_hex": "00" * (rs485.MAX_SEND_BYTES + 1)},
+])
+def test_invalid_requests_are_refused(fields):
+    with pytest.raises(ValidationError):
+        Rs485ModuleRequest(**fields)
+
+
+def test_other_inputs_are_allowed_without_ro():
+    Rs485ModuleRequest(a_adc=3, b_adc=4, ro_pin=None)
+
+
+def _mock():
+    device = MockDevice()
+    device.connect()
+    return device
+
+
+@pytest.mark.parametrize("baud", [9600, 115200])
+def test_mock_send_decodes_bus_and_ro_and_saves_a_session(tmp_path, baud):
+    store = SessionStore(tmp_path)
+    result = run_rs485(_mock(), Rs485ModuleRequest(
+        action="send", data_hex="01 03 00 00 00 02 c4 0b", baud=baud,
+        modbus=True), store)
+    assert result["passed"] is True
+    assert result["polarity"] == "A>B is 1"
+    assert bytes.fromhex("010300000002c40b") in bytes(
+        row["byte"] for row in result["ro_bytes"])
+    assert any("Read Holding Regs" in f["label"] for f in result["frames"])
+    assert len(result["a_v"]) == len(result["b_v"]) == len(result["ro"])
+    session = store.get(result["session_id"])
+    assert [d.decoder_id for d in session.decoders] == ["rs485", "uart"]
+    assert {c.name for c in session.channels} >= {
+        "RS-485 A (AIN3)", "RS-485 B (AIN1)", "RS-485 RO"}
+
+
+def test_mock_listen_without_ro_on_other_inputs(tmp_path):
+    result = run_rs485(_mock(), Rs485ModuleRequest(
+        a_adc=3, b_adc=4, ro_pin=None, window_ms=30), SessionStore(tmp_path))
+    assert result["ro"] is None and result["passed"] is None
+    assert bytes.fromhex("010300000002C40B") in bytes(
+        row["byte"] for row in result["bytes"])
+
+
+class FakeHardware:
+    """Records the drive/capture/release order and returns divided volts."""
+
+    def __init__(self, fail=False, generation=8):
+        self.calls = []
+        self.fail = fail
+        self.mock = MockDevice()
+        self.generation = generation
+
+    def get_metadata(self):
+        return self.mock.get_metadata().model_copy(update={"mock": False})
+
+    def get_capabilities(self):
+        return self.mock.get_capabilities().model_copy(
+            update={"image_generation": self.generation})
+
+    def rs485_module_drive(self, **kwargs):
+        self.calls.append("drive")
+
+    def rs485_module_release(self):
+        self.calls.append("release")
+
+    def capture(self, settings):
+        self.calls.append(settings.mode)
+        if self.fail:
+            raise RuntimeError("usb fell off")
+        flat = np.full(settings.num_samples, 1.65, dtype=np.float32)
+        return CaptureResult(sample_rate=100_000.0, analog={"a1": flat, "a2": flat})
+
+
+def test_hardware_run_scales_by_the_divider_and_releases(tmp_path):
+    device = FakeHardware()
+    result = run_rs485(device, Rs485ModuleRequest(ro_pin=None, divider=3.0),
+                       SessionStore(tmp_path))
+    assert device.calls == ["drive", "mixed", "release"]
+    assert result["a_v"][0] == pytest.approx(4.95, abs=1e-3)
+    assert any("idle or not wired" in w for w in result["warnings"])
+
+
+def test_pins_are_released_when_the_capture_fails(tmp_path):
+    device = FakeHardware(fail=True)
+    with pytest.raises(HardwareError, match="usb fell off"):
+        run_rs485(device, Rs485ModuleRequest(), SessionStore(tmp_path))
+    assert device.calls == ["drive", "mixed", "release"]
+
+
+def test_baud_too_fast_for_a_legacy_adc_is_refused_before_driving(tmp_path):
+    device = FakeHardware(generation=0)
+    with pytest.raises(HardwareError, match="too slow"):
+        run_rs485(device, Rs485ModuleRequest(baud=115200), SessionStore(tmp_path))
+    assert device.calls == []
+
+
+def test_unsaved_run_leaves_no_session(tmp_path):
+    store = SessionStore(tmp_path)
+    result = run_rs485(_mock(), Rs485ModuleRequest(save=False), store)
+    assert result["session_id"] is None and result["bytes"]
+    assert not any(tmp_path.iterdir())
+
+
+@pytest.fixture
+def client(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.api import mil
+    from app.main import app
+    monkeypatch.setattr(mil, "require_control", lambda client_id: None)
+    return TestClient(app, base_url="http://localhost:8000",
+                      headers={"Authorization": "Bearer test-token",
+                               "X-Client-Id": "rs485"})
+
+
+def test_endpoint_refuses_while_a_capture_runs(client, monkeypatch):
+    from app.state import capture_manager
+    monkeypatch.setattr(capture_manager, "capture_state", "capturing")
+    response = client.post("/api/mil/rs485/run", json={})
+    assert response.status_code == 409
+    assert "current capture" in response.json()["detail"]

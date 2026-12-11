@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-11 - Hardware lab: MAX485 RS-485 module app
+
+A new app drives a MAX485 module and scopes its A/B bus on two ADC inputs,
+with the bytes decoded under the trace. DI, DE, RE and RO are each selectable.
+No FPGA change: the pins are driven by the repeating generator and the DE
+route. Tested with the mock device only; not yet run against a module. See the
+[RS-485 module guide](docs/wiki/rs485-module.md).
+
 ## 2026-12-11 - Hardware lab launchpad
 
 The Hardware lab page stacked every section on one long page. It is now a

@@ -57,7 +57,7 @@ loopback capture, stop, and self-test actions.
 
 The Hardware lab (`page === 'mil'`): a launchpad grid of apps, one tile per
 entry of the registry in `src/mil/apps.tsx` (LIS3DH accelerometer, MCP4725 DAC,
-MAX6675 logger, machine-in-loop emulator). A tile opens the app full width under
+MAX6675 logger, MAX485 RS-485 module, machine-in-loop emulator). A tile opens the app full width under
 an "Apps" back button and title bar. The open app id is `milApp` in the store
 (null = launchpad), persisted in `localStorage` (`msa_mil_app`; unknown ids show
 the launchpad), set by the MCP tool `show_app_page(page="mil", app=...)` and

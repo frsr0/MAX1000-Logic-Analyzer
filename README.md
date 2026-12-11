@@ -9,6 +9,8 @@ current repository includes:
 - A FastAPI backend plus React frontend for browser-based capture and analysis
 - Hardware validation, smoke tests, and regression tests for host, backend, and UI
 - A wired MCP4725 DAC test and bounded analogue signal generator in the Hardware lab
+- A MAX485 RS-485 module app in the Hardware lab: drives the module and scopes
+  and decodes its A/B bus ([guide](docs/wiki/rs485-module.md))
 - A MAX6675 thermocouple datalogger for up to four channels in the Hardware lab
 
 The full-device reference image and host stack have the validation recorded
