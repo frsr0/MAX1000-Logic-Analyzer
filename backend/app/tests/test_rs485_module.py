@@ -1,4 +1,6 @@
 """MAX485 module app: pin routing, capture, decode and the endpoint rules."""
+import time
+
 import numpy as np
 import pytest
 from pydantic import ValidationError
@@ -6,6 +8,9 @@ from pydantic import ValidationError
 from app.capture.session_store import SessionStore
 from app.hardware.base import CaptureResult, HardwareError
 from app.hardware.mock_device import MockDevice
+from app.mil.rs485 import frame_symbols
+from app.mil.rs485_bridge import (Rs485Bridge, Rs485BridgeConfig,
+                                  UartStream)
 from app.mil import rs485
 from app.mil.rs485 import Rs485ModuleRequest, frame_symbols, plan_drive, run_rs485
 
@@ -284,6 +289,121 @@ def test_a_trigger_that_never_comes_shows_the_idle_bus(tmp_path):
     assert result["triggered"] is False and result["bytes"] == []
     assert any("idle bus" in w for w in result["warnings"])
     assert device.calls[-2:] == ["closed", "release"]
+
+
+def _uart_bits(data, spb, parity="none"):
+    symbols = frame_symbols(data, parity, 1, 1)
+    index = (np.arange(int(len(symbols) * spb)) / spb).astype(np.int64)
+    return np.array([s & 1 for s in symbols], dtype=np.uint8)[index]
+
+
+@pytest.mark.parametrize("parity", ["none", "even", "odd"])
+@pytest.mark.parametrize("chunk", [7, 1000, 100_000])
+def test_uart_stream_decodes_bytes_split_across_chunks(parity, chunk):
+    bits = _uart_bits(bytes(range(0, 256, 7)), 17.4, parity)
+    decoder = UartStream(17.4, parity)
+    got, errors = bytearray(), 0
+    for i in range(0, len(bits), chunk):
+        data, bad = decoder.feed(bits[i:i + chunk])
+        got += data
+        errors += bad
+    assert bytes(got) == bytes(range(0, 256, 7)) and errors == 0
+
+
+class FakePort:
+    def __init__(self, incoming=b""):
+        self.incoming = bytearray(incoming)
+        self.written = bytearray()
+        self.closed = False
+
+    @property
+    def in_waiting(self):
+        return len(self.incoming)
+
+    def read(self, count):
+        data = bytes(self.incoming[:count])
+        del self.incoming[:count]
+        return data
+
+    def write(self, data):
+        self.written += data
+
+    def close(self):
+        self.closed = True
+
+
+class BridgeHardware(FakeHardware):
+    """RO echoes each send, then a reply arrives."""
+
+    def __init__(self, bridge_config):
+        super().__init__()
+        self.config = bridge_config
+        self.pending = []
+
+    def rs485_module_drive(self, symbols, symbol_rate, repeat=True, **pins):
+        if not repeat:
+            self.calls.append("send")
+            sent, _ = UartStream(1, "none").feed(
+                np.array([s & 1 for s in symbols], dtype=np.uint8))
+            self.pending += [sent, b"reply"]
+        else:
+            self.calls.append("hold")
+
+    def stream_capture(self, settings, stop_evt=None):
+        spb = 2_000_000 / self.config.baud
+        while not stop_evt.is_set():
+            data = self.pending.pop(0) if self.pending else b""
+            bits = _uart_bits(data, spb) if data else np.ones(1000, np.uint8)
+            yield CaptureResult(sample_rate=2_000_000.0,
+                                digital=bits.astype(np.uint16) << 15)
+            stop_evt.wait(0.005)
+
+
+class Manager:
+    def __init__(self, device):
+        self.device, self.reserved = device, False
+
+    def require_device(self):
+        return self.device
+
+    def reserve_accelerometer(self):
+        was, self.reserved = self.reserved, True
+        return not was
+
+    def release_accelerometer(self):
+        self.reserved = False
+
+
+@pytest.mark.parametrize("echo,expected", [(False, b"reply"),
+                                           (True, b"helloreply")])
+def test_bridge_sends_port_bytes_and_returns_what_the_bus_says(echo, expected):
+    config = Rs485BridgeConfig(port="COM9", echo=echo)
+    port = FakePort(b"hello")
+    device = BridgeHardware(config)
+    manager = Manager(device)
+    bridge = Rs485Bridge(opener=lambda _: port)
+    bridge.start(config, manager)
+    deadline = time.monotonic() + 5
+    while bytes(port.written) != expected and time.monotonic() < deadline:
+        time.sleep(0.01)
+    status = bridge.stop()
+    assert bytes(port.written) == expected
+    assert status["tx_bytes"] == 5 and status["error"] is None
+    assert device.calls[:3] == ["hold", "send", "hold"]
+    assert device.calls[-1] == "release"
+    assert port.closed and not manager.reserved and not status["running"]
+
+
+def test_bridge_gives_the_hardware_back_when_the_port_will_not_open():
+    def broken(_):
+        raise OSError("no such port")
+
+    manager = Manager(_mock())
+    with pytest.raises(HardwareError, match="Cannot open COM9"):
+        Rs485Bridge(opener=broken).start(Rs485BridgeConfig(port="COM9"), manager)
+    assert not manager.reserved
+    with pytest.raises(ValidationError):
+        Rs485BridgeConfig(port="loop://")
 
 
 def test_second_output_is_enabled_in_the_pin_mux():

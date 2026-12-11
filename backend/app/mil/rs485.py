@@ -120,7 +120,7 @@ class Rs485ModuleRequest(BaseModel):
 
 
 def frame_symbols(data: bytes, parity: str, stop_bits: int,
-                  second: int) -> list:
+                  second: int, idle: int = IDLE_BITS) -> list:
     """Repeating UART symbols for output 0, with output 1 held at *second*.
 
     The length is a multiple of four so the FIFO packer adds no padding that
@@ -128,7 +128,7 @@ def frame_symbols(data: bytes, parity: str, stop_bits: int,
     """
     high = (second << 1) | 1
     low = second << 1
-    symbols = [high] * IDLE_BITS
+    symbols = [high] * idle
     for byte in data:
         bits = [(byte >> n) & 1 for n in range(8)]
         if parity != "none":
@@ -137,7 +137,7 @@ def frame_symbols(data: bytes, parity: str, stop_bits: int,
         symbols.append(low)
         symbols.extend(high if bit else low for bit in bits)
         symbols.extend([high] * stop_bits)
-    symbols.extend([high] * IDLE_BITS)
+    symbols.extend([high] * idle)
     symbols.extend([high] * (-len(symbols) % 4))
     return symbols
 

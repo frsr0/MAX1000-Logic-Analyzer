@@ -78,3 +78,28 @@ or to GND on the board, set RE to not connected.
 
 Polarity follows the MAX485: A above B is a 1 (idle). "Auto" also tries the
 swapped order.
+
+## COM port bridge
+
+Another program can send and receive on the bus through a virtual COM pair.
+Windows has none of its own: install [com0com](https://com0com.sourceforge.net/)
+(a signed build), create a pair under Settings or in its SetupG tool (for
+example COM20 and COM21), start the bridge on one end and open the other in your
+program.
+
+- Bytes from the port are sent on DI with DE high, up to 80 at a time. Bytes on
+  RO are decoded and written to the port. DI and RO must be wired.
+- The bus runs at the app's baud rate, parity and stop bits. A virtual pair
+  ignores the settings your program chooses.
+- Each direction can take about 50 ms longer than a real adapter, and a message
+  over 80 bytes goes out in pieces with a gap between them, which a Modbus RTU
+  device reads as two frames.
+- Your own bytes are heard back on RO (RE stays low) and are removed unless
+  "Echo my own bytes back" is on.
+- Put 10 kΩ from DE and from RE to GND: the pins float for a moment around each
+  send.
+- While it runs, the bridge owns the hardware: captures and the other apps wait.
+
+On the board, with a stand-in for the port and echo on, 8, 40 and 200 byte
+messages came back exactly at 2400, 9600 and 115200 baud. It has not been run
+through a com0com pair or against a second RS-485 device.

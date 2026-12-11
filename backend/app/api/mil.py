@@ -8,6 +8,7 @@ from ..mil.model import MilLoadRequest, MilTransactionRequest
 from ..mil.mcp4725 import (Mcp4725TestRequest, Mcp4725WaveformRequest,
                            run_waveform, test_mcp4725)
 from ..mil.rs485 import Rs485ModuleRequest, run_rs485
+from ..mil.rs485_bridge import Rs485BridgeConfig, rs485_bridge
 from ..mil.accelerometer import AccelerometerConfig, accelerometer
 from ..mil.max6675 import (Max6675Busy, Max6675Config, Max6675Logger,
                              Max6675NoteRequest)
@@ -72,6 +73,8 @@ def mil_mcp4725_waveform(req: Mcp4725WaveformRequest,
 def mil_rs485_run(req: Rs485ModuleRequest,
                   client_id: str = Depends(client_id_header)):
     require_control(client_id)
+    if rs485_bridge.running:
+        raise HTTPException(409, "Stop the RS-485 COM bridge first")
     if accelerometer.status().get("running"):
         raise HTTPException(409, "Stop the live accelerometer before using RS-485")
     with capture_manager._cap_lock:
@@ -95,6 +98,27 @@ def mil_rs485_run(req: Rs485ModuleRequest,
             websocket_manager.publish_threadsafe(
                 "status", "session_created", session.summary())
         return result
+
+
+@router.get("/api/mil/rs485/bridge")
+def mil_rs485_bridge_status():
+    return rs485_bridge.status()
+
+
+@router.post("/api/mil/rs485/bridge/start")
+def mil_rs485_bridge_start(config: Rs485BridgeConfig,
+                           client_id: str = Depends(client_id_header)):
+    require_control(client_id)
+    try:
+        return rs485_bridge.start(config, capture_manager)
+    except HardwareError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.post("/api/mil/rs485/bridge/stop")
+def mil_rs485_bridge_stop(client_id: str = Depends(client_id_header)):
+    require_control(client_id)
+    return rs485_bridge.stop()
 
 
 @router.get("/api/mil/accelerometer/status")

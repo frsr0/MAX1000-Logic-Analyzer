@@ -494,6 +494,33 @@ export interface Rs485Config {
   save: boolean;
 }
 
+export interface Rs485BridgeConfig {
+  port: string;
+  di_pin: number;
+  de_pin: number | null;
+  re_pin: number | null;
+  ro_pin: number;
+  baud: number;
+  parity: 'none' | 'even' | 'odd';
+  stop_bits: 1 | 2;
+  echo: boolean;
+}
+
+export interface Rs485BridgeStatus {
+  running: boolean;
+  port: string | null;
+  baud: number | null;
+  mock: boolean;
+  tx_bytes: number;
+  rx_bytes: number;
+  rx_errors: number;
+  dropped: number;
+  gaps: number;
+  last_tx_hex: string;
+  last_rx_hex: string;
+  error: string | null;
+}
+
 export interface Rs485Byte {
   start_s: number;
   end_s: number;

@@ -1398,11 +1398,13 @@ class ExistingHostAdapter(HardwareDevice):
 
     def rs485_module_drive(self, symbols: list, symbol_rate: int,
                            out0_pin: int, out1_pin: Optional[int] = None,
-                           de_pin: Optional[int] = None) -> None:
-        """Repeat *symbols* on up to two pins, holding *de_pin* high with them.
+                           de_pin: Optional[int] = None,
+                           repeat: bool = True) -> None:
+        """Play *symbols* on up to two pins, holding *de_pin* high with them.
 
-        The pattern survives the reset at the start of a capture; the caller
-        ends it with rs485_module_release.
+        A repeating pattern survives the reset at the start of a capture; the
+        caller ends it with rs485_module_release. With repeat False it plays
+        once, and the pins float when it has finished.
         """
         from driver import bit_bang
         from driver.ols_spi_device import GEN_SCL_PARK
@@ -1413,11 +1415,17 @@ class ExistingHostAdapter(HardwareDevice):
             try:
                 flags = self._second_output_flags(self._dev, out0_pin, out1_pin)
                 self._dev._aux_pins(de_pin=de_pin)
-                self._dev.set_live_gen(
-                    bit_bang.pack_symbols(symbols), symbol_rate=symbol_rate,
-                    tx_pin=out0_pin,
-                    scl_pin=GEN_SCL_PARK if out1_pin is None else out1_pin,
-                    flags=flags)
+                scl_pin = GEN_SCL_PARK if out1_pin is None else out1_pin
+                if repeat:
+                    self._dev.set_live_gen(
+                        bit_bang.pack_symbols(symbols),
+                        symbol_rate=symbol_rate, tx_pin=out0_pin,
+                        scl_pin=scl_pin, flags=flags)
+                else:
+                    self._dev.clear_live_gen()
+                    self._dev.send_raw_symbols(
+                        symbols, symbol_rate=symbol_rate, tx_pin=out0_pin,
+                        scl_pin=scl_pin, flags=flags)
             except (RuntimeError, ValueError) as exc:
                 raise HardwareError(str(exc)) from exc
 

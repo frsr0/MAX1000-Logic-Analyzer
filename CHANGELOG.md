@@ -13,6 +13,9 @@ The app waits for a signal by default: it streams live, starts when A − B
 exceeds a level and stops after the bus has been quiet, so a slow or long
 message fits where the 21 ms window could not hold it.
 
+A COM port bridge in the same app sends what another program writes to a
+virtual COM port and returns what the bus says.
+
 Two fixes found on the way:
 
 - The raw Bit Banger's second (clock) output was never driven onto its pin; it

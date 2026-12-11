@@ -1,0 +1,298 @@
+"""Bridge a serial (COM) port to the RS-485 bus through a MAX485 module.
+
+Bytes an application writes to the port's other end are sent on DI with DE
+high; bytes on RO are written back to it. RO is streamed live (one packed
+digital channel) and decoded here, so nothing is lost between sends. With a
+virtual pair (com0com) the bridge holds one end and the application the other.
+
+Transmit and receive take turns in one thread, so each direction can wait
+about 50 ms (one stream chunk).
+"""
+from __future__ import annotations
+
+import collections
+import logging
+import re
+import threading
+import time
+from typing import Literal, Optional
+
+import numpy as np
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from ..capture.session import CaptureSettings
+from ..hardware.base import HardwareError
+from .rs485 import MAX_PIN, MAX_RO_PIN, Rs485ModuleRequest, frame_symbols, plan_drive
+
+log = logging.getLogger("msa.mil.rs485_bridge")
+
+# RO sample rate: 17 samples a bit at 115200 baud.
+SAMPLE_RATE = 2_000_000
+# Bytes per generator load: 80 UART bytes with their idle fit its 1024 symbols.
+SEND_CHUNK = 80
+SEND_IDLE_BITS = 2
+# How long after a send its bytes can still come back as an echo.
+ECHO_WINDOW_S = 1.0
+_PORT_RE = re.compile(r"^(COM[1-9][0-9]{0,2}|/dev/[\w./-]+)$", re.IGNORECASE)
+
+
+class Rs485BridgeConfig(BaseModel):
+    port: str
+    di_pin: int = Field(default=18, ge=0, le=MAX_PIN)
+    de_pin: Optional[int] = Field(default=17, ge=0, le=MAX_PIN)
+    re_pin: Optional[int] = Field(default=16, ge=0, le=MAX_PIN)
+    ro_pin: int = Field(default=15, ge=0, le=MAX_RO_PIN)
+    baud: int = Field(default=9600, ge=2400, le=115200)
+    parity: Literal["none", "even", "odd"] = "none"
+    stop_bits: Literal[1, 2] = 1
+    # Pass the bridge's own bytes, heard back on RO, to the application.
+    echo: bool = False
+
+    @field_validator("port")
+    @classmethod
+    def _port(cls, value: str) -> str:
+        value = value.strip()
+        if not _PORT_RE.match(value):
+            raise ValueError("The port must be a COM port such as COM10")
+        return value
+
+    @model_validator(mode="after")
+    def _pins(self):
+        pins = [p for p in (self.di_pin, self.de_pin, self.re_pin, self.ro_pin)
+                if p is not None]
+        if len(pins) != len(set(pins)):
+            raise ValueError("DI, DE, RE and RO must use different pins")
+        return self
+
+
+class UartStream:
+    """Decodes UART bytes from RO samples that arrive in chunks."""
+
+    def __init__(self, samples_per_bit: float, parity: str):
+        self.spb = samples_per_bit
+        self.parity = parity
+        self.frame_bits = 10 + (parity != "none")
+        self._held = np.ones(1, dtype=np.int8)
+
+    def feed(self, bits: np.ndarray):
+        """(bytes, framing or parity errors) completed by these samples."""
+        data = np.concatenate([self._held, bits.astype(np.int8)])
+        need = int(self.frame_bits * self.spb) + 1
+        offsets = (self.spb * (np.arange(self.frame_bits) + 0.5)).astype(np.int64)
+        out, errors, done = bytearray(), 0, 0
+        keep = len(data) - 1
+        for edge in np.flatnonzero((data[:-1] == 1) & (data[1:] == 0)) + 1:
+            if edge < done:
+                continue
+            if edge + need > len(data):
+                keep = int(edge) - 1
+                break
+            frame = data[edge + offsets]
+            if frame[0]:
+                continue                       # a glitch, not a start bit
+            value = int(np.packbits(frame[1:9].astype(np.uint8),
+                                    bitorder="little")[0])
+            bad = not frame[-1]
+            if self.parity != "none":
+                odd_ones = int(frame[1:10].sum()) & 1
+                bad = bad or odd_ones != (self.parity == "odd")
+            if bad:
+                errors += 1
+            else:
+                out.append(value)
+            done = int(edge + (self.frame_bits - 0.5) * self.spb)
+        self._held = data[max(0, keep):]
+        return bytes(out), errors
+
+
+def _open_port(config: Rs485BridgeConfig):
+    import serial
+
+    return serial.Serial(config.port, baudrate=config.baud, timeout=0,
+                         write_timeout=0.5)
+
+
+class Rs485Bridge:
+    def __init__(self, opener=_open_port):
+        self._opener = opener
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+        self._config: Optional[Rs485BridgeConfig] = None
+        self._reset()
+
+    def _reset(self) -> None:
+        self.tx_bytes = self.rx_bytes = self.rx_errors = self.dropped = 0
+        self.gaps = 0
+        self.last_tx = self.last_rx = b""
+        self.error: Optional[str] = None
+        self.mock = False
+
+    @property
+    def running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    def status(self) -> dict:
+        return {
+            "running": self.running,
+            "port": self._config.port if self._config else None,
+            "baud": self._config.baud if self._config else None,
+            "mock": self.mock,
+            "tx_bytes": self.tx_bytes,
+            "rx_bytes": self.rx_bytes,
+            "rx_errors": self.rx_errors,
+            "dropped": self.dropped,
+            "gaps": self.gaps,
+            "last_tx_hex": self.last_tx.hex(" "),
+            "last_rx_hex": self.last_rx.hex(" "),
+            "error": self.error,
+        }
+
+    def start(self, config: Rs485BridgeConfig, manager) -> dict:
+        """Open the port and take the hardware until stop()."""
+        with self._lock:
+            if self.running:
+                raise HardwareError("The RS-485 bridge is already running")
+            device = manager.require_device()
+            if not manager.reserve_accelerometer():
+                raise HardwareError("The hardware is busy: stop the capture or "
+                                    "live stream first")
+            try:
+                port = self._opener(config)
+            except Exception as exc:
+                manager.release_accelerometer()
+                raise HardwareError(
+                    f"Cannot open {config.port}: {exc}") from exc
+            self._reset()
+            self._config = config
+            self.mock = bool(device.get_metadata().mock)
+            self._stop = threading.Event()
+            self._thread = threading.Thread(
+                target=self._run, args=(config, device, port, manager),
+                name="rs485-bridge", daemon=True)
+            self._thread.start()
+        return self.status()
+
+    def stop(self) -> dict:
+        self._stop.set()
+        thread = self._thread
+        if thread is not None:
+            thread.join(timeout=5)
+        return self.status()
+
+    def _run(self, config, device, port, manager) -> None:
+        stream = None
+        try:
+            if self.mock:
+                self._run_mock(config, port)
+                return
+            request = Rs485ModuleRequest(
+                di_pin=config.di_pin, de_pin=config.de_pin,
+                re_pin=config.re_pin, ro_pin=config.ro_pin)
+            hold = plan_drive(request)
+            echoes: collections.deque = collections.deque()
+            self._idle(device, hold)
+            stream = device.stream_capture(CaptureSettings(
+                mode="digital_narrow", sample_rate=SAMPLE_RATE,
+                num_samples=4096, enabled_digital=[config.ro_pin]),
+                stop_evt=self._stop)
+            decoder = None
+            for chunk in stream:
+                if self._stop.is_set():
+                    break
+                if decoder is None:
+                    decoder = UartStream(chunk.sample_rate / config.baud,
+                                         config.parity)
+                self.gaps += chunk.gaps
+                data, errors = decoder.feed(
+                    (chunk.digital >> config.ro_pin) & 1)
+                self.rx_errors += errors
+                self._deliver(port, self._without_echo(data, echoes))
+                waiting = port.in_waiting
+                if waiting:
+                    sent = port.read(min(waiting, SEND_CHUNK))
+                    if sent:
+                        self._send(config, device, hold, sent)
+                        if not config.echo and config.re_pin is not None:
+                            expires = time.monotonic() + ECHO_WINDOW_S
+                            echoes.extend((byte, expires) for byte in sent)
+        except Exception as exc:
+            log.exception("RS-485 bridge stopped")
+            self.error = str(exc)
+        finally:
+            for close in (getattr(stream, "close", None),
+                          None if self.mock
+                          else getattr(device, "rs485_module_release", None),
+                          port.close):
+                try:
+                    if close is not None:
+                        close()
+                except Exception:
+                    log.exception("RS-485 bridge cleanup failed")
+            manager.release_accelerometer()
+
+    def _run_mock(self, config, port) -> None:
+        """No bus: bytes written to the port come back, if echo is on."""
+        while not self._stop.is_set():
+            waiting = port.in_waiting
+            sent = port.read(min(waiting, SEND_CHUNK)) if waiting else b""
+            if sent:
+                self.tx_bytes += len(sent)
+                self.last_tx = sent
+                if config.echo:
+                    self._deliver(port, sent)
+            self._stop.wait(0.02)
+
+    @staticmethod
+    def _idle(device, hold) -> None:
+        """Between sends: DE and RE held low, listening."""
+        if hold is not None:
+            device.rs485_module_drive(**hold)
+
+    def _send(self, config, device, hold, data: bytes) -> None:
+        # RE stays low, so the bus is heard while sending; with RE tied to DE
+        # the second output drives DE instead.
+        if config.re_pin is not None:
+            out1, level, de_route = config.re_pin, 0, config.de_pin
+        else:
+            out1, level, de_route = config.de_pin, 1, None
+        symbols = frame_symbols(data, config.parity, config.stop_bits, level,
+                                idle=SEND_IDLE_BITS)
+        device.rs485_module_drive(
+            symbols=symbols, symbol_rate=config.baud, out0_pin=config.di_pin,
+            out1_pin=out1, de_pin=de_route, repeat=False)
+        time.sleep(len(symbols) / config.baud + 0.001)
+        if hold is not None:
+            self._idle(device, hold)
+        else:
+            device.rs485_module_release()
+        self.tx_bytes += len(data)
+        self.last_tx = data
+
+    @staticmethod
+    def _without_echo(data: bytes, echoes: collections.deque) -> bytes:
+        now = time.monotonic()
+        while echoes and echoes[0][1] < now:
+            echoes.popleft()
+        out = bytearray()
+        for byte in data:
+            if echoes and echoes[0][0] == byte:
+                echoes.popleft()
+            else:
+                out.append(byte)
+        return bytes(out)
+
+    def _deliver(self, port, data: bytes) -> None:
+        if not data:
+            return
+        try:
+            port.write(data)
+        except Exception:
+            # Nothing is reading the other end: drop rather than stall the bus.
+            self.dropped += len(data)
+            return
+        self.rx_bytes += len(data)
+        self.last_rx = data[-32:]
+
+
+rs485_bridge = Rs485Bridge()

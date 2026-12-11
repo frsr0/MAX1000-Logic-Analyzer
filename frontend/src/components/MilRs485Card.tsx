@@ -4,6 +4,7 @@ import type { Rs485Byte, Rs485Config, Rs485Result } from '../api/types';
 import { useApp } from '../state/appStore';
 import { useMilAppBadge } from '../mil/useMilAppBadge';
 import { PIN_OPTIONS } from './milPins';
+import { Rs485Bridge } from './Rs485Bridge';
 import {
   DEFAULT_CONFIG, SCOPE, clampView, configProblem, firstByteView, hexBytes, range, textToHex,
   toHex, tracePath, xAt,
@@ -371,6 +372,7 @@ export function MilRs485Card() {
           )}
         </div>
       )}
+      <Rs485Bridge config={config} />
     </section>
   );
 }
