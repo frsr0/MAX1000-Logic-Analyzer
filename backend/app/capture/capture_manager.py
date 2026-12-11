@@ -37,6 +37,8 @@ _UPSTREAM_WAIT_S = 300.0
 
 # Finished capture jobs kept for job_status() polling.
 MAX_FINISHED_JOBS = 200
+# How long disconnect waits for an RS-485 run, bridge or monitor to let go.
+OWNER_STOP_S = 5.0
 
 class ControlLock:
     """One client controls the hardware at a time; others are read-only
@@ -94,6 +96,9 @@ class CaptureManager:
         self._cap_lock = threading.Lock()
         self._device_lock = threading.RLock()
         self._accelerometer_reserved = False
+        self._owner: Optional[str] = None
+        self._owner_stop = None
+        self._owner_is_capture = False
         self._cap_thread: Optional[threading.Thread] = None
         self._stop_evt = threading.Event()
         self._mil_live_active = False
@@ -184,6 +189,18 @@ class CaptureManager:
             except Exception:
                 log.exception("accelerometer stop during disconnect failed")
             self.stop_capture()
+            # An RS-485 bridge, monitor or run must not outlive its device.
+            if self._owner_stop is not None:
+                try:
+                    self._owner_stop()
+                    # A run only notices at its next chunk: closing the device
+                    # under it would turn "stopped" into a crash.
+                    deadline = time.monotonic() + OWNER_STOP_S
+                    while (self._accelerometer_reserved
+                           and time.monotonic() < deadline):
+                        time.sleep(0.01)
+                except Exception:
+                    log.exception("stopping the hardware's user failed")
             if self.device is not None:
                 try:
                     self.device.disconnect()
@@ -453,7 +470,7 @@ class CaptureManager:
                 })
                 return
             if self._accelerometer_reserved:
-                raise HardwareError("Accelerometer stream is using the hardware")
+                raise HardwareError(f"{self.hardware_owner} is using the hardware")
             if self.capture_state in ("capturing", "armed"):
                 raise HardwareError("A capture is already running")
             dev = self.require_device()
@@ -474,7 +491,22 @@ class CaptureManager:
                 target=self._capture_worker, args=(settings, name), daemon=True)
             self._cap_thread.start()
 
-    def reserve_accelerometer(self) -> bool:
+    @property
+    def hardware_owner(self) -> Optional[str]:
+        """Who holds the hardware outside a capture, for messages."""
+        if not self._accelerometer_reserved:
+            return None
+        return self._owner or "Accelerometer stream"
+
+    def check_generator_free(self) -> None:
+        """The RS-485 app holds DE and RE with the generator: nothing else may
+        reprogram or stop it meanwhile."""
+        if self._accelerometer_reserved and self._owner_stop is not None:
+            raise HardwareError(
+                f"{self._owner} is using the signal generator: stop it first")
+
+    def reserve_accelerometer(self, owner: Optional[str] = None, stop=None,
+                              capture: bool = False) -> bool:
         """Reserve the hardware for the live sensor worker.
 
         This check and the reservation share ``_cap_lock`` with
@@ -485,15 +517,23 @@ class CaptureManager:
             if self._accelerometer_reserved or self.capture_state in ("capturing", "armed"):
                 return False
             self._accelerometer_reserved = True
+            # *stop* ends the user early; with *capture*, so does Stop.
+            self._owner, self._owner_stop = owner, stop
+            self._owner_is_capture = capture
             return True
 
     def release_accelerometer(self) -> None:
         with self._cap_lock:
             self._accelerometer_reserved = False
+            self._owner = self._owner_stop = None
+            self._owner_is_capture = False
 
     def stop_capture(self) -> bool:
         if self._mil_live_active:
             return self.stop_mil_live_capture()
+        if self._owner_is_capture and self._owner_stop is not None:
+            self._owner_stop()
+            return True
         accel = self._live_accelerometer()
         if accel is not None and getattr(accel, "live_capture_active", False):
             stopped = bool(accel.stop_live_capture())

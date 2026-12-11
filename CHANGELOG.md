@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-11 - RS-485: fixes from a review
+
+On the bus: the driver is no longer switched on while the previous pattern is
+still playing, an exchange releases it one bit after the message, and the signal
+generator cannot take the pins from a run, the monitor or the bridge.
+
+In the app: listening no longer fails over bytes left in the send box,
+validation errors read as sentences, a bad saved setting no longer blanks the
+app, a message too long to capture is refused up front, MCP `rs485_send` waits
+long enough for slow messages, Stop and disconnect end a waiting run, a monitor
+or bridge started over MCP shows up, CSV export has every kept frame, and the
+bridge's echo removal copes with 7 data bits and damaged echoes.
+
 ## 2026-12-11 - RS-485: long captures are quicker
 
 A run request no longer spends most of its time converting the waveform to

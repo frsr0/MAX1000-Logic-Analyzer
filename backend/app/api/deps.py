@@ -47,5 +47,12 @@ def require_control(client_id: str) -> None:
                  f"(POST /api/control/acquire) or use force=true.")
 
 
+def require_free_generator() -> None:
+    try:
+        capture_manager.check_generator_free()
+    except HardwareError as e:
+        raise HTTPException(409, str(e)) from e
+
+
 def hw_error(e: HardwareError) -> HTTPException:
     return HTTPException(502, str(e))

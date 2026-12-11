@@ -14,7 +14,7 @@ from ..hardware.base import HardwareError
 from ..hardware.device_models import GeneratorConfig
 from ..generator.sweep import run_capture_sweep, run_preview_sweep
 from ..state import capture_manager
-from .deps import client_id_header, require_control
+from .deps import client_id_header, require_control, require_free_generator
 
 router = APIRouter(tags=["generator"])
 
@@ -78,6 +78,7 @@ def generator_capabilities():
 def generator_configure(cfg: GeneratorConfig,
                         client_id: str = Depends(client_id_header)):
     require_control(client_id)
+    require_free_generator()
     try:
         dev = capture_manager.require_device()
         dev.validate_generator_config(cfg)
@@ -91,6 +92,7 @@ def generator_configure(cfg: GeneratorConfig,
 @router.post("/api/generator/start")
 def generator_start(client_id: str = Depends(client_id_header)):
     require_control(client_id)
+    require_free_generator()
     try:
         capture_manager.require_device().generator_start()
     except HardwareError as e:
@@ -101,6 +103,7 @@ def generator_start(client_id: str = Depends(client_id_header)):
 @router.post("/api/generator/stop")
 def generator_stop(client_id: str = Depends(client_id_header)):
     require_control(client_id)
+    require_free_generator()
     try:
         capture_manager.require_device().generator_stop()
     except HardwareError as e:
@@ -145,6 +148,7 @@ def generator_send(req: GeneratorSendRequest,
     """Send a pattern; with capture=true runs the loopback workflow
     (configure -> capture -> auto-decode -> compare -> pass/fail)."""
     require_control(client_id)
+    require_free_generator()
     cfg = req.config or _last_config.get("cfg")
     if cfg is None:
         raise HTTPException(400, "Generator not configured")
@@ -178,6 +182,7 @@ def generator_self_test(client_id: str = Depends(client_id_header)):
     bytes to match the sent pattern.
     """
     require_control(client_id)
+    require_free_generator()
     try:
         is_mock = capture_manager.require_device().get_metadata().mock
     except HardwareError as e:

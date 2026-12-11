@@ -106,9 +106,14 @@ class Rs485Monitor:
             if self.running:
                 raise HardwareError("The RS-485 monitor is already running")
             device = manager.require_device()
-            if not manager.reserve_accelerometer():
+            if not manager.reserve_accelerometer("The RS-485 monitor",
+                                                 stop=self.stop):
                 raise HardwareError("The hardware is busy: stop the capture, "
                                     "bridge or live stream first")
+            status = getattr(device, "generator_status", None)
+            if callable(status) and getattr(status(), "running", False):
+                manager.release_accelerometer()
+                raise HardwareError("Stop the signal generator first")
             self._config = config
             self._pending = []
             self.gaps, self.error = 0, None
@@ -208,6 +213,7 @@ class Rs485Monitor:
                 "time": self._started + start_s,
                 "t_s": round(start_s, 6),
                 "length": len(data),
+                "data_bits": bits,
                 "data_hex": format_words(data, bits),
                 "text": words_text(data),
                 "errors": errors,

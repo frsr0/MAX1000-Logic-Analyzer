@@ -193,16 +193,28 @@ describe('MilRs485Card edges', () => {
     await click('Scope the bus');
     expect(run).toHaveBeenCalledWith(expect.objectContaining({
       a_adc: 3, b_adc: 4, ro_pin: 14, divider: 3, baud: 19200, parity: 'even', stop_bits: 2,
-      threshold_v: 0.3, polarity: 'B>A is 1', window_ms: 30, modbus: true, data_hex: '55',
+      threshold_v: 0.3, polarity: 'B>A is 1', window_ms: 30, modbus: true, data_hex: '',
     }));
     expect(screen.getByText('HARDWARE FAIL')).toBeTruthy();
     expect(screen.getByText(/were not read back/)).toBeTruthy();
     expect(screen.getByText('look here')).toBeTruthy();
     expect(screen.getByText(/addr 1/)).toBeTruthy();
+    // The two times under the trace show what is in view.
+    const times = () => Array.from(document.querySelectorAll('.rs485-scope text'))
+      .map((node) => node.textContent ?? '').filter((text) => text.endsWith(' ms'));
+    const span = () => parseFloat(times()[1]) - parseFloat(times()[0]);
+    const first = span();
     await click('Zoom out');
+    const wide = span();
+    expect(wide).toBeGreaterThanOrEqual(first);
+    await click('Whole capture');
+    const whole = span();
     await click('Zoom in');
-    await click('First byte');
+    expect(span()).toBeLessThan(whole);
     fireEvent.change(screen.getByLabelText('Scroll the scope'), { target: { value: '100' } });
+    expect(parseFloat(times()[0])).toBeGreaterThan(0);
+    await click('First byte');
+    expect(span()).toBeCloseTo(first, 1);
     await click('Open in Capture view');
     expect(toast).toHaveBeenCalledWith('error', 'gone');
     open.mockResolvedValue(undefined);
@@ -299,7 +311,7 @@ describe('rs485 client calls', () => {
     await api.milRs485MonitorClear();
     expect(seen.map((line) => line.replace(/https?:\/\/[^/]+/, ''))).toEqual([
       'POST /api/mil/rs485/run', 'GET /api/mil/rs485/bridge', 'POST /api/mil/rs485/bridge/start',
-      'POST /api/mil/rs485/bridge/stop', 'GET /api/mil/rs485/monitor?since=3',
+      'POST /api/mil/rs485/bridge/stop', 'GET /api/mil/rs485/monitor?since=3&limit=500',
       'POST /api/mil/rs485/monitor/start', 'POST /api/mil/rs485/monitor/stop', 'POST /api/mil/rs485/monitor/clear',
     ]);
   });

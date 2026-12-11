@@ -64,7 +64,7 @@ def test_listen_holds_controls_low_and_never_drives_di():
     {"action": "send"},
     {"action": "send", "data_hex": "5"},
     {"action": "send", "data_hex": "55", "di_pin": None},
-    {"data_hex": "00" * (rs485.MAX_SEND_BYTES + 1)},
+    {"action": "send", "data_hex": "00" * (rs485.MAX_SEND_BYTES + 1)},
 ])
 def test_invalid_requests_are_refused(fields):
     with pytest.raises(ValidationError):
@@ -152,7 +152,7 @@ class FakeHardware:
     def rs485_module_release(self):
         self.calls.append("release")
 
-    def capture(self, settings):
+    def capture(self, settings, stop_evt=None):
         self.calls.append(settings.mode)
         if self.fail:
             raise RuntimeError("usb fell off")
@@ -171,7 +171,7 @@ def test_hardware_run_scales_by_the_divider_and_releases(tmp_path):
 
 def test_unsettled_first_samples_do_not_hide_a_flat_bus(tmp_path):
     class Blip(FakeHardware):
-        def capture(self, settings):
+        def capture(self, settings, stop_evt=None):
             result = super().capture(settings)
             result.analog["a1"] = result.analog["a1"].copy()
             result.analog["a1"][:3] = 1.2
@@ -184,7 +184,7 @@ def test_unsettled_first_samples_do_not_hide_a_flat_bus(tmp_path):
 
 def test_inputs_that_move_together_fail_the_run(tmp_path):
     class Mirrored(FakeHardware):
-        def capture(self, settings):
+        def capture(self, settings, stop_evt=None):
             result = super().capture(settings)
             wave = np.where(np.arange(settings.num_samples) % 64 < 32,
                             0.85, 2.35).astype(np.float32)
@@ -200,7 +200,7 @@ def test_inputs_that_move_together_fail_the_run(tmp_path):
 
 def test_a_short_capture_is_reported(tmp_path):
     class Short(FakeHardware):
-        def capture(self, settings):
+        def capture(self, settings, stop_evt=None):
             result = super().capture(settings)
             half = settings.num_samples // 2
             result.analog = {k: v[:half] for k, v in result.analog.items()}
@@ -378,7 +378,7 @@ class Manager:
     def require_device(self):
         return self.device
 
-    def reserve_accelerometer(self):
+    def reserve_accelerometer(self, *args, **kwargs):
         was, self.reserved = self.reserved, True
         return not was
 
@@ -523,6 +523,9 @@ def test_second_output_is_enabled_in_the_pin_mux():
 
     class Driver:
         def _aux_pins(self, **kwargs):
+            pass
+
+        def clear_live_gen(self):
             pass
 
         def set_live_gen(self, packed, **kwargs):

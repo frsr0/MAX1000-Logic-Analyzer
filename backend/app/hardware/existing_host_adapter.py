@@ -1414,6 +1414,11 @@ class ExistingHostAdapter(HardwareDevice):
                 raise HardwareError("Device not connected")
             try:
                 flags = self._second_output_flags(self._dev, out0_pin, out1_pin)
+                # The DE route drives its pin high whenever the engine is busy,
+                # so stop the pattern now playing before routing it: otherwise
+                # the driver comes on with DI still floating.
+                if de_pin is not None or not repeat:
+                    self._dev.clear_live_gen()
                 self._dev._aux_pins(de_pin=de_pin)
                 scl_pin = GEN_SCL_PARK if out1_pin is None else out1_pin
                 if repeat:
@@ -1430,7 +1435,6 @@ class ExistingHostAdapter(HardwareDevice):
                         if symbol_rate < floor:
                             raise HardwareError(
                                 f"This image cannot send below {floor:.0f} baud")
-                    self._dev.clear_live_gen()
                     self._dev.send_raw_symbols(
                         symbols, symbol_rate=symbol_rate, tx_pin=out0_pin,
                         scl_pin=scl_pin, flags=flags)

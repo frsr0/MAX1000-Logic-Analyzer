@@ -125,6 +125,10 @@ POST /api/generator/sweep-capture   → run/capture/decode matrix
 pattern as an FPGA repeat; the host re-starts it after each rolling-capture
 chunk reset, and `generator/stop` clears the live pattern.
 
+While the [RS-485 module app](../rs485-module.md) holds DE and RE (a run, the
+bus monitor or the bridge), configure, start, stop, send and self-test answer
+409, as do the generator's MCP tools.
+
 ## Dependencies
 
 | Module | File |

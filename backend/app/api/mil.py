@@ -1,6 +1,8 @@
 """Machine-in-loop emulator endpoints."""
 from __future__ import annotations
 
+import threading
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse, StreamingResponse
 
@@ -32,7 +34,9 @@ def _check_dac_available() -> None:
     if capture_manager.capture_state in ("armed", "capturing"):
         raise HTTPException(409, "Stop the current capture before using the DAC")
     if capture_manager._accelerometer_reserved:
-        raise HTTPException(409, "Stop the live accelerometer before using the DAC")
+        raise HTTPException(
+            409, f"{capture_manager.hardware_owner} is using the hardware: "
+                 "stop it before using the DAC")
 
 
 @router.post("/api/mil/mcp4725/test")
@@ -54,7 +58,9 @@ def mil_mcp4725_waveform(req: Mcp4725WaveformRequest,
                          client_id: str = Depends(client_id_header)):
     require_control(client_id)
     if accelerometer.status().get("running"):
-        raise HTTPException(409, "Stop the live accelerometer before using the DAC")
+        raise HTTPException(
+            409, f"{capture_manager.hardware_owner} is using the hardware: "
+                 "stop it before using the DAC")
     with capture_manager._cap_lock:
         _check_dac_available()
         try:
@@ -82,32 +88,39 @@ def mil_rs485_run(req: Rs485ModuleRequest,
 def rs485_run_result(req: Rs485ModuleRequest, client_id: str) -> dict:
     require_control(client_id)
     if rs485_bridge.running:
-        raise HTTPException(409, "Close the RS-485 bridge first (rs485_close over MCP)")
+        raise HTTPException(409, "Stop the RS-485 bridge first (Stop bridge, "
+                                 "or rs485_close over MCP)")
     if rs485_monitor.running:
         raise HTTPException(409, "Stop the RS-485 monitor first")
     if accelerometer.status().get("running"):
         raise HTTPException(409, "Stop the live accelerometer before using RS-485")
-    with capture_manager._cap_lock:
-        if capture_manager.capture_state in ("armed", "capturing"):
-            raise HTTPException(409, "Stop the current capture before using RS-485")
-        if capture_manager._accelerometer_reserved:
-            raise HTTPException(409, "Stop the live accelerometer before using RS-485")
-        try:
-            device = capture_manager.require_device()
-            status = getattr(device, "generator_status", None)
-            if callable(status) and getattr(status(), "running", False):
-                raise HTTPException(409, "Stop the signal generator before using RS-485")
-            result = run_rs485(device, req, capture_manager.store)
-        except HardwareError as exc:
-            raise HTTPException(502, str(exc)) from exc
-        if result["session_id"] is None:
-            return result
-        capture_manager.last_session_id = result["session_id"]
-        session = capture_manager.store.get(result["session_id"])
-        if session is not None:
-            websocket_manager.publish_threadsafe(
-                "status", "session_created", session.summary())
+    # A run can wait a minute for a signal. It reserves the hardware rather
+    # than holding the capture lock, so Stop and disconnect can end it.
+    if capture_manager.capture_state in ("armed", "capturing"):
+        raise HTTPException(409, "Stop the current capture before using RS-485")
+    cancel = threading.Event()
+    if not capture_manager.reserve_accelerometer(
+            "An RS-485 capture", stop=cancel.set, capture=True):
+        owner = capture_manager.hardware_owner or "Another user"
+        raise HTTPException(409, f"{owner} is using the hardware: stop it first")
+    try:
+        device = capture_manager.require_device()
+        status = getattr(device, "generator_status", None)
+        if callable(status) and getattr(status(), "running", False):
+            raise HTTPException(409, "Stop the signal generator before using RS-485")
+        result = run_rs485(device, req, capture_manager.store, cancel)
+    except HardwareError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    finally:
+        capture_manager.release_accelerometer()
+    if result["session_id"] is None:
         return result
+    capture_manager.last_session_id = result["session_id"]
+    session = capture_manager.store.get(result["session_id"])
+    if session is not None:
+        websocket_manager.publish_threadsafe(
+            "status", "session_created", session.summary())
+    return result
 
 
 @router.get("/api/mil/rs485/bridge")

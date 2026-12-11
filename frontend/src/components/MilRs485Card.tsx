@@ -11,8 +11,7 @@ import type { Rs485Line } from './Rs485Transcript';
 import { SHOW_KINDS, formatWords, loadShow, saveShow, toggleShow } from './rs485Show';
 import type { ShowKind } from './rs485Show';
 import {
-  DEFAULT_CONFIG, MAX_BAUD, MIN_BAUD, SCOPE, clampView, configProblem, firstByteView, hexWords, range,
-  textToHex, toHex, tracePath, xAt,
+  DEFAULT_CONFIG, MAX_BAUD, MIN_BAUD, SCOPE, clampView, configProblem, firstByteView, hexWords, range, textToHex, toHex, tracePath, xAt, numberFrom, numberText, requestConfig, restoreConfig,
 } from './rs485Scope';
 import type { ScopeView } from './rs485Scope';
 
@@ -28,8 +27,7 @@ const ADC_OPTIONS = [
 
 function loadConfig(): Rs485Config {
   try {
-    const saved = JSON.parse(window.localStorage.getItem(CONFIG_KEY) ?? 'null');
-    return saved ? { ...DEFAULT_CONFIG, ...saved } : DEFAULT_CONFIG;
+    return restoreConfig(JSON.parse(window.localStorage.getItem(CONFIG_KEY) ?? 'null'));
   } catch {
     return DEFAULT_CONFIG;
   }
@@ -130,6 +128,10 @@ export function MilRs485Card() {
   const [config, setConfig] = useState<Rs485Config>(loadConfig);
   const [text, setText] = useState('');
   const [result, setResult] = useState<Rs485Result | null>(null);
+  // The threshold the shown capture was decoded with; the box may have moved on.
+  const [ranThreshold, setRanThreshold] = useState(0);
+  const [monitoring, setMonitoring] = useState(false);
+  const [bridging, setBridging] = useState(false);
   const [lines, setLines] = useState<Rs485Line[]>([]);
   const [show, setShow] = useState<ShowKind[]>(loadShow);
   const clearLines = useCallback(() => setLines([]), []);
@@ -143,7 +145,7 @@ export function MilRs485Card() {
   const hasView = useRef(false);
   latest.current = config;
   const problem = configProblem(config);
-  useMilAppBadge('rs485', repeating ? 'scoping' : null);
+  useMilAppBadge('rs485', repeating ? 'scoping' : monitoring ? 'monitoring' : bridging ? 'bridging' : null);
 
   const update = (patch: Partial<Rs485Config>) => setConfig((current) => ({ ...current, ...patch }));
 
@@ -170,8 +172,10 @@ export function MilRs485Card() {
   const run = async (save: boolean) => {
     setBusy(true);
     try {
-      const next = await api.milRs485Run({ ...latest.current, save });
+      const ran = latest.current;
+      const next = await api.milRs485Run(requestConfig({ ...ran, save }));
       setResult(next);
+      setRanThreshold(ran.threshold_v);
       setLines((old) => appendLines(old, transcriptLines(next, new Date())));
       // A repeating scope keeps the user's zoom; a single run starts at the data.
       setView((current) => (live.current && hasView.current
@@ -250,8 +254,8 @@ export function MilRs485Card() {
           </select>
         </label>
         <label className="field"><span>A/B divider ratio</span>
-          <input type="number" min={1} max={20} step={0.1} value={config.divider}
-            onChange={(event) => update({ divider: Number(event.target.value) })} />
+          <input type="number" min={1} max={20} step={0.1} value={numberText(config.divider)}
+            onChange={(event) => update({ divider: numberFrom(event.target.value) })} />
         </label>
         <label className="field"><span>Baud rate</span>
           <input type="number" list="rs485-bauds" min={MIN_BAUD} max={MAX_BAUD} value={config.baud || ''}
@@ -267,8 +271,8 @@ export function MilRs485Card() {
           ['word_gap_bits', 'Gap between words (bits)', 0, 200, 1],
         ] as const).map(([key, label, min, max, step]) => (
           <label className="field" key={key}><span>{label}</span>
-            <input type="number" min={min} max={max} step={step} value={config[key]}
-              onChange={(event) => update({ [key]: Number(event.target.value) })} />
+            <input type="number" min={min} max={max} step={step} value={numberText(config[key])}
+              onChange={(event) => update({ [key]: numberFrom(event.target.value) })} />
           </label>
         ))}
         {([
@@ -301,8 +305,8 @@ export function MilRs485Card() {
           </select>
         </label>
         <label className="field"><span>Decode threshold (V)</span>
-          <input type="number" min={0} max={5} step={0.05} value={config.threshold_v}
-            onChange={(event) => update({ threshold_v: Number(event.target.value) })} />
+          <input type="number" min={0} max={5} step={0.05} value={numberText(config.threshold_v)}
+            onChange={(event) => update({ threshold_v: numberFrom(event.target.value) })} />
         </label>
         <label className="field"><span>Polarity</span>
           <select value={config.polarity} onChange={(event) => update({ polarity: event.target.value as Rs485Config['polarity'] })}>
@@ -320,8 +324,8 @@ export function MilRs485Card() {
         </label>
         {exchange && (
           <label className="field"><span>Wait for a reply (ms)</span>
-            <input type="number" min={1} max={1500} value={config.reply_ms}
-              onChange={(event) => update({ reply_ms: Number(event.target.value) })} />
+            <input type="number" min={1} max={1500} value={numberText(config.reply_ms)}
+              onChange={(event) => update({ reply_ms: numberFrom(event.target.value) })} />
           </label>
         )}
         <label className="field"><span>Capture</span>
@@ -338,14 +342,14 @@ export function MilRs485Card() {
           ['wait_s', 'Give up after (s)', 1, 60, 1],
         ] as const).map(([key, label, min, max, step]) => (
           <label className="field" key={key}><span>{label}</span>
-            <input type="number" min={min} max={max} step={step} value={config[key]}
-              onChange={(event) => update({ [key]: Number(event.target.value) })} />
+            <input type="number" min={min} max={max} step={step} value={numberText(config[key])}
+              onChange={(event) => update({ [key]: numberFrom(event.target.value) })} />
           </label>
         ))}
         {!send && !live_capture && (
           <label className="field"><span>Listen window (ms)</span>
-            <input type="number" min={5} max={1000} step={5} value={config.window_ms}
-              onChange={(event) => update({ window_ms: Number(event.target.value) })} />
+            <input type="number" min={5} max={1000} step={5} value={numberText(config.window_ms)}
+              onChange={(event) => update({ window_ms: numberFrom(event.target.value) })} />
           </label>
         )}
         <label className="field checkbox">
@@ -416,7 +420,7 @@ export function MilRs485Card() {
             <input type="range" aria-label="Scroll the scope" min={0} max={Math.max(0, total - view.length)}
               value={view.start} onChange={(event) => setView(clampView(total, Number(event.target.value), view.length))} />
           </div>
-          <Scope result={result} threshold={config.threshold_v} view={clampView(total, view.start, view.length)}
+          <Scope result={result} threshold={ranThreshold} view={clampView(total, view.start, view.length)}
             kind={show[0]} />
           <small className="hint">A yellow, B blue, A − B green{result.ro && ', RO purple'}. Voltages are at the bus, after the divider ratio.</small>
           <Rs485Transcript lines={lines} show={show} onClear={clearLines} />
@@ -440,8 +444,8 @@ export function MilRs485Card() {
           )}
         </div>
       )}
-      <Rs485Monitor config={config} show={show} />
-      <Rs485Bridge config={config} />
+      <Rs485Monitor config={config} show={show} onRunning={setMonitoring} />
+      <Rs485Bridge config={config} onRunning={setBridging} />
     </section>
   );
 }

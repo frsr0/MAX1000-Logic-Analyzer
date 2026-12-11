@@ -272,9 +272,14 @@ class Rs485Bridge:
             if self.running:
                 raise HardwareError("The RS-485 bridge is already running")
             device = manager.require_device()
-            if not manager.reserve_accelerometer():
+            if not manager.reserve_accelerometer("The RS-485 bridge",
+                                                 stop=self.stop):
                 raise HardwareError("The hardware is busy: stop the capture or "
                                     "live stream first")
+            status = getattr(device, "generator_status", None)
+            if callable(status) and getattr(status(), "running", False):
+                manager.release_accelerometer()
+                raise HardwareError("Stop the signal generator first")
             try:
                 port = self._opener(config)
             except Exception as exc:
@@ -333,10 +338,12 @@ class Rs485Bridge:
                     decoder = UartStream(chunk.sample_rate / config.baud,
                                          config)
                 self.gaps += chunk.gaps
-                data, errors = decoder.feed(
+                decoded = decoder.feed_timed(
                     (chunk.digital >> config.ro_pin) & 1)
-                self.rx_errors += errors
-                self._deliver(port, self._without_echo(data, echoes))
+                self.rx_errors += sum(not ok for _, _, ok in decoded)
+                words = self._without_echo(decoded, echoes)
+                self._deliver(port, words if config.data_bits > 8
+                              else bytes(words))
                 waiting = port.in_waiting
                 if waiting:
                     sent = port.read(min(waiting, chunk_words))
@@ -344,7 +351,8 @@ class Rs485Bridge:
                         self._send(config, device, hold, sent)
                         if not config.echo and config.re_pin is not None:
                             expires = time.monotonic() + ECHO_WINDOW_S
-                            echoes.extend((byte, expires) for byte in sent)
+                            echoes.extend((byte & config.mask, expires)
+                                          for byte in sent)
         except Exception as exc:
             log.exception("RS-485 bridge stopped")
             self.error = str(exc)
@@ -400,17 +408,23 @@ class Rs485Bridge:
         self.last_tx = data
 
     @staticmethod
-    def _without_echo(data, echoes: collections.deque):
+    def _without_echo(decoded: list, echoes: collections.deque) -> list:
+        """The good words of *decoded* that are not our own coming back."""
         now = time.monotonic()
         while echoes and echoes[0][1] < now:
             echoes.popleft()
-        out = [] if isinstance(data, list) else bytearray()
-        for byte in data:
-            if echoes and echoes[0][0] == byte:
+        out = []
+        for _, word, ok in decoded:
+            if not ok:
+                # Our own byte arriving damaged still uses up its place, or a
+                # reply that repeats the request would be taken for the echo.
+                if echoes:
+                    echoes.popleft()
+            elif echoes and echoes[0][0] == word:
                 echoes.popleft()
             else:
-                out.append(byte)
-        return out if isinstance(out, list) else bytes(out)
+                out.append(word)
+        return out
 
     def _deliver(self, port, data: bytes) -> None:
         if not data:

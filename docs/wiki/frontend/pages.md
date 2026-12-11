@@ -67,7 +67,7 @@ Every app stays mounted; the closed ones are hidden with `.mil-app-hidden`
 (`display: none`, plus `aria-hidden` and `inert`), so timers, the accelerometer
 waveform worker and a running MAX6675 logger survive opening and closing apps.
 Apps that work in the background publish a tile badge with `useMilAppBadge`
-(`streaming`, `logging`, `listening`).
+(`streaming`, `logging`, `listening`, `scoping`, `monitoring`, `bridging`).
 
 Adding an app: write its component, add one entry to `MIL_APPS` in
 `src/mil/apps.tsx` and its id to `MIL_APPS` in `backend/app/mcp/server.py`.

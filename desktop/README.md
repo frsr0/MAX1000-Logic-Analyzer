@@ -40,7 +40,7 @@ claude mcp add --transport http ols-analyzer http://127.0.0.1:8765/mcp/ --header
 ```
 
 `show_app_page(page, app=None)` brings a page into view in the open app window;
-`page="mil"` with `app` set to `accelerometer`, `mcp4725`, `max6675` or
+`page="mil"` with `app` set to `accelerometer`, `mcp4725`, `max6675`, `rs485` or
 `emulator` opens that app of the Hardware lab. Without `app` the Hardware lab
 opens as the user left it.
 

@@ -48,15 +48,23 @@ export function uartFormat(config: Rs485Format): Rs485Format {
   };
 }
 
-/** Whether *count* words and their idle fit one load of the generator. */
-function fitsGenerator(count: number, format: Rs485Format): boolean {
+/** Generator symbols for *count* words, with *trail* idle bits after them. */
+function frameSymbols(count: number, format: Rs485Format, trail = format.trail_bits ?? IDLE_BITS): number {
   const perBit = format.stop_bits % 1 ? 2 : 1;
   const word = perBit * (format.start_bits + format.data_bits + (format.parity === 'none' ? 0 : 1))
     + Math.round(format.stop_bits * perBit);
-  const idle = (format.lead_bits ?? IDLE_BITS) + (format.trail_bits ?? IDLE_BITS)
-    + Math.max(0, count - 1) * format.word_gap_bits;
-  return Math.ceil((count * word + idle * perBit) / 4) * 4 <= FIFO_SYMBOLS;
+  const idle = (format.lead_bits ?? IDLE_BITS) + trail + Math.max(0, count - 1) * format.word_gap_bits;
+  return Math.ceil((count * word + idle * perBit) / 4) * 4;
 }
+
+/** How long a send takes on the wire. An exchange lets the driver go early. */
+function sendMs(count: number, config: Rs485Config): number {
+  const trail = config.trail_bits ?? (config.action === 'exchange' ? 1 : IDLE_BITS);
+  return (frameSymbols(count, config, trail) / (config.baud * (config.stop_bits % 1 ? 2 : 1))) * 1000;
+}
+
+// Kept from before the trigger, so it counts against the longest capture.
+const PRE_TRIGGER_MS = 2;
 
 export function textToHex(text: string): string {
   return toHex(Array.from(new TextEncoder().encode(text)));
@@ -108,11 +116,59 @@ export function configProblem(config: Rs485Config): string | null {
   }
   if (!data.length) return 'Enter at least one byte to send.';
   if (data.length > MAX_SEND_BYTES) return `At most ${MAX_SEND_BYTES} bytes can be sent.`;
-  if (!fitsGenerator(data.length, config)) {
+  if (frameSymbols(data.length, config) > FIFO_SYMBOLS) {
     return 'Too many words for the generator with this format: send fewer, or shorten the gaps.';
+  }
+  if (live && sendMs(data.length, config) + PRE_TRIGGER_MS > config.max_ms) {
+    return `The message takes ${Math.ceil(sendMs(data.length, config))} ms to send, longer than the longest capture: `
+      + 'raise that (2000 ms at most), send fewer words or use a faster baud rate.';
   }
   return null;
 }
+
+/** The request for *config*: a field that is not on screen takes its default,
+ * so nothing the user cannot see gets the run refused. */
+export function requestConfig(config: Rs485Config): Rs485Config {
+  const live = config.trigger || config.action === 'exchange';
+  const hidden: (keyof Rs485Config)[] = [
+    ...(config.action === 'exchange' ? [] : ['reply_ms' as const]),
+    ...(config.action === 'listen' && !live ? [] : ['window_ms' as const]),
+    ...(live ? [] : ['trigger_v', 'quiet_ms', 'max_ms', 'wait_s'] as const),
+  ];
+  const request = { ...config, ...Object.fromEntries(hidden.map((key) => [key, DEFAULT_CONFIG[key]])) };
+  // Nothing is sent when listening, and what is in the send box may not fit the format.
+  return config.action === 'listen' ? { ...request, data_hex: '' } : request;
+}
+
+const ALLOWED: Partial<Record<keyof Rs485Config, readonly unknown[]>> = {
+  action: ['listen', 'send', 'exchange'], parity: ['none', 'even', 'odd', 'mark', 'space'],
+  bit_order: ['lsb', 'msb'], polarity: ['auto', 'A>B is 1', 'B>A is 1'], a_adc: [1, 2, 3, 4], b_adc: [1, 2, 3, 4],
+};
+const PINS: (keyof Rs485Config)[] = ['di_pin', 'de_pin', 're_pin', 'ro_pin'];
+
+/** Saved settings over the defaults, dropping any value the app could not have saved. */
+export function restoreConfig(saved: unknown): Rs485Config {
+  if (!saved || typeof saved !== 'object') return DEFAULT_CONFIG;
+  const usable = (key: keyof Rs485Config, value: unknown) => {
+    const allowed = ALLOWED[key];
+    if (allowed) return allowed.includes(value);
+    if (PINS.includes(key)) {
+      return value === null || (Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 22);
+    }
+    if (key === 'lead_bits' || key === 'trail_bits') return value === null || Number.isFinite(value);
+    if (typeof DEFAULT_CONFIG[key] === 'number') return Number.isFinite(value);
+    return typeof value === typeof DEFAULT_CONFIG[key];
+  };
+  return {
+    ...DEFAULT_CONFIG,
+    ...Object.fromEntries(Object.entries(saved).filter(
+      ([key, value]) => key in DEFAULT_CONFIG && usable(key as keyof Rs485Config, value))),
+  };
+}
+
+/** A number box's value: an emptied one is no number, not zero. */
+export const numberFrom = (text: string): number => (text === '' ? NaN : Number(text));
+export const numberText = (value: number): number | '' => (Number.isNaN(value) ? '' : value);
 
 export interface ScopeView { start: number; length: number }
 

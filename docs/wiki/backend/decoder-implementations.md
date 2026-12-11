@@ -120,7 +120,7 @@ Decodes RS-485 half-duplex frames from A and B differential channels.
 | `data_bits`, `start_bits`, `parity`, `stop_bits`, `bit_order`, `idle_level` | | 8N1 | As for the UART decoder |
 | `display` | select | ascii+hex | hex, ascii, ascii+hex or dec |
 
-Events: `rs485_frame` (with data bytes, direction, CRC)
+Events: `rs485_byte` (the word and its ASCII, with parity and framing errors)
 
 ## Additional decoders
 

@@ -2,10 +2,12 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import type { Rs485Config, Rs485Frame, Rs485MonitorStatus } from '../api/types';
 import { useApp } from '../state/appStore';
-import { uartFormat } from './rs485Scope';
+import { numberFrom, numberText, uartFormat } from './rs485Scope';
 import { SHOW_KINDS, formatWords } from './rs485Show';
 import type { ShowKind } from './rs485Show';
 
+const KEPT = 5000;           // what the backend holds
+const IDLE_POLL_MS = 3000;   // to notice a monitor started over MCP
 const SHOWN = 1000;
 
 export function framesCsv(frames: Rs485Frame[]): string {
@@ -21,8 +23,8 @@ const DEFAULT_SHOW: ShowKind[] = ['hex', 'ascii'];
 
 /** A listen-only log of every frame on the bus, as it happens. */
 // Memoised, like the transcript: up to 1000 rows that scrolling the scope above must not redraw.
-export const Rs485Monitor = memo(function Rs485Monitor({ config, show = DEFAULT_SHOW }: {
-  config: Rs485Config; show?: ShowKind[];
+export const Rs485Monitor = memo(function Rs485Monitor({ config, show = DEFAULT_SHOW, onRunning }: {
+  config: Rs485Config; show?: ShowKind[]; onRunning?: (running: boolean) => void;
 }) {
   const kinds = SHOW_KINDS.filter((item) => show.includes(item.kind));
   const controlMode = useApp((s) => s.controlMode);
@@ -34,6 +36,7 @@ export const Rs485Monitor = memo(function Rs485Monitor({ config, show = DEFAULT_
   const since = useRef(0);
   const box = useRef<HTMLDivElement>(null);
   const running = status?.running ?? false;
+  useEffect(() => onRunning?.(running), [running, onRunning]);
 
   useEffect(() => {
     let alive = true;
@@ -52,10 +55,10 @@ export const Rs485Monitor = memo(function Rs485Monitor({ config, show = DEFAULT_
         .finally(() => { reading = false; });
     };
     read();
-    const timer = running ? window.setInterval(read, 500) : null;
+    const timer = window.setInterval(read, running ? 500 : IDLE_POLL_MS);
     return () => {
       alive = false;
-      if (timer !== null) window.clearInterval(timer);
+      window.clearInterval(timer);
     };
   }, [running]);
 
@@ -88,14 +91,23 @@ export const Rs485Monitor = memo(function Rs485Monitor({ config, show = DEFAULT_
     }
   };
 
-  const exportCsv = () => {
-    const url = URL.createObjectURL(new Blob([framesCsv(frames)], { type: 'text/csv' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'rs485-monitor.csv';
-    link.click();
-    URL.revokeObjectURL(url);
+  // The table shows the newest SHOWN frames; the file gets all that are kept.
+  const exportCsv = async () => {
+    try {
+      const all = await api.milRs485MonitorLog(0, KEPT);
+      const url = URL.createObjectURL(new Blob([framesCsv(all.frames)], { type: 'text/csv' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'rs485-monitor.csv';
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error: any) {
+      toast('error', error.message);
+    }
   };
+
+  // From the frames themselves: the checkbox may have changed since.
+  const checked = frames.some((frame) => frame.modbus);
 
   return (
     <div>
@@ -106,8 +118,8 @@ export const Rs485Monitor = memo(function Rs485Monitor({ config, show = DEFAULT_
       </p>
       <div className="mil-layout">
         <label className="field"><span>Frame gap (characters)</span>
-          <input type="number" min={1} max={1000} step={0.5} value={gapChars} disabled={running}
-            onChange={(event) => setGapChars(Number(event.target.value))} />
+          <input type="number" min={1} max={1000} step={0.5} value={numberText(gapChars)} disabled={running}
+            onChange={(event) => setGapChars(numberFrom(event.target.value))} />
         </label>
         <label className="field checkbox">
           <input type="checkbox" checked={modbus && config.data_bits === 8} disabled={running || config.data_bits !== 8}
@@ -116,10 +128,11 @@ export const Rs485Monitor = memo(function Rs485Monitor({ config, show = DEFAULT_
         </label>
       </div>
       <div className="button-row wrap">
-        <button className="primary" disabled={!controlMode || (!running && config.ro_pin === null)}
+        <button className="primary"
+          disabled={!controlMode || (!running && (config.ro_pin === null || !(gapChars >= 1)))}
           onClick={() => void toggle()}>{running ? 'Stop monitoring' : 'Start monitoring'}</button>
         <button disabled={!controlMode || !frames.length} onClick={() => void clear()}>Clear log</button>
-        <button disabled={!frames.length} onClick={exportCsv}>Export CSV</button>
+        <button disabled={!frames.length} onClick={() => void exportCsv()}>Export CSV</button>
       </div>
       {config.ro_pin === null && <p className="hint">The monitor needs RO connected.</p>}
       {status && (running || status.error || frames.length > 0) && (
@@ -136,7 +149,7 @@ export const Rs485Monitor = memo(function Rs485Monitor({ config, show = DEFAULT_
             <thead>
               <tr>
                 <th>Time</th>{kinds.map((item) => <th key={item.kind}>{item.label}</th>)}
-                {modbus && <th>Modbus</th>}<th />
+                {checked && <th>Modbus</th>}<th />
               </tr>
             </thead>
             <tbody>
@@ -148,10 +161,10 @@ export const Rs485Monitor = memo(function Rs485Monitor({ config, show = DEFAULT_
                     {kinds.map((item) => (
                       <td key={item.kind}><code>{formatWords(
                         frame.data_hex.split(' ').filter(Boolean).map((hex) => parseInt(hex, 16)),
-                        item.kind, config.data_bits,
+                        item.kind, frame.data_bits ?? config.data_bits,
                       )}</code></td>
                     ))}
-                    {modbus && <td>{frame.modbus?.label}</td>}
+                    {checked && <td>{frame.modbus?.label}</td>}
                     <td>{frame.errors > 0 && `${frame.errors} framing errors`}</td>
                   </tr>
                 );

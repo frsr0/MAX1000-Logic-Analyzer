@@ -160,7 +160,7 @@ class DecoderService:
 | 1-Wire | `onewire` | — | `ow_reset`, `ow_byte` |
 | PWM | `pwm` | — | `pwm_pulse` |
 | Modbus RTU | `modbus_uart` | `uart` | `modbus_frame` |
-| RS-485 | `rs485` | — | `rs485_frame` |
+| RS-485 | `rs485` | — | `rs485_byte` |
 
 ## Dependencies
 

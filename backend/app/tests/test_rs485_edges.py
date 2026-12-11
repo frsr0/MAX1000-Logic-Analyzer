@@ -1,4 +1,5 @@
 """The refusals and failure paths of the RS-485 app, bridge and monitor."""
+import threading
 import time
 from collections import deque
 from types import SimpleNamespace
@@ -70,7 +71,7 @@ def test_run_is_refused_while_something_else_holds_the_bus(api, monkeypatch):
         refused("accelerometer")
     with monkeypatch.context() as m:
         m.setattr(capture_manager, "_accelerometer_reserved", True)
-        refused("accelerometer")
+        refused("Accelerometer stream is using")
     with monkeypatch.context() as m:
         m.setattr(capture_manager, "capture_state", "armed")
         refused("current capture")
@@ -169,7 +170,7 @@ class Capturing(FakeHardware):
         super().__init__()
         self.names, self.error, self.digital = analog, error, digital
 
-    def capture(self, settings):
+    def capture(self, settings, stop_evt=None):
         if self.error:
             raise self.error
         flat = np.full(settings.num_samples, 1.65, dtype=np.float32)
@@ -207,7 +208,7 @@ def test_ro_with_data_on_a_flat_bus_and_a_clipping_input(tmp_path):
     assert not any("3.3 V limit" in w for w in result["warnings"])
 
     class Clipped(Capturing):
-        def capture(self, settings):
+        def capture(self, settings, stop_evt=None):
             out = super().capture(settings)
             out.analog = {k: np.full_like(v, 3.3) for k, v in out.analog.items()}
             return out
@@ -259,7 +260,8 @@ def test_live_chunks_without_controls_carry_ro_and_report_gaps():
                                num_samples=4096, analog_pair=[1, 2])
     warnings: list = []
     chunks = list(rs485._live_chunks(device, request, settings, 4000.0,
-                                     rs485.plan_drive(request), warnings))
+                                     rs485.plan_drive(request), warnings,
+                                     threading.Event()))
     assert len(chunks[0][0]) == len(chunks[0][2]) == 4000
     assert device.calls == ["drive", "release"]      # sent, then released
     assert warnings and "lost samples" in warnings[0]
@@ -269,10 +271,10 @@ def test_live_chunks_without_controls_carry_ro_and_report_gaps():
         failing = Streaming([], error=error)
         with pytest.raises(HardwareError, match=text):
             list(rs485._live_chunks(failing, Rs485ModuleRequest(), settings,
-                                    4000.0, None, []))
+                                    4000.0, None, [], threading.Event()))
     quiet = Streaming([_flat()])
     list(rs485._live_chunks(quiet, Rs485ModuleRequest(de_pin=None, re_pin=None),
-                            settings, 4000.0, None, []))
+                            settings, 4000.0, None, [], threading.Event()))
     assert quiet.calls == []
 
 
@@ -403,7 +405,8 @@ def test_bridge_send_variants_and_delivery():
     assert device.calls == ["drive", "release"]
 
     echoes = deque([(ord("a"), time.monotonic() - 1)])
-    assert bridge._without_echo(b"a", echoes) == b"a" and not echoes
+    assert bridge._without_echo([(0, ord("a"), True)], echoes) == [ord("a")]
+    assert not echoes
 
     class Full(FakePort):
         def write(self, data):
@@ -523,7 +526,7 @@ def test_a_stream_that_never_opens_still_releases():
                                num_samples=4096, analog_pair=[1, 2])
     with pytest.raises(HardwareError, match="no stream"):
         list(rs485._live_chunks(device, Rs485ModuleRequest(), settings, 4000.0,
-                                None, []))
+                                None, [], threading.Event()))
     assert device.calls == ["drive", "release"]
 
 

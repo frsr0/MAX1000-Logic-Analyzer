@@ -15,13 +15,16 @@ function savedPort(): string {
 }
 
 /** Connects a Windows COM port to the bus, so another program can send and receive. */
-export function Rs485Bridge({ config }: { config: Rs485Config }) {
+export function Rs485Bridge({ config, onRunning }: {
+  config: Rs485Config; onRunning?: (running: boolean) => void;
+}) {
   const controlMode = useApp((s) => s.controlMode);
   const toast = useApp((s) => s.toast);
   const [port, setPort] = useState(savedPort);
   const [echo, setEcho] = useState(false);
   const [status, setStatus] = useState<Rs485BridgeStatus | null>(null);
   const running = status?.running ?? false;
+  useEffect(() => onRunning?.(running), [running, onRunning]);
 
   useEffect(() => {
     let alive = true;
@@ -29,10 +32,11 @@ export function Rs485Bridge({ config }: { config: Rs485Config }) {
       api.milRs485Bridge().then((next) => { if (alive) setStatus(next); }).catch(() => {});
     };
     read();
-    const timer = running ? window.setInterval(read, 1000) : null;
+    // Slower when stopped: only to notice a bridge opened over MCP.
+    const timer = window.setInterval(read, running ? 1000 : 3000);
     return () => {
       alive = false;
-      if (timer !== null) window.clearInterval(timer);
+      window.clearInterval(timer);
     };
   }, [running]);
 

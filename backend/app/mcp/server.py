@@ -34,9 +34,10 @@ from ..api.mil import max6675_logger
 from ..mil.max6675 import Max6675Busy, Max6675Config
 from ..api.mil import rs485_run_result
 from ..mil.rs485 import Rs485ModuleRequest
-from ..mil.rs485_bridge import Rs485BridgeConfig, rs485_bridge, send_chunk
+from ..mil.rs485_bridge import (SEND_IDLE_BITS, Rs485BridgeConfig,
+                                rs485_bridge, send_chunk)
 from ..mil.rs485_monitor import Rs485MonitorConfig, rs485_monitor
-from ..mil.uart_format import format_words, parse_words, words_text
+from ..mil.uart_format import frame_symbols, format_words, parse_words, words_text
 from ..websocket.manager import manager
 
 
@@ -258,6 +259,7 @@ def send_generator(config: dict[str, Any], capture: bool = False,
     Set capture=true for the atomic send/capture/decode loopback workflow.
     """
     _claim_control(force_control)
+    capture_manager.check_generator_free()
     device = capture_manager.require_device()
     cfg = GeneratorConfig.model_validate(config)
     device.validate_generator_config(cfg)
@@ -277,6 +279,7 @@ def generator_self_test(protocol: str = "uart", data_hex: str = "48656c6c6f21",
                         scl_pin: int = 1, force_control: bool = False) -> dict:
     """Run a bounded generator loopback and return the decoded result/session."""
     _claim_control(force_control)
+    capture_manager.check_generator_free()
     cfg = GeneratorConfig(protocol=protocol, data_hex=data_hex, baud=baud,
                           tx_pin=tx_pin, scl_pin=scl_pin)
     outcome = loopback_self_test(capture_manager, cfg, 2_000_000, 4_000)
@@ -708,7 +711,8 @@ def rs485_send(data_hex: str = "", text: str = "", reply_timeout_ms: int = 1000,
     port.send(data)
     # Slow rates take seconds to play: allow for that.
     deadline = (time.monotonic() + 3
-                + len(data) * (fmt.char_bits + fmt.word_gap_bits) / fmt.baud)
+                + len(frame_symbols(data, fmt, 0, SEND_IDLE_BITS))
+                / fmt.symbol_rate)
     while rs485_bridge.tx_bytes < before + len(data):
         if not rs485_bridge.running or time.monotonic() > deadline:
             raise ValueError(rs485_bridge.error or "The bytes were not sent")

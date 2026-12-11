@@ -559,6 +559,7 @@ export interface Rs485Frame {
   text: string;
   errors: number;
   modbus: { label: string; crc_ok: boolean } | null;
+  data_bits?: number;
 }
 
 export interface Rs485MonitorLog extends Rs485MonitorStatus {

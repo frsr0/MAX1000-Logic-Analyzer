@@ -8,7 +8,8 @@ with a synthetic bus.
 
 ![The app's settings, with the pins and analog inputs of a wired board](../images/rs485/settings.png)
 
-A send on a real board, with A and B on AIN4 and AIN3, decoded under the trace:
+A send that waits for a reply on a real board (none came: nothing else is on the
+bus), with A and B on AIN4 and AIN3 decoded under the trace:
 
 ![A hardware send: A and B, A − B with the decoded bytes, and the transcript](../images/rs485/send-hardware.png)
 
@@ -93,8 +94,9 @@ On the board, with the module sending to itself, 1, 3, 12, 16 and 32 data bits,
   while it runs. With RE not connected, DE is the second generator output and
   RO is silent while sending (the module disables its receiver). A run passes
   when the bytes sent are decoded from A/B.
-- **Send and wait for a reply:** the message goes out once, DE drops as it
-  ends, and the capture carries on. It stops after the bus has been quiet for
+- **Send and wait for a reply:** the message goes out once and DE drops one idle
+  bit after it (or after **Driver idle after**, if you set that), so a prompt
+  device is not talked over. The capture carries on. It stops after the bus has been quiet for
   **Wait for a reply** (1–1500 ms, default 200), so that setting is both how long
   to wait for an answer and how long a gap ends it. This always uses the live
   capture. The result lists the reply separately, with the delay to its first
@@ -108,11 +110,15 @@ On the board, with the module sending to itself, 1, 3, 12, 16 and 32 data bits,
   nothing over the level before the give-up time, the idle bus is shown. A send
   is put on the bus once, after the capture has armed, so the decode can hold a
   partial repeat and noise from pins that float while it is switched (seen to
-  garble sends at 115200; a fixed window does not). RO is captured only with A and B on AIN3 and AIN1 and at 38400
+  garble sends at 115200; a fixed window does not). RO is captured only with A and B on AIN3 and AIN1 and at 62000
   baud or less; other inputs stream the two analog channels alone.
+- A message that takes longer to send than the longest capture is refused.
+- A run holds the hardware. Stop (on the Capture page) and disconnect end it.
 - **Fixed window** captures a set time instead, with RO on any inputs.
-- A and B are sampled at up to 496 kS/s each, so 2400 to 115200 baud. Images
-  before generation 7 sample ten times slower and refuse the faster rates.
+- A and B are sampled at up to 496 kS/s each, so the scope reads up to 124000
+  baud (four samples a bit). Slow rates are limited by how long a capture can
+  be. Images before generation 7 sample ten times slower and refuse the faster
+  rates.
 - "Repeat" runs again every 250 ms without saving. A single run saves a
   session you can open in the Capture view.
 
@@ -131,8 +137,8 @@ reply"; a send says if it was not decoded back. The transcript keeps the last
 500 lines until you clear it or reload the page.
 
 **Show decoded data as** picks any of hex, binary, decimal and ASCII. Each adds
-a column to the transcript and the monitor's log, and the first one ticked
-labels the words on the waveform. The choice is remembered. The monitor's CSV
+a column to the transcript and the monitor's log, and the first ticked one,
+in the order shown, labels the words on the waveform. The choice is remembered. The monitor's CSV
 export is not affected.
 
 ![A send and its reply in hex, binary and ASCII, from the simulated device](../images/rs485/exchange-simulated.png)
@@ -152,8 +158,9 @@ frames. Only RO is needed; A and B are not recorded.
 
 A frame ends after a quiet gap of 3.5 characters (adjustable); above 19200 baud
 the gap is at least 1.75 ms, as Modbus RTU defines it, so frames closer than
-that are joined. The app keeps the last 5000 frames until it restarts, shows
-1000 and exports them as CSV. The monitor owns the hardware while it runs.
+that are joined. The app keeps the last 5000 frames until it restarts, shows the
+newest 1000 and exports all 5000 as CSV. The monitor owns the hardware while it
+runs.
 
 ![The bus monitor's frame log, from the simulated device](../images/rs485/monitor-simulated.png)
 
@@ -163,6 +170,15 @@ newer frames) and `rs485_monitor_stop`.
 On the board, with the module sending the test frames itself, frames at 9600,
 38400 and 115200 baud were logged exactly and split correctly. It has not
 watched a second device.
+
+## Who holds the pins
+
+While the monitor, the bridge or a run is using the module, the Signal
+Generator page and the generator's MCP tools are refused, since DE and RE are
+held by the generator. The monitor and bridge in turn will not start while a
+generator pattern is running. Disconnecting the device stops them. One started
+over MCP shows in the app within a few seconds, and the Hardware lab tile says
+"monitoring" or "bridging".
 
 ## COM port bridge
 
@@ -205,7 +221,23 @@ An MCP client needs no COM port or driver. Connect it to the running app at
 | `rs485_scope` | One A/B voltage capture with decode, saved as a session; `action` `exchange` also returns `reply` and `reply_after_ms` |
 
 It is the COM bridge with a buffer in place of the port, so the same limits
-apply. CRCs are not added to what you send. `rs485_scope` needs the bus closed.
+apply. CRCs are not added to what you send. `rs485_scope` needs the bus closed and the monitor stopped.
 
 On the board, through an MCP client over stdio with echo on, text and a Modbus
 request came back exactly, and `rs485_scope` passed a triggered send.
+
+## Web API
+
+The app's screen uses these. All need the access token, and the ones that touch
+the hardware need the control lock.
+
+| Route | What it does |
+|---|---|
+| `POST /api/mil/rs485/run` | One capture: `action` is `listen`, `send` or `exchange` |
+| `GET /api/mil/rs485/bridge` | Bridge status |
+| `POST /api/mil/rs485/bridge/start`, `.../stop` | Open or close the bridge on a COM port |
+| `GET /api/mil/rs485/monitor?since=&limit=` | Logged frames after `since`, and status |
+| `POST /api/mil/rs485/monitor/start`, `.../stop`, `.../clear` | Run or empty the monitor |
+
+The request fields are the app's settings; `backend/app/mil/rs485.py`,
+`rs485_bridge.py` and `rs485_monitor.py` define them.

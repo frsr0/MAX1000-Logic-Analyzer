@@ -660,6 +660,9 @@ class Max6675Logger:
         if self._manager.capture_state in ("armed", "capturing"):
             return "a capture is running"
         if self._manager._accelerometer_reserved or accel_running:
+            owner = getattr(self._manager, "hardware_owner", None) or ""
+            if "RS-485" in owner:
+                return f"{owner[0].lower()}{owner[1:]} is using the hardware"
             return "the accelerometer is using the hardware"
         status_fn = getattr(device, "generator_status", None)
         if callable(status_fn):

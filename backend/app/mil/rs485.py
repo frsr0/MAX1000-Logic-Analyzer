@@ -17,6 +17,7 @@ The pins are released (floating) between runs, so DE needs a pull-down.
 """
 from __future__ import annotations
 
+import logging
 import math
 import threading
 import time
@@ -39,6 +40,8 @@ from ..hardware.existing_host_adapter import LIVE_DIGITAL_MAX_RATE_HZ
 from ..hardware.max1000_board import DIGITAL_PIN_MAP, analog_channel_info
 from .uart_format import (UartFormat, format_words, frame_symbols,
                           parse_words)
+
+log = logging.getLogger(__name__)
 
 # Highest-numbered external pool pin, and the highest one a capture samples:
 # on the FAST_SPEED images digital channel n reads pool pin n for 0..15
@@ -104,6 +107,10 @@ class Rs485ModuleRequest(UartFormat):
             raise ValueError("DI, DE, RE and RO must use different pins")
         if self.a_adc == self.b_adc:
             raise ValueError("A and B must use different analog inputs")
+        # Listening sends nothing, so what is left in the send box is not
+        # checked: it may not fit this format.
+        if not self.sends and self.action == "listen":
+            self.data_hex = ""
         words = parse_words(self.data_hex, self.data_bits)
         if len(words) > MAX_SEND_BYTES:
             raise ValueError(f"At most {MAX_SEND_BYTES} words can be sent")
@@ -119,6 +126,13 @@ class Rs485ModuleRequest(UartFormat):
             if len(frame_symbols(words, self, 0, IDLE_BITS)) > GEN_FIFO_SYMBOLS:
                 raise ValueError("Too many words for the generator with this "
                                  "format: send fewer, or use 1 or 2 stop bits")
+            takes_ms = (len(plan_drive(self)["symbols"])
+                        / self.symbol_rate * 1000)
+            if self.trigger and takes_ms + PRE_TRIGGER_S * 1000 > self.max_ms:
+                raise ValueError(
+                    f"The message takes {takes_ms:.0f} ms to send, longer than "
+                    f"the longest capture ({self.max_ms:g} ms): raise that "
+                    "(2000 at most), send fewer words or use a faster baud rate")
         return self
 
     @property
@@ -145,7 +159,12 @@ def plan_drive(request: Rs485ModuleRequest) -> Optional[dict]:
             out1, level, de_route = request.re_pin, 0, request.de_pin
         else:
             out1, level, de_route = request.de_pin, 1, None
-        return {"symbols": frame_symbols(words, request, level, IDLE_BITS),
+        framed = request
+        if request.action == "exchange" and request.trail_bits is None:
+            # The driver is on while the pattern plays: let go as the message
+            # ends, so a prompt reply does not collide with it.
+            framed = request.model_copy(update={"trail_bits": 1})
+        return {"symbols": frame_symbols(words, framed, level, IDLE_BITS),
                 "symbol_rate": request.symbol_rate, "out0_pin": request.di_pin,
                 "out1_pin": out1, "de_pin": de_route}
     controls = [p for p in (request.de_pin, request.re_pin) if p is not None]
@@ -208,7 +227,22 @@ def _simulate(request: Rs485ModuleRequest, rate: float, samples: int):
     return a.astype(np.float32), b.astype(np.float32), digital
 
 
-def _capture(device, request: Rs485ModuleRequest):
+def _release(device) -> None:
+    """Float the pins. A failure here (an unplugged board) must not replace
+    the error that is already on its way."""
+    try:
+        device.rs485_module_release()
+    except Exception:
+        log.exception("RS-485 pin release failed")
+
+
+def _check_cancel(cancel) -> None:
+    if cancel.is_set():
+        raise HardwareError("The RS-485 run was stopped")
+
+
+def _capture(device, request: Rs485ModuleRequest, cancel):
+    _check_cancel(cancel)
     mock = bool(device.get_metadata().mock)
     drive = plan_drive(request)
     settings, rate = _plan_capture(device, request, drive)
@@ -220,14 +254,15 @@ def _capture(device, request: Rs485ModuleRequest):
     try:
         if drive is not None:
             device.rs485_module_drive(**drive)
-        result = device.capture(settings)
+        result = device.capture(settings, stop_evt=cancel)
+        _check_cancel(cancel)
     except HardwareError:
         raise
     except Exception as exc:
         raise HardwareError(f"RS-485 capture failed: {exc}") from exc
     finally:
         if drive is not None:
-            device.rs485_module_release()
+            _release(device)
     key_a, key_b = f"a{request.a_adc}", f"a{request.b_adc}"
     if key_a not in result.analog or key_b not in result.analog:
         raise HardwareError("The capture did not return both analog inputs")
@@ -345,7 +380,7 @@ def _live_plan(device, request: Rs485ModuleRequest):
     return settings, rate
 
 
-def _live_chunks(device, request, settings, rate, drive, warnings):
+def _live_chunks(device, request, settings, rate, drive, warnings, cancel):
     """(a, b, digital) bus-volt chunks from the live stream.
 
     A send is put on the bus once, after the capture has armed.
@@ -388,7 +423,7 @@ def _live_chunks(device, request, settings, rate, drive, warnings):
                 device.rs485_module_drive(
                     **{**drive, "symbols": padded, "repeat": False})
                 driven = True
-                time.sleep(len(frame) / drive["symbol_rate"])
+                cancel.wait(len(frame) / drive["symbol_rate"])
                 if hold is not None:
                     device.rs485_module_drive(**hold)
                 else:
@@ -403,7 +438,7 @@ def _live_chunks(device, request, settings, rate, drive, warnings):
         if stream is not None:
             getattr(stream, "close", lambda: None)()
         if driven:
-            device.rs485_module_release()
+            _release(device)
 
 
 def _mock_chunks(request, rate):
@@ -436,7 +471,7 @@ def _mock_chunks(request, rate):
                None if digital is None else digital[i:i + 4096])
 
 
-def _capture_triggered(device, request: Rs485ModuleRequest):
+def _capture_triggered(device, request: Rs485ModuleRequest, cancel):
     mock = bool(device.get_metadata().mock)
     settings, rate = _live_plan(device, request)
     warnings: list = []
@@ -450,7 +485,8 @@ def _capture_triggered(device, request: Rs485ModuleRequest):
                    for name in ("rs485_module_drive", "stream_capture")):
             raise HardwareError("The connected device does not support this app")
         drive = plan_drive(request) if request.sends else None
-        chunks = _live_chunks(device, request, settings, rate, drive, warnings)
+        chunks = _live_chunks(device, request, settings, rate, drive, warnings,
+                              cancel)
     quiet_ms = (max(request.quiet_ms, request.reply_ms)
                 if request.action == "exchange" else request.quiet_ms)
     # An exchange's final wait does not count against the capture limit.
@@ -461,6 +497,7 @@ def _capture_triggered(device, request: Rs485ModuleRequest):
     started = time.monotonic()
     try:
         for a, b, digital in chunks:
+            _check_cancel(cancel)
             if window.feed(a, b, digital):
                 break
             waited = max(window.seen / rate, time.monotonic() - started)
@@ -560,13 +597,16 @@ def _save_session(device, request, settings, rate, wf, decodes, store) -> str:
     return session.id
 
 
-def run_rs485(device, request: Rs485ModuleRequest, store) -> dict:
+def run_rs485(device, request: Rs485ModuleRequest, store,
+              cancel: Optional[threading.Event] = None) -> dict:
+    cancel = cancel or threading.Event()
     triggered = None
     if request.trigger:
         (mock, settings, rate, a, b, digital, warnings,
-         triggered) = _capture_triggered(device, request)
+         triggered) = _capture_triggered(device, request, cancel)
     else:
-        mock, settings, rate, a, b, digital, warnings = _capture(device, request)
+        mock, settings, rate, a, b, digital, warnings = _capture(
+            device, request, cancel)
         # A send window holds 2.2 repeats; 1.2 still contain one whole message.
         enough = 0.55 if request.action == "send" else 0.9
         if len(a) < enough * settings.num_samples:

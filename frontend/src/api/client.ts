@@ -29,6 +29,17 @@ export class ApiError extends Error {
   }
 }
 
+/** FastAPI's 422 detail is a list of problems, not a sentence. */
+function detailText(detail: unknown): string {
+  if (!Array.isArray(detail)) return detail as string;
+  return detail.map((item: { loc?: unknown[]; msg?: string }) => {
+    const message = String(item.msg).replace(/^Value error, /, '');
+    // The last part of "loc" names the field; a whole-request rule has only "body".
+    const field = item.loc?.[item.loc.length - 1];
+    return field === undefined || field === 'body' ? message : `${field}: ${message}`;
+  }).join('; ');
+}
+
 async function req<T>(method: string, path: string, body?: unknown,
                       cache?: RequestCache): Promise<T> {
   const res = await fetch(backendUrl(path), {
@@ -47,7 +58,7 @@ async function req<T>(method: string, path: string, body?: unknown,
       const j = await res.json();
       detail = j.detail ?? JSON.stringify(j);
     } catch { /* keep statusText */ }
-    throw new ApiError(res.status, detail);
+    throw new ApiError(res.status, detailText(detail));
   }
   const ct = res.headers.get('content-type') ?? '';
   if (ct.includes('application/json')) return res.json() as Promise<T>;
@@ -243,7 +254,8 @@ export const api = {
   milRs485Bridge: () => get<Rs485BridgeStatus>('/api/mil/rs485/bridge'),
   milRs485BridgeStart: (body: Rs485BridgeConfig) => post<Rs485BridgeStatus>('/api/mil/rs485/bridge/start', body),
   milRs485BridgeStop: () => post<Rs485BridgeStatus>('/api/mil/rs485/bridge/stop'),
-  milRs485MonitorLog: (since: number) => get<Rs485MonitorLog>(`/api/mil/rs485/monitor?since=${since}`),
+  milRs485MonitorLog: (since: number, limit = 500) =>
+    get<Rs485MonitorLog>(`/api/mil/rs485/monitor?since=${since}&limit=${limit}`),
   milRs485MonitorStart: (body: Rs485MonitorConfig) => post<Rs485MonitorStatus>('/api/mil/rs485/monitor/start', body),
   milRs485MonitorStop: () => post<Rs485MonitorStatus>('/api/mil/rs485/monitor/stop'),
   milRs485MonitorClear: () => post<Rs485MonitorStatus>('/api/mil/rs485/monitor/clear'),

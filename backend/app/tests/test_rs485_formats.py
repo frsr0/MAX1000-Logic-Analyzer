@@ -129,7 +129,7 @@ def test_the_mock_monitor_speaks_nine_bits():
         def require_device(self):
             return _MockDevice()
 
-        def reserve_accelerometer(self):
+        def reserve_accelerometer(self, *args, **kwargs):
             return True
 
         def release_accelerometer(self):
@@ -200,7 +200,8 @@ def test_a_word_that_cannot_fit_is_refused():
 def test_a_rate_below_the_divider_floor_is_refused():
     adapter = ExistingHostAdapter()
     adapter._dev = SimpleNamespace(
-        sys_clk=100_000_000, gen_div_mask=0xFFFF, _aux_pins=lambda **_: None)
+        sys_clk=100_000_000, gen_div_mask=0xFFFF, _aux_pins=lambda **_: None,
+        clear_live_gen=lambda: None)
     adapter._second_output_flags = lambda *_: 0
     with pytest.raises(HardwareError, match="cannot send below"):
         adapter.rs485_module_drive([3, 3, 3, 3], 50, 18, repeat=False)

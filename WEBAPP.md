@@ -108,7 +108,8 @@ Authorization: Bearer <contents of data/access_token>
 The MCP tools cover device status and control, captures, sessions, bounded raw
 waveform/edge/value queries, protocol decoders, measurements, text exports,
 generator routes (UART, RS-485, I²C, SPI, and SWD), COM-port/FTDI inspection,
-virtual-port status/pair creation, SWD bridge control, and debugger status.
+virtual-port status/pair creation, SWD bridge control, debugger status, and the
+Hardware lab's MAX6675 logger and [RS-485 module](docs/wiki/rs485-module.md).
 Mutating hardware tools use the analyser control lock. The MCP SDK refuses
 request bodies over 4 MiB with 413, a tighter limit than the backend's
 128 MiB; tool arguments are small, so only a malformed client gets near it.

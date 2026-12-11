@@ -85,8 +85,12 @@ export const useApp = create<AppState>((set, getState) => ({
 
   milApp: loadMilApp(),
   setMilApp: (id) => {
-    if (id === null) localStorage.removeItem(MIL_APP_KEY);
-    else localStorage.setItem(MIL_APP_KEY, id);
+    try {
+      if (id === null) localStorage.removeItem(MIL_APP_KEY);
+      else localStorage.setItem(MIL_APP_KEY, id);
+    } catch {
+      // Storage may be blocked: the app still opens, it is just not remembered.
+    }
     set({ milApp: id });
   },
   milBadges: {},
