@@ -121,7 +121,7 @@ export function Rs485Monitor({ config }: { config: Rs485Config }) {
         </p>
       )}
       {frames.length > 0 && (
-        <div ref={box} style={{ maxHeight: 320, overflow: 'auto' }}>
+        <div ref={box} className="rs485-log" style={{ maxHeight: 320, overflow: 'auto' }}>
           <table aria-label="RS-485 frame log">
             <thead>
               <tr><th>Time</th><th>Bytes</th>{modbus && <th>Modbus</th>}<th>Text</th></tr>
@@ -131,7 +131,7 @@ export function Rs485Monitor({ config }: { config: Rs485Config }) {
                 const bad = frame.errors > 0 || frame.modbus?.crc_ok === false;
                 return (
                   <tr key={frame.seq} className={bad ? 'rs485-bad' : undefined}>
-                    <td>{new Date(frame.time * 1000).toLocaleTimeString()}.{String(Math.floor((frame.time % 1) * 1000)).padStart(3, '0')}</td>
+                    <td>{new Date(frame.time * 1000).toLocaleTimeString([], { hour12: false })}.{String(Math.floor((frame.time % 1) * 1000)).padStart(3, '0')}</td>
                     <td><code>{frame.data_hex.toUpperCase()}</code></td>
                     {modbus && <td>{frame.modbus?.label}</td>}
                     <td><code>{frame.text}</code>{frame.errors > 0 && ` (${frame.errors} framing errors)`}</td>
