@@ -1,31 +1,24 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, clientId } from '../api/client';
 import { useApp } from '../state/appStore';
 import { SettingsPage } from './SettingsPage';
 
-const unavailable = { running: false, transport: null, app_port: null, tcp_endpoint: null,
-  driver: { available: false, setup_path: null, error: null } };
-const available = { running: false, transport: null, app_port: null, tcp_endpoint: null,
-  driver: { available: true, setup_path: 'setupc.exe', error: 'elevation required' } };
 
 beforeEach(() => {
   localStorage.clear();
   useApp.setState(useApp.getInitialState(), true);
-  vi.spyOn(api, 'virtualSerialStatus').mockResolvedValue(unavailable as never);
+  document.documentElement.removeAttribute('data-theme');
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-it('survives a virtual-status failure and identifies another lock holder', async () => {
-  vi.mocked(api.virtualSerialStatus).mockRejectedValueOnce(new Error('offline'));
+it('identifies another lock holder', async () => {
   useApp.setState({ status: { device_connected: true, control: {
     held: true, holder: 'other-client', holder_name: 'Alice', expires_at: null,
   } } as never });
   render(<SettingsPage />);
-  await waitFor(() => expect(api.virtualSerialStatus).toHaveBeenCalledOnce());
   expect(screen.getByText(/held by/).textContent).toBe('Lock: held by Alice');
-  fireEvent.change(screen.getByRole('combobox', { name: 'Bridge transport' }), { target: { value: 'tcp' } });
 });
 
 it('updates appearance/defaults, lock ownership and decoder presets', async () => {
@@ -42,12 +35,9 @@ it('updates appearance/defaults, lock ownership and decoder presets', async () =
     .mockResolvedValue({ acquired: true } as never);
   vi.spyOn(api, 'releaseControl').mockResolvedValue({ released: true } as never);
   render(<SettingsPage />);
-  await screen.findByText(/No com0com driver/);
   expect(screen.getByText(/held by/).textContent).toContain('(you)');
   expect(screen.getByText(/no device is connected/i)).toBeTruthy();
 
-  fireEvent.change(screen.getByDisplayValue('Dark'), { target: { value: 'light' } });
-  expect(setViewerSettings).toHaveBeenCalledWith({ theme: 'light' });
   const numbers = screen.getAllByRole('spinbutton');
   fireEvent.change(numbers[0], { target: { value: '25000000' } });
   fireEvent.change(numbers[1], { target: { value: '4096' } });
@@ -56,7 +46,7 @@ it('updates appearance/defaults, lock ownership and decoder presets', async () =
   fireEvent.click(screen.getByRole('button', { name: 'Apply now' }));
   expect(setCaptureSettings).toHaveBeenCalledWith(expect.objectContaining({ sample_rate: expect.any(Number), num_samples: expect.any(Number) }));
   expect(toast).toHaveBeenCalledWith('success', 'Applied defaults to capture settings');
-  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Control mode' }));
   expect(setControlMode).toHaveBeenCalledWith(false);
 
   fireEvent.click(screen.getByRole('button', { name: 'Acquire control' }));
@@ -76,62 +66,41 @@ it('updates appearance/defaults, lock ownership and decoder presets', async () =
   expect(JSON.parse(localStorage.getItem('msa_decoder_presets')!)).toEqual([{ name: 'SPI lab' }]);
 });
 
-it('runs, refreshes and stops the driver-free TCP bridge, including errors', async () => {
-  const running = { ...unavailable, running: true, transport: 'tcp', tcp_endpoint: '127.0.0.1:9000' };
-  vi.spyOn(api, 'startVirtualBridge').mockResolvedValue(running as never);
-  vi.spyOn(api, 'stopVirtualBridge').mockResolvedValue(unavailable as never);
-  const toast = vi.fn(); useApp.setState({ toast });
-  const { rerender } = render(<SettingsPage />);
-  expect(screen.getByText(/Checking virtual-port support/)).toBeTruthy();
-  await screen.findByText(/No com0com driver/);
-  expect(screen.getByText(/Lock: free/)).toBeTruthy();
-  expect(screen.getByText(/Save presets from/)).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Start SWD bridge' }));
-  await screen.findByText(/Endpoint:/);
-  expect(api.startVirtualBridge).toHaveBeenCalledWith({ transport: 'tcp', app_port: '' });
-  expect(toast).toHaveBeenCalledWith('success', 'Bridge listening at 127.0.0.1:9000');
-  fireEvent.click(screen.getByRole('button', { name: 'Stop bridge' }));
-  await waitFor(() => expect(api.stopVirtualBridge).toHaveBeenCalledOnce());
-  expect(toast).toHaveBeenCalledWith('success', 'SWD bridge stopped');
-  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-  await waitFor(() => expect(api.virtualSerialStatus).toHaveBeenCalledTimes(2));
-
-  vi.mocked(api.startVirtualBridge).mockRejectedValueOnce(new Error('start failed'));
-  fireEvent.click(screen.getByRole('button', { name: 'Start SWD bridge' }));
-  await waitFor(() => expect(toast).toHaveBeenCalledWith('error', 'start failed'));
-  useApp.setState({ status: useApp.getState().status }); rerender(<SettingsPage />);
+it('shows every theme, marks the active one and switches themes', () => {
+  render(<SettingsPage />);
+  const group = screen.getByRole('radiogroup', { name: 'Theme' });
+  const tiles = within(group).getAllByRole('radio');
+  expect(tiles.map((t) => t.querySelector('.theme-name')!.textContent).slice(0, 2))
+    .toEqual(['Original dark', 'Original light']);
+  expect(tiles.length).toBeGreaterThanOrEqual(8);
+  expect(within(group).getByRole('radio', { name: /Original dark/ }).getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(within(group).getByRole('radio', { name: /Amber terminal/ }));
+  expect(useApp.getState().viewerSettings.theme).toBe('amber');
+  expect(document.documentElement.dataset.theme).toBe('amber');
+  expect(JSON.parse(localStorage.getItem('msa_viewer_settings')!).theme).toBe('amber');
 });
 
-it('creates and uses a virtual COM pair and handles pair/bridge failures', async () => {
-  vi.mocked(api.virtualSerialStatus).mockResolvedValue(available as never);
-  vi.spyOn(api, 'createVirtualComPair')
-    .mockResolvedValueOnce({ port_a: 'COM30', port_b: 'COM31' } as never)
-    .mockRejectedValueOnce(new Error('pair failed'));
-  vi.spyOn(api, 'startVirtualBridge')
-    .mockResolvedValueOnce({ ...available, running: true, transport: 'com', app_port: 'COM30' } as never)
-    .mockRejectedValueOnce(new Error('bridge failed'));
-  vi.spyOn(api, 'stopVirtualBridge').mockRejectedValueOnce(new Error('stop failed'));
-  const toast = vi.fn(); useApp.setState({ toast });
+it('can follow the system scheme and says what it is showing', () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false }));
   render(<SettingsPage />);
-  await screen.findByText(/elevation to enumerate/);
-  expect(screen.getByText(/setupc.exe/)).toBeTruthy();
-  const combobox = screen.getByRole('combobox', { name: 'Bridge transport' });
-  fireEvent.change(combobox, { target: { value: 'com' } });
-  const endpoints = screen.getAllByPlaceholderText('COM20');
-  fireEvent.change(endpoints[0], { target: { value: 'COM30' } });
-  fireEvent.change(screen.getByPlaceholderText('COM21'), { target: { value: 'COM31' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Make COM pair' }));
-  await waitFor(() => expect(api.createVirtualComPair).toHaveBeenCalledWith('COM30', 'COM31'));
-  expect(toast).toHaveBeenCalledWith('success', 'Created COM30 ↔ COM31');
-  fireEvent.change(screen.getByRole('textbox', { name: 'App-side COM endpoint' }), { target: { value: 'COM32' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Start SWD bridge' }));
-  await waitFor(() => expect(api.startVirtualBridge).toHaveBeenCalledWith({ transport: 'com', app_port: 'COM32' }));
-  expect(toast).toHaveBeenCalledWith('success', 'Bridge opened COM30');
+  fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Theme' })).getByRole('radio', { name: /Amber/ }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /Match the system/ }));
+  expect(useApp.getState().viewerSettings.followSystem).toBe(true);
+  expect(document.documentElement.dataset.theme).toBe('light');
+  expect(screen.getByText(/Showing Original light to match the system/)).toBeTruthy();
+  vi.unstubAllGlobals();
+});
 
-  fireEvent.click(screen.getByRole('button', { name: 'Stop bridge' }));
-  await waitFor(() => expect(toast).toHaveBeenCalledWith('error', 'stop failed'));
-  fireEvent.click(screen.getByRole('button', { name: 'Make COM pair' }));
-  await waitFor(() => expect(toast).toHaveBeenCalledWith('error', 'pair failed'));
-  fireEvent.click(screen.getByRole('button', { name: 'Stop bridge' }));
-  await waitFor(() => expect(api.stopVirtualBridge).toHaveBeenCalledTimes(2));
+it('changes behaviour settings and resets them to defaults', () => {
+  render(<SettingsPage />);
+  fireEvent.click(screen.getByRole('checkbox', { name: /Reduce motion/ }));
+  expect(document.documentElement.dataset.motion).toBe('reduced');
+  fireEvent.change(screen.getByRole('combobox', { name: 'Open on' }), { target: { value: 'device' } });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Notification time' }), { target: { value: '0' } });
+  expect(useApp.getState().viewerSettings).toMatchObject({
+    reduceMotion: true, startPage: 'device', toastSeconds: 0 });
+  fireEvent.click(screen.getByRole('button', { name: 'Reset all settings' }));
+  expect(useApp.getState().viewerSettings).toMatchObject({
+    theme: 'dark', reduceMotion: false, startPage: 'capture', toastSeconds: 4 });
+  expect(document.documentElement.dataset.motion).toBe('full');
 });

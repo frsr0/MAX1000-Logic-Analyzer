@@ -1,63 +1,94 @@
-// Settings: theme, capture defaults, control lock, decoder presets.
-import { useEffect, useState } from 'react';
+// Settings: appearance (themes), behaviour, capture defaults, control lock,
+// decoder presets, shortcuts. Everything here is per-browser and local.
+import { useState } from 'react';
 import { api, clientId } from '../api/client';
-import type { VirtualBridgeStatus } from '../api/types';
 import { useApp } from '../state/appStore';
+import { START_PAGES, THEMES, effectiveTheme } from '../state/themes';
 
-const COM0COM_DOWNLOAD = 'https://sourceforge.net/projects/com0com/files/com0com/3.0.0.0/';
+const PAGE_LABELS: Record<typeof START_PAGES[number], string> = {
+  capture: 'Capture', sessions: 'Sessions', device: 'Hardware',
+  generator: 'Generator', mil: 'Hardware lab', diagnostics: 'Diagnostics',
+};
+const TOAST_CHOICES: [number, string][] = [
+  [2, '2 seconds'], [4, '4 seconds (default)'], [8, '8 seconds'], [15, '15 seconds'],
+  [0, 'Until clicked'],
+];
 
-export function SettingsPage({ embedded = false }: { embedded?: boolean }) {
-  const { viewerSettings, setViewerSettings, status, refreshStatus,
+export function SettingsPage() {
+  const { viewerSettings, setViewerSettings, resetViewerSettings, status, refreshStatus,
           controlMode, setControlMode, toast, setCaptureSettings } = useApp();
   const [presets, setPresets] = useState<any[]>(
     JSON.parse(localStorage.getItem('msa_decoder_presets') ?? '[]'));
-  const [virtual, setVirtual] = useState<VirtualBridgeStatus | null>(null);
-  const [portA, setPortA] = useState('COM20');
-  const [portB, setPortB] = useState('COM21');
-  const [bridgePort, setBridgePort] = useState('');
-  const [bridgeBusy, setBridgeBusy] = useState(false);
-
-  const refreshVirtual = () => api.virtualSerialStatus().then(setVirtual).catch(() => {});
-  useEffect(() => {
-    // Let the parent Hardware page issue its device scan first. This keeps
-    // discovery deterministic when both panels mount together.
-    const timer = window.setTimeout(refreshVirtual, 0);
-    return () => window.clearTimeout(timer);
-  }, []);
 
   const lock = status?.control;
   const iAmHolder = lock?.holder === clientId();
+  const shown = effectiveTheme(viewerSettings);
 
   return (
-    <div className={embedded ? 'settings-content' : 'page'}>
-      {embedded && (
-        <div className="page-head">
-          <div>
-            <h2 id="settings-heading">Settings</h2>
-            <p className="hint">Viewer defaults, control preferences, decoder presets, and debug tools.</p>
-          </div>
+    <div className="page">
+      <div className="page-head">
+        <div>
+          <h2>Settings</h2>
+          <p className="hint">These settings only affect this browser's web UI and the current control lock, not the hardware image.</p>
         </div>
-      )}
-      {!embedded && (
-        <div className="page-head">
-          <div>
-            <h2>Settings</h2>
-            <p className="hint">These settings only affect the web UI and the current control lock, not the underlying hardware image.</p>
-          </div>
-        </div>
-      )}
+        <button onClick={() => {
+          resetViewerSettings();
+          toast('success', 'Settings reset to defaults');
+        }}>Reset all settings</button>
+      </div>
 
       <div className="gen-grid">
-        <div className="card">
+        <div className="card settings-wide">
           <h3>Appearance</h3>
+          <div className="theme-grid" role="radiogroup" aria-label="Theme">
+            {THEMES.map((t) => (
+              <button key={t.id} role="radio" aria-checked={viewerSettings.theme === t.id}
+                className={`theme-tile ${viewerSettings.theme === t.id ? 'selected' : ''}`}
+                title={t.blurb} onClick={() => setViewerSettings({ theme: t.id })}>
+                <span className="theme-swatch" aria-hidden="true"
+                  style={{ background: t.swatch[0], borderColor: t.swatch[1] }}>
+                  <i style={{ background: t.swatch[1] }} />
+                  <i style={{ background: t.swatch[2] }} />
+                </span>
+                <span className="theme-name">{t.label}</span>
+                <span className="theme-kind">{t.scheme}</span>
+              </button>
+            ))}
+          </div>
+          <p className="hint">
+            {THEMES.find((t) => t.id === viewerSettings.theme)?.blurb}
+            {viewerSettings.followSystem && shown.id !== viewerSettings.theme
+              && ` Showing ${shown.label} to match the system.`}
+          </p>
+          <label className="field checkbox">
+            <input type="checkbox" checked={viewerSettings.followSystem}
+              onChange={(e) => setViewerSettings({ followSystem: e.target.checked })} />
+            <span>Match the system light/dark setting</span>
+          </label>
+          <label className="field checkbox">
+            <input type="checkbox" checked={viewerSettings.reduceMotion}
+              onChange={(e) => setViewerSettings({ reduceMotion: e.target.checked })} />
+            <span>Reduce motion (no hover lift or transitions)</span>
+          </label>
+        </div>
+
+        <div className="card">
+          <h3>Behaviour</h3>
           <label className="field">
-            <span>Theme</span>
-            <select value={viewerSettings.theme}
-              onChange={(e) => setViewerSettings({ theme: e.target.value as any })}>
-              <option value="dark">Dark</option>
-              <option value="light">Light</option>
+            <span>Open on</span>
+            <select value={viewerSettings.startPage}
+              onChange={(e) => setViewerSettings({ startPage: e.target.value as any })}>
+              {START_PAGES.map((p) => <option key={p} value={p}>{PAGE_LABELS[p]}</option>)}
             </select>
           </label>
+          <label className="field">
+            <span>Notification time</span>
+            <select value={viewerSettings.toastSeconds}
+              onChange={(e) => setViewerSettings({ toastSeconds: Number(e.target.value) })}>
+              {TOAST_CHOICES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+            </select>
+          </label>
+          <p className="hint">Errors stay on screen twice as long.</p>
           <h3>Capture defaults</h3>
           <label className="field">
             <span>Default sample rate (Hz)</span>
@@ -78,7 +109,7 @@ export function SettingsPage({ embedded = false }: { embedded?: boolean }) {
           }}>Apply now</button>
         </div>
 
-        {!embedded && <div className="card">
+        <div className="card">
           <h3>Hardware control</h3>
           <p className="hint">Client id: <span className="mono">{clientId()}</span></p>
           <p className="hint">Acquire the control lock before sending capture or generator commands to the hardware.</p>
@@ -112,8 +143,7 @@ export function SettingsPage({ embedded = false }: { embedded?: boolean }) {
               refreshStatus();
             }}>Release</button>
           </div>
-
-        </div>}
+        </div>
 
         <div className="card">
           <h3>Decoder presets</h3>
@@ -147,103 +177,6 @@ export function SettingsPage({ embedded = false }: { embedded?: boolean }) {
               <tr><th>double-click</th><td>cursor A snapped to edge (alt: B)</td></tr>
             </tbody>
           </table>
-        </div>
-
-        <div className="card">
-          <div className="card-head">
-            <h3>Virtual debug ports</h3>
-            <span className={`badge ${virtual?.running ? 'badge-hw' : 'badge-soft'}`}>
-              {virtual?.running ? 'bridge running' : 'app-only'}
-            </span>
-          </div>
-          <p className="hint">
-            This creates a software endpoint for debugger utilities and forwards
-            JSON-lines SWD requests through the existing generator path. It does
-            not reconfigure JTAG, MPSSE, FTDI EEPROM, or board wiring.
-          </p>
-          {!virtual && <div className="hint">Checking virtual-port support…</div>}
-          {virtual && !virtual.driver?.available && (
-            <div className="finding warning">
-              No com0com driver is installed. The TCP bridge works now; paired
-              Windows COMx ports require a separately installed signed virtual-COM driver.{' '}
-              <a href={COM0COM_DOWNLOAD} target="_blank" rel="noreferrer">Install the signed driver</a>
-            </div>
-          )}
-          {virtual?.driver?.available && virtual.driver.error && (
-            <div className="finding warning">
-              The driver is detected, but Windows requires elevation to enumerate or create pairs.
-              Open SetupG as Administrator once to create the pair, then refresh this page.
-            </div>
-          )}
-          {virtual?.driver?.available && (
-            <>
-              <div className="hint">Driver: <span className="mono">{virtual.driver.setup_path}</span></div>
-              <label className="field">
-                <span>New COM pair (utility side is the second port)</span>
-                <div className="button-row">
-                  <input value={portA} onChange={(e) => setPortA(e.target.value)} placeholder="COM20" />
-                  <span>↔</span>
-                  <input value={portB} onChange={(e) => setPortB(e.target.value)} placeholder="COM21" />
-                </div>
-              </label>
-              <button disabled={bridgeBusy} onClick={async () => {
-                setBridgeBusy(true);
-                try {
-                  const result = await api.createVirtualComPair(portA, portB);
-                  setBridgePort(result.port_a);
-                  toast('success', `Created ${result.port_a} ↔ ${result.port_b}`);
-                  refreshVirtual();
-                } catch (e: any) { toast('error', e.message); }
-                finally { setBridgeBusy(false); }
-              }}>Make COM pair</button>
-            </>
-          )}
-          <label className="field">
-            <span>Bridge transport</span>
-            <select value={virtual?.driver?.available && bridgePort ? 'com' : 'tcp'}
-              onChange={(e) => setBridgePort(e.target.value === 'com' ? portA : '')}>
-              <option value="tcp">TCP localhost (driver-free)</option>
-              <option value="com" disabled={!virtual?.driver?.available}>Virtual COM pair</option>
-            </select>
-          </label>
-          {virtual?.driver?.available && (
-            <label className="field">
-              <span>App-side COM endpoint</span>
-              <input value={bridgePort} onChange={(e) => setBridgePort(e.target.value)} placeholder={portA} />
-            </label>
-          )}
-          <div className="button-row">
-            {!virtual?.running ? (
-              <button className="primary" disabled={bridgeBusy} onClick={async () => {
-                setBridgeBusy(true);
-                try {
-                  const transport = virtual?.driver?.available && bridgePort ? 'com' : 'tcp';
-                  const result = await api.startVirtualBridge({ transport, app_port: bridgePort });
-                  setVirtual(result);
-                  toast('success', result.tcp_endpoint ? `Bridge listening at ${result.tcp_endpoint}` : `Bridge opened ${result.app_port}`);
-                } catch (e: any) { toast('error', e.message); }
-                finally { setBridgeBusy(false); }
-              }}>Start SWD bridge</button>
-            ) : (
-              <button className="danger" disabled={bridgeBusy} onClick={async () => {
-                setBridgeBusy(true);
-                try { setVirtual(await api.stopVirtualBridge()); toast('success', 'SWD bridge stopped'); }
-                catch (e: any) { toast('error', e.message); }
-                finally { setBridgeBusy(false); }
-              }}>Stop bridge</button>
-            )}
-            <button onClick={refreshVirtual}>Refresh</button>
-          </div>
-          {virtual?.running && virtual.transport === 'tcp' && (
-            <div className="finding info">
-              Endpoint: <span className="mono">{virtual.tcp_endpoint}</span>. Send one JSON object per line;
-              use <span className="mono">PING</span> or <span className="mono">STATUS</span> to check it.
-            </div>
-          )}
-          <p className="hint">
-            SWD bridge request shape: <span className="mono">{'{"op":"swd","config":{"extra":{"requests":[...]}}}'}</span>.
-            This is an app protocol, not CMSIS-DAP; standard debuggers still need a CMSIS-DAP/OpenOCD adapter.
-          </p>
         </div>
       </div>
     </div>

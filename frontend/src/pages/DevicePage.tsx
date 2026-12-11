@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, clientId } from '../api/client';
 import type { DeviceDescriptor } from '../api/types';
 import { useApp } from '../state/appStore';
-import { SettingsPage } from './SettingsPage';
+import { VirtualPortsCard } from './VirtualPortsCard';
 
 function formatRate(rate: number) {
   return rate >= 1e6 ? `${(rate / 1e6).toFixed(1)} MHz` : `${(rate / 1e3).toFixed(0)} kHz`;
@@ -310,8 +310,8 @@ export function DevicePage() {
         </div>
       )}
 
-      <section className="settings-section" aria-labelledby="settings-heading">
-        <SettingsPage embedded />
+      <section className="settings-section" aria-label="Virtual debug ports">
+        <div className="gen-grid"><VirtualPortsCard /></div>
       </section>
     </div>
   );

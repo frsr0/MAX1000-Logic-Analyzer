@@ -9,6 +9,7 @@ import { PairingRequired, useUnpaired } from './layout/PairingRequired';
 import { PAGES, useApp, type Page } from './state/appStore';
 import { waveformView } from './state/waveformStore';
 import { throttle } from './state/throttle';
+import { applyAppearance, systemScheme } from './state/themes';
 
 // Refreshes that a Live stream would otherwise trigger once per chunk run at
 // most this often (see state/throttle.ts).
@@ -47,7 +48,14 @@ export default function App() {
     refreshSessions();
     refreshCapabilities();
     loadCatalogs();
-    document.documentElement.dataset.theme = useApp.getState().viewerSettings.theme;
+    applyAppearance(useApp.getState().viewerSettings);
+    // "Follow system" has to react when the OS flips between light and dark.
+    const scheme = systemScheme();
+    const onScheme = () => {
+      const v = useApp.getState().viewerSettings;
+      if (v.followSystem) applyAppearance(v);
+    };
+    scheme?.addEventListener('change', onScheme);
     document.title = 'MAX1000 Logic Analyzer';
 
     const statusWs = new ReconnectingSocket('/ws/status');
@@ -175,6 +183,7 @@ export default function App() {
       unsubStatus(); unsubCapture(); unsubLogs();
       statusWs.close(); captureWs.close(); logsWs.close();
       refreshAfterCapture.cancel();
+      scheme?.removeEventListener('change', onScheme);
     };
   }, []);
 

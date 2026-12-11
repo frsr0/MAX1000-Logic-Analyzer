@@ -130,7 +130,7 @@ it('covers navigation, disconnected chrome, ignored shortcuts, and missing-sessi
   fireEvent.keyDown(window, { key: ' ', target: document.body });
   fireEvent.keyDown(window, { key: 's', ctrlKey: true, target: document.body });
   fireEvent.keyDown(window, { key: 'Escape', target: document.body });
-  for (const [name, page] of [[/Sessions$/, 'sessions'], [/Hardware$/, 'device'], [/Generator$/, 'generator'], [/Hardware lab$/, 'mil'], [/Capture$/, 'capture']] as const) {
+  for (const [name, page] of [[/Sessions$/, 'sessions'], [/Hardware$/, 'device'], [/Generator$/, 'generator'], [/Hardware lab$/, 'mil'], [/Capture$/, 'capture'], [/Settings$/, 'settings']] as const) {
     fireEvent.click(screen.getByRole('button', { name }));
     expect(useApp.getState().page).toBe(page);
   }

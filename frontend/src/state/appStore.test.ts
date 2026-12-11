@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { session } from '../test/session';
+import { DEFAULT_VIEWER_SETTINGS } from './themes';
 import { ControlledWorker } from '../test/controlledWorker';
 
 beforeEach(() => {
@@ -87,8 +88,8 @@ it.each([null, '{broken', '{"theme":"light","defaultSampleRate":5000}'])('loads 
   const { useApp } = await import('./appStore');
   expect(useApp.getState().captureSettings.sample_rate).toBe(1_000_000);
   expect(useApp.getState().viewerSettings).toEqual(raw?.includes('light')
-    ? { theme: 'light', defaultSampleRate: 5000, defaultNumSamples: 100_000 }
-    : { theme: 'dark', defaultSampleRate: 1_000_000, defaultNumSamples: 100_000 });
+    ? { ...DEFAULT_VIEWER_SETTINGS, theme: 'light', defaultSampleRate: 5000 }
+    : DEFAULT_VIEWER_SETTINGS);
   useApp.getState().setViewerSettings({ theme: 'light', defaultNumSamples: 256 });
   expect(document.documentElement.dataset.theme).toBe('light');
   expect(JSON.parse(localStorage.getItem('msa_viewer_settings')!)).toMatchObject({ theme: 'light', defaultNumSamples: 256 });
@@ -126,6 +127,14 @@ it('expires ordinary toasts at four seconds and errors at eight, with manual dis
   expect(useApp.getState().toasts).toHaveLength(1);
   await vi.advanceTimersByTimeAsync(1);
   expect(useApp.getState().toasts).toEqual([]);
+});
+
+it('keeps toasts until clicked when the notification time is zero', async () => {
+  const { useApp } = await import('./appStore');
+  useApp.getState().setViewerSettings({ toastSeconds: 0 });
+  useApp.getState().toast('error', 'stays');
+  vi.advanceTimersByTime(600_000);
+  expect(useApp.getState().toasts.map((t) => t.message)).toEqual(['stays']);
 });
 
 it('deduplicates repeated warning toasts while still expiring them', async () => {

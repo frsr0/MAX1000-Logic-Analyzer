@@ -8,11 +8,12 @@ import type {
 } from '../api/types';
 import { defaultCaptureSettings } from '../api/types';
 import { waveformView } from './waveformStore';
+import { applyAppearance, sanitizeViewerSettings, type ViewerSettings } from './themes';
 
 const MIL_APP_KEY = 'msa_mil_app';
 
 export const PAGES = ['capture', 'sessions', 'device', 'generator', 'mil',
-  'diagnostics'] as const;
+  'diagnostics', 'settings'] as const;
 export type Page = typeof PAGES[number];
 
 export interface Toast {
@@ -73,19 +74,18 @@ interface AppState {
   controlMode: boolean;            // false = read-only viewer
   setControlMode: (v: boolean) => void;
 
-  viewerSettings: {
-    theme: 'dark' | 'light';
-    defaultSampleRate: number;
-    defaultNumSamples: number;
-  };
-  setViewerSettings: (s: Partial<AppState['viewerSettings']>) => void;
+  viewerSettings: ViewerSettings;
+  setViewerSettings: (s: Partial<ViewerSettings>) => void;
+  resetViewerSettings: () => void;
 }
 
 let toastSeq = 1;
 let sessionRequest = 0;
 
+const initialViewerSettings = loadViewerSettings();
+
 export const useApp = create<AppState>((set, getState) => ({
-  page: 'capture',
+  page: initialViewerSettings.startPage,
   setPage: (p) => set({ page: p }),
 
   milApp: loadMilApp(),
@@ -199,20 +199,30 @@ export const useApp = create<AppState>((set, getState) => ({
     if (getState().toasts.some((toast) => toast.level === level && toast.message === message)) return;
     const id = toastSeq++;
     set((st) => ({ toasts: [...st.toasts, { id, level, message }] }));
-    setTimeout(() => getState().dismissToast(id),
-      level === 'error' ? 8000 : 4000);
+    // 0 seconds means the toast stays until it is clicked.
+    const seconds = getState().viewerSettings.toastSeconds;
+    if (seconds > 0) {
+      setTimeout(() => getState().dismissToast(id),
+        seconds * 1000 * (level === 'error' ? 2 : 1));
+    }
   },
   dismissToast: (id) => set((st) => ({ toasts: st.toasts.filter((t) => t.id !== id) })),
 
   controlMode: true,
   setControlMode: (v) => set({ controlMode: v }),
 
-  viewerSettings: loadViewerSettings(),
+  viewerSettings: initialViewerSettings,
   setViewerSettings: (s) => {
-    const next = { ...getState().viewerSettings, ...s };
+    const next = sanitizeViewerSettings({ ...getState().viewerSettings, ...s });
     localStorage.setItem('msa_viewer_settings', JSON.stringify(next));
     set({ viewerSettings: next });
-    document.documentElement.dataset.theme = next.theme;
+    applyAppearance(next);
+  },
+  resetViewerSettings: () => {
+    localStorage.removeItem('msa_viewer_settings');
+    const next = sanitizeViewerSettings(null);
+    set({ viewerSettings: next });
+    applyAppearance(next);
   },
 }));
 
@@ -237,15 +247,10 @@ function loadSavedSettings(): CaptureSettings {
   return defaultCaptureSettings();
 }
 
-function loadViewerSettings() {
-  const defaults = {
-    theme: 'dark' as const,
-    defaultSampleRate: 1_000_000,
-    defaultNumSamples: 100_000,
-  };
+function loadViewerSettings(): ViewerSettings {
   try {
     const raw = localStorage.getItem('msa_viewer_settings');
-    if (raw) return { ...defaults, ...JSON.parse(raw) };
+    if (raw) return sanitizeViewerSettings(JSON.parse(raw));
   } catch { /* fall through */ }
-  return defaults;
+  return sanitizeViewerSettings(null);
 }

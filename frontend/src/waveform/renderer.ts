@@ -20,7 +20,7 @@ export interface RenderLayout {
   labelWidth: number;
 }
 
-export const COLORS = {
+export const DEFAULT_COLORS = {
   bg: '#0d0f13',
   grid: '#1c212b',
   axis: '#9fb2cc',
@@ -36,6 +36,9 @@ export const COLORS = {
   annotError: '#7a2e2e',
   density: '#3d6a8f',
 };
+
+/** The live palette; the theme code (state/themes.ts) overwrites it in place. */
+export const COLORS: typeof DEFAULT_COLORS = { ...DEFAULT_COLORS };
 
 const DIGITAL_ROW = 30;
 const ANALOG_ROW = 96;

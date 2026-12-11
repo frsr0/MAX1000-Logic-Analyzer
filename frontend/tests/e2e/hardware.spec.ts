@@ -905,14 +905,16 @@ test('mock MAX6675 datalogger starts logging and plots channel 1', async ({ page
   await takeScreenshot(page, 'mil-max6675.png', { fullPage: true });
 });
 
-test('hardware page includes control lock and viewer settings', async ({ page }) => {
-  await page.getByRole('button', { name: 'Hardware', exact: true }).click();
+test('settings page includes control lock, themes and viewer settings', async ({ page }) => {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
   // Lock state comes from /api/status control.holder_name (backend data),
   // not static copy: mock fixture reports 'Playwright', live 'playwright'
   // (getByText is case-insensitive).
   await expect(page.getByText('held by playwright')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Appearance' })).toBeVisible();
+  await page.getByRole('radio', { name: /Phosphor green/ }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'phosphor');
   await takeScreenshot(page, 'settings-page.png', { fullPage: true });
 });
 
@@ -922,7 +924,6 @@ test('mock control lock denial toasts when acquire is denied', async ({ page }) 
   // { acquired: false } (the backend shape from backend/app/api/status.py)
   // and the merged Hardware page toasts the rendered denial.
   await page.getByRole('button', { name: 'Hardware', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
   await page.getByRole('button', { name: 'Take control' }).click();
   const toast = page.locator('.toast.toast-warning').filter({ hasText: 'Another client is using the device' });
   await expect(toast).toBeVisible();

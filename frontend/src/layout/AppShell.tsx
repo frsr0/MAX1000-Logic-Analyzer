@@ -9,6 +9,7 @@ import { DiagnosticsPage } from '../pages/DiagnosticsPage';
 import { GeneratorPage } from '../pages/GeneratorPage';
 import { MachineInLoopPage } from '../pages/MachineInLoopPage';
 import { SessionsPage } from '../pages/SessionsPage';
+import { SettingsPage } from '../pages/SettingsPage';
 import { waveformView } from '../state/waveformStore';
 
 const NAV: { id: Page; icon: string; label: string }[] = [
@@ -19,6 +20,9 @@ const NAV: { id: Page; icon: string; label: string }[] = [
   { id: 'mil', icon: 'LAB', label: 'Hardware lab' },
   { id: 'diagnostics', icon: 'DIA', label: 'Diagnostics' },
 ];
+
+// Pinned to the bottom of the sidebar, apart from the instrument pages.
+const SETTINGS_NAV = { id: 'settings' as Page, icon: 'SET', label: 'Settings' };
 
 type Command = { label: string; action: () => void | Promise<void> };
 
@@ -33,7 +37,7 @@ export function AppShell() {
   const [paletteQuery, setPaletteQuery] = useState('');
   const paletteInput = useRef<HTMLInputElement>(null);
   const commands: Command[] = [
-    ...NAV.map((n) => ({ label: `Go to ${n.label}`, action: () => setPage(n.id) })),
+    ...[...NAV, SETTINGS_NAV].map((n) => ({ label: `Go to ${n.label}`, action: () => setPage(n.id) })),
     { label: 'Start or stop capture', action: async () => {
       const st = useApp.getState().status;
       if (stoppable(st)) await api.stopCapture();
@@ -146,6 +150,12 @@ export function AppShell() {
             <span className="nav-label">{n.label}</span>
           </button>
         ))}
+        <button className={`sidebar-settings ${page === 'settings' ? 'active' : ''}`}
+          aria-label={SETTINGS_NAV.label} title={SETTINGS_NAV.label}
+          onClick={() => setPage('settings')}>
+          <span className="nav-icon">{SETTINGS_NAV.icon}</span>
+          <span className="nav-label">{SETTINGS_NAV.label}</span>
+        </button>
       </nav>
       <div className="main-col">
         <header className="topbar">
@@ -190,6 +200,7 @@ export function AppShell() {
             <MachineInLoopPage />
           </div>
           {page === 'diagnostics' && <DiagnosticsPage />}
+          {page === 'settings' && <SettingsPage />}
         </main>
         <footer className="statusbar">
           <span className={`ws-dot ${wsConnected ? 'on' : 'off'}`} />

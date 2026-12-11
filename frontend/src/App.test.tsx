@@ -105,6 +105,24 @@ it('initializes sockets, catalogs, status messages, logs, and cleans up', async 
   }
 });
 
+it('re-applies the theme when the system scheme flips, only while following it', () => {
+  let flip: (() => void) | undefined;
+  const removeEventListener = vi.fn();
+  vi.stubGlobal('matchMedia', () => ({ matches: false,
+    addEventListener: (_: string, fn: () => void) => { flip = fn; }, removeEventListener }));
+  useApp.setState({ viewerSettings: { ...useApp.getState().viewerSettings, theme: 'amber' } });
+  const view = render(<App />);
+  expect(document.documentElement.dataset.theme).toBe('amber');
+  flip!();
+  expect(document.documentElement.dataset.theme).toBe('amber');
+  useApp.setState({ viewerSettings: { ...useApp.getState().viewerSettings, followSystem: true } });
+  flip!();
+  expect(document.documentElement.dataset.theme).toBe('light');
+  view.unmount();
+  expect(removeEventListener).toHaveBeenCalledWith('change', flip);
+  vi.unstubAllGlobals();
+});
+
 it('opens an accelerometer session announced by the status stream', async () => {
   const openSession = vi.fn();
   useApp.setState({ openSession, refreshStatus: vi.fn(), refreshSessions: vi.fn(),
