@@ -682,7 +682,7 @@ test('mock capture dashboard shows protocol activity and errors', async ({ page 
   const row = page.locator('tr').filter({ has: page.locator('input[value="MAX1000 mixed analog sweep"]') }).first();
   await row.getByRole('button', { name: 'Open' }).click();
   await page.getByRole('button', { name: 'Dashboard' }).click();
-  await expect(page.getByText('12', { exact: true })).toBeVisible();
+  await expect(page.getByRole('strong').filter({ hasText: /^12$/ })).toBeVisible();
   await expect(page.getByText('uart_byte').first()).toBeVisible();
   await expect(page.getByText('Activity heatmap')).toBeVisible();
   await expect(page.getByText('Bus transaction timeline')).toBeVisible();
@@ -844,7 +844,7 @@ test('signal generator loopback shows waveform and decode', async ({ page }) => 
 test('hardware lab launchpad opens apps, keeps them mounted and returns with Apps', async ({ page }) => {
   await page.getByRole('button', { name: 'Hardware lab' }).click();
   await expect(page.getByRole('heading', { name: 'Hardware lab' })).toBeVisible();
-  await expect(page.locator('button.mil-tile')).toHaveCount(4);
+  await expect(page.locator('button.mil-tile')).toHaveCount(5);
   await takeScreenshot(page, 'mil-launchpad.png', { fullPage: true });
   await page.locator('button.mil-tile[data-app-id="max6675"]').click();
   await expect(page.getByRole('heading', { name: 'MAX6675 thermocouple datalogger' })).toBeVisible();
@@ -858,7 +858,7 @@ test('hardware lab launchpad opens apps, keeps them mounted and returns with App
   // Clicking the sidebar entry while on the page returns to the launchpad.
   await page.locator('button.mil-tile[data-app-id="emulator"]').click();
   await page.getByRole('button', { name: 'Hardware lab' }).click();
-  await expect(page.locator('button.mil-tile')).toHaveCount(4);
+  await expect(page.locator('button.mil-tile')).toHaveCount(5);
   await page.getByRole('button', { name: 'Hardware', exact: true }).click();
   await page.getByRole('button', { name: 'Hardware lab' }).click();
   await page.locator('button.mil-tile[data-app-id="max6675"]').click();

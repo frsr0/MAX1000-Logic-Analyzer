@@ -162,7 +162,7 @@ export function MilRs485Card() {
       hasView.current = true;
       if (live.current) {
         timer.current = window.setTimeout(() => {
-          if (!live.current) return;
+          // Stopping and closing both clear this timer.
           if (configProblem(latest.current)) stopRepeat();
           else void run(false);
         }, REPEAT_PAUSE_MS);
