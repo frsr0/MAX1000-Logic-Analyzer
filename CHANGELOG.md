@@ -25,6 +25,8 @@ The app waits for a signal by default: it streams live, starts when A − B
 exceeds a level and stops after the bus has been quiet, so a slow or long
 message fits where the 21 ms window could not hold it.
 
+Closing the Windows app no longer leaves its backend running.
+
 A bus monitor in the same app listens without sending and logs each frame with
 its time, checked as Modbus RTU, in the app or over MCP.
 

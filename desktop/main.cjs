@@ -1,5 +1,5 @@
 const { app, BrowserWindow, dialog } = require('electron');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const fs = require('fs');
 const http = require('http');
 const net = require('net');
@@ -153,10 +153,12 @@ function stopBackend() {
   if (process.platform === 'win32') {
     // PyInstaller one-file executables have a short-lived parent stub and an
     // extracted worker process. Kill the whole tree or the worker can outlive
-    // the Electron window.
-    spawn('taskkill', ['/pid', String(backendProcess.pid), '/t', '/f'], {
+    // the Electron window. Wait for taskkill: a child still running when
+    // Electron quits is killed with it, before it has reached the worker.
+    spawnSync('taskkill', ['/pid', String(backendProcess.pid), '/t', '/f'], {
       windowsHide: true,
       stdio: 'ignore',
+      timeout: 10_000,
     });
   } else {
     backendProcess.kill();

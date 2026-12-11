@@ -49,6 +49,8 @@ IDLE_BITS = 20
 # Fast symbols while only holding pins: the engine drives both outputs high for
 # one symbol before the first one, which would briefly assert DE.
 HOLD_SYMBOL_RATE = 1_000_000
+# The generator FIFO: 256 bytes of four symbols each.
+GEN_FIFO_SYMBOLS = 1024
 HOLD_SYMBOLS = 8
 OVERSAMPLE = 16
 MIN_SAMPLES_PER_BIT = 4.0
@@ -384,9 +386,15 @@ def _live_chunks(device, request, settings, rate, drive, warnings):
             yield a[:n] * scale, b[:n] * scale, digital
             if not sent and seen > 2 * ARM_AFTER_S * rate:
                 sent = True
-                device.rs485_module_drive(**drive)
+                # Played once: a looping frame starts again before it can be
+                # stopped. The idle tail keeps DE high until the hold takes
+                # over.
+                frame = drive["symbols"]
+                padded = frame + frame[-1:] * (GEN_FIFO_SYMBOLS - len(frame))
+                device.rs485_module_drive(
+                    **{**drive, "symbols": padded, "repeat": False})
                 driven = True
-                time.sleep(len(drive["symbols"]) / request.baud)
+                time.sleep(len(frame) / request.baud)
                 if hold is not None:
                     device.rs485_module_drive(**hold)
                 else:

@@ -253,6 +253,8 @@ class LiveHardware(FakeHardware):
     """Streams an idle bus; the burst appears only once a send is driven."""
 
     def rs485_module_drive(self, **kwargs):
+        if kwargs["symbol_rate"] == 9600:
+            self.sent = kwargs
         self.calls.append("send" if kwargs["symbol_rate"] == 9600 else "hold")
 
     def stream_capture(self, settings, stop_evt=None):
@@ -281,6 +283,10 @@ def test_triggered_send_is_driven_once_after_arming_and_released(tmp_path):
     assert result["triggered"] is True
     assert device.calls == ["hold", "analog_pair_continuous", "send", "hold",
                             "closed", "release"]
+    # Once through, with an idle tail: a looping frame would start again.
+    assert device.sent["repeat"] is False
+    assert len(device.sent["symbols"]) == 1024
+    assert set(device.sent["symbols"][-500:]) == {device.sent["symbols"][-1]}
 
 
 def test_a_trigger_that_never_comes_shows_the_idle_bus(tmp_path):
