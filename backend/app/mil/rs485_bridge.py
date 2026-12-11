@@ -24,13 +24,16 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from ..capture.session import CaptureSettings
 from ..hardware.base import HardwareError
-from .rs485 import MAX_PIN, MAX_RO_PIN, Rs485ModuleRequest, frame_symbols, plan_drive
+from .rs485 import (GEN_FIFO_SYMBOLS, MAX_PIN, MAX_RO_PIN, Rs485ModuleRequest,
+                    plan_drive)
+from .uart_format import (UartFormat, format_words, frame_symbols,
+                          parity_bit)
 
 log = logging.getLogger("msa.mil.rs485_bridge")
 
 # RO sample rate: 17 samples a bit at 115200 baud.
 SAMPLE_RATE = 2_000_000
-# Bytes per generator load: 80 UART bytes with their idle fit its 1024 symbols.
+# Words per send at most; longer formats fit fewer (send_chunk).
 SEND_CHUNK = 80
 SEND_IDLE_BITS = 2
 # How long after a send its bytes can still come back as an echo.
@@ -41,15 +44,19 @@ _PORT_RE = re.compile(r"^(mcp|COM[1-9][0-9]{0,2}|/dev/[\w./-]+)$",
 MEMORY_LIMIT = 65536
 
 
-class Rs485BridgeConfig(BaseModel):
+def send_chunk(fmt: UartFormat) -> int:
+    """Words that go out as one frame: what the generator FIFO holds."""
+    idle = len(frame_symbols([], fmt, 0, SEND_IDLE_BITS))
+    word = len(frame_symbols([0], fmt, 0, 0))
+    return min(SEND_CHUNK, (GEN_FIFO_SYMBOLS - idle - 4) // (word if word else 1))
+
+
+class Rs485BridgeConfig(UartFormat):
     port: str
     di_pin: int = Field(default=18, ge=0, le=MAX_PIN)
     de_pin: Optional[int] = Field(default=17, ge=0, le=MAX_PIN)
     re_pin: Optional[int] = Field(default=16, ge=0, le=MAX_PIN)
     ro_pin: int = Field(default=15, ge=0, le=MAX_RO_PIN)
-    baud: int = Field(default=9600, ge=2400, le=115200)
-    parity: Literal["none", "even", "odd"] = "none"
-    stop_bits: Literal[1, 2] = 1
     # Pass the bridge's own bytes, heard back on RO, to the application.
     echo: bool = False
 
@@ -67,29 +74,35 @@ class Rs485BridgeConfig(BaseModel):
                 if p is not None]
         if len(pins) != len(set(pins)):
             raise ValueError("DI, DE, RE and RO must use different pins")
+        if self.data_bits > 8 and self.port.lower() != "mcp":
+            raise ValueError("A COM port carries 8 data bits at most: for 9 "
+                             "use the monitor, the scope or the MCP tools")
         return self
 
 
 class UartStream:
     """Decodes UART bytes from RO samples that arrive in chunks."""
 
-    def __init__(self, samples_per_bit: float, parity: str):
+    def __init__(self, samples_per_bit: float, fmt: UartFormat):
         self.spb = samples_per_bit
-        self.parity = parity
-        self.frame_bits = 10 + (parity != "none")
+        self.fmt = fmt
+        self.frame_bits = fmt.frame_bits
         self._held = np.ones(1, dtype=np.int8)
         self._origin = -1               # sample index of _held[0]
         self.busy = False               # a character is still arriving
 
     def feed(self, bits: np.ndarray):
-        """(bytes, framing or parity errors) completed by these samples."""
+        """(words, framing or parity errors) completed by these samples."""
         decoded = self.feed_timed(bits)
-        return (bytes(value for _, value, ok in decoded if ok),
+        words = [value for _, value, ok in decoded if ok]
+        return (words if self.fmt.data_bits > 8 else bytes(words),
                 sum(not ok for _, _, ok in decoded))
 
     def feed_timed(self, bits: np.ndarray) -> list:
-        """(start sample, byte, ok) of each character these samples complete."""
-        data = np.concatenate([self._held, bits.astype(np.int8)])
+        """(start sample, word, ok) of each character these samples complete."""
+        fmt = self.fmt
+        bits = bits.astype(np.int8)
+        data = np.concatenate([self._held, 1 - bits if fmt.invert else bits])
         need = int(self.frame_bits * self.spb) + 1
         offsets = (self.spb * (np.arange(self.frame_bits) + 0.5)).astype(np.int64)
         out, done = [], 0
@@ -105,12 +118,13 @@ class UartStream:
             frame = data[edge + offsets]
             if frame[0]:
                 continue                       # a glitch, not a start bit
-            value = int(np.packbits(frame[1:9].astype(np.uint8),
-                                    bitorder="little")[0])
+            sampled = frame[1:1 + fmt.data_bits].tolist()
+            if fmt.bit_order == "msb":
+                sampled.reverse()
+            value = sum(bit << n for n, bit in enumerate(sampled))
             bad = not frame[-1]
-            if self.parity != "none":
-                odd_ones = int(frame[1:10].sum()) & 1
-                bad = bad or odd_ones != (self.parity == "odd")
+            if fmt.parity != "none":
+                bad = bad or frame[-2] != parity_bit(sum(sampled), fmt.parity)
             out.append((self._origin + int(edge), value, not bad))
             done = int(edge + (self.frame_bits - 0.5) * self.spb)
         self._held = data[max(0, keep):]
@@ -121,10 +135,12 @@ class UartStream:
 class MemoryPort:
     """The bridge's end of a port that lives in this process."""
 
-    def __init__(self):
+    def __init__(self, wide: bool = False):
+        # Words over 8 bits are kept in lists, which read back as lists.
+        self._wide = wide
         self._cond = threading.Condition()
-        self._tx = bytearray()       # to send on the bus
-        self._rx = bytearray()       # heard on the bus, not read yet
+        self._tx = [] if wide else bytearray()   # to send on the bus
+        self._rx = [] if wide else bytearray()   # heard, not read yet
         self.lost = 0                # unread bytes pushed out by newer ones
 
     # The bridge's side, as pyserial has it.
@@ -135,13 +151,13 @@ class MemoryPort:
 
     def read(self, count: int) -> bytes:
         with self._cond:
-            data = bytes(self._tx[:count])
+            data = self._out(self._tx[:count])
             del self._tx[:count]
             return data
 
     def write(self, data: bytes) -> None:
         with self._cond:
-            self._rx += data
+            self._rx.extend(data)
             over = len(self._rx) - MEMORY_LIMIT
             if over > 0:
                 del self._rx[:over]
@@ -152,10 +168,13 @@ class MemoryPort:
         with self._cond:
             self._cond.notify_all()
 
+    def _out(self, words):
+        return words if self._wide else bytes(words)
+
     # The caller's side.
     def send(self, data: bytes) -> None:
         with self._cond:
-            self._tx += data
+            self._tx.extend(data)
 
     def clear(self) -> None:
         with self._cond:
@@ -168,21 +187,21 @@ class MemoryPort:
             while not self._rx:
                 left = end - time.monotonic()
                 if left <= 0:
-                    return b""
+                    return self._out([])
                 self._cond.wait(left)
             while len(self._rx) < limit and time.monotonic() < end:
                 have = len(self._rx)
                 self._cond.wait(quiet_s)
                 if len(self._rx) == have:
                     break
-            data = bytes(self._rx[:limit])
+            data = self._out(self._rx[:limit])
             del self._rx[:limit]
             return data
 
 
 def _open_port(config: Rs485BridgeConfig):
     if config.port.lower() == "mcp":
-        return MemoryPort()
+        return MemoryPort(wide=config.data_bits > 8)
     import serial
 
     return serial.Serial(config.port, baudrate=config.baud, timeout=0,
@@ -207,6 +226,14 @@ class Rs485Bridge:
         self.mock = False
 
     @property
+    def data_bits(self) -> int:
+        return self._config.data_bits if self._config else 8
+
+    @property
+    def config(self) -> Optional[Rs485BridgeConfig]:
+        return self._config
+
+    @property
     def running(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
 
@@ -221,8 +248,9 @@ class Rs485Bridge:
             "rx_errors": self.rx_errors,
             "dropped": self.dropped,
             "gaps": self.gaps,
-            "last_tx_hex": self.last_tx.hex(" "),
-            "last_rx_hex": self.last_rx.hex(" "),
+            "data_bits": self.data_bits,
+            "last_tx_hex": format_words(self.last_tx, self.data_bits),
+            "last_rx_hex": format_words(self.last_rx, self.data_bits),
             "error": self.error,
         }
 
@@ -277,6 +305,7 @@ class Rs485Bridge:
             request = Rs485ModuleRequest(
                 di_pin=config.di_pin, de_pin=config.de_pin,
                 re_pin=config.re_pin, ro_pin=config.ro_pin)
+            chunk_words = send_chunk(config)
             hold = plan_drive(request)
             echoes: collections.deque = collections.deque()
             self._idle(device, hold)
@@ -290,7 +319,7 @@ class Rs485Bridge:
                     break
                 if decoder is None:
                     decoder = UartStream(chunk.sample_rate / config.baud,
-                                         config.parity)
+                                         config)
                 self.gaps += chunk.gaps
                 data, errors = decoder.feed(
                     (chunk.digital >> config.ro_pin) & 1)
@@ -298,7 +327,7 @@ class Rs485Bridge:
                 self._deliver(port, self._without_echo(data, echoes))
                 waiting = port.in_waiting
                 if waiting:
-                    sent = port.read(min(waiting, SEND_CHUNK))
+                    sent = port.read(min(waiting, chunk_words))
                     if sent:
                         self._send(config, device, hold, sent)
                         if not config.echo and config.re_pin is not None:
@@ -323,7 +352,7 @@ class Rs485Bridge:
         """No bus: bytes written to the port come back, if echo is on."""
         while not self._stop.is_set():
             waiting = port.in_waiting
-            sent = port.read(min(waiting, SEND_CHUNK)) if waiting else b""
+            sent = port.read(min(waiting, send_chunk(config))) if waiting else b""
             if sent:
                 self.tx_bytes += len(sent)
                 self.last_tx = sent
@@ -344,12 +373,13 @@ class Rs485Bridge:
             out1, level, de_route = config.re_pin, 0, config.de_pin
         else:
             out1, level, de_route = config.de_pin, 1, None
-        symbols = frame_symbols(data, config.parity, config.stop_bits, level,
-                                idle=SEND_IDLE_BITS)
+        words = [word & config.mask for word in data]
+        symbols = frame_symbols(words, config, level, SEND_IDLE_BITS)
         device.rs485_module_drive(
-            symbols=symbols, symbol_rate=config.baud, out0_pin=config.di_pin,
+            symbols=symbols, symbol_rate=config.symbol_rate,
+            out0_pin=config.di_pin,
             out1_pin=out1, de_pin=de_route, repeat=False)
-        time.sleep(len(symbols) / config.baud + 0.001)
+        time.sleep(len(symbols) / config.symbol_rate + 0.001)
         if hold is not None:
             self._idle(device, hold)
         else:
@@ -358,17 +388,17 @@ class Rs485Bridge:
         self.last_tx = data
 
     @staticmethod
-    def _without_echo(data: bytes, echoes: collections.deque) -> bytes:
+    def _without_echo(data, echoes: collections.deque):
         now = time.monotonic()
         while echoes and echoes[0][1] < now:
             echoes.popleft()
-        out = bytearray()
+        out = [] if isinstance(data, list) else bytearray()
         for byte in data:
             if echoes and echoes[0][0] == byte:
                 echoes.popleft()
             else:
                 out.append(byte)
-        return bytes(out)
+        return out if isinstance(out, list) else bytes(out)
 
     def _deliver(self, port, data: bytes) -> None:
         if not data:

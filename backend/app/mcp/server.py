@@ -34,8 +34,9 @@ from ..api.mil import max6675_logger
 from ..mil.max6675 import Max6675Busy, Max6675Config
 from ..api.mil import mil_rs485_run
 from ..mil.rs485 import Rs485ModuleRequest
-from ..mil.rs485_bridge import SEND_CHUNK, Rs485BridgeConfig, rs485_bridge
+from ..mil.rs485_bridge import Rs485BridgeConfig, rs485_bridge, send_chunk
 from ..mil.rs485_monitor import Rs485MonitorConfig, rs485_monitor
+from ..mil.uart_format import format_words, parse_words, words_text
 from ..websocket.manager import manager
 
 
@@ -630,9 +631,9 @@ def max6675_data(since: int = 0, limit: int = 5000) -> dict:
     return max6675_logger.data(since=max(0, since), limit=max(1, min(limit, 20000)))
 
 
-def _bus_bytes(data: bytes) -> dict:
-    return {"count": len(data), "data_hex": data.hex(" "),
-            "text": "".join(chr(b) if 32 <= b < 127 else "." for b in data)}
+def _bus_bytes(data, data_bits: int = 8) -> dict:
+    return {"count": len(data), "data_hex": format_words(data, data_bits),
+            "text": words_text(data)}
 
 
 def _receive(timeout_ms: int, quiet_ms: int, max_bytes: int) -> dict:
@@ -643,20 +644,27 @@ def _receive(timeout_ms: int, quiet_ms: int, max_bytes: int) -> dict:
                      max(80, min(quiet_ms, 5_000)) / 1000,
                      max(1, min(max_bytes, 4096)))
     status = rs485_bridge.status()
-    return {**_bus_bytes(data), "rx_errors": status["rx_errors"],
+    return {**_bus_bytes(data, rs485_bridge.data_bits),
+            "rx_errors": status["rx_errors"],
             "unread_lost": port.lost, "simulated": status["mock"],
             "error": status["error"]}
 
 
 @_tool()
-def rs485_open(baud: int = 9600, parity: str = "none", stop_bits: int = 1,
+def rs485_open(baud: int = 9600, parity: str = "none", stop_bits: float = 1,
+               data_bits: int = 8, bit_order: str = "lsb",
+               invert: bool = False,
                di_pin: int = 18, de_pin: int | None = 17,
                re_pin: int | None = 16, ro_pin: int = 15, echo: bool = False,
                force_control: bool = False) -> dict:
     """Open the RS-485 bus through a MAX485 module, for send and receive.
 
     Pins are 0-22 (D0-D14 = 0-14, PMOD 1-8 = 15-22); RO must be 0-15. Set
-    re_pin to null if RE is tied to DE or GND. parity is none, even or odd.
+    re_pin to null if RE is tied to DE or GND.
+    Format: baud 1200-250000; data_bits 5-9; parity none, even, odd, mark or
+    space; stop_bits 1, 1.5 or 2; bit_order lsb or msb; invert for idle-low
+    logic. With 9 data bits, words are written and returned as spaced hex such
+    as "101 03".
     echo also returns your own bytes, heard back on RO: it checks the wiring
     with nothing else on the bus. The bus is held until rs485_close, and
     captures and the other apps wait. Connect a device first.
@@ -664,6 +672,7 @@ def rs485_open(baud: int = 9600, parity: str = "none", stop_bits: int = 1,
     _claim_control(force_control)
     config = Rs485BridgeConfig(
         port="mcp", baud=baud, parity=parity, stop_bits=stop_bits,
+        data_bits=data_bits, bit_order=bit_order, invert=invert,
         di_pin=di_pin, de_pin=de_pin, re_pin=re_pin, ro_pin=ro_pin, echo=echo)
     return rs485_bridge.start(config, capture_manager)
 
@@ -673,18 +682,22 @@ def rs485_send(data_hex: str = "", text: str = "", reply_timeout_ms: int = 1000,
                quiet_ms: int = 150, force_control: bool = False) -> dict:
     """Send bytes on the open RS-485 bus and return the reply.
 
-    Give data_hex ("01 03 00 00 00 02 C4 0B") or text, at most 80 bytes (one
-    unbroken frame). Unread bytes are discarded first. The reply ends after
+    Give data_hex ("01 03 00 00 00 02 C4 0B"; with 9 data bits "101 03 A5")
+    or text, at most 80 words as one unbroken frame (fewer for long formats). Unread bytes are discarded first. The reply ends after
     quiet_ms without a byte; reply_timeout_ms 0 does not wait for one. CRCs
     are not added: include them in data_hex.
     """
     _claim_control(force_control)
     if bool(data_hex) == bool(text):
         raise ValueError("Give either data_hex or text")
-    data = bytes.fromhex(data_hex) if data_hex else text.encode()
-    if len(data) > SEND_CHUNK:
-        raise ValueError(f"At most {SEND_CHUNK} bytes go out as one frame")
     port = rs485_bridge.memory_port()
+    fmt = rs485_bridge.config
+    data = (parse_words(data_hex, fmt.data_bits) if data_hex
+            else list(text.encode()))
+    if any(word > fmt.mask for word in data):
+        raise ValueError(f"The text does not fit {fmt.data_bits} data bits")
+    if len(data) > send_chunk(fmt):
+        raise ValueError(f"At most {send_chunk(fmt)} words go out as one frame")
     before = rs485_bridge.tx_bytes
     port.clear()
     port.send(data)
@@ -693,7 +706,7 @@ def rs485_send(data_hex: str = "", text: str = "", reply_timeout_ms: int = 1000,
         if not rs485_bridge.running or time.monotonic() > deadline:
             raise ValueError(rs485_bridge.error or "The bytes were not sent")
         time.sleep(0.01)
-    result: dict = {"sent_hex": data.hex(" ")}
+    result: dict = {"sent_hex": format_words(data, fmt.data_bits)}
     if reply_timeout_ms > 0:
         result["reply"] = _receive(reply_timeout_ms, quiet_ms, 4096)
     return result
@@ -730,43 +743,48 @@ def rs485_scope(config: dict[str, Any] | None = None,
 
     config keys, all optional: action "listen" (default) or "send" with
     data_hex; di_pin, de_pin, re_pin, ro_pin; a_adc and b_adc (1=AIN3,
-    2=AIN1, 3=AIN4, 4=AIN6); divider (bus volts per ADC volt); baud, parity,
-    stop_bits; modbus; trigger true to wait for |A-B| to exceed trigger_v and
+    2=AIN1, 3=AIN4, 4=AIN6); divider (bus volts per ADC volt); baud, data_bits,
+    parity, stop_bits, bit_order, invert (as rs485_open); modbus; trigger true to wait for |A-B| to exceed trigger_v and
     stop after quiet_ms of quiet (max_ms, wait_s), else window_ms. Returns the
     decoded bytes and warnings; read the waveform from session_id.
     """
     _claim_control(force_control)
     request = Rs485ModuleRequest.model_validate(config or {})
     result = mil_rs485_run(request, MCP_CLIENT_ID)
-    heard = bytes(row["byte"] for row in result["bytes"] if not row["error"])
+    bits = result.get("data_bits", 8)
+    heard = [row["byte"] for row in result["bytes"] if not row["error"]]
     keys = ("mock", "session_id", "action", "sample_rate", "baud", "polarity",
             "triggered", "passed", "sent_hex", "warnings", "frames")
     ro = result["ro_bytes"]
     return {
         **{key: result[key] for key in keys},
         "captured_ms": round(len(result["a_v"]) / result["sample_rate"] * 1000, 2),
-        "bus": _bus_bytes(heard),
+        "bus": _bus_bytes(heard, bits),
         "bus_errors": sum(row["error"] for row in result["bytes"]),
         "ro": (None if ro is None else _bus_bytes(
-            bytes(row["byte"] for row in ro if not row["error"]))),
+            [row["byte"] for row in ro if not row["error"]], bits)),
     }
 
 
 @_tool()
 def rs485_monitor_start(baud: int = 9600, parity: str = "none",
-                        stop_bits: int = 1, ro_pin: int = 15,
+                        stop_bits: float = 1, data_bits: int = 8,
+                        bit_order: str = "lsb", invert: bool = False,
+                        ro_pin: int = 15,
                         de_pin: int | None = 17, re_pin: int | None = 16,
                         gap_chars: float = 3.5, modbus: bool = True,
                         force_control: bool = False) -> dict:
     """Watch the RS-485 bus without sending: log each frame with its time.
 
     DE and RE are held low. A frame ends after gap_chars character times of
-    quiet. modbus adds the Modbus RTU address, function and CRC check. Holds
+    quiet. modbus adds the Modbus RTU address, function and CRC check (8 data
+    bits only). The format settings are those of rs485_open. Holds
     the hardware until rs485_monitor_stop. Connect a device first.
     """
     _claim_control(force_control)
     return rs485_monitor.start(Rs485MonitorConfig(
         baud=baud, parity=parity, stop_bits=stop_bits, ro_pin=ro_pin,
+        data_bits=data_bits, bit_order=bit_order, invert=invert,
         de_pin=de_pin, re_pin=re_pin, gap_chars=gap_chars, modbus=modbus),
         capture_manager)
 

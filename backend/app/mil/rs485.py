@@ -37,6 +37,8 @@ from ..hardware.adc_rates import (PACKED_PAIR_MIN_GENERATION, decimation_for,
 from ..hardware.base import HardwareError
 from ..hardware.existing_host_adapter import LIVE_DIGITAL_MAX_RATE_HZ
 from ..hardware.max1000_board import DIGITAL_PIN_MAP, analog_channel_info
+from .uart_format import (UartFormat, format_words, frame_symbols,
+                          parse_words)
 
 # Highest-numbered external pool pin, and the highest one a capture samples:
 # on the FAST_SPEED images digital channel n reads pool pin n for 0..15
@@ -65,7 +67,7 @@ ARM_AFTER_S = 0.02
 IDLE_SHOWN_S = 0.02
 
 
-class Rs485ModuleRequest(BaseModel):
+class Rs485ModuleRequest(UartFormat):
     action: Literal["listen", "send"] = "listen"
     di_pin: Optional[int] = Field(default=18, ge=0, le=MAX_PIN)
     de_pin: Optional[int] = Field(default=17, ge=0, le=MAX_PIN)
@@ -76,9 +78,6 @@ class Rs485ModuleRequest(BaseModel):
     # Bus volts per ADC volt: (R_top + R_bottom) / R_bottom.
     divider: float = Field(default=2.0, ge=1.0, le=20.0)
     data_hex: str = ""
-    baud: int = Field(default=9600, ge=2400, le=115200)
-    parity: Literal["none", "even", "odd"] = "none"
-    stop_bits: Literal[1, 2] = 1
     threshold_v: float = Field(default=0.2, ge=0.0, le=5.0)
     polarity: Literal["auto", "A>B is 1", "B>A is 1"] = "auto"
     window_ms: float = Field(default=100.0, ge=5.0, le=1000.0)
@@ -93,18 +92,6 @@ class Rs485ModuleRequest(BaseModel):
     # Off while the app repeats runs, so they do not fill the session list.
     save: bool = True
 
-    @field_validator("data_hex")
-    @classmethod
-    def _hex(cls, value: str) -> str:
-        compact = "".join(value.split())
-        try:
-            data = bytes.fromhex(compact)
-        except ValueError:
-            raise ValueError("Data must be whole hex bytes, such as 01 03 00 0A")
-        if len(data) > MAX_SEND_BYTES:
-            raise ValueError(f"At most {MAX_SEND_BYTES} bytes can be sent")
-        return compact
-
     @model_validator(mode="after")
     def _routes(self):
         pins = [p for p in (self.di_pin, self.de_pin, self.re_pin, self.ro_pin)
@@ -113,48 +100,43 @@ class Rs485ModuleRequest(BaseModel):
             raise ValueError("DI, DE, RE and RO must use different pins")
         if self.a_adc == self.b_adc:
             raise ValueError("A and B must use different analog inputs")
+        words = parse_words(self.data_hex, self.data_bits)
+        if len(words) > MAX_SEND_BYTES:
+            raise ValueError(f"At most {MAX_SEND_BYTES} words can be sent")
+        self.data_hex = format_words(words, self.data_bits).replace(
+            " ", " " if self.data_bits > 8 else "")
         if self.action == "send":
             if self.di_pin is None:
                 raise ValueError("Sending needs a DI pin")
-            if not self.data_hex:
+            if not words:
                 raise ValueError("Enter at least one byte to send")
+            if len(frame_symbols(words, self, 0, IDLE_BITS)) > GEN_FIFO_SYMBOLS:
+                raise ValueError("Too many words for the generator with this "
+                                 "format: send fewer, or use 1 or 2 stop bits")
         return self
 
+    @property
+    def words(self) -> list:
+        return parse_words(self.data_hex, self.data_bits)
 
-def frame_symbols(data: bytes, parity: str, stop_bits: int,
-                  second: int, idle: int = IDLE_BITS) -> list:
-    """Repeating UART symbols for output 0, with output 1 held at *second*.
-
-    The length is a multiple of four so the FIFO packer adds no padding that
-    would move output 1.
-    """
-    high = (second << 1) | 1
-    low = second << 1
-    symbols = [high] * idle
-    for byte in data:
-        bits = [(byte >> n) & 1 for n in range(8)]
-        if parity != "none":
-            even = sum(bits) & 1
-            bits.append(even if parity == "even" else even ^ 1)
-        symbols.append(low)
-        symbols.extend(high if bit else low for bit in bits)
-        symbols.extend([high] * stop_bits)
-    symbols.extend([high] * idle)
-    symbols.extend([high] * (-len(symbols) % 4))
-    return symbols
+    @property
+    def listen_words(self) -> list:
+        """What the mock bus carries when nothing is being sent."""
+        if self.data_bits > 8:        # a ninth-bit address, then data
+            return [0x101, *MOCK_LISTEN_FRAME[1:]]
+        return [byte & self.mask for byte in MOCK_LISTEN_FRAME]
 
 
 def plan_drive(request: Rs485ModuleRequest) -> Optional[dict]:
     """Generator routing for one run, or None when nothing needs driving."""
     if request.action == "send":
-        data = bytes.fromhex(request.data_hex)
+        words = request.words
         if request.re_pin is not None:
             out1, level, de_route = request.re_pin, 0, request.de_pin
         else:
             out1, level, de_route = request.de_pin, 1, None
-        return {"symbols": frame_symbols(data, request.parity,
-                                         request.stop_bits, level),
-                "symbol_rate": request.baud, "out0_pin": request.di_pin,
+        return {"symbols": frame_symbols(words, request, level, IDLE_BITS),
+                "symbol_rate": request.symbol_rate, "out0_pin": request.di_pin,
                 "out1_pin": out1, "de_pin": de_route}
     controls = [p for p in (request.de_pin, request.re_pin) if p is not None]
     if not controls:
@@ -186,7 +168,7 @@ def _plan_capture(device, request: Rs485ModuleRequest, drive: Optional[dict]):
             f"{int(rate / MIN_SAMPLES_PER_BIT):,} baud or less")
     if request.action == "send":
         # Two full repeats, so one complete message is always in the window.
-        window_s = 2.2 * len(drive["symbols"]) / request.baud
+        window_s = 2.2 * len(drive["symbols"]) / drive["symbol_rate"]
     else:
         window_s = request.window_ms / 1000
     samples = max(256, min(MAX_CAPTURE_SAMPLES, int(round(window_s * rate))))
@@ -199,11 +181,10 @@ def _plan_capture(device, request: Rs485ModuleRequest, drive: Optional[dict]):
 
 def _simulate(request: Rs485ModuleRequest, rate: float, samples: int):
     """A bus waveform for the mock device: our own frame, or a canned query."""
-    data = (bytes.fromhex(request.data_hex) if request.action == "send"
-            else MOCK_LISTEN_FRAME)
+    words = request.words if request.action == "send" else request.listen_words
     pattern = np.array([s & 1 for s in frame_symbols(
-        data, request.parity, request.stop_bits, 1)], dtype=np.uint8)
-    index = (np.arange(samples) * (request.baud / rate)).astype(np.int64)
+        words, request, 1, IDLE_BITS)], dtype=np.uint8)
+    index = (np.arange(samples) * (request.symbol_rate / rate)).astype(np.int64)
     bits = pattern[index % len(pattern)]
     noise = np.random.default_rng(485)
     a = np.where(bits, 3.5, 1.5) + noise.normal(0, 0.03, samples)
@@ -394,7 +375,7 @@ def _live_chunks(device, request, settings, rate, drive, warnings):
                 device.rs485_module_drive(
                     **{**drive, "symbols": padded, "repeat": False})
                 driven = True
-                time.sleep(len(frame) / request.baud)
+                time.sleep(len(frame) / drive["symbol_rate"])
                 if hold is not None:
                     device.rs485_module_drive(**hold)
                 else:
@@ -414,10 +395,10 @@ def _live_chunks(device, request, settings, rate, drive, warnings):
 
 def _mock_chunks(request, rate):
     """Quiet bus, one frame, quiet bus."""
-    data = (bytes.fromhex(request.data_hex) if request.action == "send"
-            else MOCK_LISTEN_FRAME)
-    frame = len(frame_symbols(data, request.parity, request.stop_bits, 1))
-    a, b, digital = _simulate(request, rate, int(frame * rate / request.baud))
+    words = request.words if request.action == "send" else request.listen_words
+    frame = len(frame_symbols(words, request, 1, IDLE_BITS))
+    a, b, digital = _simulate(request, rate,
+                              int(frame * rate / request.symbol_rate))
     quiet = np.full(int((0.05 + request.quiet_ms / 1000) * rate), 2.5,
                     dtype=np.float32)
     a = np.concatenate([quiet, a, quiet])
@@ -487,9 +468,13 @@ def _decode(decoder_id: str, wf: WaveformData, channels: dict, settings: dict,
     return decoder.decode(ctx, merged), merged
 
 
-def _bytes(events: list) -> bytes:
-    return bytes(e["fields"]["byte"] & 0xFF for e in events
-                 if e["severity"] != "error")
+def _good_words(events: list) -> list:
+    return [e["fields"]["byte"] for e in events if e["severity"] != "error"]
+
+
+def _contains(heard: list, sent: list) -> bool:
+    return any(heard[i:i + len(sent)] == sent
+               for i in range(len(heard) - len(sent) + 1))
 
 
 def _save_session(device, request, settings, rate, wf, decodes, store) -> str:
@@ -549,8 +534,7 @@ def run_rs485(device, request: Rs485ModuleRequest, store) -> dict:
     key_a, key_b = f"a{request.a_adc}", f"a{request.b_adc}"
     wf = WaveformData(sample_rate=rate, digital=digital,
                       analog={key_a: a, key_b: b})
-    serial = {"baud": request.baud, "parity": request.parity,
-              "stop_bits": float(request.stop_bits)}
+    serial = request.uart_settings()
 
     bus_channels = {"a": key_a, "b": key_b}
     bus, bus_settings = _decode(
@@ -575,7 +559,9 @@ def run_rs485(device, request: Rs485ModuleRequest, store) -> dict:
         decodes.append(("uart", "RS-485 RO", ro_channels, ro_settings, ro))
 
     frames = None
-    if request.modbus:
+    if request.modbus and request.data_bits != 8:
+        warnings.append("Modbus RTU needs 8 data bits, so no frames are decoded")
+    elif request.modbus:
         upstream = [{**e, "type": "uart_byte"} for e in bus.events]
         modbus, _ = _decode("modbus_rtu", wf, {}, {}, upstream=upstream)
         frames = modbus.events
@@ -606,8 +592,8 @@ def run_rs485(device, request: Rs485ModuleRequest, store) -> dict:
 
     passed = None
     if request.action == "send":
-        sent = bytes.fromhex(request.data_hex)
-        passed = not together and sent in _bytes(bus.events)
+        passed = not together and _contains(_good_words(bus.events),
+                                            request.words)
         if triggered and not passed:
             warnings.append(
                 "Switching a send on during a live capture can garble it, since "
@@ -628,6 +614,7 @@ def run_rs485(device, request: Rs485ModuleRequest, store) -> dict:
         "action": request.action,
         "sample_rate": rate,
         "baud": request.baud,
+        "data_bits": request.data_bits,
         "polarity": polarity,
         "a_v": np.round(a.astype(np.float64), 3).tolist(),
         "b_v": np.round(b.astype(np.float64), 3).tolist(),

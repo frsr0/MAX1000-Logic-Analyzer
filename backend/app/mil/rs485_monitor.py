@@ -10,7 +10,7 @@ import collections
 import logging
 import threading
 import time
-from typing import Literal, Optional
+from typing import Optional
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -19,6 +19,7 @@ from ..decoders.modbus import FUNC_NAMES, modbus_crc16
 from ..hardware.base import HardwareError
 from .rs485 import MAX_PIN, MAX_RO_PIN, Rs485ModuleRequest, plan_drive
 from .rs485_bridge import SAMPLE_RATE, UartStream
+from .uart_format import UartFormat, format_words, words_text
 
 log = logging.getLogger("msa.mil.rs485_monitor")
 
@@ -28,13 +29,10 @@ FRAME_LIMIT = 512           # bytes in one frame before it is cut
 FAST_GAP_S = 0.00175
 
 
-class Rs485MonitorConfig(BaseModel):
+class Rs485MonitorConfig(UartFormat):
     de_pin: Optional[int] = Field(default=17, ge=0, le=MAX_PIN)
     re_pin: Optional[int] = Field(default=16, ge=0, le=MAX_PIN)
     ro_pin: int = Field(default=15, ge=0, le=MAX_RO_PIN)
-    baud: int = Field(default=9600, ge=2400, le=115200)
-    parity: Literal["none", "even", "odd"] = "none"
-    stop_bits: Literal[1, 2] = 1
     gap_chars: float = Field(default=3.5, ge=1.0, le=1000.0)
     modbus: bool = True
 
@@ -45,10 +43,6 @@ class Rs485MonitorConfig(BaseModel):
         if len(pins) != len(set(pins)):
             raise ValueError("DE, RE and RO must use different pins")
         return self
-
-    @property
-    def char_bits(self) -> int:
-        return 9 + (self.parity != "none") + self.stop_bits
 
     @property
     def gap_s(self) -> float:
@@ -157,7 +151,7 @@ class Rs485Monitor:
                     break
                 rate = chunk.sample_rate
                 if decoder is None:
-                    decoder = UartStream(rate / config.baud, config.parity)
+                    decoder = UartStream(rate / config.baud, config)
                 self.gaps += chunk.gaps
                 position += len(chunk.digital)
                 self._add(decoder.feed_timed((chunk.digital >> config.ro_pin) & 1),
@@ -197,13 +191,16 @@ class Rs485Monitor:
     def _close(self, rate: float) -> None:
         if not self._pending:
             return
-        data = bytes(item[2] for item in self._pending)
+        data = [item[2] for item in self._pending]
         errors = sum(not item[3] for item in self._pending)
         start = self._pending[0][0] / rate
         self._pending = []
         self._record(data, errors, start)
 
-    def _record(self, data: bytes, errors: int, start_s: float) -> None:
+    def _record(self, data: list, errors: int, start_s: float) -> None:
+        bits = self._config.data_bits
+        summary = (modbus_summary(bytes(data))
+                   if self._config.modbus and bits == 8 else None)
         with self._lock:
             self._seq += 1
             self._frames.append({
@@ -211,10 +208,10 @@ class Rs485Monitor:
                 "time": self._started + start_s,
                 "t_s": round(start_s, 6),
                 "length": len(data),
-                "data_hex": data.hex(" "),
-                "text": "".join(chr(b) if 32 <= b < 127 else "." for b in data),
+                "data_hex": format_words(data, bits),
+                "text": words_text(data),
                 "errors": errors,
-                "modbus": modbus_summary(data) if self._config.modbus else None,
+                "modbus": summary,
             })
 
     def _run_mock(self) -> None:
@@ -224,7 +221,10 @@ class Rs485Monitor:
                       bytes.fromhex("01030400010002")).to_bytes(2, "little"))
         count = 0
         while not self._stop.wait(0.25):
-            self._record(frames[count % 2], 0, time.time() - self._started)
+            words = [byte & self._config.mask for byte in frames[count % 2]]
+            if self._config.data_bits > 8 and count % 2 == 0:
+                words[0] |= 0x100          # a ninth-bit address
+            self._record(words, 0, time.time() - self._started)
             count += 1
 
 

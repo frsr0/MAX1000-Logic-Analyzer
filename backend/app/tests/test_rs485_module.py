@@ -10,6 +10,7 @@ from app.capture.session_store import SessionStore
 from app.hardware.base import CaptureResult, HardwareError
 from app.hardware.mock_device import MockDevice
 from app.mil.rs485 import frame_symbols
+from app.mil.uart_format import UartFormat
 from app.mil.rs485_bridge import (MemoryPort, Rs485Bridge, Rs485BridgeConfig,
                                   UartStream)
 from app.mil.rs485_monitor import Rs485Monitor, Rs485MonitorConfig
@@ -17,16 +18,20 @@ from app.mil import rs485
 from app.mil.rs485 import Rs485ModuleRequest, frame_symbols, plan_drive, run_rs485
 
 
+def _fmt(parity="none", stop_bits=1):
+    return UartFormat(parity=parity, stop_bits=stop_bits)
+
+
 @pytest.mark.parametrize("parity,stop_bits", [("none", 1), ("even", 2), ("odd", 1)])
 def test_frame_symbols_hold_second_output_and_need_no_padding(parity, stop_bits):
-    symbols = frame_symbols(b"\x00\xa5\xff", parity, stop_bits, 0)
+    symbols = frame_symbols(b"\x00\xa5\xff", _fmt(parity, stop_bits), 0, 20)
     assert len(symbols) % 4 == 0
     assert {s >> 1 for s in symbols} == {0}
-    assert {s >> 1 for s in frame_symbols(b"\x55", parity, stop_bits, 1)} == {1}
+    assert {s >> 1 for s in frame_symbols(b"\x55", _fmt(parity, stop_bits), 1, 20)} == {1}
 
 
 def test_longest_message_fits_the_generator_fifo():
-    assert len(frame_symbols(bytes(rs485.MAX_SEND_BYTES), "even", 2, 1)) <= 1024
+    assert len(frame_symbols(bytes(rs485.MAX_SEND_BYTES), _fmt("even", 2), 1, 20)) <= 1024
 
 
 def test_send_routes_di_re_and_de():
@@ -300,7 +305,7 @@ def test_a_trigger_that_never_comes_shows_the_idle_bus(tmp_path):
 
 
 def _uart_bits(data, spb, parity="none"):
-    symbols = frame_symbols(data, parity, 1, 1)
+    symbols = frame_symbols(data, _fmt(parity), 1, 20)
     index = (np.arange(int(len(symbols) * spb)) / spb).astype(np.int64)
     return np.array([s & 1 for s in symbols], dtype=np.uint8)[index]
 
@@ -309,7 +314,7 @@ def _uart_bits(data, spb, parity="none"):
 @pytest.mark.parametrize("chunk", [7, 1000, 100_000])
 def test_uart_stream_decodes_bytes_split_across_chunks(parity, chunk):
     bits = _uart_bits(bytes(range(0, 256, 7)), 17.4, parity)
-    decoder = UartStream(17.4, parity)
+    decoder = UartStream(17.4, _fmt(parity))
     got, errors = bytearray(), 0
     for i in range(0, len(bits), chunk):
         data, bad = decoder.feed(bits[i:i + chunk])
@@ -351,7 +356,7 @@ class BridgeHardware(FakeHardware):
     def rs485_module_drive(self, symbols, symbol_rate, repeat=True, **pins):
         if not repeat:
             self.calls.append("send")
-            sent, _ = UartStream(1, "none").feed(
+            sent, _ = UartStream(1, _fmt()).feed(
                 np.array([s & 1 for s in symbols], dtype=np.uint8))
             self.pending += [sent, b"reply"]
         else:
@@ -442,7 +447,7 @@ def test_mcp_tools_open_send_receive_and_close(monkeypatch):
         out = server.rs485_send(text="hello", quiet_ms=100)
         assert out["sent_hex"] == "68 65 6c 6c 6f"
         assert out["reply"]["text"] == "reply"
-        with pytest.raises(ToolError, match="80 bytes"):
+        with pytest.raises(ToolError, match="80 words"):
             server.rs485_send(data_hex="00" * 81)
     finally:
         server.rs485_close()

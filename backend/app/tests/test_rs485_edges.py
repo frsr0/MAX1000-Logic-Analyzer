@@ -17,6 +17,7 @@ from app.hardware.existing_host_adapter import ExistingHostAdapter
 from app.hardware.strategies import analog_pair
 from app.mil import rs485, rs485_bridge, rs485_monitor
 from app.mil.rs485 import Rs485ModuleRequest, run_rs485
+from app.mil.uart_format import UartFormat
 from app.mil.rs485_bridge import (MemoryPort, Rs485Bridge, Rs485BridgeConfig,
                                   UartStream)
 from app.mil.rs485_monitor import (Rs485Monitor, Rs485MonitorConfig,
@@ -98,6 +99,10 @@ def test_run_publishes_the_session_and_reports_hardware_errors(api, monkeypatch)
     monkeypatch.setattr(mil, "run_rs485", broken)
     reply = api.post("/api/mil/rs485/run", json={})
     assert reply.status_code == 502 and "usb fell off" in reply.json()["detail"]
+
+
+def _fmt(parity="none", stop_bits=1):
+    return UartFormat(parity=parity, stop_bits=stop_bits)
 
 
 @pytest.mark.parametrize("kind,body", [("bridge", {"port": "mcp"}),
@@ -303,7 +308,7 @@ def test_configs_refuse_shared_pins():
 def test_uart_stream_ignores_a_glitch():
     bits = np.ones(400, np.uint8)
     bits[10:12] = 0
-    assert UartStream(17.4, "none").feed(bits) == (b"", 0)
+    assert UartStream(17.4, _fmt()).feed(bits) == (b"", 0)
 
 
 def test_memory_port_stops_at_the_limit():

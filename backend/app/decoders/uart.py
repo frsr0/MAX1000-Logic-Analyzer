@@ -61,7 +61,7 @@ class UartDecoder(Decoder):
                          help="Estimate baud from shortest pulse"),
             SettingField("data_bits", "Data bits", "enum", 8, options=[5, 6, 7, 8, 9]),
             SettingField("parity", "Parity", "enum", "none",
-                         options=["none", "even", "odd"]),
+                         options=["none", "even", "odd", "mark", "space"]),
             SettingField("stop_bits", "Stop bits", "enum", 1.0, options=[1.0, 1.5, 2.0]),
             SettingField("idle_level", "Idle level", "enum", 1, options=[0, 1],
                          help="1 = standard idle-high"),
@@ -136,7 +136,9 @@ class UartDecoder(Decoder):
                 if p >= n:
                     break
                 pbit = _bit_at(sig, centre, spb)
-                expect = (ones & 1) if parity == "even" else ((ones & 1) ^ 1)
+                expect = ({"mark": 1, "space": 0}[parity]
+                          if parity in ("mark", "space")
+                          else (ones & 1) ^ (parity == "odd"))
                 parity_err = (pbit != expect)
             # stop bit(s): sampled like the data bits (majority over the bit
             # centre and +-spb/4) when there are at least 4 samples per bit;

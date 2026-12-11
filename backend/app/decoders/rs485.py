@@ -70,9 +70,11 @@ class Rs485Decoder(Decoder):
                          help="Select how differential voltage maps to UART logic"),
             SettingField("data_bits", "Data bits", "enum", 8, options=[5, 6, 7, 8, 9]),
             SettingField("parity", "Parity", "enum", "none",
-                         options=["none", "even", "odd"]),
+                         options=["none", "even", "odd", "mark", "space"]),
             SettingField("stop_bits", "Stop bits", "enum", 1.0, options=[1.0, 1.5, 2.0]),
             SettingField("bit_order", "Bit order", "enum", "lsb", options=["lsb", "msb"]),
+            SettingField("idle_level", "Idle level", "enum", 1, options=[0, 1],
+                         help="1 = standard idle-high"),
             SettingField("display", "Display", "enum", "ascii+hex",
                          options=["hex", "ascii", "ascii+hex", "dec"]),
         ]
@@ -152,7 +154,9 @@ class Rs485Decoder(Decoder):
                     if p >= n:
                         continue
                     pbit = _bit_at(sig, parity_centre, spb)
-                    expect = (ones & 1) if parity == "even" else ((ones & 1) ^ 1)
+                    expect = ({"mark": 1, "space": 0}[parity]
+                              if parity in ("mark", "space")
+                              else (ones & 1) ^ (parity == "odd"))
                     parity_err = (pbit != expect)
                     stop_centre += spb
 
@@ -222,6 +226,8 @@ class Rs485Decoder(Decoder):
         decoded = []
         for name, one_when_positive in choices:
             bits = _differential_bits(diff, threshold, one_when_positive)
+            if int(settings.get("idle_level", 1)) == 0:
+                bits = 1 - bits
             result, baud, starts = self._decode_bits(ctx, bits, settings)
             for event in result.events:
                 event["fields"]["polarity"] = name
