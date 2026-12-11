@@ -10,6 +10,10 @@ The web app now needs the per-install access token on every API, WebSocket and
 MCP request; a browser pairs once through the banner link or the Diagnostics QR
 code. See WEBAPP.md, "Access token".
 
+Software added since that evidence, with no FPGA change: the
+[MAX485 RS-485 module app](rs485-module.md) in the Hardware lab. Its page says
+what has and has not been run on a board.
+
 Every earlier image (generation 9 back to the 2026-09-28 build), with its
 timing, hashes and board evidence, is in [docs/fpga-images.md](../fpga-images.md).
 Sections below that quote seed 6 (2026-11-26) or seed 10 (2026-09-09) describe

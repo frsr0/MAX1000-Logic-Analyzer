@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-11 - RS-485: any serial format, send and receive, transcript
+
+Every serial setting of the RS-485 app is now free (baud, start, data, parity
+and stop bits, bit order, inverted levels, gaps and driver idle times), in the
+app, over MCP and in the UART and RS-485 decoders. "Send and wait for a reply"
+sends once and captures the answer. A transcript under the waveforms lists what
+was sent and heard, in any of hex, binary, decimal and ASCII. See the
+[RS-485 guide](docs/wiki/rs485-module.md).
+
+## 2026-12-11 - Windows build upgraded
+
+Electron 45 and updated packaging dependencies, clearing the deprecation
+warnings and advisories from the desktop build.
+
 ## 2026-12-11 - Live analog capture no longer spikes at edges
 
 Streaming two or four analog inputs could show spikes past both signal levels

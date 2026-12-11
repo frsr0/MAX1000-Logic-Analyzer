@@ -230,6 +230,14 @@ AIN3 and AIN1 float.*
 and AIN1. Neither is wired on this bench, so both traces sit flat near 1.28 V;
 pick AIN4 or AIN6 under Analog inputs to see a driven signal.*
 
+### MAX485 RS-485 module in the Hardware lab
+
+![A hardware RS-485 send: A and B, A − B with decoded bytes, and the transcript](docs/images/rs485/send-hardware.png)
+
+*A 9600-baud send on the board, scoped on A and B (AIN4 and AIN3) and decoded.
+The [RS-485 guide](docs/wiki/rs485-module.md) has the wiring and more
+screenshots.*
+
 ### MCP4725 DAC in the MIL tab
 
 ![Wired MCP4725 24-step sine test](docs/evidence/mcp4725-fast-timing-clean/02-twentyfour-steps-0_25hz.png)
@@ -278,7 +286,8 @@ traffic to the backend. For a no-hardware check, open **Device**, connect
 **Mock MAX1000 Analyser**, then choose a demo on **Capture**.
 
 The **Hardware lab** page is a launchpad of apps (LIS3DH accelerometer,
-MCP4725 DAC, MAX6675 thermocouple logger, machine-in-loop emulator). Click a
+MCP4725 DAC, MAX6675 thermocouple logger, MAX485 RS-485 module,
+machine-in-loop emulator). Click a
 tile to open an app and **Apps** to return; clicking **Hardware lab** in the
 sidebar while on the page also returns to the launchpad. Closed apps keep
 running (a logger keeps logging) and the page reopens on the app you left.

@@ -17,11 +17,14 @@ Decodes asynchronous serial data from a single digital channel.
 | Setting | Type | Default | Description |
 |---|---|---|---|
 | `baud` | int | 115200 | Baud rate |
-| `data_bits` | int | 8 | Data bits per frame (7/8) |
-| `parity` | select | none | Parity: none/even/odd |
-| `stop_bits` | float | 1.0 | Stop bits (1/1.5/2) |
-| `bit_order` | select | lsb_first | LSB or MSB first |
-| `invert` | bool | false | Invert signal (RS-232) |
+| `auto_baud` | bool | false | Estimate baud from the shortest pulse |
+| `data_bits` | int | 8 | Data bits per frame, 1–32 |
+| `start_bits` | int | 1 | Start bits, 1–16 |
+| `parity` | select | none | Parity: none/even/odd/mark/space |
+| `stop_bits` | float | 1.0 | Stop bits, 0.5–16 |
+| `bit_order` | select | lsb | `lsb` or `msb` first |
+| `idle_level` | select | 1 | 1 = idle high; 0 inverts the line |
+| `display` | select | ascii+hex | hex, ascii, ascii+hex or dec |
 
 Events: `uart_byte` (with parity/framing error flags), `uart_frame` (grouped bytes)
 Features: auto-baud detection, break condition detection
@@ -111,7 +114,11 @@ Decodes RS-485 half-duplex frames from A and B differential channels.
 | Setting | Type | Default | Description |
 |---|---|---|---|
 | `baud` | int | 115200 | Baud rate |
-| `invert` | bool | false | Invert polarity |
+| `auto_baud` | bool | false | Estimate baud from the shortest pulse |
+| `threshold_v` | float | 0.2 | Hold the previous state inside ± this |
+| `polarity` | select | auto | Which of A and B is higher for a 1 |
+| `data_bits`, `start_bits`, `parity`, `stop_bits`, `bit_order`, `idle_level` | | 8N1 | As for the UART decoder |
+| `display` | select | ascii+hex | hex, ascii, ascii+hex or dec |
 
 Events: `rs485_frame` (with data bytes, direction, CRC)
 

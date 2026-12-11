@@ -6,6 +6,12 @@ listens, captures A and B on two analog inputs, and decodes them as async
 serial, with optional Modbus RTU frames. The mock device runs the same flow
 with a synthetic bus.
 
+![The app's settings, with the pins and analog inputs of a wired board](../images/rs485/settings.png)
+
+A send on a real board, with A and B on AIN4 and AIN3, decoded under the trace:
+
+![A hardware send: A and B, A − B with the decoded bytes, and the transcript](../images/rs485/send-hardware.png)
+
 On the board (image generation 10), with RO, RE, DE and DI on PMOD/1–4:
 
 - A send was read back byte for byte on RO at 9600 and 115200 baud.
@@ -53,12 +59,46 @@ samples). A and B can be any two analog inputs; a pair other than AIN3 + AIN1
 needs image generation 8 and captures about 21 ms at most. If RE is wired to DE
 or to GND on the board, set RE to not connected.
 
+## Serial format
+
+Every part of a character is set in the app, and over MCP. The same format is
+used to send, to decode A/B and RO, by the bus monitor and by the bridge.
+
+| Setting | Range | Default |
+|---|---|---|
+| Baud rate | 50–500000 | 9600 |
+| Start bits | 1–16 | 1 |
+| Data bits | 1–32 | 8 |
+| Parity | none, even, odd, mark, space | none |
+| Stop bits | 0.5–16, in halves | 1 |
+| Bit order | least or most significant first | least |
+| Logic levels | idle high, or idle low with every bit flipped | idle high |
+| Gap between words (bits) | 0–200 | 0 |
+| Driver idle before and after (bits) | 0–400 | automatic |
+
+Over 8 data bits, type each word as its own hex group, such as `101 03 A5`.
+The A/B scope needs at least four ADC samples a bit, so a rate its capture
+cannot sample is refused (see the wiring and run notes for the limits). A send
+is limited by the generator's 1024-symbol FIFO and to 64 words. A COM port
+carries 8 data bits at most; the MCP bus has no such limit. Modbus RTU checks
+apply to 8-bit data.
+
+On the board, with the module sending to itself, 1, 3, 12, 16 and 32 data bits,
+0.5 and 3.5 stop bits, 2 and 4 start bits, gaps and driver idle times, and 50,
+300 and 500000 baud were all read back exactly on RO.
+
 ## How a run works
 
 - **Send:** the generator repeats the message on DI with RE low, and DE high
   while it runs. With RE not connected, DE is the second generator output and
   RO is silent while sending (the module disables its receiver). A run passes
   when the bytes sent are decoded from A/B.
+- **Send and wait for a reply:** the message goes out once, DE drops as it
+  ends, and the capture carries on. It stops after the bus has been quiet for
+  **Wait for a reply** (1–1500 ms, default 200), so that setting is both how long
+  to wait for an answer and how long a gap ends it. This always uses the live
+  capture. The result lists the reply separately, with the delay to its first
+  good byte.
 - **Listen:** DE and RE are held low for the window you choose. DI is not
   driven.
 - **Wait for a signal (live)** is the app's default capture. DE and RE are held
@@ -79,6 +119,30 @@ or to GND on the board, set RE to not connected.
 Polarity follows the MAX485: A above B is a 1 (idle). "Auto" also tries the
 swapped order.
 
+RO is not needed for the scope: the message and the reply are both decoded from
+A and B. Its lane appears under the trace only when the capture holds it. The
+bus monitor and the bridge listen on RO and do need it.
+
+## Transcript and display formats
+
+Each run adds lines under the waveforms: what was sent (TX) and what was heard
+(RX), with their times. An exchange says how long the reply took, or "no
+reply"; a send says if it was not decoded back. The transcript keeps the last
+500 lines until you clear it or reload the page.
+
+**Show decoded data as** picks any of hex, binary, decimal and ASCII. Each adds
+a column to the transcript and the monitor's log, and the first one ticked
+labels the words on the waveform. The choice is remembered. The monitor's CSV
+export is not affected.
+
+![A send and its reply in hex, binary and ASCII, from the simulated device](../images/rs485/exchange-simulated.png)
+
+That picture is from the mock device, which answers 5 ms after the message. On
+the board, with nothing else on the bus, an exchange reports no reply; replies
+were checked by having the module send the answer itself. With no answer, an
+occasional single bad byte has been seen where the driver lets go (at 1200 and
+38400 baud); it is marked as an error and left out of the reply.
+
 ## Bus monitor
 
 "Start monitoring" listens on RO without sending, with DE and RE held low, and
@@ -90,6 +154,8 @@ A frame ends after a quiet gap of 3.5 characters (adjustable); above 19200 baud
 the gap is at least 1.75 ms, as Modbus RTU defines it, so frames closer than
 that are joined. The app keeps the last 5000 frames until it restarts, shows
 1000 and exports them as CSV. The monitor owns the hardware while it runs.
+
+![The bus monitor's frame log, from the simulated device](../images/rs485/monitor-simulated.png)
 
 Over MCP: `rs485_monitor_start`, `rs485_monitor_log` (pass `next_since` back for
 newer frames) and `rs485_monitor_stop`.
@@ -106,10 +172,11 @@ Windows has none of its own: install [com0com](https://com0com.sourceforge.net/)
 example COM20 and COM21), start the bridge on one end and open the other in your
 program.
 
-- Bytes from the port are sent on DI with DE high, up to 80 at a time. Bytes on
-  RO are decoded and written to the port. DI and RO must be wired.
-- The bus runs at the app's baud rate, parity and stop bits. A virtual pair
-  ignores the settings your program chooses.
+- Bytes from the port are sent on DI with DE high, up to 80 at a time (fewer for
+  long formats). Bytes on RO are decoded and written to the port. DI and RO must
+  be wired.
+- The bus runs at the app's serial format, with 8 data bits at most. A virtual
+  pair ignores the settings your program chooses.
 - Each direction can take about 50 ms longer than a real adapter, and a message
   over 80 bytes goes out in pieces with a gap between them, which a Modbus RTU
   device reads as two frames.
@@ -130,12 +197,12 @@ An MCP client needs no COM port or driver. Connect it to the running app at
 
 | Tool | What it does |
 |---|---|
-| `rs485_open` | Take the bus at a baud rate and pins; `echo` returns your own bytes |
-| `rs485_send` | Send up to 80 bytes (hex or text) and return the reply |
+| `rs485_open` | Take the bus with a serial format and pins; `echo` returns your own bytes |
+| `rs485_send` | Send up to 80 words (hex or text; fewer for long formats) and return the reply |
 | `rs485_receive` | Wait for the next bytes heard |
 | `rs485_status` | Open or not, byte and error counts |
 | `rs485_close` | Release the hardware |
-| `rs485_scope` | One A/B voltage capture with decode, saved as a session |
+| `rs485_scope` | One A/B voltage capture with decode, saved as a session; `action` `exchange` also returns `reply` and `reply_after_ms` |
 
 It is the COM bridge with a buffer in place of the port, so the same limits
 apply. CRCs are not added to what you send. `rs485_scope` needs the bus closed.

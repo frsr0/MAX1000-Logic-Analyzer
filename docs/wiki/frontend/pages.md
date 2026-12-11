@@ -74,6 +74,12 @@ Adding an app: write its component, add one entry to `MIL_APPS` in
 The emulator (presets, commands, register map, TX/RX waveforms, events) is the
 `emulator` app, `src/mil/MilEmulatorApp.tsx`.
 
+![The Hardware lab launchpad](../../images/rs485/launchpad.png)
+
+The RS-485 app (`src/components/MilRs485Card.tsx`, with its transcript, bus
+monitor and COM bridge panels) is described with screenshots in the
+[RS-485 module guide](../rs485-module.md).
+
 ## DiagnosticsPage (`DiagnosticsPage.tsx`)
 
 Log viewer, debug bundle download, self-test, mock capture with scenario selector.

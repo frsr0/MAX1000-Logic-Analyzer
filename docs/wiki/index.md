@@ -71,6 +71,8 @@ graph TB
 - [Feature and Coverage Matrix](feature-matrix.md) - cross-layer feature inventory, implementation locations, and evidence
 - [On-board LIS3DH Accelerometer](accelerometer.md) - physical wiring, I²C/SPI access, live capture, and validation
 - [MCP4725 DAC and Signal Generator](mcp4725.md) - MIL wiring, selectable I²C and analogue routes, waveform limits, and physical evidence
+- [MAX485 RS-485 Module](rs485-module.md) - wiring, serial format, A/B scope with transcript, bus monitor, COM bridge and MCP tools, with screenshots
+- [MAX6675 Thermocouple Logger](max6675.md) - wiring, logging, alarms and export
 - [Recent Software Features](recent-software-features.md) - expanded decoders, Bit Banger scripts, analysis, imports, comparisons, triggers, and UI tools
 - [Verification and Change Traceability](verification-traceability.md) - commit-to-evidence matrix, validation boundaries, and audit rules
 
