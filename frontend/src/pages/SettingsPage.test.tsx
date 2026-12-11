@@ -80,6 +80,23 @@ it('shows every theme, marks the active one and switches themes', () => {
   expect(JSON.parse(localStorage.getItem('msa_viewer_settings')!).theme).toBe('amber');
 });
 
+it('moves the theme choice with the arrow keys, wrapping, with a single tab stop', () => {
+  render(<SettingsPage />);
+  const radios = () => within(screen.getByRole('radiogroup', { name: 'Theme' })).getAllByRole('radio');
+  expect(radios().filter((r) => r.tabIndex === 0)).toHaveLength(1);
+  fireEvent.keyDown(radios()[0], { key: 'ArrowLeft' });
+  expect(useApp.getState().viewerSettings.theme).toBe('contrast');
+  expect(document.activeElement).toBe(radios()[radios().length - 1]);
+  fireEvent.keyDown(radios()[radios().length - 1], { key: 'ArrowRight' });
+  expect(useApp.getState().viewerSettings.theme).toBe('dark');
+  fireEvent.keyDown(radios()[0], { key: 'ArrowDown' });
+  expect(useApp.getState().viewerSettings.theme).toBe('light');
+  fireEvent.keyDown(radios()[1], { key: 'ArrowUp' });
+  expect(useApp.getState().viewerSettings.theme).toBe('dark');
+  fireEvent.keyDown(radios()[0], { key: 'a' });
+  expect(useApp.getState().viewerSettings.theme).toBe('dark');
+});
+
 it('can follow the system scheme and says what it is showing', () => {
   vi.stubGlobal('matchMedia', () => ({ matches: false }));
   render(<SettingsPage />);

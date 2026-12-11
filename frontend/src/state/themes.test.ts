@@ -23,6 +23,13 @@ it('has a CSS block for every themed id other than the default', async () => {
   }
 });
 
+it('only accepts the offered notification times', () => {
+  for (const bad of [3, 1e12, -1, '4', null]) {
+    expect(sanitizeViewerSettings({ toastSeconds: bad }).toastSeconds).toBe(4);
+  }
+  for (const ok of [2, 8, 15, 0]) expect(sanitizeViewerSettings({ toastSeconds: ok }).toastSeconds).toBe(ok);
+});
+
 it('drops unknown or malformed stored values', () => {
   expect(sanitizeViewerSettings({ theme: 'nope', startPage: 'x', toastSeconds: -3,
     defaultSampleRate: 'big', reduceMotion: 'yes' })).toEqual(DEFAULT_VIEWER_SETTINGS);

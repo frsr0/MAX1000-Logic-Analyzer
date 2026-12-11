@@ -72,6 +72,9 @@ export const START_PAGES = ['capture', 'sessions', 'device', 'generator', 'mil',
   'diagnostics'] as const;
 export type StartPage = typeof START_PAGES[number];
 
+/** Allowed notification times in seconds; 0 keeps a toast until it is dismissed. */
+export const TOAST_SECONDS = [2, 4, 8, 15, 0] as const;
+
 export interface ViewerSettings {
   theme: string;
   /** Follow the OS light/dark setting, using the chosen theme where it fits. */
@@ -104,8 +107,8 @@ export function sanitizeViewerSettings(raw: unknown): ViewerSettings {
     theme: typeof src.theme === 'string' && themeById(src.theme) ? src.theme : d.theme,
     followSystem: src.followSystem === true,
     reduceMotion: src.reduceMotion === true,
-    toastSeconds: num(src.toastSeconds, d.toastSeconds) >= 0
-      ? num(src.toastSeconds, d.toastSeconds) : d.toastSeconds,
+    toastSeconds: (TOAST_SECONDS as readonly unknown[]).includes(src.toastSeconds)
+      ? src.toastSeconds as number : d.toastSeconds,
     startPage: (START_PAGES as readonly unknown[]).includes(src.startPage)
       ? src.startPage as StartPage : d.startPage,
     defaultSampleRate: num(src.defaultSampleRate, d.defaultSampleRate),

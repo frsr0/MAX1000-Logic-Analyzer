@@ -1,6 +1,7 @@
 // Whole-capture overview bar with draggable viewport window.
 import { useEffect, useRef } from 'react';
 import { waveformView } from '../state/waveformStore';
+import { COLORS } from './renderer';
 
 const H = 36;
 
@@ -21,7 +22,7 @@ export function Minimap() {
       canvas.style.height = `${H}px`;
       const ctx = canvas.getContext('2d')!;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.fillStyle = '#10131a';
+      ctx.fillStyle = COLORS.labelBg;
       ctx.fillRect(0, 0, w, H);
       const ov = waveformView.overview;
       const n = waveformView.numSamples || 1;
@@ -30,7 +31,7 @@ export function Minimap() {
         if (act && act.length) {
           let max = 1;
           for (let i = 0; i < act.length; i++) if (act[i] > max) max = act[i];
-          ctx.fillStyle = '#3d6a8f';
+          ctx.fillStyle = COLORS.density;
           const bw = w / act.length;
           for (let i = 0; i < act.length; i++) {
             const h = Math.max(1, (act[i] / max) * (H - 6));
@@ -64,12 +65,12 @@ export function Minimap() {
       const x1 = (waveformView.end / n) * w;
       ctx.fillStyle = 'rgba(120,160,210,0.18)';
       ctx.fillRect(x0, 0, Math.max(3, x1 - x0), H);
-      ctx.strokeStyle = '#7fa3c8';
+      ctx.strokeStyle = COLORS.axis;
       ctx.strokeRect(x0 + 0.5, 0.5, Math.max(3, x1 - x0) - 1, H - 1);
       // trigger tick
       if (waveformView.trigSample !== null) {
         const tx = (waveformView.trigSample / n) * w;
-        ctx.strokeStyle = '#ef5350';
+        ctx.strokeStyle = COLORS.trigger;
         ctx.beginPath(); ctx.moveTo(tx, 0); ctx.lineTo(tx, H); ctx.stroke();
       }
     };

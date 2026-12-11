@@ -154,6 +154,15 @@
 }
 [data-theme="sand"] .badge-hw { background: rgba(63, 125, 58, 0.16); color: #2c5e28; border-color: rgba(63, 125, 58, 0.4); }
 [data-theme="sand"] .badge-soft { background: rgba(168, 106, 6, 0.14); color: #7d4d00; border-color: rgba(168, 106, 6, 0.4); }
+[data-theme="sand"] .finding.error, [data-theme="sand"] .data-table tr.sev-error td,
+[data-theme="sand"] .status-error, [data-theme="sand"] .status-cancelled,
+[data-theme="sand"] .alarm-badge { color: #8a2a21; }
+[data-theme="sand"] .finding.warning, [data-theme="sand"] .data-table tr.sev-warning td { color: #7d4d00; }
+[data-theme="sand"] .finding.info, [data-theme="sand"] .status-running { color: #14506e; }
+[data-theme="sand"] .status-done { color: #2c5e28; }
+[data-theme="sand"] .cursor-readout { color: #8a5a00; }
+[data-theme="sand"] .rs485-scope text.rs485-byte-error { fill: #8a2a21; }
+[data-theme="sand"] .mil-accel-axis-readout { background: rgba(120, 95, 50, 0.07); }
 [data-theme="sand"] .badge-na { background: rgba(176, 57, 47, 0.12); color: #8a2a21; border-color: rgba(176, 57, 47, 0.4); }
 
 * { box-sizing: border-box; }

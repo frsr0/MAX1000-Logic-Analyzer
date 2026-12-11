@@ -219,10 +219,17 @@ export function AppShell() {
           <span className="hint">v{status?.app_version ?? '...'}</span>
         </footer>
       </div>
-      <div className="toasts">
+      <div className="toasts" role="status" aria-live="polite">
         {toasts.map((t) => (
-          <div key={t.id} className={`toast toast-${t.level}`}
-            onClick={() => dismissToast(t.id)}>
+          <div key={t.id} className={`toast toast-${t.level}`} tabIndex={0}
+            title="Click or press Enter to dismiss"
+            onClick={() => dismissToast(t.id)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') {
+                e.preventDefault();
+                dismissToast(t.id);
+              }
+            }}>
             {t.message}
           </div>
         ))}

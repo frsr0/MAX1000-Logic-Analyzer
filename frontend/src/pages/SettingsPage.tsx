@@ -3,16 +3,16 @@
 import { useState } from 'react';
 import { api, clientId } from '../api/client';
 import { useApp } from '../state/appStore';
-import { START_PAGES, THEMES, effectiveTheme } from '../state/themes';
+import { START_PAGES, THEMES, TOAST_SECONDS, effectiveTheme } from '../state/themes';
 
 const PAGE_LABELS: Record<typeof START_PAGES[number], string> = {
   capture: 'Capture', sessions: 'Sessions', device: 'Hardware',
   generator: 'Generator', mil: 'Hardware lab', diagnostics: 'Diagnostics',
 };
-const TOAST_CHOICES: [number, string][] = [
-  [2, '2 seconds'], [4, '4 seconds (default)'], [8, '8 seconds'], [15, '15 seconds'],
-  [0, 'Until clicked'],
-];
+const TOAST_LABELS: Record<number, string> = {
+  2: '2 seconds', 4: '4 seconds (default)', 8: '8 seconds', 15: '15 seconds',
+  0: 'Until dismissed',
+};
 
 export function SettingsPage() {
   const { viewerSettings, setViewerSettings, resetViewerSettings, status, refreshStatus,
@@ -43,6 +43,18 @@ export function SettingsPage() {
           <div className="theme-grid" role="radiogroup" aria-label="Theme">
             {THEMES.map((t) => (
               <button key={t.id} role="radio" aria-checked={viewerSettings.theme === t.id}
+                tabIndex={viewerSettings.theme === t.id ? 0 : -1}
+                onKeyDown={(e) => {
+                  // ARIA radio pattern: arrows move the choice, one tab stop.
+                  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+                  if (!step) return;
+                  e.preventDefault();
+                  const at = THEMES.findIndex((x) => x.id === t.id);
+                  const next = THEMES[(at + step + THEMES.length) % THEMES.length];
+                  setViewerSettings({ theme: next.id });
+                  (e.currentTarget.parentElement!.children[
+                    THEMES.indexOf(next)] as HTMLElement).focus();
+                }}
                 className={`theme-tile ${viewerSettings.theme === t.id ? 'selected' : ''}`}
                 title={t.blurb} onClick={() => setViewerSettings({ theme: t.id })}>
                 <span className="theme-swatch" aria-hidden="true"
@@ -51,7 +63,7 @@ export function SettingsPage() {
                   <i style={{ background: t.swatch[2] }} />
                 </span>
                 <span className="theme-name">{t.label}</span>
-                <span className="theme-kind">{t.scheme}</span>
+                <span className="theme-kind" aria-hidden="true">{t.scheme}</span>
               </button>
             ))}
           </div>
@@ -85,7 +97,7 @@ export function SettingsPage() {
             <span>Notification time</span>
             <select value={viewerSettings.toastSeconds}
               onChange={(e) => setViewerSettings({ toastSeconds: Number(e.target.value) })}>
-              {TOAST_CHOICES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+              {TOAST_SECONDS.map((v) => <option key={v} value={v}>{TOAST_LABELS[v]}</option>)}
             </select>
           </label>
           <p className="hint">Errors stay on screen twice as long.</p>

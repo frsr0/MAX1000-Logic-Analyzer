@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { api } from '../api/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 vi.mock('../pages/CapturePage', () => ({ CapturePage: () => <div>Capture page</div> }));
 vi.mock('../pages/DevicePage', () => ({ DevicePage: () => <div>Device page</div> }));
@@ -115,6 +115,17 @@ it('supports global capture/save shortcuts and reports command failures', async 
   fireEvent.change(screen.getByLabelText('Command search'), { target: { value: 'run first decoder' } });
   fireEvent.click(screen.getByRole('button', { name: /Run first decoder/ }));
   await waitFor(() => expect(useApp.getState().toasts.some((toast) => toast.message === 'No decoder is available')).toBe(true));
+});
+
+it('dismisses a toast from the keyboard', () => {
+  render(<AppShell />);
+  act(() => useApp.getState().toast('error', 'sticky one'));
+  const toast = screen.getByText('sticky one');
+  expect(toast.tabIndex).toBe(0);
+  fireEvent.keyDown(toast, { key: 'x' });
+  expect(screen.queryByText('sticky one')).not.toBeNull();
+  fireEvent.keyDown(toast, { key: 'Enter' });
+  expect(screen.queryByText('sticky one')).toBeNull();
 });
 
 it('covers navigation, disconnected chrome, ignored shortcuts, and missing-session commands', async () => {
