@@ -268,3 +268,21 @@ def test_monitor_frames_keep_the_width_they_were_heard_at():
     monitor._config = Rs485MonitorConfig(data_bits=4)
     monitor._record([5], 0, 0.0)
     assert monitor.log()["frames"][0]["data_bits"] == 4
+
+
+def test_status_says_when_there_is_a_run_to_stop(tmp_path, monkeypatch):
+    from app.capture import capture_manager as module
+
+    sent = []
+    monkeypatch.setattr(module.manager, "publish_threadsafe",
+                        lambda topic, kind, data=None: sent.append(kind))
+    manager = CaptureManager(SessionStore(tmp_path))
+    manager.reserve_accelerometer("The RS-485 monitor", stop=lambda: None)
+    assert manager.status()["run_active"] is False
+    manager.release_accelerometer()
+    assert sent == []                      # only runs are announced
+    manager.reserve_accelerometer("An RS-485 capture", stop=lambda: None,
+                                  capture=True)
+    assert manager.status()["run_active"] is True
+    manager.release_accelerometer()
+    assert sent == ["run_changed", "run_changed"]

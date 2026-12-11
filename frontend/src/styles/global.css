@@ -230,8 +230,9 @@ input[type="checkbox"] { accent-color: var(--accent); }
   border-bottom: 1px solid var(--border);
   position: sticky;
   top: 0;
-  background: rgba(12, 18, 32, 0.96);
-  z-index: 2;
+  /* Opaque: the panel scrolls underneath it. */
+  background: var(--bg2);
+  z-index: 3;
 }
 .tab-group { border-bottom: 1px solid var(--border-soft); }
 .tab-group:last-child { border-bottom: 0; }
@@ -654,6 +655,12 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .rs485-scope text.rs485-byte-error { fill: #ffaaaa; }
 .rs485-view-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
 .rs485-view-controls input[type='range'] { flex: 1; min-width: 160px; }
+.rs485-fold { border: 1px solid var(--border-soft); border-radius: 8px; padding: 8px 12px; margin-bottom: 8px; }
+.rs485-fold summary { cursor: pointer; }
+.rs485-fold[open] summary { margin-bottom: 10px; }
+.rs485-fold .mil-layout { margin-bottom: 0; }
+/* The buttons that act stay on screen while their settings scroll. */
+.sticky-actions { position: sticky; bottom: 0; z-index: 2; background: var(--bg2); padding: 8px 0; }
 .rs485-decoded { font-family: monospace; overflow-wrap: anywhere; }
 .max6675-events { font-size: 12px; margin: 8px 0 12px; }
 .mil-accelerometer-card { margin-bottom: 12px; }
@@ -804,6 +811,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 @media (max-width: 900px) {
   .sidebar { width: 56px; }
   .nav-label { display: none; }
+  .sidebar .logo { font-size: 8px; letter-spacing: 0; }
   .side-panel {
     position: fixed;
     right: 0;

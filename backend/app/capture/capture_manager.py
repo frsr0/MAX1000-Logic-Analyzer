@@ -312,6 +312,8 @@ class CaptureManager:
             "device": dev.get_metadata().model_dump()
             if dev is not None and dev.is_connected() else None,
             "capture_state": self.capture_state,
+            # A run outside the capture engine (RS-485) that Stop can end.
+            "run_active": self._owner_is_capture,
             "capture_progress": self.capture_progress,
             "capture_health": {
                 **self.capture_health,
@@ -520,13 +522,18 @@ class CaptureManager:
             # *stop* ends the user early; with *capture*, so does Stop.
             self._owner, self._owner_stop = owner, stop
             self._owner_is_capture = capture
-            return True
+        if capture:
+            manager.publish_threadsafe("status", "run_changed", {})
+        return True
 
     def release_accelerometer(self) -> None:
         with self._cap_lock:
+            was_run = self._owner_is_capture
             self._accelerometer_reserved = False
             self._owner = self._owner_stop = None
             self._owner_is_capture = False
+        if was_run:
+            manager.publish_threadsafe("status", "run_changed", {})
 
     def stop_capture(self) -> bool:
         if self._mil_live_active:

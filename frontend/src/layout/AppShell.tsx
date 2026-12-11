@@ -21,6 +21,10 @@ const NAV: { id: Page; icon: string; label: string }[] = [
 
 type Command = { label: string; action: () => void | Promise<void> };
 
+/** Whether Stop has something to end. */
+const stoppable = (st: { capture_state?: string; run_active?: boolean } | null) =>
+  st?.capture_state === 'capturing' || st?.capture_state === 'armed' || !!st?.run_active;
+
 export function AppShell() {
   const { page, setPage, setMilApp, status, wsConnected, toasts, dismissToast,
           activeSession, captureSettings, toast, controlMode } = useApp();
@@ -31,7 +35,7 @@ export function AppShell() {
     ...NAV.map((n) => ({ label: `Go to ${n.label}`, action: () => setPage(n.id) })),
     { label: 'Start or stop capture', action: async () => {
       const st = useApp.getState().status;
-      if (st?.capture_state === 'capturing' || st?.capture_state === 'armed') await api.stopCapture();
+      if (stoppable(st)) await api.stopCapture();
       else if (st?.device_connected && controlMode) await api.startCapture(captureSettings);
       setPage('capture');
     } },
@@ -76,11 +80,13 @@ export function AppShell() {
         return;
       }
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      // Space presses a focused button, link or fold; it must not capture too.
+      if (e.key === ' ' && (e.target as HTMLElement).closest?.('button, a, summary, [role="button"]')) return;
       if (e.key === ' ' && controlMode) {
         e.preventDefault();
         const st = useApp.getState().status;
         try {
-          if (st?.capture_state === 'capturing' || st?.capture_state === 'armed') {
+          if (stoppable(st)) {
             await api.stopCapture();
           } else if (st?.device_connected) {
             await api.startCapture(captureSettings);

@@ -101,7 +101,8 @@ it('offers control handoff and capture setup when a device is already connected'
 
   useApp.setState({ controlMode: true });
   rerender(<CapturePage />);
-  fireEvent.click(screen.getByRole('button', { name: 'Open capture setup' }));
+  // The panel is already open here, so there is nothing for such a button to do.
+  expect(screen.queryByRole('button', { name: 'Open capture setup' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Open saved sessions' }));
 });
 

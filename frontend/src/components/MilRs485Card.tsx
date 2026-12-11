@@ -33,6 +33,14 @@ function loadConfig(): Rs485Config {
   }
 }
 
+function hasSavedConfig(): boolean {
+  try {
+    return window.localStorage.getItem(CONFIG_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
 function pinName(pin: number | null): string {
   return PIN_OPTIONS.find((option) => option.pin === pin)?.label ?? 'not connected';
 }
@@ -125,6 +133,8 @@ function Scope({ result, threshold, view, kind }: {
 
 export function MilRs485Card() {
   const { controlMode, toast, openSession, setPage } = useApp();
+  // Set by the server, so a run this page did not start can still be stopped.
+  const runActive = useApp((state) => !!state.status?.run_active);
   const [config, setConfig] = useState<Rs485Config>(loadConfig);
   const [text, setText] = useState('');
   const [result, setResult] = useState<Rs485Result | null>(null);
@@ -138,6 +148,10 @@ export function MilRs485Card() {
   useEffect(() => saveShow(show), [show]);
   const [view, setView] = useState<ScopeView>({ start: 0, length: 1 });
   const [busy, setBusy] = useState(false);
+  // Wiring is open until it has been seen once.
+  const [firstUse] = useState(() => !hasSavedConfig());
+  const stopped = useRef(false);
+  const resultBox = useRef<HTMLDivElement>(null);
   const [repeating, setRepeating] = useState(false);
   const timer = useRef<number | null>(null);
   const live = useRef(false);
@@ -157,6 +171,11 @@ export function MilRs485Card() {
     }
   }, [config]);
 
+  // Once it is drawn, bring a result into view, but not on every repeat.
+  useEffect(() => {
+    if (!live.current) resultBox.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [result]);
+
   const stopRepeat = () => {
     live.current = false;
     if (timer.current !== null) window.clearTimeout(timer.current);
@@ -169,7 +188,18 @@ export function MilRs485Card() {
     if (timer.current !== null) window.clearTimeout(timer.current);
   }, []);
 
+  const stopRun = async () => {
+    stopped.current = true;
+    stopRepeat();
+    try {
+      await api.stopCapture();
+    } catch (error: any) {
+      toast('error', error.message);
+    }
+  };
+
   const run = async (save: boolean) => {
+    stopped.current = false;
     setBusy(true);
     try {
       const ran = latest.current;
@@ -191,7 +221,8 @@ export function MilRs485Card() {
       }
     } catch (error: any) {
       stopRepeat();
-      toast('error', error.message);
+      // Being stopped is what was asked for, not a failure.
+      if (!stopped.current) toast('error', error.message);
     } finally {
       setBusy(false);
     }
@@ -220,6 +251,12 @@ export function MilRs485Card() {
   const send = config.action !== 'listen';
   const exchange = config.action === 'exchange';
   const live_capture = config.trigger || exchange;
+  const inProgress = busy || runActive;
+  const short = (pin: number | null) => pinName(pin).split(' ')[0];
+  const wiringSummary = `DI ${short(config.di_pin)} · RO ${short(config.ro_pin)} · `
+    + `A ${ADC_OPTIONS[config.a_adc - 1].label.split(' ')[0]} · B ${ADC_OPTIONS[config.b_adc - 1].label.split(' ')[0]}`;
+  const formatSummary = `${config.data_bits}${config.parity[0].toUpperCase()}${config.stop_bits}`
+    + (config.bit_order === 'msb' ? ' · most significant first' : '') + (config.invert ? ' · inverted' : '');
 
   return (
     <section className="card" aria-labelledby="rs485-title">
@@ -229,6 +266,8 @@ export function MilRs485Card() {
         3.3 V at most: divide RO down (1 kΩ from RO to the pin, 2 kΩ from the pin to GND), and feed A and B
         to the analog inputs only through dividers.
       </div>
+      <details className="rs485-fold" open={firstUse}>
+        <summary>Wiring <span className="hint">{wiringSummary}</span></summary>
       <p className="hint">
         Wire DI to {pinName(config.di_pin)}, DE to {pinName(config.de_pin)}, RE to {config.re_pin === null
           ? 'DE (or GND to always listen)' : pinName(config.re_pin)}, RO through its divider
@@ -237,7 +276,7 @@ export function MilRs485Card() {
         2. Share GND. Add 10 kΩ from DE to GND: the pins float between runs.
       </p>
 
-      <div className="mil-layout">
+        <div className="mil-layout">
         <PinSelect label="DI (driver input)" value={config.di_pin} onChange={(di_pin) => update({ di_pin })} />
         <PinSelect label="DE (driver enable)" value={config.de_pin} onChange={(de_pin) => update({ de_pin })} />
         <PinSelect label="RE (receiver enable)" value={config.re_pin} onChange={(re_pin) => update({ re_pin })} />
@@ -257,13 +296,11 @@ export function MilRs485Card() {
           <input type="number" min={1} max={20} step={0.1} value={numberText(config.divider)}
             onChange={(event) => update({ divider: numberFrom(event.target.value) })} />
         </label>
-        <label className="field"><span>Baud rate</span>
-          <input type="number" list="rs485-bauds" min={MIN_BAUD} max={MAX_BAUD} value={config.baud || ''}
-            onChange={(event) => update({ baud: Number(event.target.value) })} />
-          <datalist id="rs485-bauds">
-            {BAUD_CHOICES.map((baud) => <option key={baud} value={baud} />)}
-          </datalist>
-        </label>
+        </div>
+      </details>
+      <details className="rs485-fold">
+        <summary>Serial format <span className="hint">{formatSummary}</span></summary>
+        <div className="mil-layout">
         {([
           ['data_bits', 'Data bits', 1, 32, 1],
           ['start_bits', 'Start bits', 1, 16, 1],
@@ -273,15 +310,6 @@ export function MilRs485Card() {
           <label className="field" key={key}><span>{label}</span>
             <input type="number" min={min} max={max} step={step} value={numberText(config[key])}
               onChange={(event) => update({ [key]: numberFrom(event.target.value) })} />
-          </label>
-        ))}
-        {([
-          ['lead_bits', 'Driver idle before (bits)'],
-          ['trail_bits', 'Driver idle after (bits)'],
-        ] as const).map(([key, label]) => (
-          <label className="field" key={key}><span>{label}</span>
-            <input type="number" min={0} max={400} placeholder="automatic" value={config[key] ?? ''}
-              onChange={(event) => update({ [key]: event.target.value === '' ? null : Number(event.target.value) })} />
           </label>
         ))}
         <label className="field"><span>Parity</span>
@@ -304,6 +332,11 @@ export function MilRs485Card() {
             <option value="inverted">Idle low (inverted)</option>
           </select>
         </label>
+        </div>
+      </details>
+      <details className="rs485-fold">
+        <summary>Capture and decoding <span className="hint">threshold, polarity, trigger, Modbus</span></summary>
+        <div className="mil-layout">
         <label className="field"><span>Decode threshold (V)</span>
           <input type="number" min={0} max={5} step={0.05} value={numberText(config.threshold_v)}
             onChange={(event) => update({ threshold_v: numberFrom(event.target.value) })} />
@@ -315,19 +348,15 @@ export function MilRs485Card() {
             <option value="B>A is 1">B above A is 1 (swapped)</option>
           </select>
         </label>
-        <label className="field"><span>Action</span>
-          <select value={config.action} onChange={(event) => update({ action: event.target.value as Rs485Config['action'] })}>
-            <option value="send">Send and scope</option>
-            <option value="exchange">Send and wait for a reply</option>
-            <option value="listen">Listen only</option>
-          </select>
-        </label>
-        {exchange && (
-          <label className="field"><span>Wait for a reply (ms)</span>
-            <input type="number" min={1} max={1500} value={numberText(config.reply_ms)}
-              onChange={(event) => update({ reply_ms: numberFrom(event.target.value) })} />
+        {([
+          ['lead_bits', 'Driver idle before (bits)'],
+          ['trail_bits', 'Driver idle after (bits)'],
+        ] as const).map(([key, label]) => (
+          <label className="field" key={key}><span>{label}</span>
+            <input type="number" min={0} max={400} placeholder="automatic" value={config[key] ?? ''}
+              onChange={(event) => update({ [key]: event.target.value === '' ? null : Number(event.target.value) })} />
           </label>
-        )}
+        ))}
         <label className="field"><span>Capture</span>
           <select value={live_capture ? 'trigger' : 'window'} disabled={exchange}
             onChange={(event) => update({ trigger: event.target.value === 'trigger' })}>
@@ -356,6 +385,30 @@ export function MilRs485Card() {
           <input type="checkbox" checked={config.modbus} disabled={config.data_bits !== 8}
             onChange={(event) => update({ modbus: event.target.checked })} />
           <span>Decode Modbus RTU frames</span>
+        </label>
+        </div>
+      </details>
+
+      <div className="mil-layout">
+        <label className="field"><span>Action</span>
+          <select value={config.action} onChange={(event) => update({ action: event.target.value as Rs485Config['action'] })}>
+            <option value="send">Send and scope</option>
+            <option value="exchange">Send and wait for a reply</option>
+            <option value="listen">Listen only</option>
+          </select>
+        </label>
+        {exchange && (
+          <label className="field"><span>Wait for a reply (ms)</span>
+            <input type="number" min={1} max={1500} value={numberText(config.reply_ms)}
+              onChange={(event) => update({ reply_ms: numberFrom(event.target.value) })} />
+          </label>
+        )}
+        <label className="field"><span>Baud rate</span>
+          <input type="number" list="rs485-bauds" min={MIN_BAUD} max={MAX_BAUD} value={config.baud || ''}
+            onChange={(event) => update({ baud: Number(event.target.value) })} />
+          <datalist id="rs485-bauds">
+            {BAUD_CHOICES.map((baud) => <option key={baud} value={baud} />)}
+          </datalist>
         </label>
       </div>
 
@@ -391,19 +444,29 @@ export function MilRs485Card() {
           These inputs need FPGA image generation 8.{!live_capture && ' A fixed window is about 21 ms at most.'}
         </p>
       )}
-      <div className="button-row wrap">
-        <button className="primary" disabled={busy || repeating || !controlMode || !!problem}
+      <div className="button-row wrap sticky-actions">
+        <button className="primary" disabled={inProgress || repeating || !controlMode || !!problem}
           onClick={() => void run(true)}>
           {exchange ? 'Send and receive' : send ? 'Send and scope' : 'Scope the bus'}
         </button>
+        {inProgress && !repeating && (
+          <button className="danger" disabled={!controlMode} onClick={() => void stopRun()}>Stop</button>
+        )}
         {repeating
-          ? <button onClick={stopRepeat}>Stop repeating</button>
-          : <button disabled={busy || !controlMode || !!problem} onClick={startRepeat}>Repeat</button>}
+          ? <button className="danger" onClick={() => void stopRun()}>Stop repeating</button>
+          : <button disabled={inProgress || !controlMode || !!problem} onClick={startRepeat}>Repeat</button>}
         {result?.session_id && !repeating && <button onClick={() => void openScope()}>Open in Capture view</button>}
       </div>
 
+      {inProgress && (
+        <p className="hint" role="status">
+          {!busy ? 'A run started earlier is still going.'
+            : live_capture ? `Waiting for a signal on the bus (gives up after ${config.wait_s || 0} s).` : 'Capturing.'}
+        </p>
+      )}
+
       {result && (
-        <div role="status">
+        <div role="status" ref={resultBox}>
           <div className={`finding ${result.passed === false || errors ? 'warning' : 'info'}`}>
             <strong>{result.mock ? 'SIMULATED' : 'HARDWARE'}
               {result.passed === null ? '' : result.passed ? ' PASS' : ' FAIL'}</strong>

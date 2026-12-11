@@ -116,6 +116,16 @@ it('opens an accelerometer session announced by the status stream', async () => 
   expect(openSession).toHaveBeenCalledWith('accelerometer-live');
 });
 
+it('rereads the status when a run starts or ends', async () => {
+  const refreshStatus = vi.fn().mockResolvedValue({ device_connected: true } as never);
+  useApp.setState({ refreshStatus });
+  render(<App />);
+  await act(async () => {});
+  refreshStatus.mockClear();
+  await message('/ws/status', 'run_changed');
+  expect(refreshStatus).toHaveBeenCalled();
+});
+
 it('switches page when an MCP agent publishes ui_show_page', async () => {
   useApp.setState({ refreshStatus: vi.fn(), refreshSessions: vi.fn(),
     refreshCapabilities: vi.fn(), loadCatalogs: vi.fn() });

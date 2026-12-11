@@ -197,7 +197,7 @@ export function GeneratorPage() {
       <div className="page-head">
         <div>
           <h2>Signal generator</h2>
-          <p className="hint">Routes are constrained by the MAX1000 board map, so the control copy stays honest about what the hardware can do.</p>
+          <p className="hint">Pick a protocol and what to send. The buttons stay at the bottom of the screen.</p>
         </div>
         {genStatus && (
           <span className={`badge ${genStatus.busy ? 'badge-soft' : 'badge-hw'}`}>
@@ -223,9 +223,6 @@ export function GeneratorPage() {
               {protocols.map((p) => <option key={p} value={p}>{p.toUpperCase()}</option>)}
             </select>
           </label>
-          <div className="finding info">
-            Hardware support on this board is UART, RS-485, I2C, SPI, SWD transaction capture, and raw two-output Bit Banger playback. Protocol exerciser workflows can be built from the raw symbol mode.
-          </div>
           {routes.length > 0 && (
             <div className="hint" data-testid="generator-route-capabilities">
               {routes.map((route) => (
@@ -606,6 +603,27 @@ export function GeneratorPage() {
             <span>Continuous</span>
           </label>
 
+          <label className="field">
+            <span>Expected hex for compare</span>
+            <input className="mono" value={expected} placeholder="(same as sent)"
+              onChange={(e) => setExpected(e.target.value.replace(/[^0-9a-fA-F]/g, ''))} />
+          </label>
+
+          <details className="advanced-options">
+            <summary>Sweeps and self-test</summary>
+            <div className="advanced-options-body">
+          <button disabled={busy || !controlMode} onClick={async () => {
+            setBusy(true);
+            try {
+              const next = await api.generatorSelfTest();
+              setResult(next);
+              next.warnings?.forEach((warning: string) => toast('warning', warning));
+            } catch (e: any) {
+              toast('error', e.message);
+            } finally {
+              setBusy(false);
+            }
+          }}>Run generator self-test</button>
           <div className="button-row">
             <button onClick={runSweep}>Preview sweep</button>
             <button className="primary" disabled={busy || !controlMode || !canLoopbackCapture}
@@ -624,7 +642,9 @@ export function GeneratorPage() {
             </div>)}
           </div>}
 
-          <div className="button-row">
+            </div>
+          </details>
+          <div className="button-row wrap sticky-actions">
             <button className="primary" disabled={busy || !controlMode || !canStandaloneSend} onClick={() => send(false)}>Send pattern</button>
             <button disabled={busy || !controlMode || !canLiveStream}
               title="Repeats the pattern continuously; the driver re-arms it every capture chunk, so a rolling/live capture shows it"
@@ -635,47 +655,9 @@ export function GeneratorPage() {
             <button disabled={!controlMode} onClick={() => api.generatorStop().catch(() => {})}>Stop output</button>
           </div>
 
-          <label className="field">
-            <span>Expected hex for compare</span>
-            <input className="mono" value={expected} placeholder="(same as sent)"
-              onChange={(e) => setExpected(e.target.value.replace(/[^0-9a-fA-F]/g, ''))} />
-          </label>
-
-          <details className="advanced-options">
-            <summary>Advanced diagnostics</summary>
-            <div className="advanced-options-body">
-          <button disabled={busy || !controlMode} onClick={async () => {
-            setBusy(true);
-            try {
-              const next = await api.generatorSelfTest();
-              setResult(next);
-              next.warnings?.forEach((warning: string) => toast('warning', warning));
-            } catch (e: any) {
-              toast('error', e.message);
-            } finally {
-              setBusy(false);
-            }
-          }}>Run generator self-test</button>
-            </div>
-          </details>
         </div>
 
         <div className="card">
-          <div className="card-head">
-            <h3>Routing</h3>
-            <span className="badge badge-soft">MAX1000 capture path</span>
-          </div>
-          <div className="finding info">
-            Generator output is captured through the same board pins and the same backend driver path as the analyzer.
-          </div>
-          <ul className="sanity-list">
-            <li>UART and RS-485 support loopback capture in one action.</li>
-            <li>I2C uses the configured SDA and SCL capture channels.</li>
-            <li>SPI loops MOSI/SCLK into capture and supports optional GPIO CS/MISO routes; mock simulates full SCLK/MOSI/MISO/CS on CH4-7.</li>
-            <li>SWD uses the existing SWCLK/SWDIO two-output route and records decoded transaction events during Send + capture.</li>
-            <li>Raw Bit Banger mode drives TX/SDA/MOSI and SCL/SCLK from a bounded 2-bit symbol list.</li>
-          </ul>
-          <div className="divider" />
           <h3>Result</h3>
           {!result && (
             <div className="hint">
@@ -699,6 +681,21 @@ export function GeneratorPage() {
               setPage('capture');
             }}>Open loopback capture</button>
           )}
+          <details className="advanced-options">
+            <summary>How each protocol is routed</summary>
+            <div className="advanced-options-body">
+          <div className="finding info">
+            Generator output is captured through the same board pins and the same backend driver path as the analyzer.
+          </div>
+          <ul className="sanity-list">
+            <li>UART and RS-485 support loopback capture in one action.</li>
+            <li>I2C uses the configured SDA and SCL capture channels.</li>
+            <li>SPI loops MOSI/SCLK into capture and supports optional GPIO CS/MISO routes; mock simulates full SCLK/MOSI/MISO/CS on CH4-7.</li>
+            <li>SWD uses the existing SWCLK/SWDIO two-output route and records decoded transaction events during Send + capture.</li>
+            <li>Raw Bit Banger mode drives TX/SDA/MOSI and SCL/SCLK from a bounded 2-bit symbol list.</li>
+          </ul>
+            </div>
+          </details>
         </div>
       </div>
     </div>

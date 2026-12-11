@@ -283,6 +283,7 @@ export interface BackendStatus {
   device_kind: string | null;
   device: DeviceMetadata | null;
   capture_state: string;
+  run_active?: boolean;
   capture_progress: { samples_read: number; samples_total: number; message: string; repeat: number };
   capture_health?: CaptureHealth;
   last_session_id: string | null;

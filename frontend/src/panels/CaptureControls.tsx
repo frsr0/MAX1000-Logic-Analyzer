@@ -868,8 +868,8 @@ export function CaptureControls() {
         <div key={i} className={`finding ${f.level}`}>{f.message}</div>
       ))}
 
-      <div className="button-row">
-        {!capturing ? (
+      <div className="button-row sticky-actions">
+        {!capturing && !status?.run_active ? (
           <button className="primary big" disabled={!connected || !controlMode || hasErrors} onClick={start}>
             Capture
           </button>

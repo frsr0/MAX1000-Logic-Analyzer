@@ -62,6 +62,9 @@ export default function App() {
         case 'status_snapshot':
           useApp.setState({ status: msg.data });
           break;
+        case 'run_changed':
+          refreshStatus();
+          break;
         case 'device_connected':
         case 'device_disconnected':
           refreshStatus();

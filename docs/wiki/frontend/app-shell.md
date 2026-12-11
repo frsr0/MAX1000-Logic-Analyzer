@@ -55,7 +55,7 @@ Shows:
 
 | Key | Action |
 |---|---|
-| `Space` | Start/stop capture (toggle) |
+| `Space` | Start/stop capture (toggle); also stops an RS-485 run. A focused button, link or fold is pressed instead |
 | `Ctrl+S` | Save active session as JSON export |
 
 ## Toast System

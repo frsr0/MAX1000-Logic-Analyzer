@@ -400,6 +400,8 @@ export function MilMax6675Card() {
   return (
     <section className="card" aria-labelledby="max6675-title">
       <h3 id="max6675-title">MAX6675 thermocouple datalogger</h3>
+      <details className="rs485-fold">
+        <summary>How reading and wiring work</summary>
       <p className="hint">
         Each enabled channel reads one MAX6675 on its own CS pin; SO and SCK may be shared. With two or more other
         sensors on the SO line a read takes about 0.03 s (a PMOD-CS sensor is first precharged for 0.29 s once per
@@ -412,6 +414,7 @@ export function MilMax6675Card() {
       <p className="hint">
         On a shared SO line a read holds other sensors' CS high: up to two, and the fast read allows at most two PMOD CS lines on the line. Any further PMOD CS needs a 10 kΩ pull-up to 3.3 V.
       </p>
+      </details>
       {loadError && <div className="finding error" role="alert">{loadError}</div>}
       {pollError && (
         <div className="finding error" role="alert">{`Lost contact with the logger: ${pollError}`}</div>

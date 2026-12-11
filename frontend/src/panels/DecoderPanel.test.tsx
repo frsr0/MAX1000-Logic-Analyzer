@@ -109,6 +109,16 @@ it('infers I²C from a wide LOD payload when the live window has no raw array', 
   });
 });
 
+it('picks one pair when two behave equally like I²C', () => {
+  const channels = ['d0', 'd1', 'd2'].map((id) => ({ id, name: id, type: 'digital' }));
+  // d2 repeats d0, so the pair with each of them scores the same.
+  const samples = [3, 2, 0, 2, 1, 3, 0, 2, 1, 3, 0, 2, 1, 3, 1, 3, 0, 2, 3]
+    .map((value) => value | ((value & 1) << 2));
+  expect(suggestProtocol({ channels }, payload(samples))).toMatchObject({
+    id: 'i2c', channels: { sda: 'd0', scl: 'd1' },
+  });
+});
+
 it('offers a UART suggestion and preconfigures its decoder form', () => {
   const toast = vi.fn();
   useApp.setState({ activeSession: session('s', {

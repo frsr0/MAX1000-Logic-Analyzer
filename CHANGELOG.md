@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-11 - Usability: stop runs, and buttons in view
+
+A waiting RS-485 run can be stopped from its own screen, the Capture page or
+with Space. Space no longer starts a capture while a button has focus. The
+protocol suggestion picks the real I²C pair on a zoomed-out capture.
+
+The Capture, Generator and RS-485 buttons stay on screen, an RS-485 result is
+scrolled into view, and rarely used settings and long explanations are folded
+away (RS-485, accelerometer, thermocouple, generator). The side panel's tabs
+are no longer see-through.
+
 ## 2026-12-11 - RS-485: fixes from a review
 
 On the bus: the driver is no longer switched on while the previous pattern is

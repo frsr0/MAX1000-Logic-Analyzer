@@ -60,6 +60,12 @@ samples). A and B can be any two analog inputs; a pair other than AIN3 + AIN1
 needs image generation 8 and captures about 21 ms at most. If RE is wired to DE
 or to GND on the board, set RE to not connected.
 
+## The screen
+
+The action, baud rate, bytes to send and the buttons are always shown. The rest
+is in three folds, each with a summary line: **Wiring** (open on first use),
+**Serial format** and **Capture and decoding**.
+
 ## Serial format
 
 Every part of a character is set in the app, and over MCP. The same format is
@@ -113,7 +119,8 @@ On the board, with the module sending to itself, 1, 3, 12, 16 and 32 data bits,
   garble sends at 115200; a fixed window does not). RO is captured only with A and B on AIN3 and AIN1 and at 62000
   baud or less; other inputs stream the two analog channels alone.
 - A message that takes longer to send than the longest capture is refused.
-- A run holds the hardware. Stop (on the Capture page) and disconnect end it.
+- A run holds the hardware. While one is waiting, **Stop** appears beside the
+  send button; the Capture page's Stop, Space and disconnecting end it too.
 - **Fixed window** captures a set time instead, with RO on any inputs.
 - A and B are sampled at up to 496 kS/s each, so the scope reads up to 124000
   baud (four samples a bit). Slow rates are limited by how long a capture can

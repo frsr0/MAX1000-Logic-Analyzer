@@ -159,11 +159,11 @@ export function CapturePage() {
               ? 'Choose a hardware or mock device, then return here to configure a capture.'
               : !controlMode
                 ? 'This device is connected, but another client has control. Request control before sending commands.'
-                : 'Choose your inputs and trigger, then press Capture setup to configure the acquisition.'}</p>
+                : 'Set it up in the panel on the right, then press Capture at the bottom of it, or press Space.'}</p>
             <div className="button-row setup-actions">
               {!connected && <button className="primary" onClick={() => setPage('device')}>Connect device</button>}
               {connected && !controlMode && <button className="primary" onClick={() => void acquireControl()}>Request control</button>}
-              {connected && controlMode && <button className="primary" onClick={() => { setPanelOpen(true); setTab('capture'); }}>Open capture setup</button>}
+              {connected && controlMode && !panelOpen && <button className="primary" onClick={() => { setPanelOpen(true); setTab('capture'); }}>Open capture setup</button>}
               <button onClick={() => setPage('sessions')}>Open saved sessions</button>
             </div>
           </div>

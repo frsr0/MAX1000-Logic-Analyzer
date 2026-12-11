@@ -319,7 +319,7 @@ it('runs generator self-test and enforces busy/read-only/protocol button gates',
     .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }))
     .mockRejectedValueOnce(new Error('self-test failed'));
   await renderReady();
-  fireEvent.click(screen.getByText('Advanced diagnostics'));
+  fireEvent.click(screen.getByText('Sweeps and self-test'));
   fireEvent.click(screen.getByRole('button', { name: 'Run generator self-test' }));
   expect(screen.getByRole('button', { name: 'Run generator self-test' }).hasAttribute('disabled')).toBe(true);
   await act(async () => finish({ passed: true, sent_hex: '01', decoded_hex: '01', detail: 'healthy',

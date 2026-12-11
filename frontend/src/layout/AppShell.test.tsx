@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { api } from '../api/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
@@ -186,4 +187,21 @@ it('reports a trigger command with no matching sample', async () => {
   fireEvent.change(screen.getByLabelText('Command search'), { target: { value: 'search current trigger' } });
   fireEvent.click(screen.getByRole('button', { name: /Search current trigger/ }));
   await waitFor(() => expect(useApp.getState().toasts.some((toast) => toast.message === 'No trigger match found')).toBe(true));
+});
+
+it('leaves Space to a focused button and stops a run from elsewhere', async () => {
+  const stop = vi.spyOn(api, 'stopCapture').mockResolvedValue({} as never);
+  const start = vi.spyOn(api, 'startCapture').mockResolvedValue({} as never);
+  useApp.setState({ page: 'diagnostics', controlMode: true,
+    status: { ...status, device_connected: true, capture_state: 'idle', run_active: true } as never });
+  render(<AppShell />);
+  const button = document.createElement('button');
+  document.body.appendChild(button);
+  fireEvent.keyDown(button, { key: ' ' });
+  expect(stop).not.toHaveBeenCalled();
+  expect(start).not.toHaveBeenCalled();
+  button.remove();
+  fireEvent.keyDown(window, { key: ' ', target: document.body });
+  await waitFor(() => expect(stop).toHaveBeenCalled());
+  expect(start).not.toHaveBeenCalled();
 });

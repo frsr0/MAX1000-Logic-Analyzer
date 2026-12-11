@@ -638,42 +638,36 @@ export function MilAccelerometerCard() {
             <div><span className="axis-dot axis-y" />Y</div><strong>{signed(poseSample?.y_g ?? status?.sample?.y_g ?? NaN)} <small>g</small></strong>
             <div><span className="axis-dot axis-z" />Z</div><strong>{signed(poseSample?.z_g ?? status?.sample?.z_g ?? NaN)} <small>g</small></strong>
           </div>
-          <div className="mil-accel-meta">
-            <span>Requested sensor ODR</span><strong>{rate(config.output_data_rate_hz, 'Hz')}</strong>
-            <span>Effective sensor ODR</span><strong>{rate(status?.effective_odr_hz ?? status?.effective_config?.output_data_rate_hz, 'Hz')}</strong>
-            <span>Host XYZ read rate</span><strong>{rate(status?.host_read_rate_hz ?? status?.measured_rate_hz, 'samples/s')}</strong>
-            <span>Host payload rate</span><strong>{rate(status?.host_data_rate_bytes_per_s ?? status?.data_rate_bytes_per_s, 'bytes/s')}</strong>
-            <span>Samples read</span><strong>{(status?.samples_read ?? 0).toLocaleString()}</strong>
-            <span>Last sample</span><strong>{sampleAge(status?.last_sample_at ?? status?.sample?.timestamp)}</strong>
-            <span>Ring unread backlog</span><strong>{backlog(status?.source_backlog_samples)}</strong>
-            <span>Waveform packets</span><strong>{(status?.waveform_packet_count ?? 0).toLocaleString()}</strong>
-            <span>Waveform sequence gaps</span><strong>{(status?.waveform_sequence_gaps ?? 0).toLocaleString()}</strong>
-            <span>Waveform disconnects</span><strong>{(status?.waveform_disconnects ?? 0).toLocaleString()}</strong>
-            <span>Frontend decode latency</span><strong>{latency(status?.frontend_decode_latency_ms)}</strong>
-            <span>Decoded source age</span><strong>{backlog(status?.source_age_samples)}</strong>
-            <span>Capture → publish</span><strong>{latency(status?.capture_to_publish_latency_ms)}</strong>
-            <span>Decode → publish</span><strong>{latency(status?.decoded_to_publish_latency_ms)}</strong>
-            <span>WebSocket → render</span><strong>{frontendRenderLatency(status?.live_timing)}</strong>
-            <small className="hint mil-accel-rate-note">Host rates measure completed USB/I²C reads and can be lower than the sensor ODR.</small>
+          <div className="button-row wrap">
+            {!running ? (
+              <button className="primary" disabled={!available || busy || !controlMode} onClick={() => void startStop('start')}>
+                Start tracking
+              </button>
+            ) : (
+              <button className="danger" disabled={busy || !controlMode} onClick={() => void startStop('stop')}>
+                Stop tracking
+              </button>
+            )}
+            {retryVisible && (
+              <button className="primary" disabled={busy || !controlMode}
+                      onClick={() => void reconnectAccelerometer()}>
+                {busy ? 'Reconnecting…' : 'Retry / reconnect'}
+              </button>
+            )}
+            <button disabled={!hasSample} onClick={setZeroOrientation}>
+              {zero ? 'Re-zero board' : 'Set current as zero'}
+            </button>
+            {zero && <button className="slim" onClick={() => setZero(null)}>Clear zero</button>}
           </div>
-          <div className="mil-accel-readback" aria-label="Accelerometer hardware readback">
-            <div className="mil-accel-readback-head">
-              <span>Hardware readback</span>
-              <small>{status?.register_readback
-                ? `CTRL1 0x${status.register_readback.ctrl1.toString(16).padStart(2, '0').toUpperCase()} · CTRL4 0x${status.register_readback.ctrl4.toString(16).padStart(2, '0').toUpperCase()}`
-                : 'not available until tracking starts'}</small>
-            </div>
-            {status?.effective_config ? (
-              <div className="mil-accel-readback-values">
-                <span>ODR <b>{rate(status.effective_config.output_data_rate_hz, 'Hz')}</b></span>
-                <span>Scale <b>±{status.effective_config.full_scale_g} g</b></span>
-                <span>Mode <b>{status.effective_config.operating_mode.replace('_', ' ')}</b></span>
-                <span>Bytes <b>{status.effective_config.endian}-endian</b></span>
-                <span>BDU <b>{status.effective_config.bdu ? 'on' : 'off'}</b></span>
-                <span>Axes <b>{['x', 'y', 'z'].filter((axis) => status.effective_config?.[`${axis}_enabled` as 'x_enabled' | 'y_enabled' | 'z_enabled']).join('').toUpperCase() || 'none'}</b></span>
-              </div>
-            ) : <div className="hint">Start tracking to verify the settings applied to the sensor.</div>}
-          </div>
+          {!controlMode && <div className="hint">Read-only mode: request control to start or stop tracking.</div>}
+          {requestError && <div className="finding warning" role="alert">{requestError}</div>}
+          {status?.last_error && status.last_error !== requestError && (
+            <div className="finding warning" role="alert">{status.last_error}</div>
+          )}
+          {!status?.sample && !requestError && <div className="hint">No sample yet. Start tracking with the board connected.</div>}
+          {status?.sample && !poseUsable && !requestError && (
+            <div className="hint">Pose paused: decoded XYZ vector is too small to determine gravity orientation.</div>
+          )}
           <div className="mil-accel-config" aria-label="Accelerometer settings">
             <label className="field"><span>Output data rate</span>
               <select aria-label="Output data rate" value={config.output_data_rate_hz}
@@ -728,36 +722,45 @@ export function MilAccelerometerCard() {
                       checked={config.z_enabled} disabled={controlsDisabled}
                       onChange={(e) => void updateConfig({ z_enabled: e.target.checked })} /><span>Enable Z axis</span></label>
           </div>
-          <div className="button-row wrap">
-            {!running ? (
-              <button className="primary" disabled={!available || busy || !controlMode} onClick={() => void startStop('start')}>
-                Start tracking
-              </button>
-            ) : (
-              <button className="danger" disabled={busy || !controlMode} onClick={() => void startStop('stop')}>
-                Stop tracking
-              </button>
-            )}
-            {retryVisible && (
-              <button className="primary" disabled={busy || !controlMode}
-                      onClick={() => void reconnectAccelerometer()}>
-                {busy ? 'Reconnecting…' : 'Retry / reconnect'}
-              </button>
-            )}
-            <button disabled={!hasSample} onClick={setZeroOrientation}>
-              {zero ? 'Re-zero board' : 'Set current as zero'}
-            </button>
-            {zero && <button className="slim" onClick={() => setZero(null)}>Clear zero</button>}
+          <details className="rs485-fold">
+            <summary>Sensor and stream diagnostics</summary>
+          <div className="mil-accel-meta">
+            <span>Requested sensor ODR</span><strong>{rate(config.output_data_rate_hz, 'Hz')}</strong>
+            <span>Effective sensor ODR</span><strong>{rate(status?.effective_odr_hz ?? status?.effective_config?.output_data_rate_hz, 'Hz')}</strong>
+            <span>Host XYZ read rate</span><strong>{rate(status?.host_read_rate_hz ?? status?.measured_rate_hz, 'samples/s')}</strong>
+            <span>Host payload rate</span><strong>{rate(status?.host_data_rate_bytes_per_s ?? status?.data_rate_bytes_per_s, 'bytes/s')}</strong>
+            <span>Samples read</span><strong>{(status?.samples_read ?? 0).toLocaleString()}</strong>
+            <span>Last sample</span><strong>{sampleAge(status?.last_sample_at ?? status?.sample?.timestamp)}</strong>
+            <span>Ring unread backlog</span><strong>{backlog(status?.source_backlog_samples)}</strong>
+            <span>Waveform packets</span><strong>{(status?.waveform_packet_count ?? 0).toLocaleString()}</strong>
+            <span>Waveform sequence gaps</span><strong>{(status?.waveform_sequence_gaps ?? 0).toLocaleString()}</strong>
+            <span>Waveform disconnects</span><strong>{(status?.waveform_disconnects ?? 0).toLocaleString()}</strong>
+            <span>Frontend decode latency</span><strong>{latency(status?.frontend_decode_latency_ms)}</strong>
+            <span>Decoded source age</span><strong>{backlog(status?.source_age_samples)}</strong>
+            <span>Capture → publish</span><strong>{latency(status?.capture_to_publish_latency_ms)}</strong>
+            <span>Decode → publish</span><strong>{latency(status?.decoded_to_publish_latency_ms)}</strong>
+            <span>WebSocket → render</span><strong>{frontendRenderLatency(status?.live_timing)}</strong>
+            <small className="hint mil-accel-rate-note">Host rates measure completed USB/I²C reads and can be lower than the sensor ODR.</small>
           </div>
-          {!controlMode && <div className="hint">Read-only mode: request control to start or stop tracking.</div>}
-          {requestError && <div className="finding warning" role="alert">{requestError}</div>}
-          {status?.last_error && status.last_error !== requestError && (
-            <div className="finding warning" role="alert">{status.last_error}</div>
-          )}
-          {!status?.sample && !requestError && <div className="hint">No sample yet. Start tracking with the board connected.</div>}
-          {status?.sample && !poseUsable && !requestError && (
-            <div className="hint">Pose paused: decoded XYZ vector is too small to determine gravity orientation.</div>
-          )}
+          <div className="mil-accel-readback" aria-label="Accelerometer hardware readback">
+            <div className="mil-accel-readback-head">
+              <span>Hardware readback</span>
+              <small>{status?.register_readback
+                ? `CTRL1 0x${status.register_readback.ctrl1.toString(16).padStart(2, '0').toUpperCase()} · CTRL4 0x${status.register_readback.ctrl4.toString(16).padStart(2, '0').toUpperCase()}`
+                : 'not available until tracking starts'}</small>
+            </div>
+            {status?.effective_config ? (
+              <div className="mil-accel-readback-values">
+                <span>ODR <b>{rate(status.effective_config.output_data_rate_hz, 'Hz')}</b></span>
+                <span>Scale <b>±{status.effective_config.full_scale_g} g</b></span>
+                <span>Mode <b>{status.effective_config.operating_mode.replace('_', ' ')}</b></span>
+                <span>Bytes <b>{status.effective_config.endian}-endian</b></span>
+                <span>BDU <b>{status.effective_config.bdu ? 'on' : 'off'}</b></span>
+                <span>Axes <b>{['x', 'y', 'z'].filter((axis) => status.effective_config?.[`${axis}_enabled` as 'x_enabled' | 'y_enabled' | 'z_enabled']).join('').toUpperCase() || 'none'}</b></span>
+              </div>
+            ) : <div className="hint">Start tracking to verify the settings applied to the sensor.</div>}
+          </div>
+          </details>
         </div>
       </div>
     </section>

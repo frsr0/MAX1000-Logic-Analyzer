@@ -659,6 +659,7 @@ test('mock generator exposes Bit Banger templates and bounded preview controls',
   await expect(page.getByLabel('Preset symbols')).toHaveValue('32');
   await page.getByRole('button', { name: 'Preview waveform' }).click();
   await expect(page.getByText(/symbols/).last()).toBeVisible();
+  await page.getByText('Sweeps and self-test').click();
   await page.getByRole('button', { name: 'Preview sweep' }).click();
   await expect(page.getByText('3/3 variants valid')).toBeVisible();
   await takeScreenshot(page, 'bit-banger-preview-sweep.png', { fullPage: true });

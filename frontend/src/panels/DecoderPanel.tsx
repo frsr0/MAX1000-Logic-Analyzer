@@ -243,7 +243,8 @@ export function suggestProtocols(
   if (!evidence || evidence.samples.length < 2 || channels.length === 0) return [];
 
   const suggestions: ProtocolSuggestion[] = [];
-  const i2c = findI2cPair(channels, evidence.samples, evidence.lod);
+  const i2c = findI2cPair(channels, evidence.samples, evidence.lod)
+    ?? (evidence.bounds ? findI2cPair(channels, evidence.bounds, true) : null);
   if (i2c) {
     suggestions.push({
       id: 'i2c', name: 'I²C', channels: { sda: i2c.sda.id, scl: i2c.scl.id },
@@ -255,12 +256,14 @@ export function suggestProtocols(
   // shape was not observed.  This keeps a live sensor bus from also looking
   // like a generic serial/clocked bus in the decoder panel.
   if (!i2c) {
-    const spi = findSpiPair(channels, evidence.samples);
+    // Clock pulses are counted on the bounds, which keep both edges of a bin.
+    const shape = evidence.bounds ?? evidence.samples;
+    const spi = findSpiPair(channels, shape);
     if (spi) {
       suggestions.push({ id: 'spi', name: 'SPI', channels: { sclk: spi.clock.id, mosi: spi.data.id },
         reason: `Observed a regular clock with data transitions on ${spi.clock.id}/${spi.data.id} (${spi.evidence}).` });
     } else {
-      const uart = findUartLine(channels, evidence.samples);
+      const uart = findUartLine(channels, shape);
       if (uart) {
         suggestions.push({ id: 'uart', name: 'UART', channels: { rx: uart.channel.id },
           reason: `Observed idle-high asynchronous transitions on ${uart.channel.id} (${uart.evidence}).` });
@@ -283,6 +286,8 @@ type LineStats = {
 type WaveformEvidence = {
   samples: Uint8Array | Uint16Array | Uint32Array;
   lod: boolean;
+  /** LOD only: both bounds of every bin, for when pulses are narrower than one. */
+  bounds?: Uint16Array;
 };
 
 function waveformEvidence(payload: WaveformPayload | null | undefined): WaveformEvidence | null {
@@ -293,20 +298,24 @@ function waveformEvidence(payload: WaveformPayload | null | undefined): Waveform
 
   // The canvas intentionally fetches LOD data for a wide live window.  LOD
   // payloads do not contain a `digital` array, but their and/or masks still
-  // describe the observed waveform.  Expand each bin into its low/high
-  // bounds so inference can use the same line-shape checks without ever
+  // describe the observed waveform.  Rebuild one sample per bin, where a line
+  // that held keeps its level and one that moved flips once: each line alone,
+  // so unrelated lines are not made to move together.  The plain low/high
+  // expansion is kept as a second reading.  Both let inference run without
   // treating channel names or session tags as protocol evidence.
   const and = payload?.arrays.get('digital_and');
   const or = payload?.arrays.get('digital_or');
   if (!(and instanceof Uint16Array) || !(or instanceof Uint16Array)
       || and.length !== or.length || and.length === 0) return null;
-  const samples = new Uint16Array(and.length * 2 + 1);
-  samples[0] = or[0];
+  const samples = new Uint16Array(and.length + 1);
+  const bounds = new Uint16Array(and.length * 2 + 1);
+  samples[0] = bounds[0] = or[0];
   for (let i = 0; i < and.length; i++) {
-    samples[1 + i * 2] = and[i];
-    samples[2 + i * 2] = or[i];
+    samples[i + 1] = and[i] | (or[i] & ~and[i] & ~samples[i]);
+    bounds[1 + i * 2] = and[i];
+    bounds[2 + i * 2] = or[i];
   }
-  return { samples, lod: true };
+  return { samples, lod: true, bounds };
 }
 
 function lineStats(samples: ArrayLike<number>, bit: number): LineStats {
@@ -341,6 +350,9 @@ function findI2cPair(channels: { id: string; name: string }[], samples: ArrayLik
     return bit === null ? null : { channel, stats: lineStats(samples, bit), bit };
   }).filter((value): value is { channel: { id: string; name: string }; stats: LineStats; bit: number } => value !== null);
 
+  // Several pairs can pass by chance; the one that behaves most like I²C wins.
+  let best: { sda: { id: string; name: string }; scl: { id: string; name: string }; evidence: string } | null = null;
+  let bestRatio = 0;
   for (let i = 0; i < candidates.length; i++) {
     for (let j = i + 1; j < candidates.length; j++) {
       // The clock normally has at least as many edges as SDA.  Test both
@@ -368,18 +380,20 @@ function findI2cPair(channels: { id: string; name: string }[], samples: ArrayLik
           previousScl = currentScl;
         }
         if (stableAtClockRise < Math.ceil(clockRises * 0.6)) continue;
-        // A bin only preserves its bounds, not the exact edge ordering.  It
-        // therefore under-counts SDA changes while SCL is low; retain the
-        // stricter threshold for raw samples and use a conservative lower
-        // bound for LOD evidence.
+        // SDA only moves while SCL is high for a start or stop.  Bins do not
+        // keep the order of edges, so LOD evidence under-counts the changes
+        // made while SCL is low and gets a lower threshold.
         const dataChangeRatio = lod ? 0.25 : 0.4;
         if (sdaChangesWhileClockLow < Math.max(1, Math.ceil(sda.transitions * dataChangeRatio))) continue;
-        return { sda: a.channel, scl: b.channel,
+        const ratio = sdaChangesWhileClockLow / sda.transitions;
+        if (ratio <= bestRatio) continue;
+        bestRatio = ratio;
+        best = { sda: a.channel, scl: b.channel,
           evidence: `${scl.transitions} clock edges, ${sda.transitions} data edges, idle-high lines` };
       }
     }
   }
-  return null;
+  return best;
 }
 
 function findSpiPair(channels: { id: string; name: string }[], samples: ArrayLike<number>) {
