@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-11 - Live analog capture no longer spikes at edges
+
+Streaming two or four analog inputs could show spikes past both signal levels
+at fast edges, and garbled fast serial data, while a single-shot capture of the
+same signal was clean. The FPGA's packer was starting part-way through the ADC
+sweep, so each change was applied to the wrong input. The host now restarts the
+two together when it starts a live stream. No FPGA change. On the board, live
+RS-485 sends at 115200 baud went from 3 of 10 decoded to 10 of 10.
+
+A packed analog capture that waits for a hardware trigger can still start this
+way; that needs an FPGA change.
+
 ## 2026-12-11 - Hardware lab: MAX485 RS-485 module app
 
 A new app drives a MAX485 module and scopes its A/B bus on two ADC inputs,

@@ -2981,6 +2981,15 @@ class OLSDeviceSPI:
             div=div, samples=4194304, delay_count=4194304,
             mask=0, value=0, flags=flags,
             fast_mode=True, continuous=True)
+        # The packed decoder needs the first sample the FPGA packs to be lane
+        # 0. The write above already raised Run, so the arm below would be a
+        # second Run edge that restarts the packer while the ADC is sweeping:
+        # it then starts on any lane, and every delta lands on the wrong one
+        # (spikes at edges). Dropping Run first makes the arm restart the ADC
+        # sweep and the packer together. Before the generator is re-kicked,
+        # which the abort would stop.
+        if flags & MODE_PACKED_MSO and manage_debug_source:
+            self.pkt.transaction(CMD_ABORT_CAPTURE, timeout=0.5)
         # A caller that owns an active generator (for example the repeating
         # accelerometer I2C path) must keep it running while this method arms
         # the ring.  set_debug_ch0(False) sends CMD_GEN_STOP, which otherwise

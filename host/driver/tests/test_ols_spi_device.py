@@ -1874,6 +1874,26 @@ class TestOLSDeviceSPIRolling:
             4, 4, probe_compression=False)
         device_spi.pkt.transaction.assert_called_with(CMD_ABORT_CAPTURE, timeout=0.5)
 
+    @pytest.mark.parametrize("flags,restarted", [(1 << 20, True), (0, False)])
+    def test_packed_stream_drops_run_before_arming(self, device_spi, flags,
+                                                   restarted):
+        """A packed stream must arm from Run low, so the ADC sweep and the
+        packer restart together and the first packed sample is lane 0."""
+        device_spi.pkt = MagicMock()
+        device_spi._raw_flags = flags
+        device_spi.pkt.arm_capture.return_value = ST_OK
+        device_spi.spi.flush = MagicMock()
+        stop_evt = MagicMock()
+        stop_evt.is_set.return_value = True
+
+        list(device_spi.stream_ring_capture(1_000_000, 4, stop_evt))
+
+        calls = [name for name, args, _ in device_spi.pkt.method_calls
+                 if name == "arm_capture"
+                 or (name == "transaction" and args[0] == CMD_ABORT_CAPTURE)]
+        before_arm = calls[:calls.index("arm_capture")]
+        assert ("transaction" in before_arm) is restarted
+
     def test_stream_ring_capture_resyncs_to_oldest_after_overrun(self, device_spi):
         device_spi.pkt = MagicMock()
         device_spi.readback_compression_mode = 'raw'
