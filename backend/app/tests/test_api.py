@@ -1003,3 +1003,23 @@ def test_edges_window_and_last(monkeypatch):
     assert waveform_api.waveform_edges("s", "d0", start=0, end=50, limit=1,
                                        last=True)["edges"] == [20]
     assert waveform_api.waveform_edges("s", "d0", start=21, limit=2)["edges"] == [50, 51]
+
+
+def test_delete_matching_removes_only_the_confirmed_search(client):
+    from app.capture.session import Session, new_id
+    from app.state import store
+    made = [Session(id=new_id("ses"), name=name, tags=tags) for name, tags in
+            (("Bulk-zz one", []), ("other", ["bulk-ZZ"]), ("Keep me", []))]
+    for session in made:
+        store.save(session)
+    url = "/api/sessions/delete-matching"
+
+    assert client.post(url, json={"search": "   ", "expected": 1}).status_code == 422
+    stale = client.post(url, json={"search": "bulk-zz", "expected": 1})
+    assert stale.status_code == 409 and "2 sessions match now" in stale.json()["detail"]
+    assert store.get(made[0].id) is not None
+
+    assert client.post(url, json={"search": "bulk-zz", "expected": 2}).json() == {"deleted": 2}
+    assert store.get(made[0].id) is None and store.get(made[1].id) is None
+    assert store.get(made[2].id) is not None
+    store.delete(made[2].id)

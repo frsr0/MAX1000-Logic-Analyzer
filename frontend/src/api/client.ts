@@ -111,6 +111,8 @@ export const api = {
   patchSession: (id: string, body: Partial<{ name: string; notes: string; tags: string[]; channels: Partial<ChannelInfo>[] }>) =>
     patch<Session>(`/api/sessions/${id}`, body),
   deleteSession: (id: string) => del(`/api/sessions/${id}`),
+  deleteMatchingSessions: (search: string, expected: number) =>
+    post<{ deleted: number }>('/api/sessions/delete-matching', { search, expected }),
   duplicateSession: (id: string) => post<SessionSummary>(`/api/sessions/${id}/duplicate`),
   compareSessions: (a: string, b: string, alignmentOffset?: number) =>
     post<any>(`/api/sessions/${a}/compare/${b}${alignmentOffset != null ? `?alignment_offset=${alignmentOffset}` : ''}`),

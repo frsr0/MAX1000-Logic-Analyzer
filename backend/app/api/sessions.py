@@ -25,18 +25,24 @@ from .deps import (client_id_header, get_session_or_404, get_waveform_or_404,
 router = APIRouter(tags=["sessions"])
 
 
+def _matching(search: str) -> List[Session]:
+    """Sessions whose name, id or tag contains ``search`` (all, if blank)."""
+    sessions = store.list_sessions()
+    needle = search.strip().casefold()
+    if not needle:
+        return sessions
+    return [s for s in sessions if needle in s.name.casefold()
+            or needle in s.id.casefold()
+            or any(needle in tag.casefold() for tag in s.tags)]
+
+
 @router.get("/api/sessions")
 def list_sessions(
     search: str = Query("", max_length=200),
     offset: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
 ):
-    sessions = store.list_sessions()
-    if search.strip():
-        needle = search.strip().casefold()
-        sessions = [s for s in sessions if needle in s.name.casefold()
-                    or needle in s.id.casefold()
-                    or any(needle in tag.casefold() for tag in s.tags)]
+    sessions = _matching(search)
     return {
         "sessions": [s.summary() for s in sessions[offset:offset + limit]],
         "total": len(sessions),
@@ -145,6 +151,27 @@ def delete_session(session_id: str,
     if not store.delete(session_id):
         raise HTTPException(404, f"Session not found: {session_id}")
     return {"deleted": True}
+
+
+class DeleteMatching(BaseModel):
+    search: str = Field(min_length=1, max_length=200)
+    expected: int = Field(ge=1)
+
+
+@router.post("/api/sessions/delete-matching")
+def delete_matching(req: DeleteMatching,
+                    client_id: str = Depends(client_id_header)):
+    """Delete every session a search matches. A blank search never deletes,
+    and the count the user confirmed must still be the count that matches."""
+    require_control(client_id)
+    if not req.search.strip():
+        raise HTTPException(422, "Type something to search for first")
+    matching = _matching(req.search)
+    if len(matching) != req.expected:
+        raise HTTPException(
+            409, f"{len(matching)} sessions match now, not {req.expected}. "
+                 "Check the list and delete again.")
+    return {"deleted": sum(store.delete(s.id) for s in matching)}
 
 
 @router.post("/api/sessions/{session_id}/duplicate")

@@ -177,3 +177,27 @@ it('imports JSON, CSV and VCD files and reports import failures', async () => {
   await waitFor(() => expect(toast).toHaveBeenCalledWith('error', 'Import failed: bad file'));
   fireEvent.change(input, { target: { files: [] } });
 });
+
+it('deletes every session the listed search matches, after asking', async () => {
+  const row = { id: 'a', name: 'HW validated', created_at: 0, num_samples: 1, sample_rate: 1000,
+    duration_s: 1, decoder_count: 0, tags: [], device: 'MAX1000', mock: false, has_analog: false };
+  vi.spyOn(api, 'sessions').mockResolvedValue({ sessions: [row], total: 1, offset: 0, limit: 100 } as never);
+  const remove = vi.spyOn(api, 'deleteMatchingSessions').mockResolvedValueOnce({ deleted: 1 });
+  const toast = vi.fn();
+  useApp.setState({ toast, refreshSessions: vi.fn() });
+  render(<SessionsPage />);
+  // Nothing typed: there is no way to delete everything by accident.
+  expect(screen.queryByRole('button', { name: /Delete all/ })).toBeNull();
+
+  fireEvent.change(screen.getByLabelText('Search sessions'), { target: { value: 'HW' } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete all 1 matching' }));
+  expect(remove).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Delete all' }));
+  await waitFor(() => expect(toast).toHaveBeenCalledWith('success', 'Deleted 1 sessions'));
+  expect(remove).toHaveBeenCalledWith('HW', 1);
+
+  remove.mockRejectedValueOnce(new Error('changed'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete all 1 matching' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete all' }));
+  await waitFor(() => expect(toast).toHaveBeenCalledWith('error', 'changed'));
+});

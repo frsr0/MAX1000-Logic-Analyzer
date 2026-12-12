@@ -232,3 +232,12 @@ it('downloads server-selected and fallback export filenames and always revokes o
 it('builds the MAX6675 CSV export URL through the backend endpoint helper', () => {
   expect(max6675ExportUrl()).toBe('/api/mil/max6675/export.csv');
 });
+
+it('sends the searched text and confirmed count when deleting in bulk', async () => {
+  const fetcher = vi.fn(async (..._args: unknown[]) => Response.json({ deleted: 3 }));
+  vi.stubGlobal('fetch', fetcher);
+  await expect(api.deleteMatchingSessions('HW', 3)).resolves.toEqual({ deleted: 3 });
+  expect(fetcher.mock.calls[0][0]).toBe('/api/sessions/delete-matching');
+  expect((fetcher.mock.calls[0][1] as RequestInit).body).toBe('{"search":"HW","expected":3}');
+  vi.unstubAllGlobals();
+});

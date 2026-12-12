@@ -16,19 +16,30 @@ export function SessionsPage() {
   const [search, setSearch] = useState('');
   const [page, setPageNumber] = useState(0);
   const [total, setTotal] = useState(0);
+  // The search that produced `total`: bulk delete acts on what is listed,
+  // not on what is still being typed.
+  const [listedSearch, setListedSearch] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    api.sessions(search, page * 100).then((r) => {
-      setTotal(r.total ?? r.sessions.length);
-      useApp.setState({ sessions: r.sessions });
-    }).catch(() => {});
-  }, [search, page]);
 
   const reload = () => api.sessions(search, page * 100).then((r) => {
     setTotal(r.total ?? r.sessions.length);
+    setListedSearch(search);
     useApp.setState({ sessions: r.sessions });
   }).catch(() => {});
+
+  useEffect(() => { void reload(); }, [search, page]);
+
+  const deleteMatching = async () => {
+    try {
+      const { deleted } = await api.deleteMatchingSessions(listedSearch, total);
+      toast('success', `Deleted ${deleted.toLocaleString()} sessions`);
+      setPageNumber(0);
+    } catch (e: any) {
+      toast('error', e.message);
+    }
+    await reload();
+    await refreshSessions();
+  };
 
   const open = async (id: string) => {
     try {
@@ -94,6 +105,11 @@ export function SessionsPage() {
             placeholder="name, id, or tag" />
         </label>
         <span className="hint">{total.toLocaleString()} matching sessions</span>
+        {listedSearch.trim() && listedSearch === search && total > 0 && (
+          <ConfirmButton label={`Delete all ${total.toLocaleString()} matching`}
+            question={`Permanently delete ${total.toLocaleString()} sessions matching "${listedSearch}"?`}
+            confirmLabel="Delete all" onConfirm={() => void deleteMatching()} />
+        )}
       </div>
 
       <table className="data-table sessions-table">
