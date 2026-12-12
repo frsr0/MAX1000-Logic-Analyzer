@@ -35,6 +35,8 @@ export const DEFAULT_COLORS = {
   annotWarning: '#7a5a22',
   annotError: '#7a2e2e',
   density: '#3d6a8f',
+  minimapBg: '#10131a',
+  minimapFrame: '#7fa3c8',
 };
 
 /** The live palette; the theme code (state/themes.ts) overwrites it in place. */

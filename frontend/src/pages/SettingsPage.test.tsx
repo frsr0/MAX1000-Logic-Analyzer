@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, clientId } from '../api/client';
 import { useApp } from '../state/appStore';
@@ -53,9 +53,13 @@ it('updates appearance/defaults, lock ownership and decoder presets', async () =
   await waitFor(() => expect(toast).toHaveBeenCalledWith('success', 'Control acquired'));
   fireEvent.click(screen.getByRole('button', { name: 'Acquire control' }));
   await waitFor(() => expect(toast).toHaveBeenCalledWith('warning', 'Another client holds control'));
+  // You already hold the lock, so there is nothing to force.
+  expect((screen.getByRole('button', { name: 'Force take' }) as HTMLButtonElement).disabled).toBe(true);
+  act(() => useApp.setState({ controlMode: true, status: { device_connected: false, control: {
+    held: true, holder: 'other', holder_name: 'Alice', expires_at: null } } as never }));
   fireEvent.click(screen.getByRole('button', { name: 'Force take' }));
   await waitFor(() => expect(api.acquireControl).toHaveBeenCalledWith('me', true));
-  expect(toast).toHaveBeenCalledWith('success', 'Control taken. Connect a device on the Device page.');
+  expect(toast).toHaveBeenCalledWith('success', 'Control taken. Connect a device on the Hardware page.');
   fireEvent.click(screen.getByRole('button', { name: 'Release' }));
   await waitFor(() => expect(api.releaseControl).toHaveBeenCalledOnce());
   expect(refreshStatus).toHaveBeenCalledTimes(4);
@@ -97,6 +101,19 @@ it('moves the theme choice with the arrow keys, wrapping, with a single tab stop
   expect(useApp.getState().viewerSettings.theme).toBe('dark');
 });
 
+it('reports a failed lock change and refuses to apply zero defaults', async () => {
+  const toast = vi.fn(); const setCaptureSettings = vi.fn();
+  useApp.setState({ toast, setCaptureSettings });
+  vi.spyOn(api, 'releaseControl').mockRejectedValue(new Error('not paired'));
+  render(<SettingsPage />);
+  fireEvent.click(screen.getByRole('button', { name: 'Release' }));
+  await waitFor(() => expect(toast).toHaveBeenCalledWith('error', 'not paired'));
+  fireEvent.change(screen.getAllByRole('spinbutton')[1], { target: { value: '' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Apply now' }));
+  expect(toast).toHaveBeenCalledWith('error', 'Sample rate and samples must be above zero');
+  expect(setCaptureSettings).not.toHaveBeenCalled();
+});
+
 it('can follow the system scheme and says what it is showing', () => {
   vi.stubGlobal('matchMedia', () => ({ matches: false }));
   render(<SettingsPage />);
@@ -116,7 +133,7 @@ it('changes behaviour settings and resets them to defaults', () => {
   fireEvent.change(screen.getByRole('combobox', { name: 'Notification time' }), { target: { value: '0' } });
   expect(useApp.getState().viewerSettings).toMatchObject({
     reduceMotion: true, startPage: 'device', toastSeconds: 0 });
-  fireEvent.click(screen.getByRole('button', { name: 'Reset all settings' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Reset viewer settings' }));
   expect(useApp.getState().viewerSettings).toMatchObject({
     theme: 'dark', reduceMotion: false, startPage: 'capture', toastSeconds: 4 });
   expect(document.documentElement.dataset.motion).toBe('full');

@@ -72,6 +72,8 @@ export function AppShell() {
   // Global shortcuts: space (start/stop), ctrl+s (save session JSON)
   useEffect(() => {
     const onKey = async (e: KeyboardEvent) => {
+      // Something closer to the key already used it (a toast being dismissed).
+      if (e.defaultPrevented) return;
       const tag = (e.target as HTMLElement).tagName;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -219,9 +221,9 @@ export function AppShell() {
           <span className="hint">v{status?.app_version ?? '...'}</span>
         </footer>
       </div>
-      <div className="toasts" role="status" aria-live="polite">
+      <div className="toasts" aria-live="polite">
         {toasts.map((t) => (
-          <div key={t.id} className={`toast toast-${t.level}`} tabIndex={0}
+          <div key={t.id} className={`toast toast-${t.level}`} role="button" tabIndex={0}
             title="Click or press Enter to dismiss"
             onClick={() => dismissToast(t.id)}
             onKeyDown={(e) => {

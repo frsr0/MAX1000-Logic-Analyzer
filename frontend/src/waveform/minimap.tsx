@@ -22,7 +22,7 @@ export function Minimap() {
       canvas.style.height = `${H}px`;
       const ctx = canvas.getContext('2d')!;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.fillStyle = COLORS.labelBg;
+      ctx.fillStyle = COLORS.minimapBg;
       ctx.fillRect(0, 0, w, H);
       const ov = waveformView.overview;
       const n = waveformView.numSamples || 1;
@@ -65,7 +65,7 @@ export function Minimap() {
       const x1 = (waveformView.end / n) * w;
       ctx.fillStyle = 'rgba(120,160,210,0.18)';
       ctx.fillRect(x0, 0, Math.max(3, x1 - x0), H);
-      ctx.strokeStyle = COLORS.axis;
+      ctx.strokeStyle = COLORS.minimapFrame;
       ctx.strokeRect(x0 + 0.5, 0.5, Math.max(3, x1 - x0) - 1, H - 1);
       // trigger tick
       if (waveformView.trigSample !== null) {

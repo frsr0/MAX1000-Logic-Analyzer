@@ -111,8 +111,9 @@ export function sanitizeViewerSettings(raw: unknown): ViewerSettings {
       ? src.toastSeconds as number : d.toastSeconds,
     startPage: (START_PAGES as readonly unknown[]).includes(src.startPage)
       ? src.startPage as StartPage : d.startPage,
-    defaultSampleRate: num(src.defaultSampleRate, d.defaultSampleRate),
-    defaultNumSamples: num(src.defaultNumSamples, d.defaultNumSamples),
+    // 0 is kept: it is what a cleared input holds while the user retypes it.
+    defaultSampleRate: Math.max(0, num(src.defaultSampleRate, d.defaultSampleRate)),
+    defaultNumSamples: Math.max(0, num(src.defaultNumSamples, d.defaultNumSamples)),
   };
 }
 
@@ -136,6 +137,8 @@ export function applyAppearance(s: ViewerSettings) {
   const root = document.documentElement;
   root.dataset.theme = theme.id;
   root.dataset.motion = s.reduceMotion ? 'reduced' : 'full';
-  Object.assign(COLORS, DEFAULT_COLORS, theme.canvas ?? {});
+  // Themes with their own canvas tint the minimap to match it.
+  const c = theme.canvas;
+  Object.assign(COLORS, DEFAULT_COLORS, c && { minimapBg: c.labelBg, minimapFrame: c.axis }, c);
   waveformView.notify();
 }

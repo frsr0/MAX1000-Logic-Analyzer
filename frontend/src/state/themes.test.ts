@@ -58,6 +58,15 @@ it('falls back to the default theme for an unknown id', () => {
   expect(effectiveTheme({ theme: 'nope', followSystem: false }).id).toBe('dark');
 });
 
+it('leaves the original looks with their original minimap colours', () => {
+  for (const theme of ['dark', 'light', 'sand']) {
+    applyAppearance({ ...DEFAULT_VIEWER_SETTINGS, theme });
+    expect([COLORS.minimapBg, COLORS.minimapFrame]).toEqual(['#10131a', '#7fa3c8']);
+  }
+  applyAppearance({ ...DEFAULT_VIEWER_SETTINGS, theme: 'amber' });
+  expect(COLORS.minimapBg).not.toBe('#10131a');
+});
+
 it('applies the waveform palette per theme and restores the defaults', () => {
   applyAppearance({ ...DEFAULT_VIEWER_SETTINGS, theme: 'phosphor' });
   expect(COLORS.bg).not.toBe(DEFAULT_COLORS.bg);

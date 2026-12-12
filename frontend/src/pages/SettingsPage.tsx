@@ -23,6 +23,18 @@ export function SettingsPage() {
   const lock = status?.control;
   const iAmHolder = lock?.holder === clientId();
   const shown = effectiveTheme(viewerSettings);
+  const [lockBusy, setLockBusy] = useState(false);
+  const changeLock = async (change: () => Promise<void>) => {
+    setLockBusy(true);
+    try {
+      await change();
+      refreshStatus();
+    } catch (e: any) {
+      toast('error', e.message);
+    } finally {
+      setLockBusy(false);
+    }
+  };
 
   return (
     <div className="page">
@@ -33,8 +45,8 @@ export function SettingsPage() {
         </div>
         <button onClick={() => {
           resetViewerSettings();
-          toast('success', 'Settings reset to defaults');
-        }}>Reset all settings</button>
+          toast('success', 'Viewer settings reset to defaults');
+        }}>Reset viewer settings</button>
       </div>
 
       <div className="gen-grid">
@@ -113,6 +125,10 @@ export function SettingsPage() {
               onChange={(e) => setViewerSettings({ defaultNumSamples: Number(e.target.value) })} />
           </label>
           <button onClick={() => {
+            if (!(viewerSettings.defaultSampleRate > 0 && viewerSettings.defaultNumSamples > 0)) {
+              toast('error', 'Sample rate and samples must be above zero');
+              return;
+            }
             setCaptureSettings({
               sample_rate: viewerSettings.defaultSampleRate,
               num_samples: viewerSettings.defaultNumSamples,
@@ -139,21 +155,19 @@ export function SettingsPage() {
             <span>Control mode</span>
           </label>
           <div className="button-row">
-            <button onClick={async () => {
+            <button disabled={lockBusy} onClick={() => changeLock(async () => {
               const r = await api.acquireControl('me');
               toast(r.acquired ? 'success' : 'warning',
                 r.acquired ? 'Control acquired' : 'Another client holds control');
-              refreshStatus();
-            }}>Acquire control</button>
-            <button className="warning" onClick={async () => {
-              await api.acquireControl('me', true);
-              toast('success', 'Control taken. Connect a device on the Device page.');
-              refreshStatus();
-            }}>Force take</button>
-            <button onClick={async () => {
+            })}>Acquire control</button>
+            <button className="warning" disabled={lockBusy || !controlMode || iAmHolder}
+              onClick={() => changeLock(async () => {
+                await api.acquireControl('me', true);
+                toast('success', 'Control taken. Connect a device on the Hardware page.');
+              })}>Force take</button>
+            <button disabled={lockBusy} onClick={() => changeLock(async () => {
               await api.releaseControl();
-              refreshStatus();
-            }}>Release</button>
+            })}>Release</button>
           </div>
         </div>
 

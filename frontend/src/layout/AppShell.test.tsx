@@ -117,6 +117,20 @@ it('supports global capture/save shortcuts and reports command failures', async 
   await waitFor(() => expect(useApp.getState().toasts.some((toast) => toast.message === 'No decoder is available')).toBe(true));
 });
 
+it('keeps keys used on a toast away from the capture shortcuts', () => {
+  const start = vi.spyOn(api, 'startCapture').mockResolvedValue({} as never);
+  const stop = vi.spyOn(api, 'stopCapture').mockResolvedValue({} as never);
+  useApp.setState({ controlMode: true, status: { device_connected: true, capture_state: 'capturing' } as never });
+  render(<AppShell />);
+  for (const key of [' ', 'Enter', 'Escape']) {
+    act(() => useApp.getState().toast('error', 'sticky one'));
+    fireEvent.keyDown(screen.getByRole('button', { name: 'sticky one' }), { key });
+    expect(screen.queryByText('sticky one')).toBeNull();
+  }
+  expect(start).not.toHaveBeenCalled();
+  expect(stop).not.toHaveBeenCalled();
+});
+
 it('dismisses a toast from the keyboard', () => {
   render(<AppShell />);
   act(() => useApp.getState().toast('error', 'sticky one'));
