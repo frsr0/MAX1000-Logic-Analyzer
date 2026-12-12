@@ -581,6 +581,9 @@ export interface AgentActivity {
   app: string | null;
   state: 'running' | 'done' | 'error';
   error?: string;
+  /** What it was asked and what came back, each on one short line. */
+  detail?: string;
+  result?: string;
   /** A capture to open, or an RS-485 scope to draw, once done. */
   session_id?: string;
   capture_id?: string;
@@ -596,6 +599,8 @@ export interface Rs485Trace {
   level: number;
   edges: [number, number][];
   bytes: { start_ms: number; end_ms: number; byte: number; error: boolean; sent: boolean }[];
+  /** What went over the open bus, for the transcript. */
+  lines?: { seq: number; time: number; dir: 'TX' | 'RX'; words: number[]; data_bits: number }[];
 }
 
 export interface Rs485Byte {

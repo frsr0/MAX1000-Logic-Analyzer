@@ -11,6 +11,8 @@ export interface Rs485Line {
   words: number[];
   dataBits: number;
   note: string;
+  /** The run or bus message a line came from, so it can be brought up to date. */
+  group?: string;
 }
 
 const KEPT = 500;
@@ -35,8 +37,19 @@ export function transcriptLines(result: Rs485Result, at: Date): Omit<Rs485Line, 
 }
 
 export function appendLines(old: Rs485Line[], next: Omit<Rs485Line, 'id'>[]): Rs485Line[] {
-  const from = old.length ? old[old.length - 1].id + 1 : 0;
+  const from = old.reduce((top, line) => Math.max(top, line.id + 1), 0);
   return [...old, ...next.map((line, index) => ({ ...line, id: from + index }))].slice(-KEPT);
+}
+
+/** Replace a group's lines where they are, or add them at the end. */
+export function putLines(old: Rs485Line[], group: string, next: Omit<Rs485Line, 'id'>[]): Rs485Line[] {
+  const at = old.findIndex((line) => line.group === group);
+  const marked = next.map((line) => ({ ...line, group }));
+  if (at < 0) return appendLines(old, marked);
+  const kept = old.filter((line) => line.group !== group);
+  const from = old.reduce((top, line) => Math.max(top, line.id), 0) + 1;
+  kept.splice(at, 0, ...marked.map((line, index) => ({ ...line, id: old[at + index]?.group === group ? old[at + index].id : from + index })));
+  return kept;
 }
 
 export const Rs485Transcript = memo(function Rs485Transcript({ lines, show, onClear }: {

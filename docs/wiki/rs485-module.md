@@ -238,12 +238,13 @@ An MCP client needs no COM port or driver. Connect it to the running app at
 
 ### What the app shows while an agent works
 
-Every tool that acts (not the ones that only read) is announced to open app
-windows over `agent_activity`. The app shows a banner under the top bar, "AI
-agent (MCP)", with what it is doing and how it ended, and moves to the page it
-is working on: the Hardware lab's RS-485 screen for `rs485_*`, the Capture page
-for captures. A finished `wait_for_capture`, `add_decoder` or generator test
-opens its session.
+Every MCP tool is announced to open app windows over `agent_activity` (all but
+`show_app_page`, which only moves the window). A banner under the top bar, "AI
+agent (MCP)", shows what it is doing, what it was asked, what came back and how
+it ended. It stays until dismissed, and **History** lists the last 100 actions
+since the window opened. The app moves to the page being worked on: the Hardware
+lab's RS-485 screen for `rs485_*`, the Capture page for captures. A tool that
+makes or reads a capture opens its session.
 
 - `rs485_scope` draws its A, B and A − B waveform with the decoded bytes in the
   RS-485 screen, and adds its transmit and reply to the transcript.
@@ -251,6 +252,8 @@ opens its session.
   latest burst on **RO**, with each byte labelled and the ones the app sent
   marked. The open bus streams RO only, so A and B are not drawn; run a scope for
   those. The same view shows for the app's own monitor and COM bridge.
+- Everything sent and heard on the open bus is added to the transcript under the
+  waveform, whether an agent or this window opened it.
 
 This works over the app's HTTP `/mcp/`; an MCP client over stdio is a separate
 process with no window to tell.

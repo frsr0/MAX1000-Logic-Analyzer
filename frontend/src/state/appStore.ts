@@ -11,6 +11,7 @@ import { waveformView } from './waveformStore';
 import { applyAppearance, sanitizeViewerSettings, type ViewerSettings } from './themes';
 
 const MIL_APP_KEY = 'msa_mil_app';
+const AGENT_LOG_LIMIT = 100;
 
 export const PAGES = ['capture', 'sessions', 'device', 'generator', 'mil',
   'diagnostics', 'settings'] as const;
@@ -39,6 +40,8 @@ interface AppState {
   // The MCP agent's current or last action, and its latest RS-485 scope.
   agent: AgentActivity | null;
   setAgent: (agent: AgentActivity | null) => void;
+  // Every action seen this visit, oldest first.
+  agentLog: (AgentActivity & { at: number })[];
   agentCapture: string | null;
 
   wsConnected: boolean;
@@ -101,7 +104,18 @@ export const useApp = create<AppState>((set, getState) => ({
   milBadges: {},
   agent: null,
   agentCapture: null,
-  setAgent: (agent) => set(agent?.capture_id ? { agent, agentCapture: agent.capture_id } : { agent }),
+  agentLog: [],
+  setAgent: (agent) => set((st) => {
+    if (!agent) return { agent };
+    const before = st.agentLog.find((entry) => entry.id === agent.id && entry.tool === agent.tool);
+    const entry = { ...agent, at: before?.at ?? Date.now() };
+    return {
+      agent,
+      agentLog: (before ? st.agentLog.map((old) => (old === before ? entry : old))
+        : [...st.agentLog, entry]).slice(-AGENT_LOG_LIMIT),
+      ...(agent.capture_id ? { agentCapture: agent.capture_id } : {}),
+    };
+  }),
   setMilBadge: (id, label) => set((st) => {
     if (label === null) {
       if (!(id in st.milBadges)) return st;

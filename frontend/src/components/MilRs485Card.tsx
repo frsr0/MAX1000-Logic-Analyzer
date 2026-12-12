@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
-import type { Rs485Byte, Rs485Config, Rs485Result } from '../api/types';
+import type { Rs485Byte, Rs485Config, Rs485Result, Rs485Trace } from '../api/types';
 import { useApp } from '../state/appStore';
 import { useMilAppBadge } from '../mil/useMilAppBadge';
 import { PIN_OPTIONS } from './milPins';
 import { Rs485Bridge } from './Rs485Bridge';
 import { Rs485Monitor } from './Rs485Monitor';
-import { Rs485Trace } from './Rs485Trace';
-import { Rs485Transcript, appendLines, transcriptLines } from './Rs485Transcript';
+import { Rs485Trace as Rs485TraceView } from './Rs485Trace';
+import { Rs485Transcript, putLines, transcriptLines } from './Rs485Transcript';
 import type { Rs485Line } from './Rs485Transcript';
 import { SHOW_KINDS, formatWords, loadShow, saveShow, toggleShow } from './rs485Show';
 import type { ShowKind } from './rs485Show';
@@ -144,7 +144,8 @@ export function MilRs485Card() {
   // Set by the server, so a run this page did not start can still be stopped.
   const runActive = useApp((state) => !!state.status?.run_active);
   const agentCapture = useApp((state) => state.agentCapture);
-  const agentOnBus = useApp((state) => state.agent?.app === 'rs485');
+  const agent = useApp((state) => state.agent);
+  const agentOnBus = agent?.app === 'rs485';
   const [config, setConfig] = useState<Rs485Config>(loadConfig);
   const [text, setText] = useState('');
   const [result, setResult] = useState<Rs485Result | null>(null);
@@ -155,8 +156,27 @@ export function MilRs485Card() {
   const [lines, setLines] = useState<Rs485Line[]>([]);
   const [show, setShow] = useState<ShowKind[]>(loadShow);
   // The shown capture's transcript lines, so decoding it again replaces them.
-  const mine = useRef<{ at: Date; count: number } | null>(null);
+  const mine = useRef<{ at: Date; group: string } | null>(null);
+  const runs = useRef(0);
   const clearLines = useCallback(() => { mine.current = null; setLines([]); }, []);
+  // What the open bus sent and heard, whether this window or an agent opened it.
+  const busSeen = useRef(new Map<number, number>());
+  const liveBox = useRef<HTMLDivElement>(null);
+  const addBusLines = useCallback((traffic: NonNullable<Rs485Trace['lines']>) => {
+    const fresh = traffic.filter((line) => busSeen.current.get(line.seq) !== line.words.length);
+    if (!fresh.length) return;
+    fresh.forEach((line) => busSeen.current.set(line.seq, line.words.length));
+    setLines((old) => fresh.reduce((all, line) => {
+      const at = new Date(line.time * 1000);
+      const time = `${at.toLocaleTimeString([], { hour12: false })}.${String(at.getMilliseconds()).padStart(3, '0')}`;
+      return putLines(all, `bus:${line.seq}`, [{ time, dir: line.dir, words: line.words, dataBits: line.data_bits, note: '' }]);
+    }, old));
+  }, []);
+  // While an agent is on the bus, keep what it says in view. After the rows are
+  // drawn, and again when the banner above changes height.
+  useEffect(() => {
+    if (agentOnBus && lines[lines.length - 1]?.group?.startsWith('bus:')) liveBox.current?.scrollIntoView?.({ block: 'end' });
+  }, [lines, agent, agentOnBus]);
   // The format last asked for, and the newest request, so a late answer is dropped.
   const decodedKey = useRef('');
   const asked = useRef(0);
@@ -221,9 +241,10 @@ export function MilRs485Card() {
     setResult(next);
     setRanThreshold(ran.threshold_v);
     const at = new Date();
-    const added = transcriptLines(next, at);
-    mine.current = { at, count: added.length };
-    setLines((old) => appendLines(old, added));
+    runs.current += 1;
+    const group = `run:${runs.current}`;
+    mine.current = { at, group };
+    setLines((old) => putLines(old, group, transcriptLines(next, at)));
     // A repeating scope keeps the user's zoom; a single run starts at the data.
     setView((current) => (live.current && hasView.current
       ? clampView(next.a_v.length, current.start, current.length)
@@ -286,11 +307,7 @@ export function MilRs485Card() {
       setRanThreshold(wanted.threshold_v);
       setView((current) => clampView(next.a_v.length, current.start, current.length));
       const last = mine.current;
-      if (last) {
-        const added = transcriptLines(next, last.at);
-        mine.current = { at: last.at, count: added.length };
-        setLines((old) => appendLines(old.slice(0, old.length - last.count), added));
-      }
+      if (last) setLines((old) => putLines(old, last.group, transcriptLines(next, last.at)));
     } catch (error: any) {
       if (request !== asked.current) return;
       if (save) toast('error', error.message);
@@ -569,7 +586,7 @@ export function MilRs485Card() {
           <Scope result={result} threshold={ranThreshold} view={clampView(total, view.start, view.length)}
             kind={show[0]} />
           <small className="hint">A yellow, B blue, A − B green{result.ro && ', RO purple'}. Voltages are at the bus, after the divider ratio.</small>
-          <Rs485Transcript lines={lines} show={show} onClear={clearLines} />
+
           {result.ro_bytes && (
             <>
               <h4>Decoded on RO</h4>
@@ -590,7 +607,10 @@ export function MilRs485Card() {
           )}
         </div>
       )}
-      <Rs485Trace active={monitoring || bridging || agentOnBus} kind={show[0]} />
+      <div ref={liveBox}>
+        <Rs485TraceView active={monitoring || bridging || agentOnBus} kind={show[0]} onLines={addBusLines} />
+        <Rs485Transcript lines={lines} show={show} onClear={clearLines} />
+      </div>
       <Rs485Monitor config={config} show={show} onRunning={setMonitoring} />
       <Rs485Bridge config={config} onRunning={setBridging} />
     </section>

@@ -170,7 +170,14 @@ it('shows what an MCP agent is doing, where, and the capture it made', async () 
   expect(useApp.getState().page).toBe('mil');
   await message('/ws/status', 'agent_activity', { id: 3, tool: 'capture', label: 'Capturing', page: 'capture', app: null, state: 'done', session_id: 's7' });
   expect(openSession).toHaveBeenCalledWith('s7');
-  expect(useApp.getState().page).toBe('mil');
+  // A capture it opened is shown.
+  expect(useApp.getState().page).toBe('capture');
+  // The capture tool returns first; the session it saves is opened when it comes.
+  await message('/ws/status', 'agent_activity', { id: 5, tool: 'capture', label: 'Capturing', page: 'capture', app: null, state: 'done' });
+  useApp.setState({ page: 'mil', refreshSessions: vi.fn(), refreshStatus: vi.fn() });
+  await message('/ws/status', 'session_created', { id: 's8', tags: [] });
+  expect(openSession).toHaveBeenCalledWith('s8');
+  expect(useApp.getState().page).toBe('capture');
   await message('/ws/status', 'agent_activity', { id: 4, tool: 'x', label: 'x', page: 'generator', app: 'nope', state: 'running' });
   expect(useApp.getState().milApp).toBe('rs485');
 });

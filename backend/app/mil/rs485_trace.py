@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import collections
 import threading
+import time
 
 import numpy as np
 
@@ -18,12 +19,39 @@ KEEP_BYTES = 600
 WINDOW_S = 0.25            # most of one burst shown
 QUIET_S = 0.03             # a gap this long starts a new burst
 PAD_S = 0.001              # idle drawn either side of it
+KEEP_LINES = 500
+JOIN_S = 0.15              # received words this close make one line
 
 
 class RoTrace:
     def __init__(self):
         self._lock = threading.Lock()
+        # What went over the bus, for the app's transcript. It outlives the
+        # bridge or monitor that heard it.
+        self._lines: collections.deque = collections.deque(maxlen=KEEP_LINES)
+        self._seq = 0
         self.start("", UartFormat(), 1.0)
+
+    def say(self, direction: str, words, join: bool = False) -> None:
+        """A transcript line: *words* sent ("TX") or heard ("RX").
+
+        With *join*, words that follow closely are added to the same line,
+        since the open bus delivers a message in pieces.
+        """
+        now = time.time()
+        with self._lock:
+            last = self._lines[-1] if self._lines else None
+            if (join and last and last["dir"] == direction
+                    and now - last["until"] <= JOIN_S):
+                last["words"] += list(words)
+                last["until"] = now
+            else:
+                self._seq += 1
+                self._lines.append({"seq": self._seq, "time": now,
+                                    "until": now, "dir": direction,
+                                    "words": list(words),
+                                    "data_bits": self._data_bits})
+            self._version += 1
 
     def start(self, source: str, fmt: UartFormat, rate: float) -> None:
         """Forget everything: *source* is taking the bus at *rate* samples/s."""
@@ -35,7 +63,7 @@ class RoTrace:
             self._level = 0 if fmt.invert else 1
             self._edges: collections.deque = collections.deque(maxlen=KEEP_EDGES)
             self._bytes: collections.deque = collections.deque(maxlen=KEEP_BYTES)
-            self._version = 0
+            self._version = getattr(self, "_version", 0) + 1
 
     def feed(self, bits: np.ndarray, rate: float) -> None:
         """The next samples of RO, as 0 and 1."""
@@ -84,7 +112,11 @@ class RoTrace:
             marks = list(self._bytes)
             rate, version = self._rate, self._version
             head = {"source": self._source, "baud": self._baud,
-                    "data_bits": self._data_bits, "version": version}
+                    "data_bits": self._data_bits, "version": version,
+                    "lines": [{key: value for key, value in line.items()
+                               if key != "until"} | {
+                                   "words": list(line["words"])}
+                              for line in self._lines]}
         if not edges:
             return {**head, "length_ms": 0, "level": 1, "edges": [],
                     "bytes": []}

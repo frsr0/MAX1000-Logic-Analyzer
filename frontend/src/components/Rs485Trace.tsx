@@ -23,7 +23,9 @@ export function roPath(trace: Trace, high: number, low: number): string {
  * whether the app or an MCP agent opened it). Polls only while *active*, and
  * keeps showing the last burst afterwards.
  */
-export function Rs485Trace({ active, kind }: { active: boolean; kind: ShowKind }) {
+export function Rs485Trace({ active, kind, onLines }: {
+  active: boolean; kind: ShowKind; onLines?: (lines: NonNullable<Trace['lines']>) => void;
+}) {
   const [trace, setTrace] = useState<Trace | null>(null);
 
   useEffect(() => {
@@ -48,6 +50,10 @@ export function Rs485Trace({ active, kind }: { active: boolean; kind: ShowKind }
       window.clearInterval(timer);
     };
   }, [active]);
+
+  useEffect(() => {
+    if (trace?.lines?.length) onLines?.(trace.lines);
+  }, [trace, onLines]);
 
   if (!trace?.edges.length) {
     return active ? <p className="hint">The RO waveform appears here with the first traffic.</p> : null;

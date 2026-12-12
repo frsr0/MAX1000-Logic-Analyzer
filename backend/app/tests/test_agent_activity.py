@@ -18,9 +18,22 @@ def events(monkeypatch):
     return seen
 
 
-def test_quiet_tools_are_not_announced(events):
-    assert watched("analyser_status", lambda: 7, (), {}) == 7
+def test_every_tool_is_announced_but_the_one_that_only_moves_the_window(events):
+    assert watched("show_app_page", lambda: 7, (), {}) == 7
     assert events == []
+    assert watched("analyser_status", lambda: {}, (), {}) == {}
+    assert events[0][1]["label"] == "Analyser status"
+    assert events[0][1]["page"] is None and events[0][1]["detail"] == ""
+
+
+def test_what_was_asked_and_answered_goes_with_it(events):
+    watched("rs485_send", lambda **_: {"sent_hex": "01"}, (),
+            {"data_hex": "01", "text": None, "force_control": True})
+    assert events[0][1]["detail"] == '{"data_hex": "01"}'
+    assert events[-1][1]["result"] == '{"sent_hex": "01"}'
+    watched("rs485_send", lambda **_: None, (), {"text": "x" * 500})
+    assert len(events[-2][1]["detail"]) == 300
+    assert "result" not in events[-1][1]
 
 
 def test_an_action_is_announced_before_and_after(events):
@@ -67,6 +80,20 @@ def test_the_endpoints_give_the_last_scope_and_the_trace(api):  # noqa: F811
 # -- the RO waveform -----------------------------------------------------------
 def _uart(trace, words, fmt=None):
     trace.simulate(words, fmt or UartFormat(), sent=True)
+
+
+def test_what_goes_over_the_bus_is_logged_as_lines():
+    trace = RoTrace()
+    trace.say("TX", [1])
+    trace.say("RX", [2], join=True)
+    trace.say("RX", [3], join=True)            # the same message, in pieces
+    trace.say("RX", [4])                       # a frame of its own
+    trace.start("bridge", UartFormat(data_bits=7), 1000.0)
+    lines = trace.snapshot()["lines"]
+    assert [(line["dir"], line["words"]) for line in lines] == [
+        ("TX", [1]), ("RX", [2, 3]), ("RX", [4])]
+    assert [line["seq"] for line in lines] == [1, 2, 3]
+    assert "until" not in lines[0]
 
 
 def test_an_empty_trace_has_nothing_to_draw():

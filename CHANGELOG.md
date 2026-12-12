@@ -11,6 +11,10 @@
 - When an MCP agent acts, the app says so in a banner, moves to the page it is
   working on and draws what it did: the `rs485_scope` waveform, and the latest
   burst on RO while the bus is open. Finished captures open as sessions.
+- Everything an agent does is shown, reads included: the banner stays, shows what
+  was asked and answered, and keeps a history.
+- The RS-485 transcript lists what the open bus sends and hears, and no longer
+  waits for a scope run.
 
 ## 2026-12-11 - Usability: stop runs, and buttons in view
 

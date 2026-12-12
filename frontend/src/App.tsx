@@ -101,12 +101,20 @@ export default function App() {
             setPage(activity.page as Page);
             if (findMilApp(activity.app)) setMilApp(activity.app);
           }
-          if (activity.session_id) void openSession(activity.session_id);
+          if (activity.session_id) {
+            setPage('capture');
+            void openSession(activity.session_id);
+          }
           break;
         }
         case 'session_created':
           refreshSessions();
           refreshStatus();
+          // The agent's capture tool returns before the capture is saved.
+          if (msg.data?.id && useApp.getState().agent?.tool === 'capture') {
+            useApp.getState().setPage('capture');
+            void useApp.getState().openSession(msg.data.id);
+          }
           // A live accelerometer run creates its rolling session after the
           // Hardware Lab card has mounted. Make that session the active
           // waveform immediately so Capture renders the same direct stream

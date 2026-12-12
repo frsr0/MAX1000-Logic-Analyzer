@@ -400,6 +400,8 @@ class Rs485Bridge:
                 words = self._without_echo(
                     decoded, echoes,
                     config.char_bits * chunk.sample_rate / config.baud)
+                if words:
+                    ro_trace.say("RX", words, join=True)
                 self._deliver(port, words if config.data_bits > 8
                               else bytes(words))
                 waiting = port.in_waiting
@@ -434,9 +436,11 @@ class Rs485Bridge:
             if sent:
                 self.tx_bytes += len(sent)
                 self.last_tx = sent
-                ro_trace.simulate([word & config.mask for word in sent],
-                                  config, sent=True)
+                words = [word & config.mask for word in sent]
+                ro_trace.simulate(words, config, sent=True)
+                ro_trace.say("TX", words)
                 if config.echo:
+                    ro_trace.say("RX", words)
                     self._deliver(port, sent)
             self._stop.wait(0.02)
 
@@ -448,6 +452,7 @@ class Rs485Bridge:
 
     def _send(self, config, device, hold, data: bytes) -> None:
         drive_send(device, config, hold, data, self._stop)
+        ro_trace.say("TX", [word & config.mask for word in data])
         self.tx_bytes += len(data)
         self.last_tx = data
 

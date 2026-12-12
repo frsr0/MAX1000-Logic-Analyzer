@@ -259,6 +259,7 @@ class Rs485Monitor:
 
     def _record(self, data: list, errors: int, start_s: float,
                 sent: bool = False) -> None:
+        ro_trace.say("TX" if sent else "RX", data)
         bits = self._config.data_bits
         summary = (modbus_summary(bytes(data))
                    if self._config.modbus and bits == 8 else None)
