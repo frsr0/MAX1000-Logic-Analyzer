@@ -275,3 +275,10 @@ def test_pair_flags_and_lane_merge():
     lanes = [[0, 4], [1, 5], [2, 6], [3, 7]]
     assert merge_pair_lanes(lanes) == [[0, 2, 4, 6], [1, 3, 5, 7]]
     assert merge_pair_lanes([[0, 4], [1], [2], [3]]) == [[0, 2, 4], [1, 3]]
+
+
+def test_first_lane_is_zero_when_there_is_nothing_to_decode():
+    from driver.mso_packed import ANALOG_HEADER_ANCHOR_MASK
+    assert find_first_lane([]) == 0
+    # An anchored header whose block never arrived holds no samples.
+    assert find_first_lane([ANALOG_HEADER_ANCHOR_MASK]) == 0
