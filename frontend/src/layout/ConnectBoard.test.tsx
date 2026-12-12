@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { ConnectBoard } from './ConnectBoard';
-import { api, ApiError } from '../api/client';
+import { ConnectBoard, ControlHere, useHeldElsewhere } from './ConnectBoard';
+import { api, ApiError, clientId } from '../api/client';
 import { useApp } from '../state/appStore';
 
 beforeEach(() => useApp.setState(useApp.getInitialState(), true));
@@ -54,4 +54,53 @@ it('uses the mock device only when the user asks for it', async () => {
 
   fireEvent.click(screen.getByRole('button', { name: 'Try without a board' }));
   await waitFor(() => expect(connect).toHaveBeenCalledWith('mock'));
+});
+
+it('takes control from another screen in one press', async () => {
+  const acquire = vi.spyOn(api, 'acquireControl').mockResolvedValue({ acquired: true });
+  const refreshStatus = vi.fn();
+  useApp.setState({ refreshStatus });
+  render(<ControlHere />);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Control from here' }));
+  await waitFor(() => expect(refreshStatus).toHaveBeenCalled());
+  expect(acquire).toHaveBeenCalledWith('me', true);
+});
+
+it('reports a refused or failed handoff', async () => {
+  const toast = vi.fn();
+  useApp.setState({ toast, refreshStatus: vi.fn() });
+  const acquire = vi.spyOn(api, 'acquireControl').mockResolvedValueOnce({ acquired: false });
+  render(<ControlHere />);
+  fireEvent.click(screen.getByRole('button', { name: 'Control from here' }));
+  await waitFor(() => expect(toast).toHaveBeenCalledWith('warning', 'Another client is using the device'));
+
+  acquire.mockRejectedValueOnce(new Error('backend down'));
+  await waitFor(() => expect((screen.getByRole('button') as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByRole('button', { name: 'Control from here' }));
+  await waitFor(() => expect(toast).toHaveBeenCalledWith('error', 'backend down'));
+});
+
+it('knows when another screen holds control', () => {
+  function Holder() { return <p>{useHeldElsewhere() ?? 'mine'}</p>; }
+  useApp.setState({ status: { control: { held: true, holder: 'other', holder_name: 'Phone' } } as never });
+  const { rerender } = render(<Holder />);
+  expect(screen.getByText('Phone')).toBeTruthy();
+
+  useApp.setState({ status: { control: { held: true, holder: clientId(), holder_name: 'Me' } } as never });
+  rerender(<Holder />);
+  expect(screen.getByText('mine')).toBeTruthy();
+});
+
+it('turns a lock refusal into plain words and tells the app to refresh', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(
+    { detail: "Hardware is controlled by another client ('web_ab'). Acquire control first" },
+    { status: 409 })));
+  const lost = vi.fn();
+  window.addEventListener('msa:control-lost', lost);
+
+  await expect(api.connect('hardware')).rejects.toThrow('Another device is in control.');
+  expect(lost).toHaveBeenCalled();
+  window.removeEventListener('msa:control-lost', lost);
+  vi.unstubAllGlobals();
 });

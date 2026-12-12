@@ -11,7 +11,7 @@ import { MachineInLoopPage } from '../pages/MachineInLoopPage';
 import { SessionsPage } from '../pages/SessionsPage';
 import { SettingsPage } from '../pages/SettingsPage';
 import { waveformView } from '../state/waveformStore';
-import { ConnectBoard } from './ConnectBoard';
+import { ConnectBoard, ControlHere, useHeldElsewhere } from './ConnectBoard';
 
 const NAV: { id: Page; icon: string; label: string }[] = [
   { id: 'capture', icon: 'CAP', label: 'Capture' },
@@ -69,6 +69,8 @@ export function AppShell() {
     } },
   ];
   const filteredCommands = commands.filter((c) => c.label.toLowerCase().includes(paletteQuery.toLowerCase()));
+
+  const heldBy = useHeldElsewhere();
 
   // Global shortcuts: space (start/stop), ctrl+s (save session JSON)
   useEffect(() => {
@@ -169,7 +171,8 @@ export function AppShell() {
           <span className={`badge ${status?.device_connected ? 'badge-hw' : 'badge-na'}`}>
             {deviceBadge}
           </span>
-          {status && !status.device_connected && controlMode && <ConnectBoard label="Connect" />}
+          {status && !status.device_connected && controlMode && !heldBy && <ConnectBoard label="Connect" />}
+          {heldBy && controlMode && <ControlHere />}
           {status?.device?.sample_clk_hz && (
             <span className="badge badge-soft">{sampleClock}</span>
           )}

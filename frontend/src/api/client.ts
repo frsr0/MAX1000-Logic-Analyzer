@@ -10,7 +10,7 @@ import type {
 } from './types';
 import { parseWaveformPayload, WaveformPayload } from './binary';
 import { backendUrl } from './endpoint';
-import { reportUnpaired } from './pairing';
+import { reportControlLost, reportUnpaired } from './pairing';
 
 export function clientId(): string {
   let id = localStorage.getItem('msa_client_id');
@@ -58,7 +58,13 @@ async function req<T>(method: string, path: string, body?: unknown,
       const j = await res.json();
       detail = j.detail ?? JSON.stringify(j);
     } catch { /* keep statusText */ }
-    throw new ApiError(res.status, detailText(detail));
+    let message = detailText(detail);
+    // Another screen holds the control lock: say so plainly and show the button.
+    if (res.status === 409 && String(message).includes('controlled by another client')) {
+      reportControlLost();
+      message = 'Another device is in control. Press “Control from here” to take over.';
+    }
+    throw new ApiError(res.status, message);
   }
   const ct = res.headers.get('content-type') ?? '';
   if (ct.includes('application/json')) return res.json() as Promise<T>;

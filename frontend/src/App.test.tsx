@@ -373,3 +373,14 @@ it('rebinds session sockets and handles decoder and live-waveform messages', asy
   expect(updateLive).toHaveBeenCalledTimes(3);
   view.unmount();
 });
+
+it('refreshes status as soon as another screen is found to hold control', () => {
+  const refreshStatus = vi.fn().mockResolvedValue(null as never);
+  useApp.setState({ refreshStatus, refreshSessions: vi.fn(), refreshCapabilities: vi.fn(),
+    loadCatalogs: vi.fn(), controlMode: false });
+  const view = render(<App />);
+  const before = refreshStatus.mock.calls.length;
+  act(() => { window.dispatchEvent(new Event('msa:control-lost')); });
+  expect(refreshStatus.mock.calls.length).toBe(before + 1);
+  view.unmount();
+});

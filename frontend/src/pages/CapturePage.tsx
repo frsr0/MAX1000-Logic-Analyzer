@@ -84,7 +84,7 @@ const TAB_GROUPS: { label: string; tabs: { id: Tab; label: string }[] }[] = [
 ];
 
 export function CapturePage() {
-  const { activeSession, sessions, openSession, status, controlMode, setPage, toast } = useApp();
+  const { activeSession, sessions, openSession, status, controlMode, setPage } = useApp();
   const [tab, setTab] = useState<Tab>('capture');
   const [panelOpen, setPanelOpen] = useState(window.innerWidth > 900);
   const [tableOpen, setTableOpen] = useState(true);
@@ -97,6 +97,8 @@ export function CapturePage() {
     if (isNewCapture && last && last !== activeSession?.id
         && (status?.capture_state === 'done' || status?.capture_state === 'capturing')) {
       openSession(last).catch(() => {});
+      // On a phone the setup panel covers the waveform that just arrived.
+      if (window.innerWidth <= 900) setPanelOpen(false);
     }
   }, [status?.last_session_id, status?.capture_state]);
 
@@ -109,17 +111,6 @@ export function CapturePage() {
   const enabledChannels = activeSession?.channels ?? [];
   const deviceName = activeSession?.device.device_name ?? 'No capture loaded';
   const connected = Boolean(status?.device_connected);
-
-  const acquireControl = async () => {
-    try {
-      const result = await api.acquireControl('me');
-      toast(result.acquired ? 'success' : 'warning',
-        result.acquired ? 'Control acquired' : 'Another client is using the device');
-      await useApp.getState().refreshStatus();
-    } catch (error: any) {
-      toast('error', error.message);
-    }
-  };
 
   return (
     <div className={`capture-page ${panelOpen ? 'panel-open' : ''}`}>
@@ -155,15 +146,15 @@ export function CapturePage() {
         ) : (
           <div className="empty-state capture-setup-state">
             <span className="setup-step">Capture setup</span>
-            <h2>{!connected ? 'Connect your MAX1000' : !controlMode ? 'Request control to capture' : 'Ready for your first capture'}</h2>
+            <h2>{!connected ? 'Connect your MAX1000' : !controlMode ? 'Read-only mode is on' : 'Ready for your first capture'}</h2>
             <p>{!connected
               ? 'Plug in its USB cable, then press Connect.'
               : !controlMode
-                ? 'This device is connected, but another client has control. Request control before sending commands.'
-                : 'Set it up in the panel on the right, then press Capture at the bottom of it, or press Space.'}</p>
+                ? 'Turn control mode on in Settings to capture.'
+                : 'Press Capture at the bottom of the setup panel, or press Space.'}</p>
             <div className="button-row setup-actions">
               {!connected && controlMode && <ConnectBoard demo />}
-              {connected && !controlMode && <button className="primary" onClick={() => void acquireControl()}>Request control</button>}
+              {!controlMode && <button className="primary" onClick={() => setPage('settings')}>Open Settings</button>}
               {connected && controlMode && !panelOpen && <button className="primary" onClick={() => { setPanelOpen(true); setTab('capture'); }}>Open capture setup</button>}
               <button onClick={() => setPage('sessions')}>Open saved sessions</button>
             </div>

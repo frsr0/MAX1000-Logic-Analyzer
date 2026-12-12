@@ -230,3 +230,16 @@ it('leaves Space to a focused button and stops a run from elsewhere', async () =
   await waitFor(() => expect(stop).toHaveBeenCalled());
   expect(start).not.toHaveBeenCalled();
 });
+
+it('offers a one-press handoff in the top bar when another screen holds control', () => {
+  useApp.setState({ page: 'diagnostics', status: { ...status, device_connected: false,
+    control: { held: true, holder: 'phone', holder_name: 'Phone' } } as never });
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({})));
+  render(<AppShell />);
+  expect(screen.getByRole('button', { name: 'Control from here' })).toBeTruthy();
+  // Connecting would be refused, so it is not offered until control is here.
+  expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
+
+  act(() => { useApp.setState({ controlMode: false }); });
+  expect(screen.queryByRole('button', { name: 'Control from here' })).toBeNull();
+});

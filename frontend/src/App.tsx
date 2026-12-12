@@ -2,6 +2,7 @@
 import { useEffect, useRef } from 'react';
 import { ReconnectingSocket } from './api/websocket';
 import { api } from './api/client';
+import { CONTROL_LOST_EVENT } from './api/pairing';
 import type { AgentActivity } from './api/types';
 import { AppShell } from './layout/AppShell';
 import { findMilApp } from './mil/apps';
@@ -56,6 +57,8 @@ export default function App() {
       if (v.followSystem) applyAppearance(v);
     };
     scheme?.addEventListener('change', onScheme);
+    const onControlLost = () => void refreshStatus();
+    window.addEventListener(CONTROL_LOST_EVENT, onControlLost);
     document.title = 'MAX1000 Logic Analyzer';
 
     const statusWs = new ReconnectingSocket('/ws/status');
@@ -192,6 +195,7 @@ export default function App() {
       statusWs.close(); captureWs.close(); logsWs.close();
       refreshAfterCapture.cancel();
       scheme?.removeEventListener('change', onScheme);
+      window.removeEventListener(CONTROL_LOST_EVENT, onControlLost);
     };
   }, []);
 

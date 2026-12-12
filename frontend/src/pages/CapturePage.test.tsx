@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 vi.mock('../panels/CaptureControls', () => ({ CaptureControls: () => <div>capture controls</div> }));
 vi.mock('../panels/ChannelPanel', () => ({ ChannelPanel: () => <div>channel panel</div> }));
@@ -76,29 +76,13 @@ it('opens capture setup from the ready state on a narrow layout', () => {
   expect(screen.getByText('capture controls')).toBeTruthy();
 });
 
-it('offers control handoff and capture setup when a device is already connected', async () => {
-  const refreshStatus = vi.fn().mockResolvedValue(undefined);
-  const acquireControl = vi.spyOn(api, 'acquireControl').mockResolvedValue({ acquired: true });
-  useApp.setState({
-    status: { device_connected: true, control: { held: false } } as never,
-    controlMode: false,
-    refreshStatus,
-  });
+it('points a read-only viewer to Settings and offers no dead buttons', () => {
+  useApp.setState({ status: { device_connected: true } as never, controlMode: false });
   const { rerender } = render(<CapturePage />);
 
-  fireEvent.click(screen.getByRole('button', { name: 'Request control' }));
-  await waitFor(() => expect(acquireControl).toHaveBeenCalledWith('me'));
-  expect(refreshStatus).toHaveBeenCalled();
-
-  acquireControl.mockResolvedValueOnce({ acquired: false });
-  fireEvent.click(screen.getByRole('button', { name: 'Request control' }));
-  await waitFor(() => expect(useApp.getState().toasts.some((toast) => toast.message.includes('Another client'))).toBe(true));
-
-  acquireControl.mockRejectedValueOnce(new Error('control offline'));
-  useApp.setState({ controlMode: false });
-  rerender(<CapturePage />);
-  fireEvent.click(screen.getByRole('button', { name: 'Request control' }));
-  await waitFor(() => expect(useApp.getState().toasts.some((toast) => toast.message === 'control offline')).toBe(true));
+  expect(screen.getByRole('heading', { name: 'Read-only mode is on' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Open Settings' }));
+  expect(useApp.getState().page).toBe('settings');
 
   useApp.setState({ controlMode: true });
   rerender(<CapturePage />);
@@ -205,4 +189,16 @@ it('formats sample rates below one kilohertz in hertz', () => {
   render(<CapturePage />);
 
   expect(screen.getByText(/0 samples @ 500\.0 Hz/)).toBeTruthy();
+});
+
+it('closes the setup panel on a phone when a new capture arrives', () => {
+  setWidth(400);
+  useApp.setState({ status: { device_connected: true, last_session_id: 'a' } as never,
+    openSession: vi.fn().mockResolvedValue(undefined) });
+  render(<CapturePage />);
+  fireEvent.click(screen.getByRole('button', { name: 'Open capture setup' }));
+  expect(screen.getByText('capture controls')).toBeTruthy();
+
+  act(() => { useApp.setState({ status: { device_connected: true, last_session_id: 'b', capture_state: 'done' } as never }); });
+  expect(screen.queryByText('capture controls')).toBeNull();
 });

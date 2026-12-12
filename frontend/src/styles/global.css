@@ -378,11 +378,11 @@ input[type="checkbox"] { accent-color: var(--accent); }
   background: var(--bg2);
   z-index: 3;
 }
-.tab-group { border-bottom: 1px solid var(--border-soft); }
+.tab-group { display: flex; align-items: center; border-bottom: 1px solid var(--border-soft); }
 .tab-group:last-child { border-bottom: 0; }
 .tab-group-label {
-  display: block;
-  padding: 7px 11px 3px;
+  flex: 0 0 76px;
+  padding: 0 0 0 10px;
   color: var(--text-dim);
   font-size: 10px;
   font-weight: 700;
@@ -395,7 +395,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
   border: none;
   border-bottom: 2px solid transparent;
   border-radius: 0;
-  padding: 10px 11px;
+  padding: 6px 8px;
   color: var(--text-dim);
   font-size: 12px;
 }
@@ -446,9 +446,6 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .loaded-session-context strong, .next-capture-context strong { color: var(--text); font-size: 12px; }
 .context-label { color: var(--accent); font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .setup-actions { justify-content: center; }
-.control-ownership-card { margin-bottom: 12px; }
-.control-ownership-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; color: var(--text-dim); }
-@media (max-width: 760px) { .control-ownership-row { align-items: flex-start; flex-direction: column; } }
 .mode-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -934,7 +931,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
   overflow-y: auto;
   position: fixed;
   right: 14px;
-  bottom: 38px;
+  top: 60px;
   display: flex;
   flex-direction: column;
   gap: 7px;
@@ -978,6 +975,16 @@ input[type="checkbox"] { accent-color: var(--accent); }
   .decoder-table { max-height: 200px; }
   .table-toolbar { flex-wrap: wrap; }
   .mode-grid { grid-template-columns: 1fr; }
+}
+
+/* Phones: the header holds only the device state and the one thing to press. */
+@media (max-width: 600px) {
+  .topbar .title-block, .topbar .spacer, .topbar > .hint, .topbar .badge-soft { display: none; }
+  .topbar { flex-wrap: wrap; }
+  .topbar button { margin-left: auto; white-space: nowrap; }
+  /* The session row must never push its buttons off screen. */
+  .session-bar { flex-wrap: wrap; }
+  .session-bar .badge, .loaded-session-context { display: none; }
 }
 
 .dashboard-bar { display: grid; grid-template-columns: 150px 1fr 42px; gap: 8px; align-items: center; margin: 5px 0; font-size: 12px; }

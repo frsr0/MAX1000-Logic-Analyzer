@@ -8,6 +8,13 @@ export function reportUnpaired(): void {
   window.dispatchEvent(new Event(UNPAIRED_EVENT));
 }
 
+// Another screen took the control lock; the app refreshes its status.
+export const CONTROL_LOST_EVENT = 'msa:control-lost';
+
+export function reportControlLost(): void {
+  window.dispatchEvent(new Event(CONTROL_LOST_EVENT));
+}
+
 /** The pairing URL for a pasted access token (trimmed), or null if empty. */
 export function pairingHref(token: string): string | null {
   const t = token.trim();

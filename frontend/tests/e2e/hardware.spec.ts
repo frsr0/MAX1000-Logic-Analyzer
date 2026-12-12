@@ -922,9 +922,8 @@ test('mock control lock denial toasts when acquire is denied', async ({ page }) 
   // Mock-only: the 'control lock denial' title makes beforeEach install the
   // harness with denyAcquire, so POST /api/control/acquire answers
   // { acquired: false } (the backend shape from backend/app/api/status.py)
-  // and the merged Hardware page toasts the rendered denial.
-  await page.getByRole('button', { name: 'Hardware', exact: true }).click();
-  await page.getByRole('button', { name: 'Take control' }).click();
+  // and the top bar's handoff button toasts the rendered denial.
+  await page.getByRole('button', { name: 'Control from here' }).click();
   const toast = page.locator('.toast.toast-warning').filter({ hasText: 'Another client is using the device' });
   await expect(toast).toBeVisible();
   await takeScreenshot(page, 'settings-control-denial.png', { fullPage: true });

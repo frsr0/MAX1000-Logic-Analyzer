@@ -1,6 +1,6 @@
 // One-press connect, wherever the user already is. No page change.
 import { useState } from 'react';
-import { api } from '../api/client';
+import { api, clientId } from '../api/client';
 import { useApp } from '../state/appStore';
 
 export function ConnectBoard({ label = 'Connect MAX1000', demo = false }: {
@@ -40,5 +40,36 @@ export function ConnectBoard({ label = 'Connect MAX1000', demo = false }: {
         </button>
       )}
     </>
+  );
+}
+
+/** True while another browser, phone or agent holds the control lock. */
+export function useHeldElsewhere(): string | null {
+  const control = useApp((s) => s.status?.control);
+  return control?.held && control.holder !== clientId() ? control.holder_name : null;
+}
+
+/** One user, several screens: move control to the screen in your hand. */
+export function ControlHere() {
+  const [busy, setBusy] = useState(false);
+
+  const take = async () => {
+    const { refreshStatus, toast } = useApp.getState();
+    setBusy(true);
+    try {
+      const result = await api.acquireControl('me', true);
+      if (!result.acquired) toast('warning', 'Another client is using the device');
+      await refreshStatus();
+    } catch (error: any) {
+      toast('error', error.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <button className="primary slim" disabled={busy} onClick={() => void take()}>
+      Control from here
+    </button>
   );
 }
