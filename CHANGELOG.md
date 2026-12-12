@@ -71,8 +71,9 @@ sweep, so each change was applied to the wrong input. The host now restarts the
 two together when it starts a live stream. No FPGA change. On the board, live
 RS-485 sends at 115200 baud went from 3 of 10 decoded to 10 of 10.
 
-A packed analog capture that waits for a hardware trigger can still start this
-way; that needs an FPGA change.
+A single-shot capture that waits for a trigger starts the packer at any point
+of the sweep too. There the host works out where it started from the data
+itself (not yet checked on the board).
 
 ## 2026-12-11 - Hardware lab: MAX485 RS-485 module app
 

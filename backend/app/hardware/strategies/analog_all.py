@@ -117,7 +117,9 @@ class AnalogAllCaptureStrategy(CaptureStrategy):
         if not data:
             raise HardwareError("Analog capture returned 0 bytes — FPGA not responding")
 
-        dec = decode_packed_stream(data)
+        # A trigger starts the packer at any point of the ADC sweep.
+        dec = decode_packed_stream(
+            data, find_start=settings.trigger.type != "none")
         lanes = dec["analog"]
         if len(lanes) < 4:
             raise HardwareError(

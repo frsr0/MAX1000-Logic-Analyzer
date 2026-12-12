@@ -5,12 +5,13 @@ from pydantic import ValidationError
 
 from app.capture.capture_manager import CaptureManager
 from app.capture.sample_format import adc_to_volts
-from app.capture.session import CaptureSettings
+from app.capture.session import CaptureSettings, TriggerConfig
 from app.hardware import adc_rates
 from app.hardware.base import HardwareError
 from app.hardware.existing_host_adapter import ExistingHostAdapter
 from app.hardware.mock_device import MockDevice
 from app.hardware.packed_decoder import _is_header
+from app.hardware.strategies import analog_all
 from app.tests.test_existing_host_adapter import FakeHostDevice
 from app.tests.test_live_ring_stream import _adapter, _Streamer
 from driver.mso_packed import (
@@ -85,6 +86,29 @@ def test_single_capture_sweeps_the_pair_and_merges_its_lanes():
     # slot 0 then slot 2 of each sweep: 100, 300, 100, 300 ... 101, 301
     assert np.allclose(result.analog["a3"], _volts([100, 300] * 4 + [101, 301] * 4))
     assert np.allclose(result.analog["a4"], _volts([200, 400] * 4 + [201, 401] * 4))
+
+
+@pytest.mark.parametrize("trigger, find_start", [
+    (TriggerConfig(), False),
+    (TriggerConfig(type="rising", channels=[15]), True),
+    (TriggerConfig(type="generic_pattern"), True),
+])
+def test_only_a_triggered_capture_looks_for_the_packers_start(
+        monkeypatch, trigger, find_start):
+    seen = []
+    real = analog_all.decode_packed_stream
+
+    def decode(data, **kwargs):
+        seen.append(kwargs["find_start"])
+        return real(data, **kwargs)
+
+    monkeypatch.setattr(analog_all, "decode_packed_stream", decode)
+    adapter = ExistingHostAdapter()
+    dev = _gen(8)
+    dev.capture.return_value = _blocks((100, 200, 300, 400))
+    adapter._dev = dev
+    adapter.capture(_pair(trigger=trigger))
+    assert seen == [find_start]
 
 
 def test_single_capture_needs_a_generation_8_image():

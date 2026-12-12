@@ -106,14 +106,14 @@ def test_analog_all_rejects_missing_lanes_and_skips_empty_lanes(monkeypatch):
     strategy = AnalogAllCaptureStrategy()
     settings = CaptureSettings(mode="analog_all", num_samples=4)
 
-    monkeypatch.setattr(analog_all, "decode_packed_stream", lambda data: {"analog": [[], [], []]})
+    monkeypatch.setattr(analog_all, "decode_packed_stream", lambda data, **_: {"analog": [[], [], []]})
     with pytest.raises(HardwareError, match="decoded 3 lanes"):
         strategy._do_capture(device, settings)
 
     monkeypatch.setattr(
         analog_all,
         "decode_packed_stream",
-        lambda data: {"analog": [[1], [], [2], [3]]},
+        lambda data, **_: {"analog": [[1], [], [2], [3]]},
     )
     result = strategy._do_capture(device, settings)
     assert set(result.analog) == {"a1", "a3", "a4"}

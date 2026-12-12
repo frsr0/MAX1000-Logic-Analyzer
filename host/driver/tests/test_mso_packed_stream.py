@@ -10,6 +10,8 @@ from driver.mso_packed import (
     REG_FLAGS_PACKED_ANALOG_ONLY_MASK,
     PackedAnalogStream,
     decode_analog_words,
+    decode_packed_stream,
+    find_first_lane,
     merge_pair_lanes,
     packed_pair_flags,
 )
@@ -60,6 +62,70 @@ def _stream(blocks=60, seed=3):
 
 def _bytes(words):
     return struct.pack("<%dH" % len(words), *words)
+
+
+def _sweep_from(first, sweeps=400, high=2950, low=1030):
+    """A capture whose packer started at lane *first*: A on lanes 0 and 2,
+    B (its inverse) on lanes 1 and 3, a square wave with a little noise.
+
+    Returns the words and each lane's codes from the first lane-0 sample on.
+    """
+    rng = random.Random(first)
+    codes = []                                     # in conversion order
+    for n in range(first, first + 4 * sweeps):
+        level = (n // 90) % 2
+        level = level if n % 2 == 0 else 1 - level
+        codes.append((high if level else low) + rng.randint(-15, 15))
+    words = []
+    for start in range(0, len(codes) - 15, 16):
+        block = codes[start:start + 16]
+        anchors = [block[(lane - first) % 4] for lane in range(4)]
+        prev = list(anchors)
+        bits = nbits = 0
+        for k in range(4, 16):
+            lane = (first + k) % 4
+            d = block[k] - prev[lane]
+            prev[lane] = block[k]
+            bits |= (d & 0xFFF) << nbits
+            nbits += 12
+        words += [0x0400 | (12 << 11)] + anchors
+        words += [(bits >> (15 * i)) & 0x7FFF for i in range(10)]
+    skip = (4 - first) % 4
+    lanes = [codes[skip + lane::4] for lane in range(4)]
+    return words, lanes
+
+
+@pytest.mark.parametrize("first", [0, 1, 2, 3])
+def test_capture_that_started_mid_sweep_is_put_back_in_step(first):
+    words, lanes = _sweep_from(first)
+    assert find_first_lane(words) == first
+    got = decode_packed_stream(_bytes(words), find_start=True)["analog"]
+    n = len(got[0])
+    assert n >= 390
+    assert [len(lane) for lane in got] == [n] * 4
+    assert got == [lane[:n] for lane in lanes]
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_aligned_capture_is_not_realigned(seed):
+    words, expect = _stream(seed=seed)
+    assert find_first_lane(words) == 0
+    assert decode_packed_stream(_bytes(words), find_start=True)["analog"] == expect
+
+
+@pytest.mark.parametrize("first", [1, 2, 3])
+def test_one_edge_never_decodes_past_the_levels(first):
+    # One edge cannot tell a start of 0 from 2 (or 1 from 3): both readings of
+    # an input see the same signal. Either choice keeps the codes at the levels.
+    words, _ = _sweep_from(first, sweeps=40)
+    assert (find_first_lane(words) - first) % 2 == 0
+    got = decode_packed_stream(_bytes(words), find_start=True)["analog"]
+    assert all(950 < code < 3030 for lane in got for code in lane)
+
+
+def test_quiet_capture_is_not_realigned():
+    words, _ = _sweep_from(0, high=2000, low=2000)
+    assert find_first_lane(words) == 0
 
 
 def test_flag_and_generation_constants():

@@ -36,6 +36,10 @@ Because the arbiter never reorders words within a producer, filtering by bit 15
 recovers each ordered sub-stream intact -- that is the whole point of the flag.
 
 Known limitations:
+  * The FPGA packer can leave reset part-way through the ADC sweep, when Run
+    rises after the ADC started: a capture that waits for a trigger. Anchors
+    are still stored by channel, but the deltas then begin on another lane
+    (see find_first_lane).
   * A v1 analog block (no anchor flag) reconstructs each channel from 0. A
     capture whose initial ADC code is far from 0 can therefore carry a
     constant per-channel offset. v2 anchored blocks remove that limitation.
@@ -47,6 +51,8 @@ Known limitations:
 """
 
 import struct
+
+import numpy as np
 
 # REG_FLAGS bit that selects packed capture mode (matches OLS_Interface).
 REG_FLAGS_PACKED_BIT = 20
@@ -72,13 +78,14 @@ def _sign_extend(v, bits):
 
 
 def decode_analog_words(analog_words, channels=4, block_samples=16,
-                        code_mask=0xFFF):
+                        code_mask=0xFFF, first_lane=0):
     """Reconstruct per-channel ADC samples from the bit15=0 sub-stream.
 
     Returns a list of `channels` lists of integer sample codes. Samples are
     assigned round-robin (sample k -> channel k % channels), matching the ADC
     controller's scan order and the FPGA block alignment (block boundaries fall
-    on channel 0).
+    on channel 0). *first_lane* is the lane of an anchored block's first
+    delta, when the packer did not start on channel 0.
     """
     out = [[] for _ in range(channels)]
     prev = [0] * channels
@@ -132,12 +139,52 @@ def decode_analog_words(analog_words, channels=4, block_samples=16,
                 d = _sign_extend(acc & mask, w)
                 acc >>= w
                 nbits -= w
-                ch = sample_idx % channels
+                ch = (sample_idx + (first_lane if has_anchors else 0)) % channels
                 prev[ch] = (prev[ch] + d) & code_mask
                 out[ch].append(prev[ch])
                 sample_idx += 1
                 got += 1
     return out
+
+
+# find_first_lane: the words it looks at, how far past the anchors' range a
+# code must be to count (above the ADC's noise), and how many must be there.
+FIRST_LANE_WORDS = 200_000
+FIRST_LANE_SLACK = 96
+FIRST_LANE_MIN_OUTSIDE = 2
+
+
+def find_first_lane(analog_words, channels=4, block_samples=16,
+                    code_mask=0xFFF):
+    """The lane an anchored capture's deltas start on (0 when in step).
+
+    A block's anchors are stored by channel, its deltas by arrival. With the
+    wrong lane, one channel's edges are added to another, which carries it
+    past the range that channel's anchors (verbatim ADC readings) cover. Lane
+    0 is kept unless another leaves far fewer codes outside, so a quiet
+    capture stays as it is. In a two-input sweep, lanes *n* and *n* + 2 carry
+    one signal, so their two starts differ only where an edge falls between
+    them; with no such edge either may be returned, and both decode within the
+    signal's levels.
+    """
+    words = analog_words[:FIRST_LANE_WORDS]
+    if not words or not words[0] & ANALOG_HEADER_ANCHOR_MASK:
+        return 0
+    per = block_samples // channels
+    outside = []
+    for first in range(channels):
+        lanes = np.array(decode_analog_words(
+            words, channels, block_samples, code_mask, first), dtype=np.int32)
+        if not lanes.size:
+            return 0
+        anchors = lanes[:, ::per]
+        low = anchors.min(axis=1, keepdims=True) - FIRST_LANE_SLACK
+        high = anchors.max(axis=1, keepdims=True) + FIRST_LANE_SLACK
+        outside.append(int(((lanes < low) | (lanes > high)).sum()))
+    best = outside.index(min(outside))
+    if outside[0] >= FIRST_LANE_MIN_OUTSIDE and 4 * outside[best] <= outside[0]:
+        return best
+    return 0
 
 
 def decode_digital_words(digital_words, slices=4, slice_bits=4):
@@ -178,20 +225,33 @@ def decode_digital_words(digital_words, slices=4, slice_bits=4):
     return words, runs
 
 
-def decode_packed_stream(data, channels=4, block_samples=16):
+def decode_packed_stream(data, channels=4, block_samples=16,
+                         find_start=False):
     """Split a packed capture into its analog and digital sub-streams and decode.
 
     Returns a dict:
       'analog'        : list[channels] of ADC sample-code lists
       'digital'       : per-cycle reconstructed digital words
       'digital_runs'  : per-slice (value, length) run lists
+
+    *find_start* is for a capture that waited for a trigger: the packer may
+    not have started on channel 0. The lanes are then put back in step, so
+    that sample k of every lane comes from the same sweep.
     """
     words = _words(data)
     analog_words = [w for w in words if not (w & WORD_ROUTE_MASK)]
     digital_words = [w for w in words if (w & WORD_ROUTE_MASK)]
 
+    first = (find_first_lane(analog_words, channels, block_samples)
+             if find_start else 0)
     analog = decode_analog_words(analog_words, channels=channels,
-                                 block_samples=block_samples)
+                                 block_samples=block_samples, first_lane=first)
+    if first:
+        # Lanes from *first* up were converted before lane 0's first sample.
+        analog = [lane[1:] if c >= first else lane
+                  for c, lane in enumerate(analog)]
+        shortest = min(len(lane) for lane in analog)
+        analog = [lane[:shortest] for lane in analog]
     digital, digital_runs = decode_digital_words(digital_words)
     return {
         'analog': analog,
