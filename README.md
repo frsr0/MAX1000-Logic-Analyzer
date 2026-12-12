@@ -5,7 +5,7 @@ stack for the Arrow MAX1000 board built around the Intel MAX 10 10M08. The
 current repository includes:
 
 - FPGA RTL for 200 MHz digital capture with SDRAM-backed deep storage
-- The original Python host driver and tkinter tooling in [`host/`](host/)
+- The Python host driver and hardware validation in [`host/`](host/)
 - A FastAPI backend plus React frontend for browser-based capture and analysis
 - Hardware validation, smoke tests, and regression tests for host, backend, and UI
 - A wired MCP4725 DAC test and bounded analogue signal generator in the Hardware lab
@@ -402,7 +402,7 @@ For more detail, see:
 - `backend/` - FastAPI backend, hardware adapter, session store, API tests
 - `frontend/` - React UI, waveform viewer, Playwright E2E tests
 - `hdl/` - RTL, Quartus project, constraints, simulation
-- `host/` - Python SPI driver, tkinter app, classic validation tooling
+- `host/` - Python SPI driver, protocol decode helpers, hardware validation
 - `docs/` - design notes and mode-planning documents
 
 ## License

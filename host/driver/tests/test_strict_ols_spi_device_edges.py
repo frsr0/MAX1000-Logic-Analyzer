@@ -474,13 +474,13 @@ def test_frontend_protocol_trigger_returns_match_no_match_and_trim(monkeypatch):
     assert dev.protocol_trigger_match_pos(b"data", 1_000_000) is None
     dev.trigger_decode(match_byte=0x57, channel=0, baud=115200)
 
-    fake = types.ModuleType("app.gui_decoders")
+    fake = types.ModuleType("driver.decoders")
     fake.samples_to_channels = lambda data, stride: ([[0, 1, 0]], 3)
     fake.decode_uart = lambda *args, **kwargs: [
         SimpleNamespace(value=0x11, pos=2),
         SimpleNamespace(value=0x57, pos=4),
     ]
-    monkeypatch.setitem(sys.modules, "app.gui_decoders", fake)
+    monkeypatch.setitem(sys.modules, "driver.decoders", fake)
     assert dev.protocol_trigger_match_pos(b"0123456789", 1_000_000) == 4
     assert dev.apply_protocol_trigger(b"0123456789", 1_000_000) == (b"89", 4)
 
@@ -1312,7 +1312,7 @@ def test_accelerometer_live_burst_keeps_attach_until_explicit_cleanup(monkeypatc
 def test_protocol_decoder_import_failure_returns_none(monkeypatch):
     dev = _device()
     dev.trigger_decode()
-    monkeypatch.setitem(sys.modules, "app.gui_decoders", None)
+    monkeypatch.setitem(sys.modules, "driver.decoders", None)
     assert dev.protocol_trigger_match_pos(b"data", 1_000_000) is None
 
 

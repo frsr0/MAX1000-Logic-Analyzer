@@ -1,25 +1,16 @@
 # Host - OLS Logic Analyzer Python Software
 
-This directory contains the Python application, device driver, hardware
-validation, and debug tooling for the MAX1000 logic analyzer.
+This directory contains the device driver and the hardware validation
+suite for the MAX1000 logic analyzer. The user interface is the web app in
+`frontend/`.
 
 ## Entry Points
 
-- `python -m app.OLS_Console` - classic tkinter GUI
-- `python -m app.OLS_Console --help` - CLI mode
 - `python -m app.hw_validation` - hardware validation suite
 
-Run them from `host/`.
+Run it from `host/`.
 
 ## Application Layer
-
-### `app/OLS_Console.py`
-
-Main user-facing app.
-
-- GUI mode provides waveform viewing, trigger control, protocol decode,
-  generator control, Bit Engine waveform tests, and analog display.
-- CLI mode exposes headless capture and control flows for scripting.
 
 ### `app/hw_validation.py`
 
@@ -122,15 +113,10 @@ The validation suite and tests cover the same areas from different angles:
 packet protocol, capture metadata, narrow capture, compression codecs, mixed
 and analog decoding, generator paths, and ring capture behavior.
 
-## Debug Scripts
+## Old probe scripts
 
-`host/debug/` contains targeted hardware probes for:
-
-- FTDI enumeration and reset
-- Capture and readback smoke tests
-- Generator bring-up
-- Compression and throughput characterization
-- Timing and transport diagnostics
+One-off probes named in older notes (`host/debug/`, `backend/probes/`) are
+in git history: `git show 8213838:host/debug/<name>.py`.
 
 ## Requirements
 

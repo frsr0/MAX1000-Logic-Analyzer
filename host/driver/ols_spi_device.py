@@ -2358,7 +2358,7 @@ class OLSDeviceSPI:
         if not cfg or not data or rate_hz <= 0:
             return None
         try:
-            from app.gui_decoders import samples_to_channels, decode_uart
+            from driver.decoders import samples_to_channels, decode_uart
         except Exception:
             return None
         ch, ns = samples_to_channels(data, stride=stride)

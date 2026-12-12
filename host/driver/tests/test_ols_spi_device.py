@@ -75,7 +75,7 @@ from driver.bit_bang import (
     max_i2c_read_bytes,
     pack_symbols,
 )
-from app.gui_decoders import parse_i2c_read_payload
+from driver.decoders import parse_i2c_read_payload
 
 
 def _pack_pair(adc0, adc1):
@@ -3339,7 +3339,7 @@ class TestSwdSymbols:
     def test_connect_write_read_roundtrip(self):
         """Full connect + write + read burst decodes back correctly."""
         from driver.bit_bang import swd_sequence_symbols
-        from app.gui_decoders import decode_swd
+        from driver.decoders import decode_swd
         ops = [('w', 0, 0x4, 0x12345678), ('r', 0, 0x0)]
         syms = swd_sequence_symbols(ops, connect=True)
         events = decode_swd(_swd_waveform(syms), 1_000_000)
@@ -3360,7 +3360,7 @@ class TestSwdSymbols:
     def test_no_spurious_start_bit_at_burst_end(self):
         """The forced-high engine idle must not clock in a stray start bit."""
         from driver.bit_bang import swd_sequence_symbols
-        from app.gui_decoders import decode_swd
+        from driver.decoders import decode_swd
         syms = swd_sequence_symbols([('w', 0, 0x0, 0)], connect=False)
         events = decode_swd(_swd_waveform(syms), 1_000_000)
         xfers = [e for e in events if e['type'] == 'xfer']
@@ -3369,7 +3369,7 @@ class TestSwdSymbols:
     def test_write_data_parity_odd(self):
         """A value with odd popcount carries parity bit 1."""
         from driver.bit_bang import swd_sequence_symbols
-        from app.gui_decoders import decode_swd
+        from driver.decoders import decode_swd
         syms = swd_sequence_symbols([('w', 1, 0xC, 0x7)], connect=False)
         events = decode_swd(_swd_waveform(syms), 1_000_000)
         wr = [e for e in events if e['type'] == 'xfer'][0]

@@ -1,5 +1,5 @@
 """UART decoder — structured-annotation rewrite of the proven algorithm in
-host/app/gui_decoders.py::decode_uart (start-edge hunt, mid-bit sampling,
+host/driver/decoders.py::decode_uart (start-edge hunt, mid-bit sampling,
 stop-bit tolerance window), extended with parity/framing checks, configurable
 format and auto-baud."""
 from __future__ import annotations

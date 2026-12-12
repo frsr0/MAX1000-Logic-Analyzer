@@ -2,8 +2,9 @@ import { expect, test, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { writeArtifactWithRetry } from '../../src/test/artifactWrite';
+import { screenshotsDir } from './mockApp';
 
-const screenshots = path.resolve(process.cwd(), 'test-results/screenshots');
+const screenshots = path.resolve(process.cwd(), screenshotsDir());
 const clientId = 'codex-hardware-features';
 const runHardwareMatrix = process.env.PLAYWRIGHT_HARDWARE_MATRIX === '1';
 // Bench wiring for the single-shot digital cases: a jumper from a generator

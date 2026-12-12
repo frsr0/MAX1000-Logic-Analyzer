@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app import gui_decoders as dec
+from driver import decoders as dec
 
 
 def test_uart_rejects_truncated_bits_and_missing_stop_samples():

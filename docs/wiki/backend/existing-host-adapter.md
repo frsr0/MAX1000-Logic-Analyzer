@@ -6,8 +6,8 @@
 
 `HardwareDevice` implementation that wraps the shared `OLSDeviceSPI` host driver
 (`host/driver/ols_spi_device.py`). Delegates capture modes to mode-specific
-`CaptureStrategy` classes (per ADR-001). The web backend and classic tkinter
-application use the same transport and register implementation; hardware
+`CaptureStrategy` classes (per ADR-001). The web backend and the hardware
+validation suite use the same transport and register implementation; hardware
 feature additions must update the shared driver contract as well as the adapter.
 
 ## Key Constants
@@ -135,5 +135,3 @@ def hardware_available() -> bool:
 |---|---|
 | `test_existing_host_adapter.py` (19 tests) | Full adapter flow through mock driver |
 | `hw_smoke_test.py` (7 tests) | Hardware smoke test driving adapter |
-| `host/debug/hwt_test_bitbang_pwm.py` | Bit Engine PWM loopback and transition sanity |
-| `host/debug/hwt_test_compression_matrix.py` | 12-case direct raw-vs-RLE payload matrix with lossless checks |

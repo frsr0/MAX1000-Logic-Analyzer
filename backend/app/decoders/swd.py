@@ -1,5 +1,5 @@
 """ARM SWD decoder (SWCLK/SWDIO), ported from the proven bit-level parser in
-host/app/gui_decoders.decode_swd onto the new Decoder plugin framework."""
+host/driver/decoders.decode_swd onto the new Decoder plugin framework."""
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple

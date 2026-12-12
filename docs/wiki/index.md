@@ -16,10 +16,9 @@ graph TB
         FLA --> MSO[mso_capture pipeline]
     end
 
-    subgraph HOST["Classic Host (host/)"]
+    subgraph HOST["Host driver (host/)"]
         SPI[ols_spi.py - FTDI MPSSE]
         DEV[OLSDeviceSPI]
-        GUI[OLS_Console.py tkinter]
     end
 
     subgraph BACKEND["Backend Server (backend/)"]
@@ -57,7 +56,7 @@ graph TB
 | `hdl/` | FPGA RTL (VHDL), Quartus project, constraints, testbenches |
 | `backend/` | FastAPI Python backend server |
 | `frontend/` | React/TypeScript web UI |
-| `host/` | Python host driver (SPI + device class) and tkinter app |
+| `host/` | Python host driver (SPI + device class) and hardware validation |
 | `desktop/` | Electron/PyInstaller Windows packaging |
 | `docs/` | Design notes, ADRs, (this wiki) |
 | `.github/workflows/` | Software, HDL, and self-hosted hardware CI gates |

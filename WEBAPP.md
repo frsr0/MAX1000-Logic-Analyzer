@@ -3,7 +3,7 @@
 Next-generation host application for the MAX1000 OLS logic analyser:
 a **FastAPI backend** that owns the hardware connection, plus a
 **React/TypeScript web frontend** usable from any phone, tablet, or laptop on
-the same network. It replaces the tkinter desktop UI while **reusing the
+the same network. It **reuses the
 existing, proven hardware driver** (`host/driver/`) unchanged.
 
 ```
@@ -195,7 +195,7 @@ the captures it takes are saved as sessions and can be inspected in the web
 UI afterwards. If anything fails, the deeper 577-check suite is
 
 The adapter (`backend/app/hardware/existing_host_adapter.py`) mirrors the
-exact call sequence of the proven tkinter GUI (`host/app/OLS_Console.py`) —
+exact call sequence proven in the original desktop tool —
 register setup, `CMD_ARM_CAPTURE`, status polling, 1024-byte block readback,
 stride-4 wire parsing, mixed-frame de-interleaving. The driver itself is not
 modified. The full hardware validation suite remains available:
@@ -430,8 +430,8 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
 - FFT/spectrum, spectrogram, XY, correlation, envelope, and threshold-sweep
   views are available through the API and current frontend analysis panels.
 - Physical generator routes and register-explorer workflows remain bounded by
-  firmware and board routing; software exercisers and the capability matrix are
-  documented in `FEATURE_CAPABILITY_MATRIX.md`.
+  firmware and board routing; software exercisers are
+  bounded by the routes listed in `docs/wiki/generator-routing.md`.
 - Web Workers: server-side LOD makes client-side parsing cheap (zero-copy
   TypedArray views), so workers are not yet needed; revisit if client-side
   filtering/FFT is added.

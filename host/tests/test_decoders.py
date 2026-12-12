@@ -5,7 +5,7 @@ sys.modules['serial'] = MagicMock()
 sys.modules['serial.tools'] = MagicMock()
 sys.modules['serial.tools.list_ports'] = MagicMock()
 
-from app.OLS_Console import (
+from driver.decoders import (
     glitch_filter, decode_uart, decode_i2c, decode_spi, decode_modbus,
     modbus_crc16, samples_to_channels, DecodedByte, DecodedModbusFrame,
 )

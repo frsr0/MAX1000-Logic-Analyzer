@@ -77,8 +77,8 @@ try:
     )
     from driver.ols_spi import OLS as OLS_SPI
     from driver import bit_bang
-    from app.OLS_Console import samples_to_channels, decode_uart, decode_i2c, decode_spi, parse_i2c_read_payload
-    from app.gui_decoders import parse_spi_read_payload
+    from driver.decoders import samples_to_channels, decode_uart, decode_i2c, decode_spi, parse_i2c_read_payload
+    from driver.decoders import parse_spi_read_payload
 except ImportError as e:
     print(f"ERROR: {e}")
     print("Make sure you're running from the repo root or host/ directory")

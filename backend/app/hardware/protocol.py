@@ -34,9 +34,3 @@ def import_host_driver():
             "D2XX driver from ftdichip.com on the machine the FPGA is plugged "
             f"into. Underlying error: {e}") from e
     return ols_spi_device, spi_protocol
-
-
-def import_host_decoders():
-    """The legacy pure-function decoders (kept as reference implementation)."""
-    from app import gui_decoders  # noqa: import from host/
-    return gui_decoders

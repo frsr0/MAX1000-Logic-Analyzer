@@ -856,11 +856,9 @@ def test_analogue_measurements_handle_flat_and_short_signals():
 
 
 def test_host_protocol_bridge_imports_legacy_modules():
-    from app.hardware.protocol import import_host_driver, import_host_decoders
+    from app.hardware.protocol import import_host_driver
     driver, protocol = import_host_driver()
     assert hasattr(driver, "OLSDeviceSPI") and hasattr(protocol, "CMD_ABORT_CAPTURE")
-    with pytest.raises(ImportError, match="gui_decoders"):
-        import_host_decoders()
 
 
 def test_host_protocol_bridge_maps_import_and_os_errors(monkeypatch):
@@ -3283,9 +3281,6 @@ def test_protocol_import_and_path_setup(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "HOST_DIR", tmp_path)
     importlib.reload(protocol)
     assert str(tmp_path) in sys.path
-    fake = types.ModuleType("app.gui_decoders")
-    monkeypatch.setitem(sys.modules, "app.gui_decoders", fake)
-    assert protocol.import_host_decoders() is fake
 
 
 def test_websocket_and_debug_bundle_exception_paths(monkeypatch):

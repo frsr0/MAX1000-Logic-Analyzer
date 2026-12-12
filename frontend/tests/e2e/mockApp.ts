@@ -1369,6 +1369,9 @@ export async function installMockApp(page: Page, options: { mockDevice?: boolean
   });
 }
 
+/** The tracked images the docs use are only rewritten on request
+ *  (UPDATE_SCREENSHOTS=1); an ordinary run writes to the ignored folder. */
 export function screenshotsDir() {
-  return 'test-results/screenshots';
+  return process.env.UPDATE_SCREENSHOTS
+    ? 'test-results/screenshots' : 'test-results/playwright/screenshots';
 }

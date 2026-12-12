@@ -88,7 +88,6 @@ including the mode-dependent ODR table and full-scale sensitivities.
 |---|---|
 | Bit-level encoding | `host/driver/bit_bang.py` — `i2c_read_symbols()` and `spi3_read_symbols()` |
 | Device operations | `host/driver/ols_spi_device.py` — accelerometer register and capture helpers |
-| Classic UI | `host/app/OLS_Console.py` — Accelerometer tab and register-read controls |
 | Backend diagnostic | `backend/app/api/diagnostics.py` — `/api/diagnostics/live-accel-session` |
 | Backend adapter | `backend/app/hardware/existing_host_adapter.py` — physical LIS3DH route handling |
 | Web UI | Live session is shown in the normal waveform viewer with an I²C decoder |

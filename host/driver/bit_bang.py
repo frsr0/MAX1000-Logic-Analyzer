@@ -329,7 +329,7 @@ def i2c_read_symbols_compact(write_frame, read_len, dev_r):
 # SWDIO by driving 1, same open-loop convention as i2c_read_symbols; a
 # real target must be attached through a series resistor (~1k) on SWDIO
 # so the target can win the line, and the analyzer capture of SWDIO is
-# what recovers the target's ACK/read data (app/gui_decoders.decode_swd).
+# what recovers the target's ACK/read data (driver/decoders.decode_swd).
 #
 # Packet on the wire (LSB-first everywhere):
 #   request(8) | Trn | ACK(3, target) | [Trn] | data(32)+parity | idle(0s)

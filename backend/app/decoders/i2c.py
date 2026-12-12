@@ -1,5 +1,5 @@
 """I2C decoder — structured-annotation port of the proven mid-plateau sampling
-algorithm in host/app/gui_decoders.py::decode_i2c, extended with addresses,
+algorithm in host/driver/decoders.py::decode_i2c, extended with addresses,
 R/W, ACK/NACK events and transaction grouping. 7-bit addressing; the address
 event carries a `ten_bit` field as the extension point for 10-bit support."""
 from __future__ import annotations
