@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 
+from .modes import LIVE_MODES, MODES
 from ..config import APP_VERSION
 from ..decoders import registry as decoder_registry
 from ..decoders.base import DecodeCancelled, DecodeContext
@@ -39,6 +40,10 @@ _UPSTREAM_WAIT_S = 300.0
 MAX_FINISHED_JOBS = 200
 # How long disconnect waits for an RS-485 run, bridge or monitor to let go.
 OWNER_STOP_S = 5.0
+
+# Repeat counts apply to one-shot captures (a triggered one never repeats).
+SINGLE_MODES = frozenset(MODES) - LIVE_MODES - {"triggered"}
+
 
 class ControlLock:
     """One client controls the hardware at a time; others are read-only
@@ -625,14 +630,9 @@ class CaptureManager:
 
     def _capture_worker(self, settings: CaptureSettings, name: str) -> None:
         dev = self.device
-        single_modes = ("single", "analog", "analog_fast", "analog_all",
-                        "analog_pair", "mixed")
-        continuous_modes = ("continuous", "rolling", "digital_narrow", "analog_continuous",
-                            "analog_all_continuous", "analog_pair_continuous",
-                            "mixed_continuous")
         live_session: Optional[Session] = None
-        repeat = max(1, settings.repeat_count) if settings.mode in single_modes else \
-            (10**9 if settings.mode in continuous_modes else 1)
+        repeat = max(1, settings.repeat_count) if settings.mode in SINGLE_MODES else \
+            (10**9 if settings.mode in LIVE_MODES else 1)
         run = 0
         self._reset_capture_health(settings.mode)
         live = {"first_sample_at": None, "mode": settings.mode,
@@ -706,7 +706,7 @@ class CaptureManager:
                          "health": self.capture_health})
 
                 capture_settings = settings
-                if settings.mode in continuous_modes and settings.auto_rearm:
+                if settings.mode in LIVE_MODES and settings.auto_rearm:
                     is_streaming = (
                         settings.mode not in ("analog_continuous", "mixed_continuous")
                         and settings.readback_compression == "raw"
@@ -716,7 +716,7 @@ class CaptureManager:
                     })
                 result = dev.capture(capture_settings, progress=progress,
                                      stop_evt=self._stop_evt)
-                if settings.mode in continuous_modes:
+                if settings.mode in LIVE_MODES:
                     self._record_live_result(live, result)
                     session = self._result_to_live_session(
                         settings, result, name, run, live_session)
@@ -736,7 +736,7 @@ class CaptureManager:
                     "num_samples": session.num_samples,
                     "repeat": run,
                 })
-                if run == 1 or settings.mode in single_modes:
+                if run == 1 or settings.mode in SINGLE_MODES:
                     manager.publish_threadsafe("status", "session_created",
                                                session.summary())
                 manager.publish_threadsafe(f"session:{session.id}",
@@ -746,17 +746,17 @@ class CaptureManager:
                                             "chunk_samples": self._result_num_samples(result),
                                             "sample_rate": result.sample_rate,
                                             "repeat": run,
-                                            "rolling": settings.mode in continuous_modes})
-                if settings.mode in continuous_modes:
+                                            "rolling": settings.mode in LIVE_MODES})
+                if settings.mode in LIVE_MODES:
                     self.schedule_live_decode(session.id)
                 # Without auto-rearm, continuous modes are a single bounded
                 # capture using the configured window. With auto-rearm, the
                 # smaller chunks above are appended into that same window.
-                if settings.mode in continuous_modes and not settings.auto_rearm:
+                if settings.mode in LIVE_MODES and not settings.auto_rearm:
                     break
-                if settings.mode in single_modes and run >= repeat:
+                if settings.mode in SINGLE_MODES and run >= repeat:
                     break
-                if not settings.auto_rearm and settings.mode in single_modes:
+                if not settings.auto_rearm and settings.mode in SINGLE_MODES:
                     break
             self.capture_state = "cancelled" if self._stop_evt.is_set() else "done"
             if self._stop_evt.is_set():

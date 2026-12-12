@@ -760,3 +760,9 @@ it('keeps a persisted two-channel source visible on an image without the sweep',
   render(<CaptureControls />);
   expect(screen.getByRole('button', { name: /Analog — two channels/ })).toBeTruthy();
 });
+
+it('treats a mode it does not know as plain digital capture instead of crashing', () => {
+  useApp.setState({ captureSettings: settings({ mode: 'from-another-tool' as never }) });
+  render(<CaptureControls />);
+  expect(screen.getByRole('button', { name: /^Digital capture|16 inputs/ }).className).toContain('active');
+});

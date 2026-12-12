@@ -12,6 +12,7 @@ from typing import Dict, List, Optional
 
 import numpy as np
 
+from ..capture.modes import ANALOG_MODES, ANALOG_ONLY_MODES, MIXED_MODES
 from ..capture.session import CaptureSettings, DeviceMetadata
 from .base import CaptureResult, HardwareDevice, HardwareError, ProgressCb
 from .device_models import (DebugInfo, DeviceCapabilities, GeneratorConfig,
@@ -156,17 +157,11 @@ class MockDevice(HardwareDevice):
         rate = float(settings.sample_rate)
         scenario = settings.mock_scenario or "demo_mixed"
 
-        analog_req = settings.analog_enabled or settings.mode in (
-            "analog", "analog_fast", "analog_all", "mixed",
-            "analog_continuous", "analog_all_continuous", "mixed_continuous",
-            "analog_pair", "analog_pair_continuous")
+        analog_req = settings.analog_enabled or settings.mode in ANALOG_MODES
         digital, analog = self._build_scenario(scenario, n, rate, analog_req)
         # Analog-only modes carry no digital; mixed (incl. continuous) keeps it.
-        if settings.mode not in ("mixed", "mixed_continuous") and (
-                settings.analog_enabled or settings.mode in (
-                    "analog", "analog_fast", "analog_all",
-                    "analog_continuous", "analog_all_continuous",
-                    "analog_pair", "analog_pair_continuous")):
+        if settings.mode not in MIXED_MODES and (
+                settings.analog_enabled or settings.mode in ANALOG_ONLY_MODES):
             digital = None
         # simulate capture time (bounded so tests stay fast)
         total_time = min(n / rate, 1.5)

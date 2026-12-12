@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { useApp } from '../state/appStore';
+import {
+  ANALOG_MODES, ANALOG_ONLY_MODES, LIVE_MODES, MODES, SOURCE_LABELS,
+  type CaptureMode, type CaptureSource,
+} from '../state/captureModes';
 
 const DIGITAL_FAST_DEPTH = 1024;
 const DIGITAL_SDRAM_DEPTH = 4_194_304;
@@ -75,10 +79,6 @@ const ROLLING_WINDOW_SECONDS = [
 const ALL_DIGITAL = Array.from({ length: 16 }, (_, i) => i);
 const NO_DIGITAL: number[] = [];
 
-type CaptureMode = 'single' | 'continuous' | 'rolling' | 'digital_narrow' | 'triggered' | 'analog'
-  | 'analog_fast' | 'analog_all' | 'mixed' | 'analog_continuous'
-  | 'analog_all_continuous' | 'mixed_continuous'
-  | 'analog_pair' | 'analog_pair_continuous';
 const READBACK_CHOICES = [
   { codec: 'rle', label: 'RLE',
     title: 'Run-length encoding: fastest for logic signals (recommended)' },
@@ -87,23 +87,6 @@ const READBACK_CHOICES = [
   { codec: 'raw', label: 'Uncompressed', title: 'No compression' },
 ] as const;
 
-const ANALOG_MODES: CaptureMode[] = [
-  'analog', 'analog_fast', 'analog_all', 'mixed',
-  'analog_continuous', 'analog_all_continuous', 'mixed_continuous',
-  'analog_pair', 'analog_pair_continuous',
-];
-const ANALOG_ONLY_MODES: CaptureMode[] = [
-  'analog', 'analog_fast', 'analog_all',
-  'analog_continuous', 'analog_all_continuous',
-  'analog_pair', 'analog_pair_continuous',
-];
-const ROLLING_MODES: CaptureMode[] = [
-  'continuous', 'rolling', 'digital_narrow', 'analog_continuous',
-  'analog_all_continuous', 'mixed_continuous', 'analog_pair_continuous',
-];
-
-type CaptureSource = 'digital' | 'mixed' | 'digital_narrow' | 'analog_fast' | 'analog_pair'
-  | 'analog_all';
 type Acquisition = 'single' | 'live';
 
 const SOURCES: {
@@ -117,39 +100,39 @@ const SOURCES: {
 }[] = [
   {
     source: 'digital',
-    label: 'Digital capture',
+    label: SOURCE_LABELS.digital,
     detail: '16 inputs, up to 200 MHz, deep SDRAM reads up to 4,194,304 samples',
     channels: 'D0-D15',
   },
   {
     source: 'mixed',
-    label: 'Digital + analog',
+    label: SOURCE_LABELS.mixed,
     detail: '16 digital + two packed ADC results, time-correlated at the scan frame rate',
     channels: 'D0-D15 + ADC1/AIN3, ADC2/AIN1',
   },
   {
     source: 'digital_narrow',
-    label: 'High-speed few channels',
+    label: SOURCE_LABELS.digital_narrow,
     detail: '1, 2, 4 or 8 adjacent lines packed for faster gap-free live capture',
     channels: '1-8 adjacent lines',
     liveOnly: true,
   },
   {
     source: 'analog_fast',
-    label: 'Analog — one channel',
+    label: SOURCE_LABELS.analog_fast,
     detail: 'One analog input (AIN3) at the highest ADC rate',
     channels: 'AIN3 (1 lane)',
   },
   {
     source: 'analog_pair',
-    label: 'Analog — two channels',
+    label: SOURCE_LABELS.analog_pair,
     detail: 'Two analog inputs sampled alternately at half the ADC rate each, gap-free live',
     channels: '2 of AIN3, AIN1, AIN4, AIN6',
     needs: 'packed_pair',
   },
   {
     source: 'analog_all',
-    label: 'Analog — four channels',
+    label: SOURCE_LABELS.analog_all,
     detail: 'Four physical analog inputs captured together at the scan rate',
     channels: 'AIN3, AIN1, AIN4, AIN6',
   },
@@ -173,16 +156,11 @@ function modeForSource(source: CaptureSource, acq: Acquisition): CaptureMode {
 }
 
 function sourceForMode(mode: CaptureMode): CaptureSource {
-  if (mode === 'digital_narrow') return 'digital_narrow';
-  if (mode === 'mixed' || mode === 'mixed_continuous') return 'mixed';
-  if (mode === 'analog_fast' || mode === 'analog' || mode === 'analog_continuous') return 'analog_fast';
-  if (mode === 'analog_all' || mode === 'analog_all_continuous') return 'analog_all';
-  if (mode === 'analog_pair' || mode === 'analog_pair_continuous') return 'analog_pair';
-  return 'digital';
+  return MODES[mode]?.source ?? 'digital';
 }
 
 function acquisitionForMode(mode: CaptureMode): Acquisition {
-  return ROLLING_MODES.includes(mode) ? 'live' : 'single';
+  return LIVE_MODES.includes(mode) ? 'live' : 'single';
 }
 
 function formatRate(rate: number) {
@@ -242,7 +220,7 @@ function rateOptionsForMode(mode: CaptureMode, lanes = 1, fastAdc = false) {
   if (mode === 'mixed') return fastAdc ? FAST_MIXED_RATES : MIXED_RATES;
   if (mode === 'mixed_continuous') return fastAdc ? FAST_MIXED_LIVE_RATES : MIXED_RATES;
   if (mode === 'digital_narrow') return DIGITAL_RATES.filter((rate) => rate <= NARROW_LIVE_MAX_RATE / lanes);
-  if (ROLLING_MODES.includes(mode)) return DIGITAL_LIVE_RATES;
+  if (LIVE_MODES.includes(mode)) return DIGITAL_LIVE_RATES;
   return DIGITAL_RATES;
 }
 
@@ -326,7 +304,7 @@ export function CaptureControls() {
   const hasErrors = findings.some((f) => f.level === 'error');
   const analogMode = ANALOG_MODES.includes(captureSettings.mode as CaptureMode);
   const analogOnlyMode = ANALOG_ONLY_MODES.includes(captureSettings.mode as CaptureMode);
-  const rollingMode = ROLLING_MODES.includes(captureSettings.mode as CaptureMode);
+  const rollingMode = LIVE_MODES.includes(captureSettings.mode as CaptureMode);
   const narrowMode = captureSettings.mode === 'digital_narrow';
   const narrowSelection = narrowMode ? narrowGroup(captureSettings.enabled_digital) : null;
   const lanes = narrowMode ? narrowLanes(captureSettings.enabled_digital) : 1;
@@ -480,7 +458,7 @@ export function CaptureControls() {
   const setMode = (mode: CaptureMode) => {
     const isAnalog = ANALOG_MODES.includes(mode);
     const isAnalogOnly = ANALOG_ONLY_MODES.includes(mode);
-    const isRolling = ROLLING_MODES.includes(mode);
+    const isRolling = LIVE_MODES.includes(mode);
     const isNarrow = mode === 'digital_narrow';
     const nextRates = rateOptionsForMode(mode, 1, fastAdc);
     const maxRate = nextRates[nextRates.length - 1];

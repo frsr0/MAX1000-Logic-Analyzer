@@ -16,6 +16,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 import numpy as np
 
+from ..capture.modes import ANALOG_ONLY_MODES, LIVE_MODES
 from ..capture.session import CaptureSettings, DeviceMetadata
 from ..capture.sample_format import adc_to_volts
 from .max6675_clock import DEFAULT_SCK_HZ, MAX_CHIP_SCK_HZ, actual_sck_hz, fast_capture
@@ -636,9 +637,7 @@ class ExistingHostAdapter(HardwareDevice):
                            "sampled once per ADC frame; use digital-only mode "
                            "for higher digital sample rates.",
             })
-        elif settings.analog_enabled or settings.mode in (
-                "analog", "analog_fast", "analog_all", "analog_continuous",
-                "analog_all_continuous", "analog_pair", "analog_pair_continuous"):
+        elif settings.analog_enabled or settings.mode in ANALOG_ONLY_MODES:
             findings.append({
                 "level": "info",
                 "message": "Analog mode uses RTL analog-only frames. "
@@ -799,9 +798,7 @@ class ExistingHostAdapter(HardwareDevice):
     # Modes the SDRAM ring can stream (Live). analog_all_continuous streams
     # only on images that can drop the packed digital packets (generation 6,
     # see supports_packed_analog_stream); older images repeat captures.
-    STREAM_MODES = ("digital_narrow", "rolling", "continuous",
-                    "analog_continuous", "mixed_continuous",
-                    "analog_all_continuous", "analog_pair_continuous")
+    STREAM_MODES = LIVE_MODES
 
     @property
     def supports_packed_analog_stream(self) -> bool:

@@ -108,3 +108,6 @@ backend/*.log
 
 # Generated knowledge graph; rebuild with /graphify
 /graphify-out/
+
+# Stray tool caches at the repo root
+/node_modules/

@@ -5,6 +5,7 @@ import { useApp } from '../state/appStore';
 import { api } from '../api/client';
 import { waveformView } from '../state/waveformStore';
 import { ConnectBoard } from '../layout/ConnectBoard';
+import { modeLabel } from '../state/captureModes';
 import { DecoderTable } from '../decoders/DecoderTable';
 import { AnalogPanel } from '../panels/AnalogPanel';
 import { CaptureControls } from '../panels/CaptureControls';
@@ -21,25 +22,6 @@ import { WaveformCanvas } from '../waveform/WaveformCanvas';
 
 type Tab = 'capture' | 'channels' | 'trigger' | 'decoders' | 'measure'
   | 'markers' | 'export' | 'raw' | 'analog' | 'dashboard' | 'eye';
-
-function sessionModeLabel(mode: string) {
-  const labels: Record<string, string> = {
-    single: 'Digital capture',
-    rolling: 'Digital capture (continuous)',
-    continuous: 'Digital capture (continuous)',
-    digital_narrow: 'High-speed few channels',
-    analog: 'Analog — one channel',
-    analog_fast: 'Analog — one channel',
-    analog_continuous: 'Analog — one channel (continuous)',
-    analog_all: 'Analog — four channels',
-    analog_all_continuous: 'Analog — four channels (continuous)',
-    analog_pair: 'Analog — two channels',
-    analog_pair_continuous: 'Analog — two channels (continuous)',
-    mixed: 'Digital + analog',
-    mixed_continuous: 'Digital + analog (continuous)',
-  };
-  return labels[mode] ?? mode;
-}
 
 function sessionRateLabel(rate: number) {
   if (rate >= 1e6) return `${(rate / 1e6).toFixed(1)} MHz`;
@@ -134,7 +116,7 @@ export function CapturePage() {
             </div>
             <div className="loaded-session-context" aria-label="Loaded session metadata">
               <span className="context-label">Loaded session</span>
-              <strong>{sessionModeLabel(activeSession.settings.mode)}</strong>
+              <strong>{modeLabel(activeSession.settings.mode)}</strong>
               <span>{sessionRateLabel(activeSession.sample_rate)} · {sessionChannelsLabel(activeSession.channels)}</span>
             </div>
             <WaveformCanvas
