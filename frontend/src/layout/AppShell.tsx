@@ -11,6 +11,7 @@ import { MachineInLoopPage } from '../pages/MachineInLoopPage';
 import { SessionsPage } from '../pages/SessionsPage';
 import { SettingsPage } from '../pages/SettingsPage';
 import { waveformView } from '../state/waveformStore';
+import { ConnectBoard } from './ConnectBoard';
 
 const NAV: { id: Page; icon: string; label: string }[] = [
   { id: 'capture', icon: 'CAP', label: 'Capture' },
@@ -168,6 +169,7 @@ export function AppShell() {
           <span className={`badge ${status?.device_connected ? 'badge-hw' : 'badge-na'}`}>
             {deviceBadge}
           </span>
+          {status && !status.device_connected && controlMode && <ConnectBoard label="Connect" />}
           {status?.device?.sample_clk_hz && (
             <span className="badge badge-soft">{sampleClock}</span>
           )}

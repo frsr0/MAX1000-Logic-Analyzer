@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../state/appStore';
 import { api } from '../api/client';
 import { waveformView } from '../state/waveformStore';
+import { ConnectBoard } from '../layout/ConnectBoard';
 import { DecoderTable } from '../decoders/DecoderTable';
 import { AnalogPanel } from '../panels/AnalogPanel';
 import { CaptureControls } from '../panels/CaptureControls';
@@ -154,14 +155,14 @@ export function CapturePage() {
         ) : (
           <div className="empty-state capture-setup-state">
             <span className="setup-step">Capture setup</span>
-            <h2>{!connected ? 'Connect a device to begin' : !controlMode ? 'Request control to capture' : 'Ready for your first capture'}</h2>
+            <h2>{!connected ? 'Connect your MAX1000' : !controlMode ? 'Request control to capture' : 'Ready for your first capture'}</h2>
             <p>{!connected
-              ? 'Choose a hardware or mock device, then return here to configure a capture.'
+              ? 'Plug in its USB cable, then press Connect.'
               : !controlMode
                 ? 'This device is connected, but another client has control. Request control before sending commands.'
                 : 'Set it up in the panel on the right, then press Capture at the bottom of it, or press Space.'}</p>
             <div className="button-row setup-actions">
-              {!connected && <button className="primary" onClick={() => setPage('device')}>Connect device</button>}
+              {!connected && controlMode && <ConnectBoard demo />}
               {connected && !controlMode && <button className="primary" onClick={() => void acquireControl()}>Request control</button>}
               {connected && controlMode && !panelOpen && <button className="primary" onClick={() => { setPanelOpen(true); setTab('capture'); }}>Open capture setup</button>}
               <button onClick={() => setPage('sessions')}>Open saved sessions</button>

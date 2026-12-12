@@ -47,7 +47,7 @@ it('renders an empty narrow capture and automatically opens the first saved sess
   useApp.setState({ sessions: [{ id: 'first' }] as never[], openSession });
   render(<CapturePage />);
 
-  expect(screen.getByRole('heading', { name: 'Connect a device to begin' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Connect your MAX1000' })).toBeTruthy();
   expect(screen.queryByText('capture controls')).toBeNull();
   await waitFor(() => expect(openSession).toHaveBeenCalledWith('first'));
 });
@@ -60,9 +60,10 @@ it('groups the capture workflow and makes disconnected setup actionable', () => 
   expect(screen.getByText('Configure')).toBeTruthy();
   expect(screen.getByText('Analyze')).toBeTruthy();
   expect(screen.getByText('Advanced')).toBeTruthy();
-  expect(screen.getByRole('heading', { name: 'Connect a device to begin' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Connect device' }));
-  expect(useApp.getState().page).toBe('device');
+  expect(screen.getByRole('heading', { name: 'Connect your MAX1000' })).toBeTruthy();
+  // Connecting happens here; no trip to another page.
+  expect(screen.getByRole('button', { name: 'Connect MAX1000' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Try without a board' })).toBeTruthy();
 });
 
 it('opens capture setup from the ready state on a narrow layout', () => {
