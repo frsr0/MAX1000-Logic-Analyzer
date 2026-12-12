@@ -4,6 +4,7 @@ from unittest.mock import Mock, call
 import numpy as np
 import pytest
 
+from app.capture import capture_manager as capture_manager_module
 from app.capture.capture_manager import CaptureManager
 from app.capture.sample_format import adc_to_volts
 from app.capture.session import CaptureSettings
@@ -542,3 +543,26 @@ def test_four_channel_analog_streams_the_packed_ring_without_digital():
     assert results[2].gaps == 1
     assert results[2].span_seconds == pytest.approx(3 * 12 / lane_rate)
     assert dev._raw_flags == 0x1
+
+
+def test_stopping_a_live_stream_tells_every_screen(tmp_path, monkeypatch):
+    """Without the event, open pages stayed on "capturing" after Stop."""
+    class StoppedStream:
+        def get_metadata(self):
+            return MockDevice().get_metadata()
+
+        def stream_capture(self, settings, stop_evt=None):
+            yield CaptureResult(sample_rate=1000.0,
+                                digital=np.ones(4, dtype=np.uint16))
+            stop_evt.set()
+
+    events = []
+    manager = CaptureManager(SessionStore(tmp_path))
+    manager.device = StoppedStream()
+    monkeypatch.setattr(
+        capture_manager_module.manager, "publish_threadsafe",
+        lambda topic, kind, data: events.append((topic, kind, manager.capture_state)))
+    manager._capture_worker(CaptureSettings(mode="digital_narrow", num_samples=4), "")
+
+    # Sent last, once the state is already settled, so a refresh reads it.
+    assert events[-1] == ("capture", "capture_cancelled", "cancelled")

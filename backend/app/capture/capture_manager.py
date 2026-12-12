@@ -687,7 +687,7 @@ class CaptureManager:
                                                 "repeat": run,
                                                 "rolling": True})
                     self.schedule_live_decode(session.id)
-                self.capture_state = "cancelled" if self._stop_evt.is_set() else "done"
+                self._end_run()
                 return
             while run < repeat and not self._stop_evt.is_set():
                 run += 1
@@ -758,13 +758,7 @@ class CaptureManager:
                     break
                 if not settings.auto_rearm and settings.mode in SINGLE_MODES:
                     break
-            self.capture_state = "cancelled" if self._stop_evt.is_set() else "done"
-            if self._stop_evt.is_set():
-                # Normal Stop path: the loop exits cleanly without raising, so
-                # the HardwareError branch never publishes. Notify the frontend
-                # so the stale "capturing" badge clears immediately.
-                manager.publish_threadsafe("capture", "capture_cancelled",
-                                           {"message": "stopped"})
+            self._end_run()
         except HardwareError as e:
             # A live capture is intentionally stopped while the worker is
             # between chunks.  The underlying driver reports the interrupted
@@ -790,6 +784,17 @@ class CaptureManager:
             log.exception("Capture crashed")
             manager.publish_threadsafe("capture", "capture_error",
                                        {"message": str(e)})
+
+    def _end_run(self) -> None:
+        """Settle the state when a capture loop exits without raising. A
+        stopped run has to be announced, or every open screen stays on
+        "capturing"."""
+        if not self._stop_evt.is_set():
+            self.capture_state = "done"
+            return
+        self.capture_state = "cancelled"
+        manager.publish_threadsafe("capture", "capture_cancelled",
+                                   {"message": "stopped"})
 
     @staticmethod
     def _use_ring_stream(dev, settings: CaptureSettings) -> bool:
