@@ -105,3 +105,6 @@ backend/*.log
 /*.qpf
 /hw_validation_results.txt
 /incremental_db/
+
+# Generated knowledge graph; rebuild with /graphify
+/graphify-out/
