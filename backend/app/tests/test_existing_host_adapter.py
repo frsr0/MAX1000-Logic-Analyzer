@@ -1014,6 +1014,24 @@ def test_adapter_stream_capture_unpacks_narrow_ring_and_restores_flags():
         list(adapter.stream_capture(CaptureSettings(mode="single")))
 
 
+def test_narrow_stream_drops_the_packing_an_analog_capture_left_behind():
+    adapter = ExistingHostAdapter()
+    dev = FakeHostDevice()
+    dev._raw_flags = 0x100280  # packed two-lane analog, as an A/B capture leaves it
+    armed = []
+
+    def stream_ring_capture(**kwargs):
+        armed.append(dev._raw_flags)
+        yield b"\x01\x00", 16, 1, 0
+
+    dev.stream_ring_capture = Mock(side_effect=stream_ring_capture)
+    adapter._dev = dev
+    list(adapter.stream_capture(CaptureSettings(
+        mode="digital_narrow", sample_rate=1_000_000, num_samples=1,
+        enabled_digital=[3])))
+    assert armed[0] & (0x100000 | 0x80 | 0xF00) == 0
+
+
 def test_adapter_lifecycle_and_generator_validation_errors():
     from app.hardware.device_models import GeneratorConfig
 

@@ -880,9 +880,9 @@ class ExistingHostAdapter(HardwareDevice):
                 window_samples = self._stream_window(rate_hz / per_word)
                 words_per_s = result_rate / per_word
                 warnings = [_narrow_digital_strategy.narrow_mode_note(base, lanes)]
-                dev._raw_flags = (
-                    (old_flags & ~NARROW_FLAGS_MASK)
-                    | narrow_digital_flags(base, lanes))
+                # digital_flags, not old_flags: packing left by an analog
+                # capture would fill the ring with compressed analog words
+                dev._raw_flags = digital_flags | narrow_digital_flags(base, lanes)
                 dev.set_analog_config(0)
 
                 def decode(data, window_samp, gap):
