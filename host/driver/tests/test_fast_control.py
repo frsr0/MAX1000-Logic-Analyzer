@@ -366,3 +366,14 @@ def test_capture_does_not_rearm_when_the_arm_reply_is_lost_but_fpga_is_armed():
     assert dev.capture(rate_hz=1_000_000, nsamples=2, timeout=0.01) == b''
     dev.pkt.get_status.assert_called_once_with()
     dev.pkt.arm_capture.assert_not_called()
+
+
+def test_capture_still_armed_at_the_deadline_is_reported_as_untriggered():
+    dev = _capture_tail_device([(ST_CAPTURE_IDLE, 0, b''), (ST_CAPTURE_ARMED, 0, b'')])
+    dev._wait_capture_done.return_value = {'capture_status': ST_CAPTURE_ARMED}
+    assert dev.capture(rate_hz=1_000_000, nsamples=2, timeout=0.01) == b''
+    assert dev.last_capture_untriggered is True
+
+    dev._wait_capture_done.return_value = {}  # no answer at all
+    assert dev.capture(rate_hz=1_000_000, nsamples=2, timeout=0.01) == b''
+    assert dev.last_capture_untriggered is False

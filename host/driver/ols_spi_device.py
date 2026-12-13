@@ -732,6 +732,7 @@ class OLSDeviceSPI:
         self._stream_gap = False
         self._timings = {}
         self.last_capture_truncated = False
+        self.last_capture_untriggered = False
 
     def set_compression_enabled(self, enable: bool):
         return self.set_readback_compression('delta_rle' if enable else 'raw')
@@ -4893,6 +4894,7 @@ class OLSDeviceSPI:
                 stop_evt=None, pre_trigger=0):
         self._ensure_open()
         t_capture = time.perf_counter()
+        self.last_capture_untriggered = False
         if capture_time is not None:
             nsamples = int(capture_time * rate_hz)
             nsamples = max(2, min(nsamples, 500000))
@@ -4978,6 +4980,8 @@ class OLSDeviceSPI:
         if stop_evt and stop_evt.is_set():
             return b''
         if st.get('capture_status') != ST_CAPTURE_DONE:
+            # still armed at the deadline: no trigger, not a dead board
+            self.last_capture_untriggered = st.get('capture_status') == ST_CAPTURE_ARMED
             self.pkt.transaction(CMD_ABORT_CAPTURE, timeout=0.5)
             return b''
 

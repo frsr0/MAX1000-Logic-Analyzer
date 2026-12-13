@@ -53,6 +53,14 @@ it('selects trigger execution modes and renders pattern/channel/timing/pre-trigg
   expect(useApp.getState().captureSettings.trigger.execution).toBe('unavailable');
 });
 
+it('says the capture starts at the trigger on a board without pre-trigger', () => {
+  useApp.setState({ capabilities: { ...capabilities, supports_pre_trigger: false } });
+  setTrigger({ type: 'pattern', channels: [2], pattern: '1' });
+  render(<TriggerPanel />);
+  expect(screen.getByText('The capture starts at the trigger.')).toBeTruthy();
+  expect(screen.queryByRole('slider')).toBeNull();
+});
+
 it('configures every generic-pattern protocol field and clamps frame width', () => {
   setTrigger({ type: 'generic_pattern', channels: [0, 1, 2, 9], value: null, clock_channel: undefined,
     clock_source: undefined, clock_edge: undefined, baud: undefined, frame_width: undefined, match_mask: undefined,

@@ -7,10 +7,14 @@ from typing import Optional
 import numpy as np
 
 from ...capture.session import CaptureSettings
-from ..base import CaptureResult, HardwareError, ProgressCb
+from ..base import CaptureResult, HardwareError, NoTriggerError, ProgressCb
 from .base import CaptureDevice, CaptureStrategy
 
 from driver.wire_format import NARROW_FLAGS_MASK
+
+
+NO_PRE_TRIGGER = ("This board keeps no samples from before the trigger, "
+                  "so the capture starts at it.")
 
 
 class DigitalCaptureStrategy(CaptureStrategy):
@@ -35,18 +39,24 @@ class DigitalCaptureStrategy(CaptureStrategy):
     ) -> CaptureResult:
         rate = float(settings.sample_rate)
         nsamp = int(settings.num_samples)
-        pre = settings.trigger.pre_trigger_samples
+        trig = settings.trigger
+        # One long arm, not several short ones with blind gaps between them.
+        floor_s = 3 if trig.type == "none" else 10
+        timeout = max(floor_s, nsamp // 10000 + 2)
 
         data = dev.capture(
             rate_hz=rate,
             nsamples=nsamp,
-            timeout=max(3, nsamp // 10000 + 2),
+            timeout=timeout,
             trigger=trigger,
             stop_evt=stop_evt,
             progress_cb=progress,
-            pre_trigger=pre,
         )
         if not data:
+            if trig.type != "none" and getattr(dev, "last_capture_untriggered", False) is True:
+                raise NoTriggerError(
+                    f"No trigger within {timeout} s. Check the signal on the trigger "
+                    "channel, or change the trigger.")
             raise HardwareError("Capture returned 0 bytes — FPGA not responding")
 
         # Packed wire: contiguous 16-bit little-endian samples
@@ -62,6 +72,11 @@ class DigitalCaptureStrategy(CaptureStrategy):
         return CaptureResult(
             sample_rate=float(dev.sample_clk) / (capture_divider + 1),
             digital=digital,
-            trigger_sample=min(pre, len(digital)) if pre else None,
+            # A register trigger starts the capture: the image keeps no
+            # history, so the trigger is the first sample.
+            trigger_sample=(0 if trigger is not None and trig.execution == "hardware"
+                            else None),
             divider=capture_divider,
+            warnings=([NO_PRE_TRIGGER] if trig.type != "none"
+                      and trig.pre_trigger_samples else []),
         )

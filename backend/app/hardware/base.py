@@ -41,6 +41,10 @@ class HardwareError(Exception):
     pass
 
 
+class NoTriggerError(HardwareError):
+    """The board stayed armed: retrying or reconnecting would not help."""
+
+
 class HardwareDevice(ABC):
     """Interface owned by the backend server; browsers never touch hardware."""
 

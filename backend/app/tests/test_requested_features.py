@@ -13,6 +13,8 @@ from app.generator.protocols import lin_symbols
 from app.hardware.mock_device import MockDevice
 from app.hardware.strategies.digital import DigitalCaptureStrategy
 from app.api import sessions as sessions_api
+from app.hardware.base import NoTriggerError
+import pytest
 
 
 class _PreTriggerDevice:
@@ -214,15 +216,40 @@ def test_generator_lin_checksum_matches_decoder_after_multiple_carry_folds():
         data, lin_pid(identifier), enhanced=True)
 
 
-def test_pretrigger_positions_reach_driver_and_mark_session_sample():
-    for position, expected in ((25, 250), (50, 500), (75, 750)):
-        settings = CaptureSettings(num_samples=1000, mode="single")
-        settings.trigger.position_pct = position
-        settings.trigger.pre_trigger_samples = expected
-        device = _PreTriggerDevice()
-        result = DigitalCaptureStrategy().capture(device, settings)
-        assert device.pre_trigger == expected
-        assert result.trigger_sample == expected
+def test_hardware_trigger_is_the_first_sample_and_history_is_not_claimed():
+    settings = CaptureSettings(num_samples=1000, mode="single")
+    settings.trigger.type = "rising"
+    settings.trigger.channels = [5]
+    settings.trigger.position_pct = 25
+    settings.trigger.pre_trigger_samples = 250
+    result = DigitalCaptureStrategy().capture(
+        _PreTriggerDevice(), settings, trigger=((1 << 30) | (1 << 5), 0))
+    assert result.trigger_sample == 0
+    assert "starts at it" in result.warnings[0]
+
+
+def test_untriggered_capture_has_no_marker_or_warning():
+    result = DigitalCaptureStrategy().capture(
+        _PreTriggerDevice(), CaptureSettings(num_samples=100, mode="single"))
+    assert result.trigger_sample is None and result.warnings == []
+
+
+def test_a_trigger_that_never_fires_is_reported_once_and_plainly():
+    class Waiting(_PreTriggerDevice):
+        calls = 0
+
+        def capture(self, rate_hz, nsamples, timeout, trigger=None, stop_evt=None,
+                    progress_cb=None, pre_trigger=0):
+            self.calls += 1
+            self.last_capture_untriggered = True
+            return b""
+
+    settings = CaptureSettings(num_samples=100, mode="triggered")
+    settings.trigger.type = "falling"
+    device = Waiting()
+    with pytest.raises(NoTriggerError, match="No trigger within 10 s"):
+        DigitalCaptureStrategy().capture(device, settings, trigger=(2 << 30, 0))
+    assert device.calls == 1
 
 
 def test_session_listing_filters_and_pages_large_collections(monkeypatch):

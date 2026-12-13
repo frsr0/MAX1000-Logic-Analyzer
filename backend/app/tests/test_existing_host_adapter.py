@@ -21,6 +21,8 @@ from app.hardware.existing_host_adapter import (
     _MAX6675_TWO_PIN_FRAME_SYMBOLS,
 )
 from app.triggers.hardware_support import to_register_config, to_register_mask
+from app.hardware.base import NoTriggerError
+from unittest.mock import patch
 
 
 class FakeSpi:
@@ -2357,3 +2359,26 @@ def test_max6675_capture_windows_cover_their_patterns():
     precharge_window = (host._MAX6675_PRECHARGE_CAPTURE_SAMPLES
                         / host._MAX6675_PRECHARGE_CAPTURE_RATE_HZ)
     assert 0.25 <= precharge_window <= len(host._MAX6675_PRECHARGE_FRAME_SYMBOLS) * symbol_s
+
+
+def test_no_trigger_does_not_reconnect_the_board():
+    adapter = ExistingHostAdapter(); dev = FakeHostDevice(); adapter._dev = dev
+    dev.capture.return_value = b""
+    dev.last_capture_untriggered = True
+    settings = CaptureSettings(num_samples=8, mode="triggered")
+    settings.trigger.type = "rising"
+    settings.trigger.channels = [1]
+    with patch.object(adapter, "_recover_after_failed_capture") as recover:
+        with pytest.raises(NoTriggerError, match="No trigger"):
+            adapter.capture(settings)
+    recover.assert_not_called()
+    assert adapter.get_capabilities().supports_pre_trigger is False
+
+
+@pytest.mark.parametrize("kind", ["rising", "falling"])
+def test_an_edge_trigger_without_a_channel_is_refused(kind):
+    adapter = ExistingHostAdapter(); adapter._dev = FakeHostDevice()
+    settings = CaptureSettings(num_samples=8, mode="single")
+    settings.trigger.type = kind
+    findings = adapter.validate_settings(settings)
+    assert any(f["level"] == "error" and "select channels" in f["message"] for f in findings)

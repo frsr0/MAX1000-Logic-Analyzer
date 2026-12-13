@@ -20,7 +20,7 @@ from ..capture.modes import ANALOG_ONLY_MODES, LIVE_MODES
 from ..capture.session import CaptureSettings, DeviceMetadata
 from ..capture.sample_format import adc_to_volts
 from .max6675_clock import DEFAULT_SCK_HZ, MAX_CHIP_SCK_HZ, actual_sck_hz, fast_capture
-from .base import CaptureResult, HardwareDevice, HardwareError, ProgressCb
+from .base import CaptureResult, HardwareDevice, HardwareError, ProgressCb, NoTriggerError
 from .device_models import (DebugInfo, DeviceCapabilities, GeneratorConfig,
                             GeneratorRouteCapability, GeneratorStatus,
                             TriggerCapability)
@@ -500,7 +500,7 @@ class ExistingHostAdapter(HardwareDevice):
                 "gen_capture_unlimited": bool(getattr(
                     self._dev, "gen_capture_unlimited", False)),
             },
-            supports_pre_trigger=True, supports_rolling=True,
+            supports_pre_trigger=False, supports_rolling=True,
             supports_continuous=True, supports_analog=True,
             analog_rate_note=(
                 f"One-channel analog at {adc_frame_rate_hz(self._dev):,.0f} S/s, "
@@ -620,7 +620,9 @@ class ExistingHostAdapter(HardwareDevice):
                                "channel only",
                 })
         sample_clk = float(self._dev.sample_clk) if self._dev else 200_000_000.0
-        if (settings.trigger.type in {"high", "low", "pattern", "bus_value"}
+        # without this an edge trigger with no channel captures straight away
+        if (settings.trigger.type in {"rising", "falling", "high", "low", "pattern",
+                                      "bus_value"}
                 and to_register_config(settings.trigger) is None):
             findings.append({
                 "level": "error",
@@ -740,6 +742,8 @@ class ExistingHostAdapter(HardwareDevice):
                 result = strategy.capture(dev, settings, trigger=trigger,
                                           progress=driver_progress,
                                           stop_evt=stop_evt)
+            except NoTriggerError:
+                raise  # the driver already disarmed; nothing to recover
             except HardwareError:
                 self._recover_after_failed_capture()
                 raise

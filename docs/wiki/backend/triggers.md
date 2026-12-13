@@ -26,8 +26,13 @@ frame width, match mask, and bit order.
 The connected MAX1000 advertises its supported trigger capabilities. Basic
 capture-engine controls handle immediate/edge/value behavior; the
 `Generic_Pattern_Trigger` handles clocked serial/data pattern matching. The
-host configures the applicable mask/value, timing, framing, and pre-trigger
-registers before arm.
+host configures the applicable mask/value, timing and framing registers before
+arm.
+
+The MAX1000 image is built with `FAST_SPEED`, which keeps no samples from before
+the trigger: a hardware-triggered capture starts at the trigger, and the app
+offers no trigger-position slider on the board. A trigger that does not happen
+within 10 s ends the capture with "No trigger".
 
 Two connected-board checks prove the generic trigger path:
 

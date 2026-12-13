@@ -11,7 +11,7 @@ from abc import ABC, abstractmethod
 from typing import Callable, ClassVar, Optional, Protocol, Set
 
 from ...capture.session import CaptureSettings
-from ..base import CaptureResult, ProgressCb
+from ..base import CaptureResult, ProgressCb, NoTriggerError
 
 
 class CaptureDevice(Protocol):
@@ -77,6 +77,8 @@ class CaptureStrategy(ABC):
                 result = self._do_capture(dev, settings, trigger, progress, stop_evt)
                 if result.digital is not None or result.analog:
                     return result
+            except NoTriggerError:
+                raise
             except Exception:
                 pass
             self._recover(dev)

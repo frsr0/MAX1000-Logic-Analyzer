@@ -251,6 +251,9 @@ export function TriggerPanel() {
           <button onClick={() => searchExisting(occurrence + 1)}>Next match</button>
         </div>
       )}
+      {capabilities && !capabilities.supports_pre_trigger && trig.type !== 'none' && (
+        <div className="hint">The capture starts at the trigger.</div>
+      )}
       {capabilities?.supports_pre_trigger && trig.type !== 'none' && (
         <>
           <label className="field">

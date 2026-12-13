@@ -181,38 +181,13 @@ test.afterEach(async ({ page }) => {
   }).catch(() => {});
 });
 
-test('hardware capture controls expose the real pre-trigger path', async ({ page }) => {
+test('hardware capture controls say the capture starts at the trigger', async ({ page }) => {
   await page.locator('.sidebar button[title="Capture"]').click();
   await page.getByRole('button', { name: 'Trigger', exact: true }).click();
   await page.getByLabel('Start capture when').selectOption('rising');
-  await expect(page.getByText(/Trigger position:/)).toBeVisible();
-
-  // Drive the range input through React's onChange (native value setter +
-  // input/change events) so position_pct lands on 25.
-  const slider = page.locator('label.field', { hasText: 'Trigger position' }).getByRole('slider');
-  await slider.evaluate((el) => {
-    const input = el as HTMLInputElement;
-    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
-    setter?.call(input, '25');
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-  });
-  await expect(page.getByText('Trigger position: 25 %')).toBeVisible();
-
-  // TriggerPanel derives pre_trigger_samples = floor(num_samples * pct / 100)
-  // and renders both halves: 'pre-trigger X samples / post-trigger Y'. At 25 %
-  // the pre window is a real fraction of the capture (post ~= 3*pre within the
-  // floor rounding), not the 0-sample placeholder the old regex accepted.
-  const hint = page.locator('.hint', { hasText: 'pre-trigger' });
-  await expect(hint).toBeVisible();
-  const text = (await hint.textContent()) ?? '';
-  const m = text.match(/pre-trigger ([\d,]+) samples \/ post-trigger ([\d,]+)/);
-  expect(m, `pre/post-trigger hint rendered as: ${text}`).toBeTruthy();
-  const pre = Number(m![1].replace(/,/g, ''));
-  const post = Number(m![2].replace(/,/g, ''));
-  expect(pre).toBeGreaterThan(0);
-  expect(pre).toBeLessThan(post);
-  expect(Math.abs(post - 3 * pre)).toBeLessThanOrEqual(3);
+  // The FAST_SPEED image keeps no pre-trigger history, so there is no slider.
+  await expect(page.getByText('The capture starts at the trigger.')).toBeVisible();
+  await expect(page.getByText(/Trigger position:/)).toHaveCount(0);
 
   await takeScreenshot(page, 'hardware-pretrigger-controls.png', { fullPage: true });
 });
