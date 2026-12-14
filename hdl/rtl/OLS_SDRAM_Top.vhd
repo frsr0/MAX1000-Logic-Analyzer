@@ -101,6 +101,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_SDRAM_Top IS
   signal gen_miso_enable : std_logic := '0';
   signal gen_spi_test   : std_logic := '0';
   signal gen_repeat     : std_logic := '0';
+  signal gen_finish     : std_logic := '0';
   signal gen_rs485_pair : std_logic := '0';
   signal gen_accel_attach : std_logic := '0';
   -- Fast-domain syncs for the accel-bus capture mirror (attach toggle)
@@ -330,6 +331,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_SDRAM_Top IS
     Gen_I2C_Test   : OUT STD_LOGIC := '0';
     Gen_SPI_Test   : OUT STD_LOGIC := '0';
     Gen_Repeat     : OUT STD_LOGIC := '0';
+    Gen_Finish     : OUT STD_LOGIC := '0';
     Gen_RS485_Pair : OUT STD_LOGIC := '0';
     Gen_Accel_Attach : OUT STD_LOGIC := '0';
     Armed          : OUT STD_LOGIC := '0';
@@ -423,6 +425,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_SDRAM_Top IS
     Clk_Toggle  : in  std_logic;
     Start       : in  std_logic;
     Repeat      : in  std_logic := '0';
+    Finish      : in  std_logic := '0';
     Busy        : out std_logic;
     Done        : out std_logic;
     Clear       : in  std_logic;
@@ -1133,6 +1136,7 @@ BEGIN
     Gen_I2C_Test   => open,
     Gen_SPI_Test   => gen_spi_test,
     Gen_Repeat     => gen_repeat,
+    Gen_Finish     => gen_finish,
     Gen_RS485_Pair => gen_rs485_pair,
     Gen_Accel_Attach => gen_accel_attach,
     Armed          => armed_i,
@@ -1232,6 +1236,7 @@ BEGIN
         Clk_Toggle  => '0',
         Start       => gen_start,
         Repeat      => gen_repeat,
+        Finish      => gen_finish,
         Busy        => gen_busy,
         Done        => gen_done_pulse_i,
         Clear       => gen_clear,

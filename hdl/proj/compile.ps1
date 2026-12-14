@@ -6,7 +6,11 @@ param(
     [switch]$RawOnly,
     # Keep the old direct PLL c4 forward instead of the DDIO clock forward.
     [switch]$LegacyClkForward,
-    # Verified full mixed-signal seed under Quartus 25.1: 3 (image generation
+    # Verified full mixed-signal seed under Quartus 25.1: 4 (image generation
+    # 11, 2026-12-14: a repeating Bit_Engine pattern can finish its pass before
+    # stopping). 4 of 9 seeds swept closed (4, 11, 6, 8); seed 4 slow-85C setup
+    # slack sys_clk +0.546, fast_clk +0.277, sdram_core_clk +0.193, 7,690 LEs.
+    # Before that, generation 10 used seed 3 (image generation
     # 10, 2026-11-28: code-review fixes in spi_packet_rx, Bit_Engine,
     # capture_compressor and spi_packet_tx). 2 of 7 seeds swept closed
     # (3 +0.143, 8 +0.017); seed 3 slow-85C setup slack sys_clk +0.308,
@@ -52,7 +56,7 @@ param(
     # This is a dense, fitter-seed-sensitive build: at 99% occupancy every seed
     # gives a different slack mix, and some RTL changes need 505 of the 504
     # LABs, so re-sweep (seed_sweep_parallel.ps1) after any RTL or pin change.
-    [int]$Seed = 3
+    [int]$Seed = 4
 )
 
 # Every path below is relative to this script's folder (the wrapper and QSF are

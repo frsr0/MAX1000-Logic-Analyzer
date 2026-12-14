@@ -182,6 +182,29 @@ times in a row (rle readback 5.06-5.33 MS/s against raw 1.18 MS/s; no live case
 stalled in 396), the hardware validation suite 431/431 (8 jumper checks
 skipped), and the 75-testbench GHDL regression.
 
+## 2026-12-14 build (seed 4, generation 11)
+
+A repeating `Bit_Engine` pattern can now be stopped at the end of its current
+pass (`REG_GEN_DATA` flag bit 5) instead of part way through, so a bus
+transaction in the pattern is never cut off. `CMD_GET_METADATA` byte 11 is
+`0x0B`. The SOF SHA-256 is
+`352EAB5D9A6F6AED09B24BAF48E08BD58A24FBD1D70129F97C71B295F69EF02C` and the POF
+SHA-256 is
+`B503A6974B27DE5B62E3D66D1311815551EC3FA1462A8C6CFBFE4DA1AEEEDC5F`. All 66
+timing checks pass; slow 85 °C post-fit setup slack is `sdram_core_clk`
++0.193 ns, `fast_clk` +0.277 ns and `sys_clk` +0.546 ns. It uses 7,690 of 8,064
+logic elements (95%). Seeds 4, 11, 6 and 8 of 9 swept closed.
+
+On the board it was loaded into configuration RAM only (not flashed), and 110
+pattern starts, stops and restarts left a GP8600 DAC on the generator working;
+the previous image hung it after about 25. The full hardware validation suite
+was not run on this image.
+
+```powershell
+cd hdl\proj
+.\compile.ps1 -Seed 4
+```
+
 ## 2026-11-28 build (seed 3, generation 10)
 
 Code-review fixes (image commit 8952601).

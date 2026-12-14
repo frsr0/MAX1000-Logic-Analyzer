@@ -62,6 +62,7 @@ PORT (
     Gen_I2C_Test   : OUT STD_LOGIC := '0';
     Gen_SPI_Test   : OUT STD_LOGIC := '0';
     Gen_Repeat     : OUT STD_LOGIC := '0';
+    Gen_Finish     : OUT STD_LOGIC := '0';
     Gen_RS485_Pair : OUT STD_LOGIC := '0';
     Gen_Accel_Attach : OUT STD_LOGIC := '0';
      Armed          : OUT STD_LOGIC := '0';
@@ -190,6 +191,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_Interface IS
    SIGNAL gen_i2c_test_int   : STD_LOGIC := '0';
    SIGNAL gen_spi_test_int   : STD_LOGIC := '0';
   SIGNAL gen_repeat_int     : STD_LOGIC := '0';
+  SIGNAL gen_finish_int     : STD_LOGIC := '0';
    SIGNAL gen_rs485_pair_int : STD_LOGIC := '0';
    SIGNAL gen_accel_attach_int : STD_LOGIC := '0';
   SIGNAL compress_mode_i    : STD_LOGIC_VECTOR(1 downto 0) := "00";
@@ -425,7 +427,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_Interface IS
   -- (bit7, REG_FLAGS bits 22:21). Bit6 is reserved for the host's
   -- chained-delta readback flag and stays clear on this image.
   CONSTANT IMAGE_FEATURES2 : STD_LOGIC_VECTOR(7 downto 0) := x"BF";
-  CONSTANT IMAGE_GENERATION : STD_LOGIC_VECTOR(7 downto 0) := x"0A";
+  CONSTANT IMAGE_GENERATION : STD_LOGIC_VECTOR(7 downto 0) := x"0B";
   -- Shared watchdog tick: one free-running prescaler in the CLK domain. The
   -- software timeouts that can tolerate a 16-cycle quantum count these ticks
   -- instead of CLK cycles, so they need no second (sub)counter and their
@@ -850,6 +852,8 @@ BEGIN
             gen_i2c_test_int <= disp_reg_wdata(0);
             gen_spi_test_int <= disp_reg_wdata(1);
             gen_repeat_int <= disp_reg_wdata(2);
+            -- bit 5: end a repeating pattern when its current pass ends.
+            gen_finish_int <= disp_reg_wdata(5);
             gen_rs485_pair_int <= disp_reg_wdata(3);
             -- bit 4: mirror the accelerometer bus (SDI/SPC/SDO) onto
             -- capture channels 13/14/15 so a normal capture shows the
@@ -1393,6 +1397,7 @@ BEGIN
   Gen_I2C_Test   <= gen_i2c_test_int;
   Gen_SPI_Test   <= gen_spi_test_int;
   Gen_Repeat     <= gen_repeat_int;
+  Gen_Finish     <= gen_finish_int;
   Gen_RS485_Pair <= gen_rs485_pair_int;
   Gen_Accel_Attach <= gen_accel_attach_int;
   Fast_Mode      <= fast_mode_i;

@@ -20,6 +20,9 @@ entity Bit_Engine is
     Clk_Toggle  : in  std_logic;
     Start       : in  std_logic;
     Repeat      : in  std_logic := '0';
+    -- In repeat mode: stop at the end of the current pass, not mid-pattern,
+    -- so a transaction in the pattern is never cut off (Clear still cuts).
+    Finish      : in  std_logic := '0';
     Busy        : out std_logic;
     Done        : out std_logic;
     Clear       : in  std_logic;
@@ -50,6 +53,7 @@ architecture rtl of Bit_Engine is
   signal tx_rd_ptr : ptr_t := (others => '0');
   signal tx_count  : natural range 0 to FIFO_DEPTH := 0;
   signal repeat_active : std_logic := '0';
+  signal last_held     : std_logic := '0';
 
   signal rx_wr_ptr : ptr_t := (others => '0');
   signal rx_rd_ptr : ptr_t := (others => '0');
@@ -128,6 +132,7 @@ begin
         os_cnt    <= (others => '0');
         rx_bits   <= 0;
         rx_push   <= '0';
+        last_held <= '0';
 
       else
         tx_add := false; tx_sub := false; rx_add := false; rx_sub := false;
@@ -166,6 +171,7 @@ begin
             os_cnt   <= (others => '0');
             rx_bits  <= 0;
             clk_tog_r <= '0';
+            last_held <= '0';
 
             start_rise := Start;
             if start_rise = '1' and tx_count > 0 then
@@ -209,7 +215,20 @@ begin
               end if;
               out0_r <= tx_buf(tx_sym*2);
 
-              if tx_sym = 3 then
+              if tx_sym = 3 and repeat_active = '1' and Finish = '1' and
+                 tx_rd_ptr = tx_wr_ptr then
+                -- End of a pass. Stay one more tick on the same symbol so
+                -- it lasts its full time, then leave the FIFO empty.
+                last_held <= '1';
+                if last_held = '1' then
+                  tx_wr_ptr <= (others => '0');
+                  tx_rd_ptr <= (others => '0');
+                  tx_count  <= 0;
+                  repeat_active <= '0';
+                  Done  <= '1';
+                  state <= IDLE;
+                end if;
+              elsif tx_sym = 3 then
                 tx_sym <= 0;
                 state  <= LOAD;
                 -- In repeat mode tx_count is deliberately retained. The
