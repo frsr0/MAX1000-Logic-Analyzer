@@ -197,8 +197,11 @@ logic elements (95%). Seeds 4, 11, 6 and 8 of 9 swept closed.
 
 On the board it was loaded into configuration RAM only (not flashed), and 110
 pattern starts, stops and restarts left a GP8600 DAC on the generator working;
-the previous image hung it after about 25. The full hardware validation suite
-was not run on this image.
+the previous image hung it after about 25. With the DAC's SDA and SCL
+unplugged, the image then passed the codec suite three times and the full
+hardware validation suite (429/429, 13 checks skipped for missing bench
+fixtures). The cut-short probe that `flash_and_verify.ps1` calls first is no
+longer in the repository, so it did not run.
 
 ```powershell
 cd hdl\proj
