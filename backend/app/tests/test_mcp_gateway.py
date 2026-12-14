@@ -26,7 +26,11 @@ def test_every_app_route_can_be_reached_from_mcp():
                   for path, item in app.openapi()["paths"].items()
                   if path.startswith("/api/") for method in item}
     reachable = {(op["method"], op["path"]) for op in gateway.operations()}
-    assert documented - reachable == {("GET", "/api/qr")}
+    assert documented - reachable == {
+        ("GET", "/api/qr"),
+        # the window's answers to app_ui
+        ("POST", "/api/ui/claim/{request_id}"),
+        ("POST", "/api/ui/reply/{request_id}")}
     for _, path in reachable:
         assert gateway.check_path(path) == path
     # a route added without OpenAPI documentation would be invisible here
@@ -126,3 +130,9 @@ def test_a_refused_request_is_an_error_with_the_reason(monkeypatch):
         409, content=b"held elsewhere"))
     with pytest.raises(Exception, match="HTTP 409: held elsewhere"):
         app_request("GET", "/api/x")
+
+
+def test_the_windows_own_channel_is_not_reachable():
+    assert not [o for o in gateway.operations() if o["path"].startswith("/api/ui/")]
+    with pytest.raises(ValueError, match="not available"):
+        gateway.check_path("/api/ui/reply/abc")

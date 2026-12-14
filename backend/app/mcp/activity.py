@@ -19,6 +19,7 @@ _NOWHERE = (None, None)
 _DETAIL_LIMIT = 300
 
 ACTIONS = {
+    "app_ui_act": ("Using the app's controls", None, None),
     "gp8600_run": ("Setting the GP8600 output", *_GP8600),
     "gp8600_pattern_start": ("Starting a GP8600 pattern", *_GP8600),
     "gp8600_pattern_stop": ("Stopping the GP8600 pattern", *_GP8600),
@@ -60,7 +61,7 @@ SHOWS_SESSION = {"wait_for_capture", "add_decoder", "send_generator",
                  "session_dashboard", "get_measurements", "get_decoder_events"}
 
 # It only moves the window itself.
-QUIET = {"show_app_page"}
+QUIET = {"show_app_page", "app_ui"}
 
 _ids = itertools.count(1)
 

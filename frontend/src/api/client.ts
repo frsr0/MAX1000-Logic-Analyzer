@@ -259,6 +259,8 @@ export const api = {
   milMcp4725Waveform: (body: Mcp4725WaveformConfig) =>
     post<Mcp4725WaveformResult>('/api/mil/mcp4725/waveform', body),
   milGp8600Run: (body: Gp8600Request) => post<Gp8600Result>('/api/mil/gp8600/run', body),
+  uiClaim: (id: string) => post<{ yours: boolean }>(`/api/ui/claim/${id}`),
+  uiReply: (id: string, body: { result?: unknown; error?: string }) => post<{ ok: boolean }>(`/api/ui/reply/${id}`, body),
   milGp8600Scope: (body: Gp8600ScopeRequest) => post<Gp8600Trace>('/api/mil/gp8600/scope', body),
   milGp8600Status: () => get<Gp8600PatternStatus>('/api/mil/gp8600/status'),
   milGp8600PatternStart: (body: Gp8600PatternRequest) => post<Gp8600PatternStatus>('/api/mil/gp8600/pattern', body),

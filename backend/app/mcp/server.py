@@ -41,7 +41,7 @@ from ..mil.rs485_bridge import (SEND_IDLE_BITS, Rs485BridgeConfig,
 from ..mil.rs485_monitor import Rs485MonitorConfig, rs485_monitor
 from ..mil.uart_format import frame_symbols, format_words, parse_words, words_text
 from ..websocket.manager import manager
-from . import gateway
+from . import gateway, ui_bridge
 from .activity import watched
 
 
@@ -70,7 +70,10 @@ mcp = MCPServer(
         "Everything else the app can do is reached with app_api (lists the "
         "app's operations) and app_request (calls one): accelerometer, "
         "MCP4725, emulator, markers, measurements, analysis views, capture "
-        "arm and more."
+        "arm and more. What exists only in the window (view settings, a live "
+        "view, any button or field) is reached with app_ui (lists the "
+        "controls on screen) and app_ui_act (clicks and sets them), so the "
+        "screen never needs to be driven by mouse."
     ),
 )
 # Streamable HTTP settings (mcp 2 takes these where the app is built, not in
@@ -945,6 +948,36 @@ def show_app_page(page: str, app: str | None = None) -> dict:
         payload["app"] = app
     manager.publish_threadsafe("status", "ui_show_page", payload)
     return {**payload, "windows": manager.has_subscribers("status")}
+
+
+@_tool()
+def app_ui(search: str = "") -> dict:
+    """List the controls on screen in the app window, and what the page says.
+
+    Every button, field, drop-down, check box and clickable row of the page
+    showing now (show_app_page changes page), each with an ``id`` for
+    app_ui_act. ``search`` keeps those whose label or section contains it.
+    Use this for anything that exists only in the window, such as view
+    settings; app_api covers the operations of the app.
+    """
+    return ui_bridge.ask({"action": "list", "search": search})
+
+
+@_tool()
+def app_ui_act(control: str = "", value: Any = None, key: str = "") -> dict:
+    """Operate the app window: click a control, set a field, or press a key.
+
+    ``control`` is an id from app_ui. Give ``value`` to fill a field, pick a
+    drop-down option or set a check box; leave it out to click. ``key``
+    presses a keyboard shortcut instead. The window acts as its user would,
+    so it needs the control lock: release_analyser_control first if this
+    client holds it.
+    """
+    if bool(control) == bool(key):
+        raise ValueError("Give either a control id from app_ui or a key")
+    return ui_bridge.ask(
+        {"action": "key", "key": key} if key else
+        {"action": "act", "control": control, "value": value})
 
 
 @_tool()

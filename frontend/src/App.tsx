@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { ReconnectingSocket } from './api/websocket';
 import { api } from './api/client';
 import { CONTROL_LOST_EVENT } from './api/pairing';
+import { handleUiCommand, type UiCommand } from './api/uiControl';
 import type { AgentActivity } from './api/types';
 import { AppShell } from './layout/AppShell';
 import { findMilApp } from './mil/apps';
@@ -95,6 +96,10 @@ export default function App() {
           }
           break;
         }
+        case 'ui_command':
+          // An MCP agent is using the window's controls (app_ui).
+          void handleUiCommand(msg.data as UiCommand);
+          break;
         case 'agent_activity': {
           // An MCP agent is acting: show where, and what came of it.
           const activity = msg.data as AgentActivity;

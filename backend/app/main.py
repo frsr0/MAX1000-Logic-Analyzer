@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .api import (capture, decoders, devices, diagnostics, exports, generator,
-                  measurements, mil, serial, sessions, status, validation,
+                  measurements, mil, serial, sessions, status, ui, validation,
                   waveform)
 from .api.mil import max6675_logger
 from .config import APP_NAME, APP_VERSION, FRONTEND_DIST, PORT
@@ -128,7 +128,7 @@ async def hardware_error_handler(request: Request, exc: HardwareError):
 
 for r in (status, devices, capture, sessions, waveform, decoders,
           measurements, exports, generator, mil, diagnostics, validation,
-          serial):
+          serial, ui):
     app.include_router(r.router)
 app.include_router(status_ws.router)
 

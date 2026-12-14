@@ -46,7 +46,9 @@ opens as the user left it.
 
 Everything the app can do is reachable over MCP. The common jobs have their own
 tools; `app_api` lists every other operation with its parameters, and
-`app_request` calls one, under the same control lock as the window. Live
+`app_request` calls one, under the same control lock as the window. What
+exists only in the window (view settings, the live view, any button or field)
+is listed by `app_ui` and operated by `app_ui_act`. Live
 WebSocket streams are not requests and are not available, and the pairing link
 (`/api/qr`, `/connect`) is deliberately withheld.
 

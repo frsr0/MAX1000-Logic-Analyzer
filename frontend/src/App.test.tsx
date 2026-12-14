@@ -91,6 +91,10 @@ it('initializes sockets, catalogs, status messages, logs, and cleans up', async 
   expect(refreshSessions).toHaveBeenCalledTimes(3);
   expect(refreshStatus).toHaveBeenCalledTimes(5);
   await message('/ws/status', 'ignored');
+  const claim = vi.spyOn(api, 'uiClaim').mockResolvedValue({ yours: false });
+  await message('/ws/status', 'ui_command', { id: 'u1', action: 'list' });
+  expect(claim).toHaveBeenCalledWith('u1');
+  claim.mockRestore();
 
   const log = { level: 'info', message: 'ready', timestamp: 1 };
   await message('/ws/logs', 'log', log);

@@ -21,6 +21,8 @@ from ..security import ACCESS_TOKEN
 # These answer with the pairing link, which carries the access token: it must
 # not end up in a model's context.
 BLOCKED = ("/api/qr", "/connect")
+# The window's own channel for app_ui: answering it here would fake a click.
+UI_PREFIX = "/api/ui/"
 METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 MAX_TEXT = 200_000
 DOWNLOADS = DATA_DIR / "mcp_downloads"
@@ -52,7 +54,8 @@ def operations() -> list[dict]:
     schemas = spec.get("components", {}).get("schemas", {})
     found = []
     for path, item in spec["paths"].items():
-        if not path.startswith("/api/") or path in BLOCKED:
+        if (not path.startswith("/api/") or path in BLOCKED
+                or path.startswith(UI_PREFIX)):
             continue
         for method, op in item.items():
             entry = {"method": method.upper(), "path": path,
@@ -93,7 +96,8 @@ def check_path(path: str) -> str:
                          "pass query separately")
     routed = httpx.URL("http://127.0.0.1" + path).path
     if (not routed.startswith("/api/") or ".." in routed
-            or routed.rstrip("/").lower() in BLOCKED):
+            or routed.rstrip("/").lower() in BLOCKED
+            or routed.lower().startswith(UI_PREFIX)):
         raise ValueError(f"{path} is not available over MCP")
     return path
 
