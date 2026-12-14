@@ -279,10 +279,9 @@ class Gp8600PatternRequest(Gp8600Route):
 class Gp8600Pattern:
     """The one looping pattern. While it runs it owns the hardware.
 
-    Known fault: on the board the module sometimes ends up driving nothing,
-    while still acknowledging, until it is power cycled. Start and stop can
-    cause it, so did a read-back (now removed: a capture restarts the
-    generator). Both cut a write off part way; that is the suspect, unproven.
+    Known fault: cutting an I2C write off part way can leave the module driving
+    nothing, while still acknowledging, until it is power cycled. Stopping or
+    restarting the loop does that, because the generator stops at once.
     """
 
     def __init__(self, manager):
