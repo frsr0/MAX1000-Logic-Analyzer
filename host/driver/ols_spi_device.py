@@ -53,6 +53,7 @@ from driver.spi_protocol import (
     ST_OK, ST_CAPTURE_ARMED, ST_CAPTURE_DONE, ST_CAPTURE_IDLE,
     SDRAM_READ_LEAD_WORDS,
     GEN_FLAG_SPI_TEST, GEN_FLAG_REPEAT, GEN_FLAG_RS485_PAIR,
+    GEN_FLAG_FINISH,
     GEN_FLAG_ACCEL_ATTACH,
 )
 from driver import spi_protocol as _proto
@@ -1158,6 +1159,11 @@ class OLSDeviceSPI:
         return (int(self.image_generation)
                 >= _mso_packed.PACKED_PAIR_MIN_GENERATION)
 
+    @property
+    def graceful_stop(self):
+        """True when a repeating generator can stop at the end of its pass."""
+        return int(self.image_generation) >= _proto.GEN_FINISH_MIN_GENERATION
+
     def ring_words_per_second(self, rate):
         """Words the SDRAM ring gains per second at sample *rate*.
 
@@ -2158,6 +2164,30 @@ class OLSDeviceSPI:
     def live_gen_active(self) -> bool:
         """True while a repeating live generator pattern is armed."""
         return bool(self._live_gen)
+
+    def finish_live_gen(self, symbol_rate=None, timeout=1.0):
+        """Stop the repeating generator at the end of its pass.
+
+        ``clear_live_gen`` stops it at once, part way through whatever it is
+        sending. This lets the pass end first (image generation 11), at
+        *symbol_rate* if that is given, so a slow pattern does not take
+        seconds. Returns False when it did not go idle by itself and was cut.
+        """
+        g = self._live_gen
+        if not g:
+            return True
+        self._live_gen = None
+        if symbol_rate:
+            self.pkt.write_register(
+                REG_GEN_BAUD, self._uart_baud_div(symbol_rate) & self.gen_div_mask)
+        self.pkt.write_register(
+            REG_GEN_DATA,
+            (1 << 8) | g["flags"] | GEN_FLAG_REPEAT | GEN_FLAG_FINISH)
+        self.spi.flush()
+        done = self._wait_gen_idle(timeout)
+        self.pkt.transaction(CMD_GEN_STOP, timeout=0.5)
+        self.pkt.write_register(REG_GEN_DATA, 1 << 8)
+        return done
 
     def _kick_live_gen(self):
         """(Re)load and start the repeating live generator pattern.

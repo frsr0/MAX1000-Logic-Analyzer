@@ -1850,6 +1850,10 @@ class ExistingHostAdapter(HardwareDevice):
                 raise HardwareError("SDA and SCL must be different external digital pins")
             import_host_driver()   # puts the host driver on the path
             from driver import bit_bang
+            if not self._dev.graceful_stop:
+                raise HardwareError(
+                    "This FPGA image can only cut a pattern off part way, which "
+                    "can hang the module. Load image generation 11 or later.")
             symbols: list = []
             for frame in frames:
                 one = bit_bang.i2c_symbols(frame)
@@ -1873,9 +1877,13 @@ class ExistingHostAdapter(HardwareDevice):
             return self._dev.sys_clk / (divider + 1.25) / len(symbols)
 
     def stop_i2c_pattern(self) -> None:
+        """Stop after the pass in progress, so no write is cut off."""
         with self._lock:
-            if self._dev is not None:
-                self._dev.clear_live_gen()
+            # the rest of the pass at 100 kHz SCL: at most a few milliseconds
+            if self._dev is not None and not self._dev.finish_live_gen(400_000):
+                raise HardwareError(
+                    "The pattern did not finish its pass and was cut off. If the "
+                    "output stays at zero, power cycle the module.")
 
     def measure_analog(self, adc_channel: int) -> np.ndarray:
         """A short four-channel capture; the samples of one input, in volts."""

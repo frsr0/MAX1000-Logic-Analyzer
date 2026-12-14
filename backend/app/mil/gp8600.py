@@ -279,9 +279,10 @@ class Gp8600PatternRequest(Gp8600Route):
 class Gp8600Pattern:
     """The one looping pattern. While it runs it owns the hardware.
 
-    Known fault: cutting an I2C write off part way can leave the module driving
-    nothing, while still acknowledging, until it is power cycled. Stopping or
-    restarting the loop does that, because the generator stops at once.
+    Cutting an I2C write off part way can leave the module driving nothing,
+    while still acknowledging, until it is power cycled. So the loop is only
+    ever stopped at the end of a pass (FPGA image generation 11), and it cannot
+    be read back: a capture restarts the generator.
     """
 
     def __init__(self, manager):
@@ -359,15 +360,21 @@ class Gp8600Pattern:
             if bench is None:
                 return self.status()
             self._bench = None
+            cut = None
             try:
                 if not bench.mock:
-                    bench.device.stop_i2c_pattern()
+                    try:
+                        bench.device.stop_i2c_pattern()
+                    except HardwareError as exc:
+                        cut = exc       # still try to zero the output
                 try:
                     bench.output(0)
                 except HardwareError as exc:
                     raise HardwareError(
                         f"{exc} The output could NOT be set to zero: unplug "
                         "the module.") from exc
+                if cut is not None:
+                    raise cut
             finally:
                 self._manager.release_accelerometer()
             return self.status()

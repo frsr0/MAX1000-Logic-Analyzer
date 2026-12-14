@@ -825,6 +825,41 @@ class TestOLSDeviceSPI:
         assert call(REG_GEN_PROTO, 1) in \
             device_spi.pkt.write_register.call_args_list
 
+    @pytest.mark.parametrize("idle", [True, False])
+    def test_finish_live_gen_lets_the_pass_end(self, device_spi, idle):
+        device_spi.pkt = MagicMock()
+        device_spi.set_live_gen(pack_symbols([3] * 16), symbol_rate=115200)
+        device_spi._wait_gen_idle = MagicMock(return_value=idle)
+        device_spi.pkt.reset_mock()
+        assert device_spi.finish_live_gen(400_000) is idle
+        written = device_spi.pkt.write_register.call_args_list
+        fast = device_spi._uart_baud_div(400_000) & device_spi.gen_div_mask
+        # faster clock, then repeat + finish, then the flags are dropped
+        assert written == [call(REG_GEN_BAUD, fast), call(REG_GEN_DATA, 0x124),
+                           call(REG_GEN_DATA, 0x100)]
+        device_spi.pkt.transaction.assert_called_once_with(
+            CMD_GEN_STOP, timeout=0.5)
+        assert device_spi._live_gen is None
+        # nothing looping: nothing to do
+        device_spi.pkt.reset_mock()
+        assert device_spi.finish_live_gen() is True
+        device_spi.pkt.write_register.assert_not_called()
+
+    def test_finish_live_gen_keeps_the_speed_unless_told(self, device_spi):
+        device_spi.pkt = MagicMock()
+        device_spi.set_live_gen(pack_symbols([3] * 16), symbol_rate=115200)
+        device_spi._wait_gen_idle = MagicMock(return_value=True)
+        device_spi.pkt.reset_mock()
+        device_spi.finish_live_gen()
+        assert [c.args[0] for c in device_spi.pkt.write_register.call_args_list] \
+            == [REG_GEN_DATA, REG_GEN_DATA]
+
+    def test_graceful_stop_needs_image_generation_11(self, device_spi):
+        device_spi.image_generation = 10
+        assert device_spi.graceful_stop is False
+        device_spi.image_generation = 11
+        assert device_spi.graceful_stop is True
+
     def test_set_live_gen_empty_pattern_raises(self, device_spi):
         device_spi.pkt = MagicMock()
         with pytest.raises(ValueError, match="empty"):

@@ -339,6 +339,17 @@ def test_stop_says_when_the_output_could_not_be_zeroed():
     assert manager.free and not pattern.running
 
 
+def test_a_pattern_cut_off_still_zeroes_the_output():
+    device = LoopDevice()
+    manager = Manager(device)
+    pattern = Gp8600Pattern(manager)
+    pattern.start(pattern_request())
+    device.stop_i2c_pattern = Mock(side_effect=HardwareError("was cut off."))
+    with pytest.raises(HardwareError, match="was cut off"):
+        pattern.stop()
+    assert device.frames[-1] == ZERO and manager.free and not pattern.running
+
+
 def test_run_when_free_guards_and_off_stops_the_pattern():
     manager = SimpleNamespace(
         capture_state="capturing", _accelerometer_reserved=False,
@@ -415,6 +426,8 @@ def test_adapter_loops_the_pattern():
     driver.sys_clk = 99_000_000
     driver.pkt.get_status.return_value = {"gen_busy": True}
     driver._live_gen = {"div": 9820}
+    driver.graceful_stop = True
+    driver.finish_live_gen.return_value = True
     adapter._dev = driver
     rate = adapter.start_i2c_pattern(15, 16, [ZERO] * 6, 168, 10)
     assert rate == pytest.approx(99e6 / 9821.25 / 1008)
@@ -437,7 +450,13 @@ def test_adapter_loops_the_pattern():
         adapter.start_i2c_pattern(15, 16, [ZERO], 168, 10)
     assert driver.clear_live_gen.call_count == 2
     adapter.stop_i2c_pattern()
-    assert driver.clear_live_gen.call_count == 3
+    driver.finish_live_gen.assert_called_once_with(400_000)
+    driver.finish_live_gen.return_value = False
+    with pytest.raises(HardwareError, match="cut off"):
+        adapter.stop_i2c_pattern()
+    driver.graceful_stop = False
+    with pytest.raises(HardwareError, match="generation 11"):
+        adapter.start_i2c_pattern(15, 16, [ZERO], 168, 10)
 
 
 def test_nothing_else_may_interrupt_a_running_pattern():

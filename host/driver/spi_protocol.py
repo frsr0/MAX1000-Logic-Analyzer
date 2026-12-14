@@ -122,6 +122,8 @@ GEN_FLAG_I2C_TEST  = 0x01  # bit 0
 GEN_FLAG_SPI_TEST  = 0x02  # bit 1
 GEN_FLAG_REPEAT    = 0x04  # bit 2: replay the loaded Bit_Engine pattern forever
 GEN_FLAG_RS485_PAIR = 0x08  # bit 3: UART TX on B, inverted TX on A/SCL pin
+GEN_FLAG_FINISH    = 0x20  # bit 5: stop a repeating pattern at the end of its pass
+GEN_FINISH_MIN_GENERATION = 11   # the first image with that bit
 
 # Status codes
 ST_OK            = 0x00
