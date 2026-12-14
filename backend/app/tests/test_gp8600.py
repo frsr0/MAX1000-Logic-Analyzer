@@ -7,7 +7,10 @@ import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
 
+from app.api import devices as devices_api
+from app.api import diagnostics as diagnostics_api
 from app.api import mil as mil_api
+from app.generator.controller import loopback_self_test
 from app.hardware.base import HardwareError
 from app.hardware.existing_host_adapter import ExistingHostAdapter
 from app.mil import gp8600
@@ -200,11 +203,11 @@ def test_adapter_write_and_measure():
 
 
 class LoopDevice(FakeDevice):
-    """Also loops a pattern; the read-back is *trace_volts* (or follows it)."""
+    """Also loops a pattern."""
 
-    def __init__(self, *args, trace_volts=None, running=False, **kwargs):
+    def __init__(self, *args, running=False, **kwargs):
         super().__init__(*args, **kwargs)
-        self.trace_volts, self.running = trace_volts, running
+        self.running = running
         self.started = None
         self.stops = 0
 
@@ -217,12 +220,6 @@ class LoopDevice(FakeDevice):
 
     def stop_i2c_pattern(self):
         self.stops += 1
-
-    def analog_trace(self, adc_channel, duration_s):
-        self.asked = (adc_channel, duration_s)
-        if self.trace_volts is not None:
-            return self.trace_volts, 1000.0
-        return np.repeat([0.0, 1.0], 900), 900.0
 
 
 class Manager:
@@ -282,8 +279,6 @@ def test_pattern_loops_six_writes_and_stop_zeroes_the_output():
     pattern = Gp8600Pattern(manager)
     assert pattern.status()["running"] is False
     assert pattern.stop()["running"] is False       # safe when idle
-    with pytest.raises(HardwareBusy, match="No pattern"):
-        pattern.trace()
 
     status = pattern.start(pattern_request(
         values=[0, 1, 2, 3, 4, 6], frequency_hz=50))
@@ -295,11 +290,6 @@ def test_pattern_loops_six_writes_and_stop_zeroes_the_output():
     assert status["actual_frequency_hz"] == pytest.approx(49.95)
     assert manager.free is False and manager.stop == pattern.stop
 
-    trace = pattern.trace()
-    assert device.asked == (1, pytest.approx(2 / 49.95))
-    assert len(trace["values"]) == 600 and trace["sample_rate"] == 300
-    assert trace["duration_s"] == 2 and trace["note"] == ""
-
     # starting again replaces the running pattern
     pattern.start(pattern_request(preset="pulse"))
     assert device.stops == 1
@@ -307,29 +297,11 @@ def test_pattern_loops_six_writes_and_stop_zeroes_the_output():
     assert device.stops == 2 and device.frames[-1] == ZERO and manager.free
 
 
-def test_a_flat_read_back_is_flagged():
-    device = LoopDevice(trace_volts=np.zeros(500))
-    pattern = Gp8600Pattern(Manager(device))
-    pattern.start(pattern_request(frequency_hz=50))
-    assert "stays at zero" in pattern.trace()["note"]
-    # too short a window to have seen a high step: say nothing
-    device.trace_volts = np.zeros(10)
-    pattern.start(pattern_request(frequency_hz=1))
-    trace = pattern.trace()
-    assert trace["note"] == "" and device.asked[1] == pytest.approx(2, rel=0.01)
-    pattern.start(pattern_request(frequency_hz=0.1))
-    pattern.trace()
-    assert device.asked[1] == gp8600.TRACE_MAX_S
-    pattern.stop()
-
-
 def test_mock_pattern_simulates_the_loop():
     mock = SimpleNamespace(get_metadata=lambda: SimpleNamespace(mock=True))
     pattern = Gp8600Pattern(Manager(mock))
     status = pattern.start(pattern_request(mode="10v", frequency_hz=2))
     assert status["mock"] and status["actual_frequency_hz"] == 2
-    trace = pattern.trace()
-    assert trace["mock"] and trace["max"] == 10 and trace["duration_s"] == 1
     assert pattern.stop()["running"] is False
 
 
@@ -354,17 +326,6 @@ def test_a_pattern_that_cannot_start_leaves_the_hardware_free():
     with pytest.raises(HardwareError, match="did not start Output set to zero"):
         Gp8600Pattern(manager).start(pattern_request())
     assert manager.free and device.frames[-1] == ZERO
-
-
-def test_a_failed_read_back_stops_the_pattern():
-    device = LoopDevice()
-    manager = Manager(device)
-    pattern = Gp8600Pattern(manager)
-    pattern.start(pattern_request())
-    device.analog_trace = Mock(side_effect=HardwareError("capture timed out."))
-    with pytest.raises(HardwareError, match="The pattern was stopped"):
-        pattern.trace()
-    assert not pattern.running and manager.free and device.frames[-1] == ZERO
 
 
 def test_stop_says_when_the_output_could_not_be_zeroed():
@@ -404,13 +365,9 @@ def test_pattern_routes_and_a_real_disconnect():
             patch.object(mil.accelerometer, "status",
                          return_value={"running": False}):
         assert mil.mil_gp8600_status()["running"] is False
-        with pytest.raises(HTTPException) as raised:
-            mil.mil_gp8600_pattern_trace("owner")
-        assert raised.value.status_code == 409
         try:
             assert mil.mil_gp8600_pattern_start(body, "owner")["running"]
             assert manager.hardware_owner == gp8600.OWNER
-            assert mil.mil_gp8600_pattern_trace("owner")["max"] > 0
             # anything else that wants the board is told who has it
             with pytest.raises(HTTPException) as raised:
                 mil.mil_gp8600_run(request("set"), "owner")
@@ -439,29 +396,23 @@ def test_mcp_covers_the_app():
             assert mcp_server.gp8600_pattern_start(
                 preset="triangle", frequency_hz=10)["running"]
             assert mcp_server.gp8600_status()["running"]
-            assert mcp_server.gp8600_pattern_read()["values"]
         finally:
             assert mcp_server.gp8600_pattern_stop()["running"] is False
         assert mcp_server.gp8600_run("set", value=1.0)["output_on"]
-        assert claim.call_count == 5
+        assert claim.call_count == 4
     with patch.object(mcp_server, "_claim_control"):
         with pytest.raises(Exception, match="shunt"):
             mcp_server.gp8600_run("set", mode="20ma")
 
 
-def test_adapter_loops_the_pattern_and_reads_it_back():
+def test_adapter_loops_the_pattern():
     adapter = ExistingHostAdapter()
     with pytest.raises(HardwareError, match="not connected"):
         adapter.start_i2c_pattern(15, 16, [ZERO], 168, 10)
-    with pytest.raises(HardwareError, match="not connected"):
-        adapter.analog_trace(1, 0.1)
     adapter.stop_i2c_pattern()      # nothing to stop
-    with pytest.raises(HardwareError, match="ADC channel"):
-        adapter.analog_trace(5, 0.1)
 
     driver = Mock()
     driver.sys_clk = 99_000_000
-    driver.image_generation = 8
     driver.pkt.get_status.return_value = {"gen_busy": True}
     driver._live_gen = {"div": 9820}
     adapter._dev = driver
@@ -488,12 +439,24 @@ def test_adapter_loops_the_pattern_and_reads_it_back():
     adapter.stop_i2c_pattern()
     assert driver.clear_live_gen.call_count == 3
 
-    adapter.capture = Mock(return_value=SimpleNamespace(
-        analog={"a1": np.ones(8)}, sample_rate=1938.0))
-    samples, rate = adapter.analog_trace(1, 1.0)
-    settings = adapter.capture.call_args.args[0]
-    assert (settings.mode, rate) == ("mixed", 1938.0) and len(samples) == 8
-    assert settings.sample_rate == pytest.approx(992_080 / 2 / 256)
-    with pytest.raises(HardwareError, match="no analog samples"):
-        adapter.analog_trace(3, 0.01)
-    assert adapter.capture.call_args.args[0].mode == "analog_all"
+
+def test_nothing_else_may_interrupt_a_running_pattern():
+    manager = mil_api.capture_manager
+    with patch.object(devices_api, "require_control"), \
+            patch.object(diagnostics_api, "require_control"), \
+            patch.object(manager, "require_device", return_value=LoopDevice()):
+        gp8600.gp8600_pattern.start(pattern_request())
+        try:
+            for call in (devices_api.device_self_test,
+                         diagnostics_api.run_self_test):
+                with pytest.raises(HTTPException) as raised:
+                    call("owner")
+                assert raised.value.status_code == 409
+            with patch.object(manager, "device_kind", "hardware"), \
+                    pytest.raises(HTTPException) as raised:
+                diagnostics_api.live_accel_session("owner")
+            assert raised.value.status_code == 409
+            with pytest.raises(HardwareError, match="signal generator"):
+                loopback_self_test(manager, None, 1_000_000, 8)
+        finally:
+            gp8600.gp8600_pattern.stop()

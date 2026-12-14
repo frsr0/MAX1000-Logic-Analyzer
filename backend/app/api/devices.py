@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from ..hardware.base import HardwareError
 from ..state import capture_manager
 from ..triggers.model import trigger_matrix
-from .deps import client_id_header, require_control
+from .deps import client_id_header, require_control, require_free_generator
 
 router = APIRouter(tags=["devices"])
 
@@ -81,6 +81,7 @@ def device_debug():
 @router.post("/api/device/self-test")
 def device_self_test(client_id: str = Depends(client_id_header)):
     require_control(client_id)
+    require_free_generator()
     try:
         return capture_manager.require_device().self_test()
     except HardwareError as e:

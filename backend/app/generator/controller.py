@@ -84,6 +84,7 @@ def loopback_self_test(mgr: CaptureManager, cfg: GeneratorConfig,
                        expected_hex: Optional[str] = None) -> GeneratorSelfTestResult:
     """Send a pattern through the generator while capturing, decode the
     capture, and compare against the sent/expected bytes."""
+    mgr.check_generator_free()
     dev = mgr.require_device()
     validate_route = getattr(dev, "validate_generator_config", None)
     if callable(validate_route):

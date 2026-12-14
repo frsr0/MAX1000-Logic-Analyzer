@@ -20,7 +20,7 @@ from ..decoders.base import DecodeContext
 from ..decoders.i2c import I2cDecoder
 from ..hardware.base import HardwareError
 from ..state import capture_manager, store
-from .deps import client_id_header, require_control
+from .deps import client_id_header, require_control, require_free_generator
 
 router = APIRouter(tags=["diagnostics"])
 
@@ -57,6 +57,7 @@ def debug_bundle(client_id: str = Depends(client_id_header)):
 @router.post("/api/diagnostics/run-self-test")
 def run_self_test(client_id: str = Depends(client_id_header)):
     require_control(client_id)
+    require_free_generator()
     try:
         return capture_manager.require_device().self_test()
     except HardwareError as e:
@@ -80,6 +81,7 @@ def live_accel_session(client_id: str = Depends(client_id_header)):
     require_control(client_id)
     if capture_manager.device_kind != "hardware":
         raise HTTPException(409, "Live accelerometer session requires real hardware")
+    require_free_generator()
 
     dev = capture_manager.require_device()
     raw = getattr(dev, "_dev", None)

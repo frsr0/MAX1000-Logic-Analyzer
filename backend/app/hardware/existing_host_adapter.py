@@ -1877,31 +1877,6 @@ class ExistingHostAdapter(HardwareDevice):
             if self._dev is not None:
                 self._dev.clear_live_gen()
 
-    def analog_trace(self, adc_channel: int, duration_s: float) -> tuple:
-        """(volts, sample rate) of one input over *duration_s* seconds.
-
-        AIN3 and AIN1 use the mixed capture, which can slow its frame rate to
-        cover seconds. The other two inputs only exist in the four-input
-        capture, which ends after about 21 ms whatever is asked.
-        """
-        if adc_channel not in (1, 2, 3, 4):
-            raise HardwareError("Analog input must use ADC channel 1, 2, 3, or 4")
-        if self._dev is None:
-            raise HardwareError("Device not connected")
-        if adc_channel <= 2:
-            mode, full = "mixed", scan_frame_rate_hz(self._dev)
-            rate = full / decimation_for(self._dev, full, 1000.0 / duration_s)
-        else:
-            mode, rate = "analog_all", packed_lane_rate_hz(self._dev)
-        result = self.capture(CaptureSettings(
-            mode=mode, analog_enabled=True,
-            sample_rate=rate, num_samples=max(64, int(duration_s * rate)),
-        ))
-        samples = result.analog.get(f"a{adc_channel}")
-        if samples is None or len(samples) == 0:
-            raise HardwareError(f"ADC{adc_channel} returned no analog samples")
-        return samples, float(result.sample_rate)
-
     def measure_analog(self, adc_channel: int) -> np.ndarray:
         """A short four-channel capture; the samples of one input, in volts."""
         if adc_channel not in (1, 2, 3, 4):

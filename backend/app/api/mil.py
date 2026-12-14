@@ -118,12 +118,6 @@ def mil_gp8600_pattern_stop(client_id: str = Depends(client_id_header)):
     return _gp8600_call(gp8600_pattern.stop)
 
 
-@router.post("/api/mil/gp8600/pattern/trace")
-def mil_gp8600_pattern_trace(client_id: str = Depends(client_id_header)):
-    require_control(client_id)   # a read restarts the pattern once
-    return _gp8600_call(gp8600_pattern.trace)
-
-
 class Rs485DecodeRequest(BaseModel):
     capture_id: str
     config: Rs485ModuleRequest

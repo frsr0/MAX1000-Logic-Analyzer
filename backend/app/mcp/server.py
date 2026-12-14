@@ -581,7 +581,6 @@ def gp8600_pattern_start(mode: str = "6v", values: Optional[list[float]] = None,
                          high: Optional[float] = None, frequency_hz: float = 1.0,
                          shunt_fitted: bool = False, address: int = 0x58,
                          sda_pin: int = 15, scl_pin: int = 16,
-                         adc_channel: int = 1,
                          force_control: bool = False) -> dict:
     """Loop six output values on the GP8600 from the FPGA's own buffer.
 
@@ -589,14 +588,13 @@ def gp8600_pattern_start(mode: str = "6v", values: Optional[list[float]] = None,
     "triangle", "sawtooth", "square", "pulse") between ``low`` and ``high``
     (default: full scale). ``frequency_hz`` is pattern repeats per second,
     0.1 to 396. The output keeps looping until gp8600_pattern_stop, and the
-    board is reserved for it meanwhile. ``mode``, ``shunt_fitted``, pins and
-    ``adc_channel`` are as for gp8600_run.
+    board is reserved for it meanwhile. ``mode``, ``shunt_fitted``, the pins are as for gp8600_run.
     """
     _claim_control(force_control)
     return gp8600_pattern.start(Gp8600PatternRequest(
         mode=mode, values=values, preset=preset, low=low, high=high,
         frequency_hz=frequency_hz, shunt_fitted=shunt_fitted, address=address,
-        sda_pin=sda_pin, scl_pin=scl_pin, adc_channel=adc_channel))
+        sda_pin=sda_pin, scl_pin=scl_pin))
 
 
 @_tool()
@@ -604,17 +602,6 @@ def gp8600_pattern_stop(force_control: bool = False) -> dict:
     """Stop the looping pattern and set the GP8600 output to zero."""
     _claim_control(force_control)
     return gp8600_pattern.stop()
-
-
-@_tool()
-def gp8600_pattern_read(force_control: bool = False) -> dict:
-    """Read the running pattern back through the ADC divider.
-
-    Restarts the loop from its first value. AIN3 and AIN1 cover up to 2.5 s;
-    the other two inputs only about 21 ms.
-    """
-    _claim_control(force_control)
-    return gp8600_pattern.trace()
 
 
 @_tool()

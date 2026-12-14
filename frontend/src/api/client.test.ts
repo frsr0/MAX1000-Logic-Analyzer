@@ -117,7 +117,6 @@ const cases: Case[] = [
   { name: 'mil GP8600 status', call: api.milGp8600Status, method: 'GET', url: '/api/mil/gp8600/status' },
   { name: 'mil GP8600 pattern start', call: () => api.milGp8600PatternStart({ values: [1] } as never), method: 'POST', url: '/api/mil/gp8600/pattern', body: { values: [1] } },
   { name: 'mil GP8600 pattern stop', call: api.milGp8600PatternStop, method: 'POST', url: '/api/mil/gp8600/pattern/stop' },
-  { name: 'mil GP8600 pattern trace', call: api.milGp8600PatternTrace, method: 'POST', url: '/api/mil/gp8600/pattern/trace' },
   { name: 'mil RS-485 last scope', call: api.milRs485Last, method: 'GET', url: '/api/mil/rs485/last' },
   { name: 'mil RS-485 trace', call: api.milRs485Trace, method: 'GET', url: '/api/mil/rs485/trace' },
   { name: 'mil RS-485 decode', call: () => api.milRs485Decode('cap1', {} as never), method: 'POST', url: '/api/mil/rs485/decode', body: { capture_id: 'cap1', config: {} } },

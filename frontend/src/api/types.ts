@@ -497,17 +497,6 @@ export interface Gp8600PatternStatus {
   actual_frequency_hz?: number;
 }
 
-export interface Gp8600Trace {
-  mock: boolean;
-  unit: 'V' | 'mA';
-  sample_rate: number;
-  duration_s: number;
-  values: number[];
-  min: number;
-  max: number;
-  note: string;
-}
-
 export interface Gp8600Result {
   mock: boolean;
   action: Gp8600Request['action'];

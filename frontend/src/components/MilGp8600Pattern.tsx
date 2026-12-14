@@ -1,8 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
-import type {
-  Gp8600PatternRequest, Gp8600PatternStatus, Gp8600Preset, Gp8600Trace,
-} from '../api/types';
+import type { Gp8600PatternRequest, Gp8600PatternStatus, Gp8600Preset } from '../api/types';
 import { useApp } from '../state/appStore';
 
 const PRESET_LABELS: Record<Gp8600Preset, string> = {
@@ -43,7 +41,6 @@ export function MilGp8600Pattern({ route, full, unit, ready, refresh }: Props) {
   const [high, setHigh] = useState(1);
   const [frequency, setFrequency] = useState(1);
   const [busy, setBusy] = useState(false);
-  const [trace, setTrace] = useState<Gp8600Trace | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -69,7 +66,7 @@ export function MilGp8600Pattern({ route, full, unit, ready, refresh }: Props) {
       await action();
     } catch (error: any) {
       toast('error', error.message);
-      // A failed stop or read-back can still have ended the loop.
+      // A failed start or stop can still have ended the loop.
       try {
         setStatus(await api.milGp8600Status());
       } catch {
@@ -80,16 +77,13 @@ export function MilGp8600Pattern({ route, full, unit, ready, refresh }: Props) {
     }
   };
   const start = () => act(async () => {
-    setTrace(null);
     setStatus(await api.milGp8600PatternStart({ ...route, values, frequency_hz: frequency }));
     toast('success', 'Pattern is looping');
   });
   const stop = () => act(async () => {
-    setTrace(null);
     setStatus(await api.milGp8600PatternStop());
     toast('success', 'Pattern stopped, output at zero');
   });
-  const read = () => act(async () => setTrace(await api.milGp8600PatternTrace()));
 
   const number = (label: string, value: number, set: (next: number) => void,
     min: number, max: number) => (
@@ -104,6 +98,8 @@ export function MilGp8600Pattern({ route, full, unit, ready, refresh }: Props) {
       <legend>Looping pattern</legend>
       <p className="hint">
         Six values played over and over by the board itself, in the range chosen above.
+        It cannot be read back here: check it with a meter or scope. If the output stays at
+        zero, unplug the module's power for 10 seconds.
       </p>
       <div className="mil-layout">
         <label className="field"><span>Preset</span>
@@ -133,23 +129,12 @@ export function MilGp8600Pattern({ route, full, unit, ready, refresh }: Props) {
         <button className="primary" disabled={!ready || busy || !valuesValid || !frequencyValid || !shuntValid}
           onClick={start}>{running ? 'Restart loop' : 'Start loop'}</button>
         <button disabled={!ready || busy || !running} onClick={stop}>Stop loop</button>
-        <button disabled={!ready || busy || !running} onClick={read}>Read back</button>
       </div>
       {running && (
         <div className="finding info" role="status">
           <strong>{status.mock ? 'SIMULATED' : 'HARDWARE'} LOOPING</strong>
           {' · '}{status.values!.join(', ')} {status.unit} at {status.actual_frequency_hz} Hz
         </div>
-      )}
-      {trace && (
-        <>
-          <Plot label="Read-back waveform" values={trace.values} />
-          <p className="hint">
-            Read {trace.min} to {trace.max} {trace.unit} over {Math.round(trace.duration_s * 1000)} ms
-            {trace.mock ? ' (simulated)' : ''}. Reading restarts the loop.
-          </p>
-          {trace.note && <div className="finding warning">{trace.note}</div>}
-        </>
       )}
     </fieldset>
   );

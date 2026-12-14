@@ -46,9 +46,6 @@ PATTERN_POINTS = 6
 STEP_SYMBOLS = 168
 MAX_SYMBOL_RATE = 400_000       # 100 kHz SCL, the clock tested on the module
 MIN_PATTERN_HZ = 0.1
-# A read-back covers two periods, up to this long, thinned to this many points.
-TRACE_MAX_S = 2.5
-TRACE_POINTS = 600
 MAX_PATTERN_HZ = MAX_SYMBOL_RATE // (PATTERN_POINTS * STEP_SYMBOLS)
 # Presets as fractions of the way from the low value to the high one.
 PRESETS = {
@@ -280,7 +277,12 @@ class Gp8600PatternRequest(Gp8600Route):
 
 
 class Gp8600Pattern:
-    """The one looping pattern. While it runs it owns the hardware."""
+    """The one looping pattern. While it runs it owns the hardware.
+
+    There is deliberately no read-back: a capture restarts the generator in
+    the middle of a write, which left the module driving nothing until it was
+    power cycled. Start and stop did not (23 cycles on the board).
+    """
 
     def __init__(self, manager):
         self._manager = manager
@@ -308,8 +310,7 @@ class Gp8600Pattern:
                     unit=MODES[request.mode][2], values=list(request.values),
                     frequency_hz=request.frequency_hz,
                     actual_frequency_hz=round(self._actual_hz, 4),
-                    sda=pin_label(request.sda_pin), scl=pin_label(request.scl_pin),
-                    analog_input=analog_label(request.adc_channel))
+                    sda=pin_label(request.sda_pin), scl=pin_label(request.scl_pin))
             return state
 
     def start(self, request: Gp8600PatternRequest) -> dict:
@@ -370,47 +371,6 @@ class Gp8600Pattern:
             finally:
                 self._manager.release_accelerometer()
             return self.status()
-
-    def trace(self) -> dict:
-        """Read about two periods of the running pattern back."""
-        with self._lock:
-            if not self.running:
-                raise HardwareBusy("No pattern is running")
-            request, bench = self._request, self._bench
-            unit_volts = expected_ain(request.mode, 1.0)
-            if bench.mock:
-                rate = self._actual_hz * PATTERN_POINTS * 20
-                values = [v for v in request.values for _ in range(20)] * 2
-            else:
-                try:
-                    samples, rate = bench.device.analog_trace(
-                        request.adc_channel,
-                        min(2 / self._actual_hz, TRACE_MAX_S))
-                except HardwareError as exc:
-                    # a failed capture resets the generator: the loop is gone
-                    self.stop()
-                    raise HardwareError(f"{exc} The pattern was stopped.") from exc
-                # The median of each slice keeps the steps and drops ADC noise.
-                width = max(1, len(samples) // TRACE_POINTS)
-                values = [float(median(float(v) for v in samples[i:i + width]))
-                          / unit_volts
-                          for i in range(0, len(samples) - width + 1, width)]
-                rate = rate / width
-            full_scale = MODES[request.mode][1]
-            flat = (max(values) < 0.02 * full_scale
-                    and max(request.values) > 0.1 * full_scale)
-            duration_s = len(values) / rate
-            return {
-                "mock": bench.mock, "unit": MODES[request.mode][2],
-                "sample_rate": round(rate, 3),
-                "duration_s": round(duration_s, 4),
-                "values": [round(float(v), 3) for v in values],
-                "min": round(float(min(values)), 3),
-                "max": round(float(max(values)), 3),
-                "note": ("The analog input stays at zero: check the tap wire, "
-                         "the divider and the module output."
-                         if flat and duration_s * self._actual_hz >= 1 else ""),
-            }
 
 
 gp8600_pattern = Gp8600Pattern(capture_manager)
