@@ -195,7 +195,8 @@ timing checks pass; slow 85 °C post-fit setup slack is `sdram_core_clk`
 +0.193 ns, `fast_clk` +0.277 ns and `sys_clk` +0.546 ns. It uses 7,690 of 8,064
 logic elements (95%). Seeds 4, 11, 6 and 8 of 9 swept closed.
 
-On the board it was loaded into configuration RAM only (not flashed), and 110
+It was flashed on 2026-12-14 and verified (POF programming checksum
+`0x01D76A6F`). On the board, loaded into configuration RAM before that, 110
 pattern starts, stops and restarts left a GP8600 DAC on the generator working;
 the previous image hung it after about 25. With the DAC's SDA and SCL
 unplugged, the image then passed the codec suite three times and the full
