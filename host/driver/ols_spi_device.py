@@ -2107,7 +2107,7 @@ class OLSDeviceSPI:
         return False
 
     def set_live_gen(self, packed_symbols, symbol_rate, tx_pin=3,
-                     scl_pin=GEN_SCL_PARK, flags=0):
+                     scl_pin=GEN_SCL_PARK, flags=0, proto=0):
         """Arm a repeating Bit_Engine pattern that survives capture resets.
 
         The pattern loops in hardware (GEN_FLAG_REPEAT) until
@@ -2118,6 +2118,7 @@ class OLSDeviceSPI:
 
         ``packed_symbols`` is the output of ``bit_bang.pack_symbols``;
         ``symbol_rate`` is the on-wire symbol rate (baud for UART).
+        ``proto=1`` drives both pins open-drain, as an I2C bus needs.
         """
         packed = bytes(packed_symbols or b'')
         if not packed:
@@ -2140,6 +2141,7 @@ class OLSDeviceSPI:
             "tx_pin": int(tx_pin),
             "scl_pin": int(scl_pin),
             "flags": int(flags) & 0xFFFF,
+            "proto": int(proto) & 1,
         }
         self._kick_live_gen()
         return len(packed)
@@ -2172,7 +2174,7 @@ class OLSDeviceSPI:
         self.pkt.transaction(CMD_GEN_STOP, timeout=0.5)
         flags = g["flags"] | GEN_FLAG_REPEAT
         self.pkt.write_register(REG_GEN_DATA, (1 << 8) | flags)
-        self.pkt.write_register(REG_GEN_PROTO, 0)
+        self.pkt.write_register(REG_GEN_PROTO, g.get("proto", 0))
         self._pins(tx_pin=g["tx_pin"], scl_pin=g["scl_pin"])
         self.pkt.write_register(REG_GEN_BAUD, g["div"])
         self._load_gen_data(g["packed"])

@@ -8,7 +8,8 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from ..mil.model import MilLoadRequest, MilTransactionRequest
-from ..mil.gp8600 import Gp8600Request, run_gp8600
+from ..mil.gp8600 import (Gp8600PatternRequest, Gp8600Request, HardwareBusy,
+                          gp8600_pattern, run_when_free)
 from ..mil.mcp4725 import (Mcp4725TestRequest, Mcp4725WaveformRequest,
                            run_waveform, test_mcp4725)
 from ..mil.rs485 import Rs485ModuleRequest, decode_rs485, run_rs485
@@ -85,12 +86,42 @@ def mil_gp8600_run(req: Gp8600Request,
     require_control(client_id)
     if accelerometer.status().get("running"):
         raise HTTPException(409, "Stop the live accelerometer before using the DAC")
-    with capture_manager._cap_lock:
-        _check_dac_available()
-        try:
-            return run_gp8600(capture_manager.require_device(), req)
-        except HardwareError as exc:
-            raise HTTPException(502, str(exc)) from exc
+    return _gp8600_call(lambda: run_when_free(capture_manager, req))
+
+
+def _gp8600_call(action):
+    try:
+        return action()
+    except HardwareBusy as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except HardwareError as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+
+@router.get("/api/mil/gp8600/status")
+def mil_gp8600_status():
+    return gp8600_pattern.status()
+
+
+@router.post("/api/mil/gp8600/pattern")
+def mil_gp8600_pattern_start(req: Gp8600PatternRequest,
+                             client_id: str = Depends(client_id_header)):
+    require_control(client_id)
+    if accelerometer.status().get("running"):
+        raise HTTPException(409, "Stop the live accelerometer before using the DAC")
+    return _gp8600_call(lambda: gp8600_pattern.start(req))
+
+
+@router.post("/api/mil/gp8600/pattern/stop")
+def mil_gp8600_pattern_stop(client_id: str = Depends(client_id_header)):
+    require_control(client_id)
+    return _gp8600_call(gp8600_pattern.stop)
+
+
+@router.post("/api/mil/gp8600/pattern/trace")
+def mil_gp8600_pattern_trace(client_id: str = Depends(client_id_header)):
+    require_control(client_id)   # a read restarts the pattern once
+    return _gp8600_call(gp8600_pattern.trace)
 
 
 class Rs485DecodeRequest(BaseModel):

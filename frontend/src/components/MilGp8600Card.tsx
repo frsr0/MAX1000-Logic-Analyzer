@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api } from '../api/client';
 import type { Gp8600Mode, Gp8600Request, Gp8600Result } from '../api/types';
 import { useApp } from '../state/appStore';
+import { MilGp8600Pattern } from './MilGp8600Pattern';
 import { PIN_OPTIONS } from './milPins';
 
 const ADC_OPTIONS = [
@@ -35,6 +36,8 @@ export function MilGp8600Card() {
   const [readBack, setReadBack] = useState(true);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Gp8600Result | null>(null);
+  // "Output off" also stops a looping pattern, so its panel has to look again.
+  const [runs, setRuns] = useState(0);
 
   const { full, unit } = MODES.find((entry) => entry.id === mode)!;
   const analog = ADC_OPTIONS.find((option) => option.channel === adcChannel)!.label;
@@ -59,6 +62,7 @@ export function MilGp8600Card() {
     } catch (error: any) {
       toast('error', error.message);
     } finally {
+      setRuns((count) => count + 1);
       setBusy(false);
     }
   };
@@ -148,6 +152,9 @@ export function MilGp8600Card() {
           )}
         </div>
       )}
+      <MilGp8600Pattern
+        route={{ address, sda_pin: sdaPin, scl_pin: sclPin, adc_channel: adcChannel, mode, shunt_fitted: shunt }}
+        full={full} unit={unit} ready={ready} refresh={runs} />
       <small className="hint">
         A sweep stops at the first wrong reading and ends at zero. Nothing is saved on the module.
       </small>

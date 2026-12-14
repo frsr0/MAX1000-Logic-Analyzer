@@ -813,6 +813,18 @@ class TestOLSDeviceSPI:
         device_spi.pkt.load_gen_data.assert_called_once()
         device_spi.pkt.transaction.assert_called_with(CMD_GEN_START)
 
+    def test_set_live_gen_can_drive_open_drain_for_i2c(self, device_spi):
+        device_spi.pkt = MagicMock()
+        device_spi.set_live_gen(
+            pack_symbols([3] * 16), symbol_rate=115200, proto=1)
+        assert call(REG_GEN_PROTO, 1) in \
+            device_spi.pkt.write_register.call_args_list
+        # the re-kick after a capture reset keeps it open-drain
+        device_spi.pkt.reset_mock()
+        device_spi._kick_live_gen()
+        assert call(REG_GEN_PROTO, 1) in \
+            device_spi.pkt.write_register.call_args_list
+
     def test_set_live_gen_empty_pattern_raises(self, device_spi):
         device_spi.pkt = MagicMock()
         with pytest.raises(ValueError, match="empty"):

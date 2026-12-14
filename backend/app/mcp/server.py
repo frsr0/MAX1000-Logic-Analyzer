@@ -31,6 +31,8 @@ from ..serial import (ftdi_interface_layout, list_ftdi_devices,
                       list_serial_ports, virtual_com_manager)
 from ..state import capture_manager, store
 from ..api.mil import max6675_logger
+from ..mil.gp8600 import (Gp8600PatternRequest, Gp8600Request, gp8600_pattern,
+                          run_when_free)
 from ..mil.max6675 import Max6675Busy, Max6675Config
 from ..api.mil import rs485_run_result
 from ..mil.rs485 import Rs485ModuleRequest
@@ -543,6 +545,76 @@ def stop_swd_bridge(force_control: bool = False) -> dict:
     """Stop the active app-only SWD bridge."""
     _claim_control(force_control)
     return virtual_com_manager.stop()
+
+
+@_tool()
+def gp8600_status() -> dict:
+    """GP8600 DAC: whether a looping pattern runs, plus the presets and limits."""
+    return gp8600_pattern.status()
+
+
+@_tool()
+def gp8600_run(action: str, mode: str = "6v", value: float = 0.0,
+               shunt_fitted: bool = False, address: int = 0x58,
+               sda_pin: int = 15, scl_pin: int = 16, adc_channel: int = 1,
+               read_back: bool = True, force_control: bool = False) -> dict:
+    """Drive the GP8600 DAC module over I2C.
+
+    ``action``: "probe" (does it ACK), "set" (one output), "sweep" (five
+    levels checked through the ADC divider) or "off" (zero, and stop any
+    pattern). ``mode``: "5v", "6v", "10v", "12v" or "20ma"; ``value`` is in
+    volts or mA. Set ``shunt_fitted`` only if the user says the 150 ohm shunt
+    is across OUT and GND: required for 20ma, forbidden for voltage modes.
+    Pins are 0-22 (PMOD 1 = 15). ``adc_channel`` 1-4 is where the 6.8k/2.32k
+    divider tap is wired (1 = AIN3). Never wire OUT straight to an input.
+    """
+    _claim_control(force_control)
+    return run_when_free(capture_manager, Gp8600Request(
+        action=action, mode=mode, value=value, shunt_fitted=shunt_fitted,
+        address=address, sda_pin=sda_pin, scl_pin=scl_pin,
+        adc_channel=adc_channel, read_back=read_back))
+
+
+@_tool()
+def gp8600_pattern_start(mode: str = "6v", values: Optional[list[float]] = None,
+                         preset: Optional[str] = None, low: float = 0.0,
+                         high: Optional[float] = None, frequency_hz: float = 1.0,
+                         shunt_fitted: bool = False, address: int = 0x58,
+                         sda_pin: int = 15, scl_pin: int = 16,
+                         adc_channel: int = 1,
+                         force_control: bool = False) -> dict:
+    """Loop six output values on the GP8600 from the FPGA's own buffer.
+
+    Give exactly six ``values`` (volts or mA), or a ``preset`` ("sine",
+    "triangle", "sawtooth", "square", "pulse") between ``low`` and ``high``
+    (default: full scale). ``frequency_hz`` is pattern repeats per second,
+    0.1 to 396. The output keeps looping until gp8600_pattern_stop, and the
+    board is reserved for it meanwhile. ``mode``, ``shunt_fitted``, pins and
+    ``adc_channel`` are as for gp8600_run.
+    """
+    _claim_control(force_control)
+    return gp8600_pattern.start(Gp8600PatternRequest(
+        mode=mode, values=values, preset=preset, low=low, high=high,
+        frequency_hz=frequency_hz, shunt_fitted=shunt_fitted, address=address,
+        sda_pin=sda_pin, scl_pin=scl_pin, adc_channel=adc_channel))
+
+
+@_tool()
+def gp8600_pattern_stop(force_control: bool = False) -> dict:
+    """Stop the looping pattern and set the GP8600 output to zero."""
+    _claim_control(force_control)
+    return gp8600_pattern.stop()
+
+
+@_tool()
+def gp8600_pattern_read(force_control: bool = False) -> dict:
+    """Read the running pattern back through the ADC divider.
+
+    Restarts the loop from its first value. AIN3 and AIN1 cover up to 2.5 s;
+    the other two inputs only about 21 ms.
+    """
+    _claim_control(force_control)
+    return gp8600_pattern.trace()
 
 
 @_tool()

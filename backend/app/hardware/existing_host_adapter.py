@@ -1835,6 +1835,73 @@ class ExistingHostAdapter(HardwareDevice):
             except (RuntimeError, ValueError) as exc:
                 raise HardwareError(str(exc)) from exc
 
+    def start_i2c_pattern(self, sda_pin: int, scl_pin: int, frames: list,
+                          step_symbols: int, frequency_hz: float) -> float:
+        """Loop the I2C writes *frames* in the FPGA; returns the real rate.
+
+        Each write gets *step_symbols* quarter-clock symbols, the rest idle, so
+        the steps are evenly spaced. No ACKs are read while it loops.
+        """
+        with self._lock:
+            if self._dev is None:
+                raise HardwareError("Device not connected")
+            if (sda_pin == scl_pin or not 0 <= sda_pin <= 22
+                    or not 0 <= scl_pin <= 22):
+                raise HardwareError("SDA and SCL must be different external digital pins")
+            import_host_driver()   # puts the host driver on the path
+            from driver import bit_bang
+            symbols: list = []
+            for frame in frames:
+                one = bit_bang.i2c_symbols(frame)
+                if len(one) > step_symbols:
+                    raise HardwareError("An I2C write does not fit its step")
+                symbols += one + [0b11] * (step_symbols - len(one))
+            try:
+                self._dev.external_i2c_prepare(sda_pin, scl_pin)
+                self._dev.set_live_gen(
+                    bit_bang.pack_symbols(symbols),
+                    frequency_hz * len(symbols),
+                    tx_pin=sda_pin, scl_pin=scl_pin, proto=1)
+                if not self._dev.pkt.get_status().get("gen_busy"):
+                    self._dev.clear_live_gen()
+                    raise HardwareError("The pattern did not start")
+            except (RuntimeError, ValueError) as exc:
+                self._dev.clear_live_gen()
+                raise HardwareError(str(exc)) from exc
+            divider = self._dev._live_gen["div"]
+            # one extra clock per tick, and one more per loaded byte (4 symbols)
+            return self._dev.sys_clk / (divider + 1.25) / len(symbols)
+
+    def stop_i2c_pattern(self) -> None:
+        with self._lock:
+            if self._dev is not None:
+                self._dev.clear_live_gen()
+
+    def analog_trace(self, adc_channel: int, duration_s: float) -> tuple:
+        """(volts, sample rate) of one input over *duration_s* seconds.
+
+        AIN3 and AIN1 use the mixed capture, which can slow its frame rate to
+        cover seconds. The other two inputs only exist in the four-input
+        capture, which ends after about 21 ms whatever is asked.
+        """
+        if adc_channel not in (1, 2, 3, 4):
+            raise HardwareError("Analog input must use ADC channel 1, 2, 3, or 4")
+        if self._dev is None:
+            raise HardwareError("Device not connected")
+        if adc_channel <= 2:
+            mode, full = "mixed", scan_frame_rate_hz(self._dev)
+            rate = full / decimation_for(self._dev, full, 1000.0 / duration_s)
+        else:
+            mode, rate = "analog_all", packed_lane_rate_hz(self._dev)
+        result = self.capture(CaptureSettings(
+            mode=mode, analog_enabled=True,
+            sample_rate=rate, num_samples=max(64, int(duration_s * rate)),
+        ))
+        samples = result.analog.get(f"a{adc_channel}")
+        if samples is None or len(samples) == 0:
+            raise HardwareError(f"ADC{adc_channel} returned no analog samples")
+        return samples, float(result.sample_rate)
+
     def measure_analog(self, adc_channel: int) -> np.ndarray:
         """A short four-channel capture; the samples of one input, in volts."""
         if adc_channel not in (1, 2, 3, 4):

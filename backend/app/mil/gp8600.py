@@ -7,12 +7,14 @@ byte first, and 65535 is full scale.
 """
 from __future__ import annotations
 
+import threading
 from statistics import median
-from typing import Literal
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, model_validator
 
 from ..hardware.base import HardwareError
+from ..state import capture_manager
 from .mcp4725 import analog_label, pin_label
 
 REG_RANGE = 0x01
@@ -37,34 +39,70 @@ CURRENT_LOAD = 1 / (1 / SHUNT + 1 / (DIVIDER_TOP + DIVIDER_BOTTOM))
 # wired wrong and the output is driven back to zero.
 AIN_LIMIT_V = 3.15
 SWEEP_FRACTIONS = (0.0, 0.25, 0.5, 0.75, 1.0)
+
+# A looping pattern lives in the FPGA's 1024-symbol buffer. One output write is
+# 152 symbols, so six fit.
+PATTERN_POINTS = 6
+STEP_SYMBOLS = 168
+MAX_SYMBOL_RATE = 400_000       # 100 kHz SCL, the clock tested on the module
+MIN_PATTERN_HZ = 0.1
+# A read-back covers two periods, up to this long, thinned to this many points.
+TRACE_MAX_S = 2.5
+TRACE_POINTS = 600
+MAX_PATTERN_HZ = MAX_SYMBOL_RATE // (PATTERN_POINTS * STEP_SYMBOLS)
+# Presets as fractions of the way from the low value to the high one.
+PRESETS = {
+    "sine": (0.0, 0.25, 0.75, 1.0, 0.75, 0.25),
+    "triangle": (0.0, 1 / 3, 2 / 3, 1.0, 2 / 3, 1 / 3),
+    "sawtooth": (0.0, 0.2, 0.4, 0.6, 0.8, 1.0),
+    "square": (0.0, 0.0, 0.0, 1.0, 1.0, 1.0),
+    "pulse": (1.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+}
+OWNER = "The GP8600 pattern"
+
+
+class HardwareBusy(HardwareError):
+    """Something else has the hardware; the request is fine to retry later."""
 # Allowed reading error.
 TOLERANCE_V = 0.03
 TOLERANCE_GAIN = 0.03
 
 
-class Gp8600Request(BaseModel):
-    action: Literal["probe", "set", "sweep", "off"]
+def _check_shunt(mode: str, shunt_fitted: bool) -> None:
+    unit = MODES[mode][2]
+    if unit == "mA" and not shunt_fitted:
+        raise ValueError("20 mA mode needs the 150 ohm shunt across OUT and GND")
+    if unit == "V" and shunt_fitted:
+        raise ValueError("Remove the 150 ohm shunt before a voltage mode")
+
+
+class Gp8600Route(BaseModel):
     address: int = Field(default=0x58, ge=0x58, le=0x5F)
     sda_pin: int = Field(default=15, ge=0, le=22)
     scl_pin: int = Field(default=16, ge=0, le=22)
     adc_channel: Literal[1, 2, 3, 4] = 1
     mode: Literal["5v", "6v", "10v", "12v", "20ma"] = "6v"
-    value: float = Field(default=0.0, ge=0, le=20, allow_inf_nan=False)
     # What the user says is on the bench; the board cannot detect the shunt.
     shunt_fitted: bool = False
+
+    @model_validator(mode="after")
+    def different_pins(self):
+        if self.sda_pin == self.scl_pin:
+            raise ValueError("SDA and SCL must use different pins")
+        return self
+
+
+class Gp8600Request(Gp8600Route):
+    action: Literal["probe", "set", "sweep", "off"]
+    value: float = Field(default=0.0, ge=0, le=20, allow_inf_nan=False)
     read_back: bool = True
 
     @model_validator(mode="after")
     def safe_to_run(self):
-        if self.sda_pin == self.scl_pin:
-            raise ValueError("SDA and SCL must use different pins")
         if self.action not in ("set", "sweep"):
             return self
         _, full_scale, unit = MODES[self.mode]
-        if unit == "mA" and not self.shunt_fitted:
-            raise ValueError("20 mA mode needs the 150 ohm shunt across OUT and GND")
-        if unit == "V" and self.shunt_fitted:
-            raise ValueError("Remove the 150 ohm shunt before a voltage mode")
+        _check_shunt(self.mode, self.shunt_fitted)
         if self.action == "set" and self.value > full_scale:
             raise ValueError(f"Value must be 0 to {full_scale:g} {unit}")
         return self
@@ -213,3 +251,179 @@ def run_gp8600(device, request: Gp8600Request) -> dict:
         "analog_input": analog_label(request.adc_channel),
         "steps": steps,
     }
+
+
+class Gp8600PatternRequest(Gp8600Route):
+    """Six values to loop: given directly, or a preset between low and high."""
+
+    values: Optional[list[float]] = Field(
+        default=None, min_length=PATTERN_POINTS, max_length=PATTERN_POINTS)
+    preset: Optional[Literal["sine", "triangle", "sawtooth", "square", "pulse"]] = None
+    low: float = Field(default=0.0, ge=0, le=20, allow_inf_nan=False)
+    high: Optional[float] = Field(default=None, ge=0, le=20, allow_inf_nan=False)
+    frequency_hz: float = Field(default=1.0, ge=MIN_PATTERN_HZ, le=MAX_PATTERN_HZ,
+                                allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def six_safe_values(self):
+        _check_shunt(self.mode, self.shunt_fitted)
+        _, full_scale, unit = MODES[self.mode]
+        if (self.values is None) == (self.preset is None):
+            raise ValueError("Give either six values or a preset")
+        if self.preset is not None:
+            high = full_scale if self.high is None else self.high
+            self.values = [round(self.low + f * (high - self.low), 4)
+                           for f in PRESETS[self.preset]]
+        if not all(0 <= value <= full_scale for value in self.values):
+            raise ValueError(f"Values must be 0 to {full_scale:g} {unit}")
+        return self
+
+
+class Gp8600Pattern:
+    """The one looping pattern. While it runs it owns the hardware."""
+
+    def __init__(self, manager):
+        self._manager = manager
+        self._lock = threading.RLock()
+        self._bench: Optional[_Bench] = None
+        self._request: Optional[Gp8600PatternRequest] = None
+        self._actual_hz = 0.0
+
+    @property
+    def running(self) -> bool:
+        return self._bench is not None
+
+    def status(self) -> dict:
+        with self._lock:
+            state = {
+                "running": self.running, "points": PATTERN_POINTS,
+                "presets": {name: list(f) for name, f in PRESETS.items()},
+                "min_frequency_hz": MIN_PATTERN_HZ,
+                "max_frequency_hz": MAX_PATTERN_HZ,
+            }
+            if self.running:
+                request = self._request
+                state.update(
+                    mock=self._bench.mock, mode=request.mode,
+                    unit=MODES[request.mode][2], values=list(request.values),
+                    frequency_hz=request.frequency_hz,
+                    actual_frequency_hz=round(self._actual_hz, 4),
+                    sda=pin_label(request.sda_pin), scl=pin_label(request.scl_pin),
+                    analog_input=analog_label(request.adc_channel))
+            return state
+
+    def start(self, request: Gp8600PatternRequest) -> dict:
+        """Start *request*, replacing a pattern that is already running."""
+        with self._lock:
+            self.stop()
+            device = self._manager.require_device()
+            if not self._manager.reserve_accelerometer(OWNER, stop=self.stop):
+                raise HardwareBusy("The hardware is busy: stop the capture, "
+                                   "monitor, bridge or live stream first")
+            try:
+                status = getattr(device, "generator_status", None)
+                if callable(status) and getattr(status(), "running", False):
+                    raise HardwareBusy("Stop the signal generator first")
+                bench = _Bench(device, Gp8600Request(
+                    action="probe", **request.model_dump(
+                        include=set(Gp8600Route.model_fields))))
+                if not bench.mock and not callable(
+                        getattr(device, "start_i2c_pattern", None)):
+                    raise HardwareError("The connected device cannot loop a pattern")
+                bench.select_range()   # also proves the module answers
+                actual = request.frequency_hz
+                if not bench.mock:
+                    frames = []
+                    for value in request.values:
+                        code = code_for(request.mode, value)
+                        frames.append(bytes([request.address << 1, REG_OUTPUT,
+                                             code & 0xFF, code >> 8]))
+                    try:
+                        actual = device.start_i2c_pattern(
+                            request.sda_pin, request.scl_pin, frames,
+                            STEP_SYMBOLS, request.frequency_hz)
+                    except HardwareError as exc:
+                        raise HardwareError(
+                            f"{exc} {bench.zero_after_fault()}") from exc
+            except BaseException:
+                self._manager.release_accelerometer()
+                raise
+            self._bench, self._request, self._actual_hz = bench, request, actual
+            return self.status()
+
+    def stop(self) -> dict:
+        """Stop looping and set the output to zero. Safe to call when idle."""
+        with self._lock:
+            bench = self._bench
+            if bench is None:
+                return self.status()
+            self._bench = None
+            try:
+                if not bench.mock:
+                    bench.device.stop_i2c_pattern()
+                try:
+                    bench.output(0)
+                except HardwareError as exc:
+                    raise HardwareError(
+                        f"{exc} The output could NOT be set to zero: unplug "
+                        "the module.") from exc
+            finally:
+                self._manager.release_accelerometer()
+            return self.status()
+
+    def trace(self) -> dict:
+        """Read about two periods of the running pattern back."""
+        with self._lock:
+            if not self.running:
+                raise HardwareBusy("No pattern is running")
+            request, bench = self._request, self._bench
+            unit_volts = expected_ain(request.mode, 1.0)
+            if bench.mock:
+                rate = self._actual_hz * PATTERN_POINTS * 20
+                values = [v for v in request.values for _ in range(20)] * 2
+            else:
+                try:
+                    samples, rate = bench.device.analog_trace(
+                        request.adc_channel,
+                        min(2 / self._actual_hz, TRACE_MAX_S))
+                except HardwareError as exc:
+                    # a failed capture resets the generator: the loop is gone
+                    self.stop()
+                    raise HardwareError(f"{exc} The pattern was stopped.") from exc
+                # The median of each slice keeps the steps and drops ADC noise.
+                width = max(1, len(samples) // TRACE_POINTS)
+                values = [float(median(float(v) for v in samples[i:i + width]))
+                          / unit_volts
+                          for i in range(0, len(samples) - width + 1, width)]
+                rate = rate / width
+            full_scale = MODES[request.mode][1]
+            flat = (max(values) < 0.02 * full_scale
+                    and max(request.values) > 0.1 * full_scale)
+            duration_s = len(values) / rate
+            return {
+                "mock": bench.mock, "unit": MODES[request.mode][2],
+                "sample_rate": round(rate, 3),
+                "duration_s": round(duration_s, 4),
+                "values": [round(float(v), 3) for v in values],
+                "min": round(float(min(values)), 3),
+                "max": round(float(max(values)), 3),
+                "note": ("The analog input stays at zero: check the tap wire, "
+                         "the divider and the module output."
+                         if flat and duration_s * self._actual_hz >= 1 else ""),
+            }
+
+
+gp8600_pattern = Gp8600Pattern(capture_manager)
+
+
+def run_when_free(manager, request: Gp8600Request) -> dict:
+    """run_gp8600, once nothing else is using the board."""
+    if request.action == "off":
+        gp8600_pattern.stop()   # "off" also ends a looping pattern
+    with manager._cap_lock:
+        if manager.capture_state in ("armed", "capturing"):
+            raise HardwareBusy("Stop the current capture before using the DAC")
+        if manager._accelerometer_reserved:
+            raise HardwareBusy(f"{manager.hardware_owner} is using the hardware: "
+                               "stop it before using the DAC")
+        return run_gp8600(manager.require_device(), request)

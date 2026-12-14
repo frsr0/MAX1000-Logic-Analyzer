@@ -470,6 +470,44 @@ export interface Gp8600Request {
   read_back: boolean;
 }
 
+export type Gp8600Preset = 'sine' | 'triangle' | 'sawtooth' | 'square' | 'pulse';
+
+export interface Gp8600PatternRequest {
+  address: number;
+  sda_pin: number;
+  scl_pin: number;
+  adc_channel: 1 | 2 | 3 | 4;
+  mode: Gp8600Mode;
+  shunt_fitted: boolean;
+  values: number[];
+  frequency_hz: number;
+}
+
+export interface Gp8600PatternStatus {
+  running: boolean;
+  points: number;
+  presets: Record<Gp8600Preset, number[]>;
+  min_frequency_hz: number;
+  max_frequency_hz: number;
+  mock?: boolean;
+  mode?: Gp8600Mode;
+  unit?: 'V' | 'mA';
+  values?: number[];
+  frequency_hz?: number;
+  actual_frequency_hz?: number;
+}
+
+export interface Gp8600Trace {
+  mock: boolean;
+  unit: 'V' | 'mA';
+  sample_rate: number;
+  duration_s: number;
+  values: number[];
+  min: number;
+  max: number;
+  note: string;
+}
+
 export interface Gp8600Result {
   mock: boolean;
   action: Gp8600Request['action'];

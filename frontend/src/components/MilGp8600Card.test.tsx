@@ -7,9 +7,17 @@ import { useApp } from '../state/appStore';
 import { MilGp8600Card } from './MilGp8600Card';
 
 const toast = vi.fn();
+const idle = {
+  running: false, points: 6, min_frequency_hz: 0.1, max_frequency_hz: 396,
+  presets: {
+    sine: [0, 0.25, 0.75, 1, 0.75, 0.25], triangle: [0, 1 / 3, 2 / 3, 1, 2 / 3, 1 / 3],
+    sawtooth: [0, 0.2, 0.4, 0.6, 0.8, 1], square: [0, 0, 0, 1, 1, 1], pulse: [1, 0, 0, 0, 0, 0],
+  },
+};
 beforeEach(() => {
   useApp.setState(useApp.getInitialState(), true);
   useApp.setState({ controlMode: true, toast });
+  vi.spyOn(api, 'milGp8600Status').mockResolvedValue(idle);
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); toast.mockReset(); });
 
@@ -100,4 +108,74 @@ it('blocks everything when SDA and SCL share a pin or control is missing', () =>
   useApp.setState({ controlMode: false });
   render(<MilGp8600Card />);
   expect(button('Output off').disabled).toBe(true);
+});
+
+const looping = (values: number[]) => ({
+  ...idle, running: true, mock: false, mode: '6v' as const, unit: 'V' as const,
+  values, frequency_hz: 1, actual_frequency_hz: 1,
+});
+
+it('fills a preset, lets a value be edited, loops it, reads it back and stops', async () => {
+  const start = vi.spyOn(api, 'milGp8600PatternStart')
+    .mockImplementation(async (body) => looping(body.values));
+  const stop = vi.spyOn(api, 'milGp8600PatternStop').mockResolvedValue(idle);
+  vi.spyOn(api, 'milGp8600PatternTrace')
+    .mockResolvedValueOnce({
+      mock: false, unit: 'V', sample_rate: 300, duration_s: 2, values: [0, 7, -1], min: 0, max: 7, note: '',
+    })
+    .mockResolvedValueOnce({
+      mock: true, unit: 'V', sample_rate: 300, duration_s: 2, values: [0], min: 0, max: 0, note: 'stays at zero',
+    });
+  render(<MilGp8600Card />);
+  await waitFor(() => expect(button('Fill the six values').disabled).toBe(false));
+  expect(button('Stop loop').disabled).toBe(true);
+  change('Preset', 'square');
+  change('Preset low (V)', '0.5');
+  change('Preset high (V)', '2');
+  fireEvent.click(button('Fill the six values'));
+  change('Value 6 (V)', '3');
+  change('Pattern frequency (Hz)', '1');
+  fireEvent.click(button('Start loop'));
+  await waitFor(() => expect(start).toHaveBeenCalledWith({
+    address: 0x58, sda_pin: 15, scl_pin: 16, adc_channel: 1, mode: '6v', shunt_fitted: false,
+    values: [0.5, 0.5, 0.5, 2, 2, 3], frequency_hz: 1,
+  }));
+  expect((await screen.findByRole('status')).textContent).toContain('HARDWARE LOOPING');
+  expect(button('Restart loop').disabled).toBe(false);
+  fireEvent.click(button('Read back'));
+  expect(await screen.findByRole('img', { name: 'Read-back waveform' })).toBeTruthy();
+  expect(screen.getByText(/Read 0 to 7 V over 2000 ms\. Reading/)).toBeTruthy();
+  await waitFor(() => expect(button('Read back').disabled).toBe(false));
+  fireEvent.click(button('Read back'));
+  expect(await screen.findByText('stays at zero')).toBeTruthy();
+  expect(screen.getByText(/\(simulated\)/)).toBeTruthy();
+  await waitFor(() => expect(button('Stop loop').disabled).toBe(false));
+  fireEvent.click(button('Stop loop'));
+  await waitFor(() => expect(stop).toHaveBeenCalled());
+  await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
+  expect(screen.queryByRole('img', { name: 'Read-back waveform' })).toBeNull();
+});
+
+it('blocks unusable patterns and reports pattern errors', async () => {
+  vi.spyOn(api, 'milGp8600Status').mockResolvedValue({ ...looping([1, 1, 1, 1, 1, 1]), mock: true });
+  vi.spyOn(api, 'milGp8600PatternTrace').mockRejectedValue(new Error('read failed'));
+  render(<MilGp8600Card />);
+  expect((await screen.findByRole('status')).textContent).toContain('SIMULATED LOOPING');
+  fireEvent.click(button('Read back'));
+  await waitFor(() => expect(toast).toHaveBeenCalledWith('error', 'read failed'));
+  change('Value 1 (V)', '7');
+  expect(screen.getByText('Every value must be 0 to 6 V.')).toBeTruthy();
+  expect(button('Restart loop').disabled).toBe(true);
+  change('Value 1 (V)', '1');
+  change('Pattern frequency (Hz)', '500');
+  expect(screen.getByText('Frequency must be 0.1 to 396 Hz.')).toBeTruthy();
+  expect(button('Restart loop').disabled).toBe(true);
+});
+
+it('reports a status that cannot be read, using the built-in limits', async () => {
+  vi.spyOn(api, 'milGp8600Status').mockRejectedValue(new Error('offline'));
+  render(<MilGp8600Card />);
+  await waitFor(() => expect(toast).toHaveBeenCalledWith('error', 'offline'));
+  expect(button('Fill the six values').disabled).toBe(true);
+  expect(button('Stop loop').disabled).toBe(true);
 });
