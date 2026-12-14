@@ -505,6 +505,7 @@ export interface Gp8600Trace {
   mock: boolean;
   unit: 'V' | 'mA';
   running: boolean;
+  input_confirmed: boolean;
   loop_frequency_hz: number | null;
   duration_s: number;
   values: number[];

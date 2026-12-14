@@ -612,6 +612,8 @@ def gp8600_waveform(mode: str = "6v", window_s: float = 0.2,
 
     Works while a pattern loops, without disturbing it. ``values`` are in volts
     or milliamps of the module's output. Inputs 3 and 4 cover at most 20 ms.
+    ``input_confirmed`` is false until a set or sweep with read-back has shown
+    that the divider is on this input.
     """
     return gp8600_pattern.scope(Gp8600ScopeRequest(
         mode=mode, window_s=window_s, adc_channel=adc_channel,

@@ -16,7 +16,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); toast.moc
 
 const answer = (over: Partial<Gp8600Trace> = {}): Gp8600Trace => ({
   mock: false, unit: 'V', running: true, loop_frequency_hz: 1, duration_s: 0.005,
-  values: [2, 4], ain_min_v: 0.5, ain_max_v: 1, warning: null, ...over,
+  values: [2, 4], input_confirmed: true, ain_min_v: 0.5, ain_max_v: 1, warning: null, ...over,
 });
 const route = {
   address: 0x58, sda_pin: 15, scl_pin: 16, adc_channel: 1 as const, mode: '10v' as const,
@@ -61,6 +61,14 @@ it('draws a single capture for a short span, with its warning', async () => {
   expect(path()).toBe('M0.0,118.0 L150.0,2.0 L300.0,60.0');
   expect(screen.getByRole('status').textContent).toBe('SIMULATED · now 5.00 V · min 0.00 · max 20.00 V');
   expect(screen.getByText('check the divider')).toBeTruthy();
+});
+
+it('warns about an input nothing has confirmed', async () => {
+  vi.spyOn(api, 'milGp8600Scope').mockResolvedValue(answer({ input_confirmed: false }));
+  render(<MilGp8600Scope {...props} />);
+  click('Start live view');
+  await wait();
+  expect(screen.getByText(/Nothing has confirmed yet that the divider is on AIN3/)).toBeTruthy();
 });
 
 it('plots a capture of one sample', async () => {

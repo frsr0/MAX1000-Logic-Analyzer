@@ -586,3 +586,65 @@ def test_connecting_finishes_an_abandoned_loop_before_resetting(orphan):
     adapter._reset_after_connect()
     names = [c[0] for c in adapter._dev.method_calls]
     assert names.index("finish_orphan_loop") < names.index("reset")
+
+
+def test_live_view_watches_a_sweep_between_its_writes():
+    device = TraceDevice()
+    pattern = Gp8600Pattern(Manager(device))
+    seen = []
+
+    def watch(*_):
+        if pattern._run is not None and not seen:
+            # from another thread, as the server would: it must not wait for
+            # the sweep to end, nor run while a write is on the bus
+            thread = threading.Thread(target=lambda: seen.append(
+                pattern.scope(scope_request(adc_channel=1))))
+            thread.start()
+            thread.join(2)
+
+    with patch.object(gp8600.time, "sleep", watch):
+        pattern._viewed = gp8600.time.monotonic()
+        pattern.run(device, Gp8600Request(action="sweep", mode="10v",
+                                          read_back=False))
+    assert seen and seen[0]["running"] is False and pattern._run is None
+
+
+def test_a_sweep_holds_its_steps_only_while_watched():
+    pattern = Gp8600Pattern(Manager(TraceDevice()))
+    with patch.object(gp8600.time, "sleep") as sleep:
+        pattern.hold_step()
+        sleep.assert_not_called()
+        pattern.scope(scope_request())
+        pattern.hold_step()
+        sleep.assert_called_once_with(gp8600.WATCHED_STEP_S)
+
+
+def test_an_input_is_confirmed_by_a_passing_read_back():
+    pattern = Gp8600Pattern(Manager(TraceDevice()))
+    request = Gp8600Request(action="set", mode="10v", value=5, adc_channel=2)
+
+    def note(passed, *steps):
+        pattern._note_wiring(request, {"passed": passed, "steps": [
+            {"value": v, "passed": p} for v, p in steps]})
+
+    note(True, (5, None))           # nothing read back
+    note(True, (0, True))           # zero proves nothing
+    assert pattern.confirmed == set()
+    assert pattern.scope(scope_request(adc_channel=2))["input_confirmed"] is False
+    note(True, (0, True), (5, True))
+    assert pattern.scope(scope_request(adc_channel=2))["input_confirmed"] is True
+    note(False, (5, False))
+    assert pattern.confirmed == set()
+
+
+def test_live_view_waits_for_a_busy_pattern_lock():
+    pattern = Gp8600Pattern(Manager(TraceDevice()))
+    seen = []
+    with pattern._lock:
+        thread = threading.Thread(
+            target=lambda: seen.append(pattern.scope(scope_request())))
+        thread.start()
+        thread.join(0.1)
+        assert not seen
+    thread.join(2)
+    assert seen

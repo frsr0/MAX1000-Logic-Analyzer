@@ -8,6 +8,7 @@ byte first, and 65535 is full scale.
 from __future__ import annotations
 
 import threading
+import time
 from statistics import median
 from typing import Literal, Optional
 
@@ -59,6 +60,8 @@ OWNER = "The GP8600 pattern"
 VIEW_OWNER = "The GP8600 live view"
 SCOPE_POINTS = 600      # most points one live-view reply carries
 SETTLE_SAMPLES = 16     # not settled after the ADC mode switch
+WATCHED_S = 1.0         # a live-view request this recent means someone looks
+WATCHED_STEP_S = 0.6    # then a sweep holds each step long enough to see
 
 
 class HardwareBusy(HardwareError):
@@ -120,9 +123,16 @@ def expected_ain(mode: str, value: float) -> float:
 
 
 class _Bench:
-    """One request against the module: frames out, divider voltage back."""
+    """One request against the module: frames out, divider voltage back.
 
-    def __init__(self, device, request: Gp8600Request):
+    Every use of the board is under *io*, which the live view shares: a
+    capture that reset the board during a write would cut it off.
+    """
+
+    def __init__(self, device, request: Gp8600Request, io=None,
+                 hold=lambda: None):
+        self.io = io or threading.Lock()
+        self.hold = hold        # called after each step of a sweep
         self.device = device
         self.request = request
         self.mock = bool(device.get_metadata().mock)
@@ -137,8 +147,9 @@ class _Bench:
         if self.mock:
             return
         try:
-            acks = self.device.external_i2c_write(
-                self.request.sda_pin, self.request.scl_pin, frame)
+            with self.io:
+                acks = self.device.external_i2c_write(
+                    self.request.sda_pin, self.request.scl_pin, frame)
         except HardwareError:
             raise
         except Exception as exc:
@@ -163,7 +174,8 @@ class _Bench:
         if self.mock:
             volts = expected_ain(mode, self._code / 0xFFFF * MODES[mode][1])
             return round(volts * 4095 / 3.3) * 3.3 / 4095
-        samples = self.device.measure_analog(self.request.adc_channel)
+        with self.io:
+            samples = self.device.measure_analog(self.request.adc_channel)
         # The first frames after the ADC mode switch are not settled.
         usable = samples[16:] if len(samples) > 16 else samples
         return float(median(float(value) for value in usable))
@@ -213,6 +225,8 @@ def _drive(bench: _Bench) -> list[dict]:
     try:
         for value in values:
             steps.append(bench.step(value, read))
+            if sweeping:
+                bench.hold()
             if steps[-1]["passed"] is False:
                 break   # never step higher after a wrong reading
     except HardwareError as exc:
@@ -225,8 +239,8 @@ def _drive(bench: _Bench) -> list[dict]:
     return steps
 
 
-def run_gp8600(device, request: Gp8600Request) -> dict:
-    bench = _Bench(device, request)
+def run_gp8600(device, request: Gp8600Request, **bench_options) -> dict:
+    bench = _Bench(device, request, **bench_options)
     steps: list[dict] = []
     if request.action == "probe":
         bench.write()   # the address byte alone changes nothing
@@ -307,6 +321,39 @@ class Gp8600Pattern:
         self._bench: Optional[_Bench] = None
         self._request: Optional[Gp8600PatternRequest] = None
         self._actual_hz = 0.0
+        # one board access at a time between a run and the live view
+        self._io = threading.Lock()
+        self._run = None            # (device, mock) while a set/sweep runs
+        self._viewed = -WATCHED_S   # when the live view last asked
+        # inputs a read-back has shown to follow the output
+        self.confirmed: set[int] = set()
+
+    def hold_step(self) -> None:
+        if time.monotonic() - self._viewed < WATCHED_S:
+            time.sleep(WATCHED_STEP_S)
+
+    def run(self, device, request: Gp8600Request) -> dict:
+        """run_gp8600, with the live view able to watch it."""
+        with self._io:
+            self._run = (device, bool(device.get_metadata().mock))
+        try:
+            result = run_gp8600(device, request, io=self._io,
+                                hold=self.hold_step)
+        finally:
+            with self._io:          # waits out a sample in progress
+                self._run = None
+        self._note_wiring(request, result)
+        return result
+
+    def _note_wiring(self, request: Gp8600Request, result: dict) -> None:
+        read = [s for s in result["steps"] if s["passed"] is not None]
+        if not read:
+            return
+        if not result["passed"]:
+            self.confirmed.discard(request.adc_channel)
+        elif any(s["value"] >= 0.1 * MODES[request.mode][1] for s in read):
+            # zero alone proves nothing: an open input can read it too
+            self.confirmed.add(request.adc_channel)
 
     @property
     def running(self) -> bool:
@@ -371,7 +418,14 @@ class Gp8600Pattern:
 
     def scope(self, request: Gp8600ScopeRequest) -> dict:
         """What the output did during the last ``window_s`` seconds."""
-        with self._lock:
+        self._viewed = time.monotonic()
+        while True:
+            with self._io:
+                if self._run is not None:   # a set or sweep: look between writes
+                    return self._sample(*self._run, request)
+            if self._lock.acquire(timeout=0.02):
+                break
+        try:
             if self._bench is not None:
                 return self._sample(self._bench.device, self._bench.mock, request)
             device = self._manager.require_device()
@@ -386,6 +440,8 @@ class Gp8600Pattern:
                     device, bool(device.get_metadata().mock), request)
             finally:
                 self._manager.release_accelerometer()
+        finally:
+            self._lock.release()
 
     def _sample(self, device, mock: bool, request: Gp8600ScopeRequest) -> dict:
         per_unit = expected_ain(request.mode, 1.0)
@@ -411,6 +467,7 @@ class Gp8600Pattern:
         high = max(volts)
         return {
             "mock": mock, "unit": MODES[request.mode][2],
+            "input_confirmed": request.adc_channel in self.confirmed,
             "running": looping is not None,
             "loop_frequency_hz": looping.frequency_hz if looping else None,
             "duration_s": round(duration, 6),
@@ -462,4 +519,4 @@ def run_when_free(manager, request: Gp8600Request) -> dict:
         if manager._accelerometer_reserved:
             raise HardwareBusy(f"{manager.hardware_owner} is using the hardware: "
                                "stop it before using the DAC")
-        return run_gp8600(manager.require_device(), request)
+        return gp8600_pattern.run(manager.require_device(), request)

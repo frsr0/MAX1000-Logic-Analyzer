@@ -155,7 +155,7 @@ export function MilGp8600Card() {
       )}
       <MilGp8600Scope
         route={{ address, sda_pin: sdaPin, scl_pin: sclPin, adc_channel: adcChannel, mode, shunt_fitted: shunt }}
-        analog={analog} full={full} unit={unit} ready={ready} />
+        analog={analog} full={full} unit={unit} ready={controlMode && routeValid} />
       <MilGp8600Pattern
         onLooping={setMode}
         route={{ address, sda_pin: sdaPin, scl_pin: sclPin, adc_channel: adcChannel, mode, shunt_fitted: shunt }}

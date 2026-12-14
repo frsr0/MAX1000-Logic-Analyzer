@@ -106,6 +106,12 @@ export function MilGp8600Scope({ route, analog, full, unit, ready }: Props) {
           {' · max '}{Math.max(...values).toFixed(2)} {unit}
         </div>
       )}
+      {trace && !trace.input_confirmed && (
+        <div className="finding warning">
+          Nothing has confirmed yet that the divider is on {analog}, so these readings may mean
+          nothing. Run Sweep and check to confirm it.
+        </div>
+      )}
       {trace?.warning && <div className="finding warning">{trace.warning}</div>}
     </fieldset>
   );
