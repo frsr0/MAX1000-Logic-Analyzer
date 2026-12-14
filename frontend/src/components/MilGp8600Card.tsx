@@ -3,6 +3,7 @@ import { api } from '../api/client';
 import type { Gp8600Mode, Gp8600Request, Gp8600Result } from '../api/types';
 import { useApp } from '../state/appStore';
 import { MilGp8600Pattern } from './MilGp8600Pattern';
+import { MilGp8600Scope } from './MilGp8600Scope';
 import { PIN_OPTIONS } from './milPins';
 
 const ADC_OPTIONS = [
@@ -152,6 +153,9 @@ export function MilGp8600Card() {
           )}
         </div>
       )}
+      <MilGp8600Scope
+        route={{ address, sda_pin: sdaPin, scl_pin: sclPin, adc_channel: adcChannel, mode, shunt_fitted: shunt }}
+        analog={analog} full={full} unit={unit} ready={ready} />
       <MilGp8600Pattern
         onLooping={setMode}
         route={{ address, sda_pin: sdaPin, scl_pin: sclPin, adc_channel: adcChannel, mode, shunt_fitted: shunt }}

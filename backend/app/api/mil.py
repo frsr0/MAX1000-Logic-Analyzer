@@ -8,7 +8,8 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from ..mil.model import MilLoadRequest, MilTransactionRequest
-from ..mil.gp8600 import (Gp8600PatternRequest, Gp8600Request, HardwareBusy,
+from ..mil.gp8600 import (Gp8600PatternRequest, Gp8600Request,
+                          Gp8600ScopeRequest, HardwareBusy,
                           gp8600_pattern, run_when_free)
 from ..mil.mcp4725 import (Mcp4725TestRequest, Mcp4725WaveformRequest,
                            run_waveform, test_mcp4725)
@@ -87,6 +88,19 @@ def mil_gp8600_run(req: Gp8600Request,
     if accelerometer.status().get("running"):
         raise HTTPException(409, "Stop the live accelerometer before using the DAC")
     return _gp8600_call(lambda: run_when_free(capture_manager, req))
+
+
+@router.post("/api/mil/gp8600/scope")
+def mil_gp8600_scope(req: Gp8600ScopeRequest):
+    """Sample the divider input. Looks only, so it needs no control lock."""
+    return _gp8600_call(lambda: gp8600_pattern.scope(req))
+
+
+@router.post("/api/mil/safe-stop")
+def mil_safe_stop():
+    """End any looping output cleanly, whoever holds control: the desktop app
+    calls this before it stops the backend."""
+    return _gp8600_call(gp8600_pattern.stop)
 
 
 def _gp8600_call(action):

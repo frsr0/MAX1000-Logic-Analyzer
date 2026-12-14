@@ -27,6 +27,7 @@ from .diagnostics.logger import setup_logging
 from .hardware.base import HardwareError
 from .state import capture_manager
 from .mil.accelerometer import accelerometer
+from .mil.gp8600 import gp8600_pattern
 from .security import TOKEN_FILE, AccessGuard, extra_origins, pairing_url
 from .mil.rs485_bridge import rs485_bridge
 from .mil.rs485_monitor import rs485_monitor
@@ -86,6 +87,7 @@ async def lifespan(app: FastAPI):
             yield
     else:
         yield
+    gp8600_pattern.stop()       # finishes its pass before the device closes
     max6675_logger.shutdown()
     accelerometer.stop()
     rs485_bridge.stop()

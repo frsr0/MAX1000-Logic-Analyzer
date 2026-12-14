@@ -8,6 +8,7 @@ const path = require('path');
 const APP_NAME = 'OLS Logic Analyzer';
 const BACKEND_START_TIMEOUT_MS = 30_000;
 let backendProcess = null;
+let backendPort = null;
 let mainWindow = null;
 let isQuitting = false;
 
@@ -148,6 +149,35 @@ function startBackend(port) {
   return child;
 }
 
+// A looping output must end at the end of its pass: killing the backend under
+// it would leave the board looping. Never blocks quitting for long.
+function stopOutputs() {
+  return new Promise((resolve) => {
+    if (!backendProcess || !backendPort) {
+      resolve();
+      return;
+    }
+    try {
+      const token = (process.env.MSA_TOKEN || '').trim()
+        || fs.readFileSync(path.join(dataDirectory(), 'access_token'), 'utf8').trim();
+      const request = http.request({
+        hostname: '127.0.0.1', port: backendPort, path: '/api/mil/safe-stop',
+        method: 'POST', timeout: 5_000,
+        headers: { Authorization: `Bearer ${token}` },
+      }, (response) => {
+        response.resume();
+        response.on('end', resolve);
+      });
+      request.on('error', resolve);
+      request.on('timeout', () => request.destroy());
+      request.end();
+    } catch (error) {
+      console.warn(`${APP_NAME}: could not stop outputs (${error.message})`);
+      resolve();
+    }
+  });
+}
+
 function stopBackend() {
   if (!backendProcess || backendProcess.killed) return;
   if (process.platform === 'win32') {
@@ -168,6 +198,7 @@ function stopBackend() {
 
 async function createMainWindow() {
   const port = await findPort(preferredPort());
+  backendPort = port;
   const child = startBackend(port);
   child.once('error', (error) => {
     console.error(`${APP_NAME} backend failed to start`, error);
@@ -214,12 +245,18 @@ app.whenReady().then(async () => {
   }
 });
 
-app.on('before-quit', () => {
+let outputsStopped = false;
+app.on('before-quit', (event) => {
   isQuitting = true;
-  stopBackend();
+  if (outputsStopped) return;
+  event.preventDefault();
+  stopOutputs().finally(() => {
+    outputsStopped = true;
+    stopBackend();
+    app.quit();
+  });
 });
 app.on('window-all-closed', () => {
   isQuitting = true;
-  stopBackend();
   app.quit();
 });

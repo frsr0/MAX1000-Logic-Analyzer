@@ -497,6 +497,22 @@ export interface Gp8600PatternStatus {
   actual_frequency_hz?: number;
 }
 
+export type Gp8600ScopeRequest = Omit<Gp8600PatternRequest, 'values' | 'frequency_hz'> & {
+  window_s: number;
+};
+
+export interface Gp8600Trace {
+  mock: boolean;
+  unit: 'V' | 'mA';
+  running: boolean;
+  loop_frequency_hz: number | null;
+  duration_s: number;
+  values: number[];
+  ain_min_v: number;
+  ain_max_v: number;
+  warning: string | null;
+}
+
 export interface Gp8600Result {
   mock: boolean;
   action: Gp8600Request['action'];

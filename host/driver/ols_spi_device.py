@@ -999,7 +999,8 @@ class OLSDeviceSPI:
              (REG_GEN_CAPTURE_AUX, 0),
              (REG_GEN_CAPTURE_TX_CHAN, GEN_CAPTURE_DEFAULT_TX_LANE & 0x0F),
              (REG_GEN_CAPTURE_SCL_CHAN, GEN_CAPTURE_DEFAULT_SCL_LANE & 0x0F)],
-            first=[(CMD_ABORT_CAPTURE, b'')],
+            first=[] if self.holding_live_gen
+            else [(CMD_ABORT_CAPTURE, b'')],
             tail=[(CMD_GET_STATUS, b'')] if fast else ())
         self.spi.flush()
         self._ring_seeded = False
@@ -1008,7 +1009,7 @@ class OLSDeviceSPI:
         # overloaded capture must not survive into the next capture.
         self._compressed_block_reads_supported = {'delta_rle': None,
                                                   'rle': None}
-        if fast:
+        if fast and not self.holding_live_gen:
             # instead of a blind sleep: the abort has taken effect once the FPGA
             # reports idle (the reply to the status read in the same frame)
             status = self.pkt.parse_status(tail[0]) if tail and tail[0] else {}
@@ -2113,7 +2114,7 @@ class OLSDeviceSPI:
         return False
 
     def set_live_gen(self, packed_symbols, symbol_rate, tx_pin=3,
-                     scl_pin=GEN_SCL_PARK, flags=0, proto=0):
+                     scl_pin=GEN_SCL_PARK, flags=0, proto=0, hold=False):
         """Arm a repeating Bit_Engine pattern that survives capture resets.
 
         The pattern loops in hardware (GEN_FLAG_REPEAT) until
@@ -2125,6 +2126,10 @@ class OLSDeviceSPI:
         ``packed_symbols`` is the output of ``bit_bang.pack_symbols``;
         ``symbol_rate`` is the on-wire symbol rate (baud for UART).
         ``proto=1`` drives both pins open-drain, as an I2C bus needs.
+
+        ``hold=True`` is for a pattern that must never be cut off: a capture
+        then leaves the generator alone (no ABORT, no re-kick) and samples
+        while it keeps running.
         """
         packed = bytes(packed_symbols or b'')
         if not packed:
@@ -2148,6 +2153,7 @@ class OLSDeviceSPI:
             "scl_pin": int(scl_pin),
             "flags": int(flags) & 0xFFFF,
             "proto": int(proto) & 1,
+            "hold": bool(hold),
         }
         self._kick_live_gen()
         return len(packed)
@@ -2164,6 +2170,42 @@ class OLSDeviceSPI:
     def live_gen_active(self) -> bool:
         """True while a repeating live generator pattern is armed."""
         return bool(self._live_gen)
+
+    @property
+    def holding_live_gen(self) -> bool:
+        """True while a looping pattern must not be disturbed."""
+        return bool(self._live_gen and self._live_gen.get("hold"))
+
+    def finish_orphan_loop(self, symbol_rate=400_000, timeout=1.0):
+        """End a loop that another run of the program left going.
+
+        Call it before the first reset of a new connection, which would cut
+        the loop part way. True when one was found and finished its pass.
+        """
+        if not self.graceful_stop or not self.pkt.get_status().get('gen_busy'):
+            return False
+        flags = self.pkt.read_register(REG_GEN_DATA) & 0xFF
+        if not flags & GEN_FLAG_REPEAT:
+            return False
+        self.pkt.write_register(
+            REG_GEN_BAUD, self._uart_baud_div(symbol_rate) & self.gen_div_mask)
+        self.pkt.write_register(
+            REG_GEN_DATA, (1 << 8) | flags | GEN_FLAG_FINISH)
+        self.spi.flush()
+        done = self._wait_gen_idle(timeout)
+        self.pkt.transaction(CMD_GEN_STOP, timeout=0.5)
+        self.pkt.write_register(REG_GEN_DATA, 1 << 8)
+        return done
+
+    def _rekick_live_gen(self):
+        """Restart a live generator a capture reset has just stopped."""
+        if not self.holding_live_gen:
+            self._kick_live_gen()
+
+    def _abort_capture(self):
+        """Stop a capture, unless that would also cut a held pattern."""
+        if not self.holding_live_gen:
+            self.pkt.transaction(CMD_ABORT_CAPTURE, timeout=0.5)
 
     def finish_live_gen(self, symbol_rate=None, timeout=1.0):
         """Stop the repeating generator at the end of its pass.
@@ -2271,6 +2313,8 @@ class OLSDeviceSPI:
                            "acknowledge the data")
 
     def set_debug_ch0(self, enable=True, freq_hz=None, duty_pct=None):
+        if self.holding_live_gen:
+            return      # the Bit Engine is busy with a pattern nothing may cut
         # Capture setup resets the Bit Engine and then calls this compatibility
         # hook again without arguments. Preserve the requested waveform and
         # repeat it in hardware so the source remains active for the complete
@@ -4940,8 +4984,8 @@ class OLSDeviceSPI:
         self.set_debug_ch0(self.debug_ch0_enabled)
         # A repeating live generator is killed by the reset above (ABORT
         # clears the Bit_Engine FIFO), so re-arm it before the sample window
-        # — same re-kick the debug-CH0 PWM uses.
-        self._kick_live_gen()
+        # — same re-kick the debug-CH0 PWM uses. A held pattern was not reset.
+        self._rekick_live_gen()
 
         div = max(0, round(self.sample_clk / rate_hz) - 1)
         rc = max(1, nsamples)
@@ -5014,7 +5058,7 @@ class OLSDeviceSPI:
         if st.get('capture_status') != ST_CAPTURE_DONE:
             # still armed at the deadline: no trigger, not a dead board
             self.last_capture_untriggered = st.get('capture_status') == ST_CAPTURE_ARMED
-            self.pkt.transaction(CMD_ABORT_CAPTURE, timeout=0.5)
+            self._abort_capture()
             return b''
 
         # The FPGA now packs 2 samples per 32-bit read-block entry, so the wire

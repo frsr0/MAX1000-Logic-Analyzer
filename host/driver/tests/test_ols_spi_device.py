@@ -854,6 +854,58 @@ class TestOLSDeviceSPI:
         assert [c.args[0] for c in device_spi.pkt.write_register.call_args_list] \
             == [REG_GEN_DATA, REG_GEN_DATA]
 
+    def test_a_held_pattern_survives_reset_and_capture_setup(self, device_spi):
+        device_spi.pkt = MagicMock()
+        device_spi.set_live_gen(pack_symbols([3] * 16), symbol_rate=115200,
+                                hold=True)
+        assert device_spi.holding_live_gen
+        device_spi.pkt.reset_mock()
+        device_spi._write_regs = MagicMock(return_value=[])
+        device_spi.reset()
+        assert device_spi._write_regs.call_args.kwargs["first"] == []
+        device_spi._abort_capture()
+        device_spi._rekick_live_gen()
+        device_spi.set_debug_ch0(True)
+        device_spi.pkt.transaction.assert_not_called()
+        device_spi.pkt.load_gen_data.assert_not_called()
+
+    def test_a_pattern_that_may_be_cut_is_reset_and_restarted(self, device_spi):
+        device_spi.pkt = MagicMock()
+        device_spi.set_live_gen(pack_symbols([3] * 16), symbol_rate=115200)
+        assert not device_spi.holding_live_gen
+        device_spi.pkt.reset_mock()
+        device_spi._write_regs = MagicMock(return_value=[])
+        device_spi.reset()
+        assert device_spi._write_regs.call_args.kwargs["first"] == [
+            (CMD_ABORT_CAPTURE, b'')]
+        device_spi._abort_capture()
+        device_spi._rekick_live_gen()
+        device_spi.pkt.transaction.assert_any_call(
+            CMD_ABORT_CAPTURE, timeout=0.5)
+        device_spi.pkt.load_gen_data.assert_called_once()
+
+    @pytest.mark.parametrize("generation,busy,flags,found", [
+        (10, True, 0x04, False),        # image cannot finish a pass
+        (11, False, 0x04, False),       # nothing running
+        (11, True, 0x00, False),        # a one-shot burst, not a loop
+        (11, True, 0x04, True),
+    ])
+    def test_finish_orphan_loop(self, device_spi, generation, busy, flags,
+                                found):
+        device_spi.image_generation = generation
+        device_spi.pkt = MagicMock()
+        device_spi.pkt.get_status.return_value = {"gen_busy": busy}
+        device_spi.pkt.read_register.return_value = 0x100 | flags
+        device_spi._wait_gen_idle = MagicMock(return_value=True)
+        assert device_spi.finish_orphan_loop() is found
+        if found:
+            assert call(REG_GEN_DATA, 0x124) in \
+                device_spi.pkt.write_register.call_args_list
+            device_spi.pkt.transaction.assert_called_once_with(
+                CMD_GEN_STOP, timeout=0.5)
+        else:
+            device_spi.pkt.write_register.assert_not_called()
+
     def test_graceful_stop_needs_image_generation_11(self, device_spi):
         device_spi.image_generation = 10
         assert device_spi.graceful_stop is False

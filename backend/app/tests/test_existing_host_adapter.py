@@ -61,6 +61,7 @@ class FakeHostDevice:
         self.set_live_gen = Mock()
         self.clear_live_gen = Mock()
         self.live_gen_active = False
+        self.finish_orphan_loop = Mock(return_value=False)
         self.actual_symbol_rate = lambda rate: self.sys_clk / (self._uart_baud_div(rate) + 1.25)
         self._uart_baud_div = lambda rate: max(1, int(round(self.sys_clk / max(1, int(rate)) - 1.25)))
         self._gen_div_width = 16

@@ -56,6 +56,9 @@ PRESETS = {
     "pulse": (1.0, 0.0, 0.0, 0.0, 0.0, 0.0),
 }
 OWNER = "The GP8600 pattern"
+VIEW_OWNER = "The GP8600 live view"
+SCOPE_POINTS = 600      # most points one live-view reply carries
+SETTLE_SAMPLES = 16     # not settled after the ADC mode switch
 
 
 class HardwareBusy(HardwareError):
@@ -276,13 +279,26 @@ class Gp8600PatternRequest(Gp8600Route):
         return self
 
 
+class Gp8600ScopeRequest(Gp8600Route):
+    """One stretch of the output, as seen through the divider input."""
+
+    window_s: float = Field(default=0.2, ge=0.005, le=2.0, allow_inf_nan=False)
+
+
+def _thinned(values: list, points: int = SCOPE_POINTS) -> list:
+    """*values* averaged in equal blocks down to at most *points*."""
+    block = -(-len(values) // points)
+    return [sum(values[i:i + block]) / len(values[i:i + block])
+            for i in range(0, len(values), block)]
+
+
 class Gp8600Pattern:
     """The one looping pattern. While it runs it owns the hardware.
 
     Cutting an I2C write off part way can leave the module driving nothing,
     while still acknowledging, until it is power cycled. So the loop is only
-    ever stopped at the end of a pass (FPGA image generation 11), and it cannot
-    be read back: a capture restarts the generator.
+    ever stopped at the end of a pass (FPGA image generation 11). The live view
+    samples the divider input without stopping or restarting it.
     """
 
     def __init__(self, manager):
@@ -353,6 +369,58 @@ class Gp8600Pattern:
             self._bench, self._request, self._actual_hz = bench, request, actual
             return self.status()
 
+    def scope(self, request: Gp8600ScopeRequest) -> dict:
+        """What the output did during the last ``window_s`` seconds."""
+        with self._lock:
+            if self._bench is not None:
+                return self._sample(self._bench.device, self._bench.mock, request)
+            device = self._manager.require_device()
+            if not self._manager.reserve_accelerometer(VIEW_OWNER):
+                raise HardwareBusy("The hardware is busy: stop the capture, "
+                                   "monitor, bridge or live stream first")
+            try:
+                status = getattr(device, "generator_status", None)
+                if callable(status) and getattr(status(), "running", False):
+                    raise HardwareBusy("Stop the signal generator first")
+                return self._sample(
+                    device, bool(device.get_metadata().mock), request)
+            finally:
+                self._manager.release_accelerometer()
+
+    def _sample(self, device, mock: bool, request: Gp8600ScopeRequest) -> dict:
+        per_unit = expected_ain(request.mode, 1.0)
+        looping = self._request if self.running else None
+        if mock:
+            # no hardware: draw what the loop would put out
+            period = 1 / looping.frequency_hz if looping else 1.0
+            steps = looping.values if looping else [0.0]
+            volts = [expected_ain(looping.mode if looping else request.mode,
+                                  steps[int(request.window_s * i / 200 / period
+                                            * len(steps)) % len(steps)])
+                     for i in range(200)]
+            duration = request.window_s
+        else:
+            trace = getattr(device, "analog_trace", None)
+            if not callable(trace):
+                raise HardwareError("The connected device has no analogue input")
+            samples, rate = trace(request.adc_channel, request.window_s)
+            usable = samples[SETTLE_SAMPLES:] if len(samples) > SETTLE_SAMPLES \
+                else samples
+            volts = [float(value) for value in usable]
+            duration = len(volts) / rate
+        high = max(volts)
+        return {
+            "mock": mock, "unit": MODES[request.mode][2],
+            "running": looping is not None,
+            "loop_frequency_hz": looping.frequency_hz if looping else None,
+            "duration_s": round(duration, 6),
+            "values": [round(v / per_unit, 3) for v in _thinned(volts)],
+            "ain_min_v": round(min(volts), 4), "ain_max_v": round(high, 4),
+            "warning": (f"The analogue input read {high:.3f} V, above "
+                        f"{AIN_LIMIT_V} V: check the divider."
+                        if high > AIN_LIMIT_V else None),
+        }
+
     def stop(self) -> dict:
         """Stop looping and set the output to zero. Safe to call when idle."""
         with self._lock:
@@ -387,7 +455,8 @@ def run_when_free(manager, request: Gp8600Request) -> dict:
     """run_gp8600, once nothing else is using the board."""
     if request.action == "off":
         gp8600_pattern.stop()   # "off" also ends a looping pattern
-    with manager._cap_lock:
+    # the pattern's lock: wait out a live-view sample rather than refuse
+    with gp8600_pattern._lock, manager._cap_lock:
         if manager.capture_state in ("armed", "capturing"):
             raise HardwareBusy("Stop the current capture before using the DAC")
         if manager._accelerometer_reserved:

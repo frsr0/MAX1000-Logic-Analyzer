@@ -434,7 +434,7 @@ def test_adapter_loops_the_pattern():
     packed, symbol_rate = driver.set_live_gen.call_args.args
     assert len(packed) == 252 and symbol_rate == 10 * 1008
     assert driver.set_live_gen.call_args.kwargs == {
-        "tx_pin": 15, "scl_pin": 16, "proto": 1}
+        "tx_pin": 15, "scl_pin": 16, "proto": 1, "hold": True}
     driver.external_i2c_prepare.assert_called_once_with(15, 16)
 
     for pins in ((15, 15), (23, 1), (1, -1)):
@@ -479,3 +479,110 @@ def test_nothing_else_may_interrupt_a_running_pattern():
                 loopback_self_test(manager, None, 1_000_000, 8)
         finally:
             gp8600.gp8600_pattern.stop()
+
+
+class TraceDevice(LoopDevice):
+    volts = 0.5
+
+    def analog_trace(self, adc_channel, duration_s):
+        self.traced = (adc_channel, duration_s)
+        return np.full(2016, self.volts), 10_000.0
+
+
+def scope_request(**over):
+    return gp8600.Gp8600ScopeRequest(**{"mode": "10v", **over})
+
+
+def test_live_view_samples_with_and_without_a_loop():
+    device = TraceDevice()
+    manager = Manager(device)
+    pattern = Gp8600Pattern(manager)
+    result = pattern.scope(scope_request(adc_channel=2, window_s=0.2))
+    assert device.traced == (2, 0.2) and manager.free
+    assert result["running"] is False and result["loop_frequency_hz"] is None
+    assert result["duration_s"] == pytest.approx(0.2)
+    assert len(result["values"]) == 500 and result["warning"] is None
+    assert result["values"][0] == pytest.approx(
+        0.5 / gp8600.expected_ain("10v", 1.0), abs=0.001)
+
+    pattern.start(pattern_request(mode="10v", frequency_hz=50))
+    device.volts = 3.3
+    result = pattern.scope(scope_request())
+    assert result["running"] and result["loop_frequency_hz"] == 50
+    assert "check the divider" in result["warning"]
+    assert device.stops == 0 and not manager.free    # the loop was left alone
+    pattern.stop()
+
+
+def test_live_view_waits_its_turn_and_needs_an_input():
+    with pytest.raises(HardwareBusy, match="busy"):
+        Gp8600Pattern(Manager(TraceDevice(), free=False)).scope(scope_request())
+    device = TraceDevice()
+    device.generator_status = lambda: SimpleNamespace(running=True)
+    manager = Manager(device)
+    with pytest.raises(HardwareBusy, match="signal generator"):
+        Gp8600Pattern(manager).scope(scope_request())
+    assert manager.free
+    with pytest.raises(HardwareError, match="no analogue input"):
+        Gp8600Pattern(Manager(LoopDevice())).scope(scope_request())
+
+
+def test_live_view_of_the_mock_draws_the_loop():
+    device = LoopDevice()
+    device.get_metadata = lambda: SimpleNamespace(mock=True)
+    pattern = Gp8600Pattern(Manager(device))
+    assert pattern.scope(scope_request())["values"] == [0.0] * 200
+    pattern.start(pattern_request(mode="10v", values=[0, 2, 4, 6, 8, 10]))
+    result = pattern.scope(scope_request(window_s=1.0))
+    assert (min(result["values"]), max(result["values"])) == (0.0, 10.0)
+    pattern.stop()
+
+
+def test_live_view_and_safe_stop_routes_need_no_control_lock():
+    with patch.object(gp8600.gp8600_pattern, "scope",
+                      return_value={"values": [1]}) as scope:
+        assert mil_api.mil_gp8600_scope(scope_request()) == {"values": [1]}
+        scope.assert_called_once()
+    assert mil_api.mil_safe_stop()["running"] is False
+
+
+def test_live_view_over_mcp():
+    with patch.object(gp8600.gp8600_pattern, "scope",
+                      return_value={"values": [1]}) as scope:
+        assert mcp_server.gp8600_waveform(mode="10v", adc_channel=3) == {"values": [1]}
+    assert scope.call_args.args[0].adc_channel == 3
+
+
+def test_adapter_analog_trace():
+    adapter = ExistingHostAdapter()
+    with pytest.raises(HardwareError, match="ADC channel"):
+        adapter.analog_trace(5, 0.1)
+    with pytest.raises(HardwareError, match="not connected"):
+        adapter.analog_trace(1, 0.1)
+    adapter._dev = Mock()
+    adapter._dev.image_generation = 11
+    adapter.capture = Mock(return_value=SimpleNamespace(
+        sample_rate=1000.0, analog={"a1": np.ones(8), "a3": np.ones(8)}))
+    with patch("app.hardware.existing_host_adapter.scan_frame_rate_hz",
+               return_value=300_000.0), \
+            patch("app.hardware.existing_host_adapter.packed_lane_rate_hz",
+                  return_value=250_000.0):
+        volts, rate = adapter.analog_trace(1, 0.5)
+        settings = adapter.capture.call_args.args[0]
+        assert settings.mode == "mixed" and rate == 1000.0 and len(volts) == 8
+        assert settings.num_samples == pytest.approx(1000, rel=0.02)
+        adapter.analog_trace(3, 2.0)
+        settings = adapter.capture.call_args.args[0]
+        assert settings.mode == "analog_all" and settings.num_samples == 5000
+        with pytest.raises(HardwareError, match="no analog samples"):
+            adapter.analog_trace(2, 0.5)
+
+
+@pytest.mark.parametrize("orphan", [True, False])
+def test_connecting_finishes_an_abandoned_loop_before_resetting(orphan):
+    adapter = ExistingHostAdapter()
+    adapter._dev = Mock()
+    adapter._dev.finish_orphan_loop.return_value = orphan
+    adapter._reset_after_connect()
+    names = [c[0] for c in adapter._dev.method_calls]
+    assert names.index("finish_orphan_loop") < names.index("reset")

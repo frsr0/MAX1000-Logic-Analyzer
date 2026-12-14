@@ -116,6 +116,7 @@ const cases: Case[] = [
   { name: 'mil GP8600 run', call: () => api.milGp8600Run({ action: 'probe', address: 0x58, sda_pin: 3, scl_pin: 4, adc_channel: 2, mode: '6v', value: 0, shunt_fitted: false, read_back: true }), method: 'POST', url: '/api/mil/gp8600/run', body: { action: 'probe', address: 0x58, sda_pin: 3, scl_pin: 4, adc_channel: 2, mode: '6v', value: 0, shunt_fitted: false, read_back: true } },
   { name: 'mil GP8600 status', call: api.milGp8600Status, method: 'GET', url: '/api/mil/gp8600/status' },
   { name: 'mil GP8600 pattern start', call: () => api.milGp8600PatternStart({ values: [1] } as never), method: 'POST', url: '/api/mil/gp8600/pattern', body: { values: [1] } },
+  { name: 'mil GP8600 scope', call: () => api.milGp8600Scope({ window_s: 0.1 } as never), method: 'POST', url: '/api/mil/gp8600/scope', body: { window_s: 0.1 } },
   { name: 'mil GP8600 pattern stop', call: api.milGp8600PatternStop, method: 'POST', url: '/api/mil/gp8600/pattern/stop' },
   { name: 'mil RS-485 last scope', call: api.milRs485Last, method: 'GET', url: '/api/mil/rs485/last' },
   { name: 'mil RS-485 trace', call: api.milRs485Trace, method: 'GET', url: '/api/mil/rs485/trace' },

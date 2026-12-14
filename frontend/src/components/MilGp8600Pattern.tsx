@@ -112,7 +112,7 @@ export function MilGp8600Pattern({ route, full, unit, ready, refresh, onLooping 
       <legend>Looping pattern</legend>
       <p className="hint">
         Six values played over and over by the board itself, in the range chosen above.
-        It cannot be read back here: check it with a meter or scope. If the output stays at
+        No ACKs are read back while it runs: watch the output in the live waveform. If the output stays at
         zero, unplug the module's power for 10 seconds.
       </p>
       <div className="mil-layout">

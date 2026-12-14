@@ -31,8 +31,8 @@ from ..serial import (ftdi_interface_layout, list_ftdi_devices,
                       list_serial_ports, virtual_com_manager)
 from ..state import capture_manager, store
 from ..api.mil import max6675_logger
-from ..mil.gp8600 import (Gp8600PatternRequest, Gp8600Request, gp8600_pattern,
-                          run_when_free)
+from ..mil.gp8600 import (Gp8600PatternRequest, Gp8600Request,
+                          Gp8600ScopeRequest, gp8600_pattern, run_when_free)
 from ..mil.max6675 import Max6675Busy, Max6675Config
 from ..api.mil import rs485_run_result
 from ..mil.rs485 import Rs485ModuleRequest
@@ -600,6 +600,19 @@ def gp8600_pattern_start(mode: str = "6v", values: Optional[list[float]] = None,
         mode=mode, values=values, preset=preset, low=low, high=high,
         frequency_hz=frequency_hz, shunt_fitted=shunt_fitted, address=address,
         sda_pin=sda_pin, scl_pin=scl_pin))
+
+
+@_tool()
+def gp8600_waveform(mode: str = "6v", window_s: float = 0.2,
+                    adc_channel: int = 1, shunt_fitted: bool = False) -> dict:
+    """The output over the last ``window_s`` seconds, read on the divider input.
+
+    Works while a pattern loops, without disturbing it. ``values`` are in volts
+    or milliamps of the module's output. Inputs 3 and 4 cover at most 20 ms.
+    """
+    return gp8600_pattern.scope(Gp8600ScopeRequest(
+        mode=mode, window_s=window_s, adc_channel=adc_channel,
+        shunt_fitted=shunt_fitted))
 
 
 @_tool()
