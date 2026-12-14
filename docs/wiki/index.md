@@ -70,6 +70,7 @@ graph TB
 - [Feature and Coverage Matrix](feature-matrix.md) - cross-layer feature inventory, implementation locations, and evidence
 - [On-board LIS3DH Accelerometer](accelerometer.md) - physical wiring, I²C/SPI access, live capture, and validation
 - [MCP4725 DAC and Signal Generator](mcp4725.md) - MIL wiring, selectable I²C and analogue routes, waveform limits, and physical evidence
+- [GP8600 Voltage and Current DAC](gp8600.md) - 0-10 V / 0-20 mA wiring through a divider, and the Hardware lab app
 - [MAX485 RS-485 Module](rs485-module.md) - wiring, serial format, A/B scope with transcript, bus monitor, COM bridge and MCP tools, with screenshots
 - [MAX6675 Thermocouple Logger](max6675.md) - wiring, logging, alarms and export
 - [Recent Software Features](recent-software-features.md) - expanded decoders, Bit Banger scripts, analysis, imports, comparisons, triggers, and UI tools

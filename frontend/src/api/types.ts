@@ -456,6 +456,41 @@ export interface Mcp4725TestResult {
   }[];
 }
 
+export type Gp8600Mode = '5v' | '6v' | '10v' | '12v' | '20ma';
+
+export interface Gp8600Request {
+  action: 'probe' | 'set' | 'sweep' | 'off';
+  address: number;
+  sda_pin: number;
+  scl_pin: number;
+  adc_channel: 1 | 2 | 3 | 4;
+  mode: Gp8600Mode;
+  value: number;
+  shunt_fitted: boolean;
+  read_back: boolean;
+}
+
+export interface Gp8600Result {
+  mock: boolean;
+  action: Gp8600Request['action'];
+  passed: boolean;
+  output_on: boolean | null;
+  address: number;
+  mode: Gp8600Mode;
+  unit: 'V' | 'mA';
+  sda: string;
+  scl: string;
+  analog_input: string;
+  steps: {
+    value: number;
+    code: number;
+    expected_ain_v: number;
+    measured_ain_v: number | null;
+    measured_value: number | null;
+    passed: boolean | null;
+  }[];
+}
+
 export interface Mcp4725WaveformConfig {
   address: number;
   sda_pin: number;

@@ -1816,6 +1816,38 @@ class ExistingHostAdapter(HardwareDevice):
             self._mcp4725_last_acknowledgements = tuple(acks)
             return tuple(acks)
 
+    def external_i2c_write(self, sda_pin: int, scl_pin: int,
+                           frame: bytes) -> tuple[bool, ...]:
+        """Write *frame* (address byte first) to an external I2C device.
+
+        Returns one physical ACK bit per byte. The route is set up on every
+        call, so captures may run between writes.
+        """
+        with self._lock:
+            if self._dev is None:
+                raise HardwareError("Device not connected")
+            if (sda_pin == scl_pin or not 0 <= sda_pin <= 22
+                    or not 0 <= scl_pin <= 22):
+                raise HardwareError("SDA and SCL must be different external digital pins")
+            try:
+                self._dev.external_i2c_prepare(sda_pin, scl_pin)
+                return tuple(self._dev.external_i2c_write(frame))
+            except (RuntimeError, ValueError) as exc:
+                raise HardwareError(str(exc)) from exc
+
+    def measure_analog(self, adc_channel: int) -> np.ndarray:
+        """A short four-channel capture; the samples of one input, in volts."""
+        if adc_channel not in (1, 2, 3, 4):
+            raise HardwareError("Analog input must use ADC channel 1, 2, 3, or 4")
+        result = self.capture(CaptureSettings(
+            mode="analog_all", analog_enabled=True,
+            sample_rate=24_000, num_samples=64,
+        ))
+        samples = result.analog.get(f"a{adc_channel}")
+        if samples is None or len(samples) == 0:
+            raise HardwareError(f"ADC{adc_channel} returned no analog samples")
+        return samples
+
     def capture_with_generator(self, settings: CaptureSettings, cfg: GeneratorConfig,
                                progress: Optional[ProgressCb] = None,
                                stop_evt: Optional[threading.Event] = None) -> CaptureResult:

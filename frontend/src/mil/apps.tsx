@@ -12,6 +12,7 @@
 // (hidden with CSS), so timers, workers and running loggers keep going.
 import type { ComponentType, ReactNode } from 'react';
 import { MilAccelerometerCard } from '../components/MilAccelerometerCard';
+import { MilGp8600Card } from '../components/MilGp8600Card';
 import { MilMax6675Card } from '../components/MilMax6675Card';
 import { MilMcp4725Card } from '../components/MilMcp4725Card';
 import { MilRs485Card } from '../components/MilRs485Card';
@@ -46,6 +47,13 @@ export const MIL_APPS: readonly MilAppDef[] = [
     description: 'Drive the DAC and generate waveforms over I2C.',
     icon: svg(<path d="M3 16h4V8h5v8h4V8h5" />),
     Component: MilMcp4725Card,
+  },
+  {
+    id: 'gp8600',
+    title: 'GP8600 DAC',
+    description: 'Set 0-10 V or 0-20 mA outputs and check them.',
+    icon: svg(<><path d="M3 19h18M5 19V9l7-5 7 5v10" /><path d="M9 14h6M12 11v6" /></>),
+    Component: MilGp8600Card,
   },
   {
     id: 'max6675',

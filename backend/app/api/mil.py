@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from ..mil.model import MilLoadRequest, MilTransactionRequest
+from ..mil.gp8600 import Gp8600Request, run_gp8600
 from ..mil.mcp4725 import (Mcp4725TestRequest, Mcp4725WaveformRequest,
                            run_waveform, test_mcp4725)
 from ..mil.rs485 import Rs485ModuleRequest, decode_rs485, run_rs485
@@ -76,6 +77,20 @@ def mil_mcp4725_waveform(req: Mcp4725WaveformRequest,
             websocket_manager.publish_threadsafe(
                 "status", "session_created", session.summary())
         return result
+
+
+@router.post("/api/mil/gp8600/run")
+def mil_gp8600_run(req: Gp8600Request,
+                   client_id: str = Depends(client_id_header)):
+    require_control(client_id)
+    if accelerometer.status().get("running"):
+        raise HTTPException(409, "Stop the live accelerometer before using the DAC")
+    with capture_manager._cap_lock:
+        _check_dac_available()
+        try:
+            return run_gp8600(capture_manager.require_device(), req)
+        except HardwareError as exc:
+            raise HTTPException(502, str(exc)) from exc
 
 
 class Rs485DecodeRequest(BaseModel):

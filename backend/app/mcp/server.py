@@ -63,7 +63,7 @@ mcp = MCPServer(
         "show_app_page switches the app window to a page (capture, sessions, "
         "device, generator, mil, diagnostics) so the user can watch; for mil "
         "(the Hardware lab launchpad) pass app to open one of its apps "
-        "(accelerometer, mcp4725, max6675, rs485, emulator)."
+        "(accelerometer, mcp4725, gp8600, max6675, rs485, emulator)."
     ),
 )
 # Streamable HTTP settings (mcp 2 takes these where the app is built, not in
@@ -840,7 +840,7 @@ def rs485_monitor_stop(force_control: bool = False) -> dict:
 
 UI_PAGES = ("capture", "sessions", "device", "generator", "mil", "diagnostics")
 # Hardware lab apps. Keep in step with MIL_APPS in frontend/src/mil/apps.tsx.
-MIL_APPS = ("accelerometer", "mcp4725", "max6675", "rs485", "emulator")
+MIL_APPS = ("accelerometer", "mcp4725", "gp8600", "max6675", "rs485", "emulator")
 
 
 @_tool()
@@ -849,8 +849,8 @@ def show_app_page(page: str, app: str | None = None) -> dict:
 
     ``page`` is one of capture, sessions, device, generator, mil or
     diagnostics ("mil" is the Hardware lab launchpad). With page "mil",
-    ``app`` opens one of its apps: accelerometer, mcp4725, max6675, rs485 or
-    emulator. Without ``app`` the Hardware lab opens as the user left it (the
+    ``app`` opens one of its apps: accelerometer, mcp4725, gp8600, max6675,
+    rs485 or emulator. Without ``app`` the Hardware lab opens as the user left it (the
     launchpad, or the app that was last open); ``app`` is an error for any
     other page. ``windows`` in the result is false when no window was
     listening.

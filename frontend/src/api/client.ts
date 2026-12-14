@@ -5,7 +5,7 @@ import type {
   DecoderEvent, DecoderInstance, DeviceCapabilities, DeviceDescriptor,
   DeviceMetadata, GeneratorConfig, GeneratorRouteCapability, LogEntry, Marker, MeasurementInstance,
   MeasurementType, MilConfig, MilPresetSummary, MilRuntimeStatus,
-  MilTransactionResponse, MilAccelerometerConfig, MilAccelerometerStatus, Mcp4725TestResult, Mcp4725WaveformConfig, Mcp4725WaveformResult, Rs485BridgeConfig, Rs485BridgeStatus, Rs485Config, Rs485MonitorConfig, Rs485MonitorLog, Rs485MonitorStatus, Rs485Result, Rs485Trace, Session, SessionSummary, VirtualBridgeStatus,
+  MilTransactionResponse, Gp8600Request, Gp8600Result, MilAccelerometerConfig, MilAccelerometerStatus, Mcp4725TestResult, Mcp4725WaveformConfig, Mcp4725WaveformResult, Rs485BridgeConfig, Rs485BridgeStatus, Rs485Config, Rs485MonitorConfig, Rs485MonitorLog, Rs485MonitorStatus, Rs485Result, Rs485Trace, Session, SessionSummary, VirtualBridgeStatus,
   VirtualComPairCreateResponse, Max6675Config, Max6675Data, Max6675Note, Max6675NotesResponse, Max6675ReadResult, Max6675Status,
 } from './types';
 import { parseWaveformPayload, WaveformPayload } from './binary';
@@ -258,6 +258,7 @@ export const api = {
     post<Mcp4725TestResult>('/api/mil/mcp4725/test', body),
   milMcp4725Waveform: (body: Mcp4725WaveformConfig) =>
     post<Mcp4725WaveformResult>('/api/mil/mcp4725/waveform', body),
+  milGp8600Run: (body: Gp8600Request) => post<Gp8600Result>('/api/mil/gp8600/run', body),
   milRs485Run: (body: Rs485Config) => post<Rs485Result>('/api/mil/rs485/run', body),
   milRs485Decode: (capture_id: string, config: Rs485Config) => post<Rs485Result>('/api/mil/rs485/decode', { capture_id, config }),
   milRs485Last: () => get<Rs485Result>('/api/mil/rs485/last'),
