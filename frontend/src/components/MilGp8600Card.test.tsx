@@ -179,11 +179,13 @@ it('follows a loop started elsewhere', async () => {
   const view = render(<MilGp8600Card />);
   await screen.findByRole('button', { name: 'Start loop' });
   status.mockResolvedValue({
-    ...idle, running: true, mock: false, unit: 'V', values: [0, 2, 4, 6, 4, 2],
+    ...idle, running: true, mock: false, unit: 'V', mode: '10v', values: [0, 2, 4, 10, 4, 2],
     frequency_hz: 0.1, actual_frequency_hz: 0.0992,
   });
   await act(() => vi.advanceTimersByTimeAsync(2000));
-  expect((screen.getByLabelText('Value 4 (V)') as HTMLInputElement).value).toBe('6');
+  expect((screen.getByLabelText('Value 4 (V)') as HTMLInputElement).value).toBe('10');
+  expect((screen.getByLabelText('Output range') as HTMLSelectElement).value).toBe('10v');
+  expect(screen.queryByText(/Every value must be/)).toBeNull();
   expect((screen.getByLabelText('Pattern frequency (Hz)') as HTMLInputElement).value).toBe('0.1');
   expect(screen.getByRole('button', { name: 'Restart loop' })).toBeTruthy();
   // a failed poll keeps the last state without a toast

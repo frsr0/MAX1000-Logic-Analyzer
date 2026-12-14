@@ -153,6 +153,7 @@ export function MilGp8600Card() {
         </div>
       )}
       <MilGp8600Pattern
+        onLooping={setMode}
         route={{ address, sda_pin: sdaPin, scl_pin: sclPin, adc_channel: adcChannel, mode, shunt_fitted: shunt }}
         full={full} unit={unit} ready={ready} refresh={runs} />
       <small className="hint">

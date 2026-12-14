@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
-import type { Gp8600PatternRequest, Gp8600PatternStatus, Gp8600Preset } from '../api/types';
+import type { Gp8600Mode, Gp8600PatternRequest, Gp8600PatternStatus, Gp8600Preset } from '../api/types';
 import { useApp } from '../state/appStore';
 
 const PRESET_LABELS: Record<Gp8600Preset, string> = {
@@ -30,9 +30,11 @@ interface Props {
   ready: boolean;
   /** Changes when the card above has done something that may stop the loop. */
   refresh: number;
+  /** A loop is running in this range, whoever started it. */
+  onLooping: (mode: Gp8600Mode) => void;
 }
 
-export function MilGp8600Pattern({ route, full, unit, ready, refresh }: Props) {
+export function MilGp8600Pattern({ route, full, unit, ready, refresh, onLooping }: Props) {
   const { toast } = useApp();
   const [status, setStatus] = useState<Gp8600PatternStatus | null>(null);
   const [values, setValues] = useState([0, 0.25, 0.75, 1, 0.75, 0.25]);
@@ -52,13 +54,15 @@ export function MilGp8600Pattern({ route, full, unit, ready, refresh }: Props) {
   }, [refresh, toast]);
 
   // Show what is looping, whoever started it.
-  const looping = status?.running ? JSON.stringify([status.values, status.frequency_hz]) : '';
+  const looping = status?.running
+    ? JSON.stringify([status.values, status.frequency_hz, status.mode]) : '';
   useEffect(() => {
     if (!looping) return;
-    const [nextValues, nextFrequency] = JSON.parse(looping);
+    const [nextValues, nextFrequency, nextMode] = JSON.parse(looping);
     setValues(nextValues);
     setFrequency(nextFrequency);
-  }, [looping]);
+    onLooping(nextMode);
+  }, [looping, onLooping]);
 
   const running = status?.running === true;
   const maxHz = status?.max_frequency_hz ?? 396;
