@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from '../api/client';
 import type { Gp8600Result } from '../api/types';
@@ -171,4 +171,25 @@ it('reports a status that cannot be read, using the built-in limits', async () =
   await waitFor(() => expect(toast).toHaveBeenCalledWith('error', 'offline'));
   expect(button('Fill the six values').disabled).toBe(true);
   expect(button('Stop loop').disabled).toBe(true);
+});
+
+it('follows a loop started elsewhere', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const status = vi.spyOn(api, 'milGp8600Status').mockResolvedValue(idle);
+  const view = render(<MilGp8600Card />);
+  await screen.findByRole('button', { name: 'Start loop' });
+  status.mockResolvedValue({
+    ...idle, running: true, mock: false, unit: 'V', values: [0, 2, 4, 6, 4, 2],
+    frequency_hz: 0.1, actual_frequency_hz: 0.0992,
+  });
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+  expect((screen.getByLabelText('Value 4 (V)') as HTMLInputElement).value).toBe('6');
+  expect((screen.getByLabelText('Pattern frequency (Hz)') as HTMLInputElement).value).toBe('0.1');
+  expect(screen.getByRole('button', { name: 'Restart loop' })).toBeTruthy();
+  // a failed poll keeps the last state without a toast
+  status.mockRejectedValue(new Error('gone'));
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+  expect(toast).not.toHaveBeenCalled();
+  view.unmount();
+  vi.useRealTimers();
 });

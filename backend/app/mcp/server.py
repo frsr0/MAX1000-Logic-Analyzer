@@ -41,6 +41,7 @@ from ..mil.rs485_bridge import (SEND_IDLE_BITS, Rs485BridgeConfig,
 from ..mil.rs485_monitor import Rs485MonitorConfig, rs485_monitor
 from ..mil.uart_format import frame_symbols, format_words, parse_words, words_text
 from ..websocket.manager import manager
+from . import gateway
 from .activity import watched
 
 
@@ -65,7 +66,11 @@ mcp = MCPServer(
         "show_app_page switches the app window to a page (capture, sessions, "
         "device, generator, mil, diagnostics) so the user can watch; for mil "
         "(the Hardware lab launchpad) pass app to open one of its apps "
-        "(accelerometer, mcp4725, gp8600, max6675, rs485, emulator)."
+        "(accelerometer, mcp4725, gp8600, max6675, rs485, emulator). "
+        "Everything else the app can do is reached with app_api (lists the "
+        "app's operations) and app_request (calls one): accelerometer, "
+        "MCP4725, emulator, markers, measurements, analysis views, capture "
+        "arm and more."
     ),
 )
 # Streamable HTTP settings (mcp 2 takes these where the app is built, not in
@@ -927,6 +932,35 @@ def show_app_page(page: str, app: str | None = None) -> dict:
         payload["app"] = app
     manager.publish_threadsafe("status", "ui_show_page", payload)
     return {**payload, "windows": manager.has_subscribers("status")}
+
+
+@_tool()
+def app_api(search: str = "") -> dict:
+    """List what app_request can call: every operation of the app.
+
+    Without ``search`` each is one line (method, path, summary). With it
+    (part of a path or summary, e.g. "markers" or "accelerometer") the
+    matching ones come with their parameters and JSON body schema.
+    """
+    return gateway.describe(search)
+
+
+@_tool()
+def app_request(method: str, path: str, query: Optional[dict[str, Any]] = None,
+                body: Optional[Any] = None, force_control: bool = False) -> dict:
+    """Call any operation of the app, as its own window does.
+
+    Use app_api to find the method, path, query and body. A change is refused
+    while another client holds the control lock, unless ``force_control``.
+    Binary results are saved on the app's computer and their path returned.
+    """
+    if method.upper() != "GET" and not path.startswith("/api/control/"):
+        holder = capture_manager.control.info().get("holder")
+        if force_control:
+            _claim_control(True)
+        elif holder not in (None, MCP_CLIENT_ID):
+            _claim_control()          # raises: somebody else is in control
+    return gateway.request(method, path, query, body, MCP_CLIENT_ID)
 
 
 if __name__ == "__main__":

@@ -40,9 +40,15 @@ claude mcp add --transport http ols-analyzer http://127.0.0.1:8765/mcp/ --header
 ```
 
 `show_app_page(page, app=None)` brings a page into view in the open app window;
-`page="mil"` with `app` set to `accelerometer`, `mcp4725`, `max6675`, `rs485` or
-`emulator` opens that app of the Hardware lab. Without `app` the Hardware lab
+`page="mil"` with `app` set to `accelerometer`, `mcp4725`, `gp8600`, `max6675`,
+`rs485` or `emulator` opens that app of the Hardware lab. Without `app` the Hardware lab
 opens as the user left it.
+
+Everything the app can do is reachable over MCP. The common jobs have their own
+tools; `app_api` lists every other operation with its parameters, and
+`app_request` calls one, under the same control lock as the window. Live
+WebSocket streams are not requests and are not available, and the pairing link
+(`/api/qr`, `/connect`) is deliberately withheld.
 
 If port 8765 is busy the app falls back to a random free port (and logs a
 warning), in which case the fixed URL will not work until 8765 is freed.

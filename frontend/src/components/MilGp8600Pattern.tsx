@@ -44,11 +44,21 @@ export function MilGp8600Pattern({ route, full, unit, ready, refresh }: Props) {
 
   useEffect(() => {
     let live = true;
-    api.milGp8600Status()
-      .then((next) => { if (live) setStatus(next); })
-      .catch((error: Error) => toast('error', error.message));
-    return () => { live = false; };
+    const read = () => api.milGp8600Status().then((next) => { if (live) setStatus(next); });
+    read().catch((error: Error) => toast('error', error.message));
+    // A loop can also be started or stopped from MCP or another window.
+    const timer = setInterval(() => { read().catch(() => {}); }, 2000);
+    return () => { live = false; clearInterval(timer); };
   }, [refresh, toast]);
+
+  // Show what is looping, whoever started it.
+  const looping = status?.running ? JSON.stringify([status.values, status.frequency_hz]) : '';
+  useEffect(() => {
+    if (!looping) return;
+    const [nextValues, nextFrequency] = JSON.parse(looping);
+    setValues(nextValues);
+    setFrequency(nextFrequency);
+  }, [looping]);
 
   const running = status?.running === true;
   const maxHz = status?.max_frequency_hz ?? 396;

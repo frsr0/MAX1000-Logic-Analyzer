@@ -14,10 +14,14 @@ _CAPTURE = ("capture", None)
 _GENERATOR = ("generator", None)
 _RS485 = ("mil", "rs485")
 _THERMO = ("mil", "max6675")
+_GP8600 = ("mil", "gp8600")
 _NOWHERE = (None, None)
 _DETAIL_LIMIT = 300
 
 ACTIONS = {
+    "gp8600_run": ("Setting the GP8600 output", *_GP8600),
+    "gp8600_pattern_start": ("Starting a GP8600 pattern", *_GP8600),
+    "gp8600_pattern_stop": ("Stopping the GP8600 pattern", *_GP8600),
     "connect_analyser": ("Connecting to the analyser", *_NOWHERE),
     "disconnect_analyser": ("Disconnecting the analyser", *_NOWHERE),
     "capture": ("Starting a capture", *_CAPTURE),
