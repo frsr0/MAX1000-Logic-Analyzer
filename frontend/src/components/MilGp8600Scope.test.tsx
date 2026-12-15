@@ -12,7 +12,9 @@ beforeEach(() => {
   useApp.setState(useApp.getInitialState(), true);
   useApp.setState({ toast });
 });
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); toast.mockReset(); });
+afterEach(() => {
+  cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); toast.mockReset(); onLive.mockReset();
+});
 
 const answer = (over: Partial<Gp8600Trace> = {}): Gp8600Trace => ({
   mock: false, unit: 'V', running: true, loop_frequency_hz: 1, duration_s: 0.005,
@@ -22,7 +24,8 @@ const route = {
   address: 0x58, sda_pin: 15, scl_pin: 16, adc_channel: 1 as const, mode: '10v' as const,
   shunt_fitted: false,
 };
-const props = { route, analog: 'AIN3', full: 10, unit: 'V' as const, ready: true };
+const onLive = vi.fn();
+const props = { route, analog: 'AIN3', full: 10, unit: 'V' as const, ready: true, onLive };
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const pick = (value: string) =>
   fireEvent.change(screen.getByLabelText('Time across'), { target: { value } });
@@ -96,6 +99,22 @@ it('stops and says why when sampling fails', async () => {
   await wait();
   expect(toast).toHaveBeenCalledWith('error', 'The hardware is busy');
   expect(screen.getByRole('button', { name: 'Start live view' })).toBeTruthy();
+  expect(onLive).toHaveBeenLastCalledWith(false);
+});
+
+it('reports when it is sampling, for the launchpad badge', async () => {
+  vi.spyOn(api, 'milGp8600Scope').mockResolvedValue(answer());
+  const view = render(<MilGp8600Scope {...props} />);
+  expect(onLive).toHaveBeenLastCalledWith(false);
+  click('Start live view');
+  expect(onLive).toHaveBeenLastCalledWith(true);
+  // losing control stops the sampling, though the view stays switched on
+  view.rerender(<MilGp8600Scope {...props} ready={false} />);
+  expect(onLive).toHaveBeenLastCalledWith(false);
+  view.rerender(<MilGp8600Scope {...props} />);
+  expect(onLive).toHaveBeenLastCalledWith(true);
+  click('Stop live view');
+  expect(onLive).toHaveBeenLastCalledWith(false);
 });
 
 it('ignores replies that arrive after it was stopped', async () => {

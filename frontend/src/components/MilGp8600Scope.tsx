@@ -19,9 +19,11 @@ interface Props {
   full: number;
   unit: 'V' | 'mA';
   ready: boolean;
+  /** Whether the view is sampling, for the launchpad badge. */
+  onLive: (live: boolean) => void;
 }
 
-export function MilGp8600Scope({ route, analog, full, unit, ready }: Props) {
+export function MilGp8600Scope({ route, analog, full, unit, ready, onLive }: Props) {
   const { toast } = useApp();
   const [on, setOn] = useState(false);
   const [span, setSpan] = useState(10);
@@ -33,6 +35,8 @@ export function MilGp8600Scope({ route, analog, full, unit, ready }: Props) {
   const shown = spans.some(([s]) => s === span) ? span : 10;
   const history = shown >= HISTORY_FROM;
   const key = JSON.stringify({ ...route, window_s: history ? POINT_WINDOW_S : shown });
+  const sampling = on && ready;
+  useEffect(() => { onLive(sampling); }, [sampling, onLive]);
 
   useEffect(() => {
     setTrace(null);

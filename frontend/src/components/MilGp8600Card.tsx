@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api/client';
 import type { Gp8600Mode, Gp8600Request, Gp8600Result } from '../api/types';
+import { useMilAppBadge } from '../mil/useMilAppBadge';
 import { useApp } from '../state/appStore';
 import { MilGp8600Pattern } from './MilGp8600Pattern';
 import { MilGp8600Scope } from './MilGp8600Scope';
@@ -39,6 +40,11 @@ export function MilGp8600Card() {
   const [result, setResult] = useState<Gp8600Result | null>(null);
   // "Output off" also stops a looping pattern, so its panel has to look again.
   const [runs, setRuns] = useState(0);
+  const [looping, setLooping] = useState(false);
+  const [scoping, setScoping] = useState(false);
+  // Both keep working while the app is closed; a loop also reserves the board,
+  // so it wins when both are on.
+  useMilAppBadge('gp8600', looping ? 'looping' : scoping ? 'scoping' : null);
 
   const { full, unit } = MODES.find((entry) => entry.id === mode)!;
   const analog = ADC_OPTIONS.find((option) => option.channel === adcChannel)!.label;
@@ -155,9 +161,11 @@ export function MilGp8600Card() {
       )}
       <MilGp8600Scope
         route={{ address, sda_pin: sdaPin, scl_pin: sclPin, adc_channel: adcChannel, mode, shunt_fitted: shunt }}
-        analog={analog} full={full} unit={unit} ready={controlMode && routeValid} />
+        analog={analog} full={full} unit={unit} ready={controlMode && routeValid}
+        onLive={setScoping} />
       <MilGp8600Pattern
         onLooping={setMode}
+        onRunning={setLooping}
         route={{ address, sda_pin: sdaPin, scl_pin: sclPin, adc_channel: adcChannel, mode, shunt_fitted: shunt }}
         full={full} unit={unit} ready={ready} refresh={runs} />
       <small className="hint">

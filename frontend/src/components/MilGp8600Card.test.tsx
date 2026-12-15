@@ -134,13 +134,13 @@ it('fills a preset, lets a value be edited, loops it and stops', async () => {
     values: [0.5, 0.5, 0.5, 2, 2, 3], frequency_hz: 1,
   }));
   expect((await screen.findByRole('status')).textContent).toContain('HARDWARE LOOPING');
-  expect(useApp.getState().milBadges).toEqual({ gp8600: 'looping' });
+  await waitFor(() => expect(useApp.getState().milBadges).toEqual({ gp8600: 'looping' }));
   expect(button('Restart loop').disabled).toBe(false);
   await waitFor(() => expect(button('Stop loop').disabled).toBe(false));
   fireEvent.click(button('Stop loop'));
   await waitFor(() => expect(stop).toHaveBeenCalled());
   await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
-  expect(useApp.getState().milBadges).toEqual({});
+  await waitFor(() => expect(useApp.getState().milBadges).toEqual({}));
 });
 
 it('blocks unusable patterns and reports pattern errors', async () => {
@@ -173,6 +173,30 @@ it('reports a status that cannot be read, using the built-in limits', async () =
   await waitFor(() => expect(toast).toHaveBeenCalledWith('error', 'offline'));
   expect(button('Fill the six values').disabled).toBe(true);
   expect(button('Stop loop').disabled).toBe(true);
+});
+
+it('badges the tile while the live view samples, and a loop wins', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.spyOn(api, 'milGp8600Scope').mockResolvedValue({
+    mock: false, unit: 'V', running: false, loop_frequency_hz: null, duration_s: 0.005,
+    values: [1, 1], input_confirmed: true, ain_min_v: 0.2, ain_max_v: 0.2, warning: null,
+  });
+  const status = vi.spyOn(api, 'milGp8600Status').mockResolvedValue(idle);
+  const view = render(<MilGp8600Card />);
+  await screen.findByRole('button', { name: 'Start loop' });
+  expect(useApp.getState().milBadges).toEqual({});
+  fireEvent.click(button('Start live view'));
+  expect(useApp.getState().milBadges).toEqual({ gp8600: 'scoping' });
+  status.mockResolvedValue(looping([1, 1, 1, 1, 1, 1]));
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+  expect(useApp.getState().milBadges).toEqual({ gp8600: 'looping' });
+  status.mockResolvedValue(idle);
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+  expect(useApp.getState().milBadges).toEqual({ gp8600: 'scoping' });
+  fireEvent.click(button('Stop live view'));
+  expect(useApp.getState().milBadges).toEqual({});
+  view.unmount();
+  vi.useRealTimers();
 });
 
 it('follows a loop started elsewhere', async () => {
