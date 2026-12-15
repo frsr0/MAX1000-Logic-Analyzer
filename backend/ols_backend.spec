@@ -1,6 +1,8 @@
 """PyInstaller spec for the backend bundled into the Windows desktop app."""
 from importlib.util import find_spec
 from pathlib import Path
+import os
+import struct
 import sys
 
 from PyInstaller.utils.hooks import collect_submodules
@@ -38,6 +40,46 @@ for package in ("app", "driver", "uvicorn"):
 if find_spec("ftd2xx"):
     hiddenimports.extend(["ftd2xx", "ftd2xx._ftd2xx"])
 
+
+def _is_x64_dll(path):
+    """True for a 64-bit (x86-64) PE file, the only kind this backend loads."""
+    with open(path, "rb") as f:
+        head = f.read(4096)
+    if head[:2] != b"MZ" or len(head) < 0x40:
+        return False
+    pe = struct.unpack_from("<I", head, 0x3C)[0]
+    return (head[pe:pe + 4] == b"PE\0\0"
+            and struct.unpack_from("<H", head, pe + 4)[0] == 0x8664)
+
+
+def _ftdi_dll():
+    """The FTDI D2XX DLL to bundle as a fallback, or None.
+
+    desktop/build-windows.ps1 passes the one it checked is signed by FTDI in
+    OLS_FTD2XX_DLL; a direct PyInstaller run looks in System32 instead.
+    """
+    chosen = os.environ.get("OLS_FTD2XX_DLL")
+    if chosen is not None:
+        candidates = [Path(chosen)] if chosen else []
+    else:
+        system32 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
+        candidates = [system32 / "ftd2xx64.dll", system32 / "ftd2xx.dll"]
+    for path in candidates:
+        if path.is_file() and _is_x64_dll(path):
+            return path
+    return None
+
+
+# Bundled in ftdi/, off the DLL search path: pyi_rth_ftd2xx.py uses it only
+# when the machine has no FTDI copy of its own.
+binaries = []
+FTDI_DLL = _ftdi_dll() if find_spec("ftd2xx") else None
+if FTDI_DLL:
+    binaries.append((str(FTDI_DLL), "ftdi"))
+    print(f"Bundling the FTDI D2XX DLL from {FTDI_DLL}")
+else:
+    print("No FTDI D2XX DLL bundled: the app will need FTDI's driver installed")
+
 def _host_data():
     """host/ as data files (the backend loads it at run time), without its
     tests or bytecode caches."""
@@ -64,12 +106,12 @@ if (ROOT / "data" / "mil").exists():
 a = Analysis(
     [str(BACKEND / "run.py")],
     pathex=[str(BACKEND), str(ROOT), str(HOST)],
-    binaries=[],
+    binaries=binaries,
     datas=datas,
     hiddenimports=sorted(set(hiddenimports)),
     hookspath=[],
     hooksconfig={},
-    runtime_hooks=[],
+    runtime_hooks=[str(BACKEND / "pyi_rth_ftd2xx.py")] if FTDI_DLL else [],
     excludes=["tkinter"],
     noarchive=False,
 )
