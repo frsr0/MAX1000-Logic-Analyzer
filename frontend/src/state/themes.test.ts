@@ -23,6 +23,42 @@ it('has a CSS block for every themed id other than the default', async () => {
   }
 });
 
+it('gives every light theme its own light shading, not the dark defaults', async () => {
+  // A light theme that leaves these to :root draws dark panels, inputs and
+  // buttons under its dark text (Original light did, until 2026-12-15).
+  // @ts-expect-error node builtins have no types in this browser-only project
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync('src/styles/global.css', 'utf-8') as string;
+  const declared = (id: string) => {
+    const names = new Set<string>();
+    for (const rule of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const selectors = rule[1].split(',').map((s) => s.trim());
+      if (!selectors.includes(`[data-theme="${id}"]`)) continue;
+      for (const decl of rule[2].matchAll(/(--[\w-]+)\s*:/g)) names.add(decl[1]);
+    }
+    return names;
+  };
+  const shading = ['--shade-rgb', '--chrome-rgb', '--chrome-hi-rgb', '--btn-rgb',
+    '--primary-a', '--primary-b', '--primary-border', '--accent-rgb', '--glow-rgb'];
+  const light = THEMES.filter((t) => t.scheme === 'light');
+  expect(light.map((t) => t.id)).toEqual(['light', 'sand']);
+  for (const t of light) {
+    const names = declared(t.id);
+    expect(shading.filter((name) => !names.has(name)), t.id).toEqual([]);
+    expect(names.has('--deep-rgb'), `${t.id} --deep-rgb`).toBe(false);
+  }
+  // Buttons, alerts, badges and toasts hard-coded for a dark page: every light
+  // theme overrides the same ones.
+  const overridden = (id: string) => new Set([...css.matchAll(
+    new RegExp(`\\[data-theme="${id}"\\] ([^,{]+)`, 'g'))].map((m) => m[1].trim()));
+  const sand = overridden('sand');
+  expect(sand.has('button.danger')).toBe(true);
+  for (const t of light) {
+    const own = overridden(t.id);
+    expect([...sand].filter((sel) => !own.has(sel)), t.id).toEqual([]);
+  }
+});
+
 it('only accepts the offered notification times', () => {
   for (const bad of [3, 1e12, -1, '4', null]) {
     expect(sanitizeViewerSettings({ toastSeconds: bad }).toastSeconds).toBe(4);

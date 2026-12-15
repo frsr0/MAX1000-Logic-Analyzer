@@ -58,6 +58,9 @@ class AnalogAllCaptureStrategy(CaptureStrategy):
 
     def _pre_capture(self, dev: CaptureDevice, settings: CaptureSettings) -> None:
         dev.set_readback_compression("raw")
+        # No one-channel mode: the driver would OR its ADC select into
+        # REG_FLAGS bits 12:8, where a pair sweep keeps its lanes.
+        dev.set_analog_config(0)
         # Enable the mso_capture packed pipeline (REG_FLAGS bit 20). This is
         # the only RTL path that converts all 4 ADC controller channels. A
         # two-lane sweep left by an earlier capture is cleared.

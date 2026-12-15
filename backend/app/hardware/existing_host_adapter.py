@@ -317,10 +317,13 @@ class ExistingHostAdapter(HardwareDevice):
                 except Exception:
                     pass
                 self._dev = None
+            self._meta = None
             self._log("close")
 
     def is_connected(self) -> bool:
-        return self._dev is not None
+        # Not until connect() has read the metadata: /api/status asks this,
+        # then get_metadata(), and must not fail while a connect is under way.
+        return self._dev is not None and self._meta is not None
 
     def get_metadata(self) -> DeviceMetadata:
         if self._meta is None:
@@ -728,6 +731,12 @@ class ExistingHostAdapter(HardwareDevice):
             dev.set_readback_compression(
                 self._digital_readback_compression(settings))
             dev.set_packed_mode(settings.packed_mode)
+            # The pair sweep's lanes share REG_FLAGS bits 11:8 with the
+            # one-channel ADC select: left over, they made the next capture
+            # read the wrong input. The pair strategy sets them again.
+            dev.raw_flags &= ~(REG_FLAGS_PACKED_ANALOG_ONLY_MASK
+                               | REG_FLAGS_PACKED_PAIR_MASK
+                               | REG_FLAGS_PACKED_PAIR_LANES_MASK)
 
             # Build trigger (may configure hardware via dev.trigger_decode)
             trigger = self._build_trigger(settings)

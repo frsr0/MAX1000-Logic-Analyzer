@@ -21,6 +21,16 @@ if (!Number.isInteger(jumperTxPin) || jumperTxPin < 0
   || !Number.isInteger(jumperRxChannel) || jumperRxChannel < 0 || jumperRxChannel > 15) {
   throw new Error('PLAYWRIGHT_JUMPER_TX_PIN must be a pool pin >= 0 (or "none") and PLAYWRIGHT_JUMPER_RX_CHANNEL a capture channel 0-15');
 }
+// The level held on AIN3 (a1), in volts, e.g. PLAYWRIGHT_AIN3_VOLTS=2.57 with
+// the GP8600 at 10 V through its divider. Set, every analog case must read it
+// on a1 (mean within AIN3_TOLERANCE_V): a trace from another input fails,
+// which caught one- and two-channel captures reading a floating input after
+// another mode. Unset, which input a trace came from is not checked.
+const ain3Volts = process.env.PLAYWRIGHT_AIN3_VOLTS ? Number(process.env.PLAYWRIGHT_AIN3_VOLTS) : null;
+const AIN3_TOLERANCE_V = 0.15;
+if (ain3Volts !== null && !(Number.isFinite(ain3Volts) && ain3Volts >= 0 && ain3Volts <= 3.3)) {
+  throw new Error('PLAYWRIGHT_AIN3_VOLTS must be a level in volts, 0-3.3');
+}
 /**
  * Screenshot with retry: Windows Defender briefly locks freshly-written PNGs
  * during rapid matrix runs ("UNKNOWN: unknown error, open ..."). Space writes
@@ -599,10 +609,17 @@ test('hardware capture matrix validates every advertised mode and rate before ev
             expect(values.every((value: unknown) => Number.isFinite(Number(value))
               && Number(value) >= -0.05 && Number(value) <= 3.5),
             `${caseLabel} ${channel} contains invalid voltage samples`).toBeTruthy();
+            const meanV = values.reduce((sum: number, value: number) => sum + Number(value), 0) / values.length;
+            if (channel === 'a1' && ain3Volts !== null) {
+              expect(Math.abs(meanV - ain3Volts),
+                `${caseLabel} a1 reads ${meanV.toFixed(3)} V, not the ${ain3Volts} V on AIN3`).toBeLessThanOrEqual(AIN3_TOLERANCE_V);
+            }
             analogStats[channel] = {
               samples: values.length,
               min_v: Math.min(...values),
               max_v: Math.max(...values),
+              mean_v: Number(meanV.toFixed(4)),
+              ...(channel === 'a1' && ain3Volts !== null ? { ain3_expected_v: ain3Volts } : {}),
               distinct_values: new Set(values).size,
             };
           }

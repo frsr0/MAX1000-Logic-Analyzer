@@ -417,15 +417,16 @@ on-board FTDI JTAG interface. See [Build Flow](hdl/build-flow.md).
 
 ## Known boundaries
 
-- One-channel and two-channel analog captures sometimes read a floating input
-  instead of AIN3, at about 1.3 V, depending on the capture mode that ran
-  before (seen 2026-12-15 on generation 11 with only AIN3 driven). Four-channel
-  and mixed captures read AIN3 correctly every time. With the DAC moved from
-  2.57 V to 1.02 V, the wrong readings stayed near 1.3 V, so they are not AIN3.
-  The capture matrix does not check which input a trace came from, so it still
-  passes. Not yet diagnosed.
-- The Original light theme keeps the original look's dark panels, buttons and
-  inputs, where some text is hard to read. Sand is the readable light theme.
+- Fixed 2026-12-15: one- and two-channel analog captures could read a
+  floating input instead of AIN3, depending on the mode that ran before.
+  `REG_FLAGS` bits 12:8 are both the one-channel ADC select and the pair
+  sweep's lanes (`OLS_Interface.vhd`); a pair after a one-channel capture swept
+  AIN1 twice, and a one-channel capture after a pair selected channel 5. Each
+  single-shot capture now clears the pair bits and the packed modes clear the
+  one-channel select, so every mode arms the same flags whatever ran before
+  (`backend/app/tests/test_analog_mode_flags.py`). On the board `a1` read AIN3
+  in every order, at both 2.57 V and 1.02 V. The capture matrix now checks
+  `a1` against `PLAYWRIGHT_AIN3_VOLTS`.
 - The generator pattern is bounded by the 256-byte (1,024 two-bit symbol)
   generator FIFO. Large arbitrary
   waveforms must be shortened, chunked, or rejected.

@@ -488,6 +488,28 @@ def test_generator_config_rejects_features_not_routed_by_firmware(monkeypatch):
                         extra={"capture_target_response": False}))
 
 
+def test_adapter_is_not_connected_until_its_metadata_is_read(monkeypatch):
+    # /api/status asks is_connected() then get_metadata(); answering True
+    # half way through connect() made the status poll fail with a 502.
+    import app.hardware.existing_host_adapter as module
+    seen = []
+
+    class SlowOpen(FakeHostDevice):
+        def __init__(self):
+            super().__init__()
+            self.open = lambda: seen.append(adapter.is_connected())
+
+    class DriverModule:
+        OLSDeviceSPI = SlowOpen
+
+    monkeypatch.setattr(module, "import_host_driver",
+                        lambda: (DriverModule, object()))
+    adapter = ExistingHostAdapter()
+    adapter.connect()
+    assert seen == [False]
+    assert adapter.is_connected() is True
+
+
 def test_adapter_connect_disconnect_and_unavailable_metadata(monkeypatch):
     import app.hardware.existing_host_adapter as module
 

@@ -183,11 +183,13 @@ def test_single_shot_worker_counts_a_truncated_capture(tmp_path):
 def test_start_capture_rejects_live_rates_above_the_ceiling(tmp_path):
     import pytest
     from app.hardware.base import HardwareError
+    from app.capture.session import DeviceMetadata
     from app.hardware.existing_host_adapter import ExistingHostAdapter
 
     manager = CaptureManager(SessionStore(tmp_path / "live-ceiling"))
     adapter = ExistingHostAdapter()
     adapter._dev = SimpleNamespace(sample_clk=200_000_000)
+    adapter._meta = DeviceMetadata(driver="ols_spi", device_name="MAX1000")
     manager.device = adapter
     manager.device_kind = "hardware"
     for settings, limit in [

@@ -224,11 +224,10 @@ close to it.*
 
 ![One analog input at the full ADC rate](frontend/test-results/screenshots/live-analog-fast-waveform.png)
 
-*One channel, AIN3, at 992.08 kS/s: 2.53–2.61 V in this run.* One-channel and
-two-channel captures sometimes read a floating input (about 1.3 V) instead of
-AIN3, depending on which capture mode ran before. The two-channel matrix cases
-in this run read that way, so their picture is left out here. See
-[current status](docs/wiki/current-status.md#known-boundaries).
+*One channel, AIN3, at 992.08 kS/s: 2.53–2.61 V in this run.* Before
+2026-12-15, one- and two-channel captures could read a floating input after
+another capture mode; that is fixed (see
+[current status](docs/wiki/current-status.md#known-boundaries)).
 
 ### Hardware lab
 
@@ -283,9 +282,6 @@ The nine themes on the same LIS3DH session:
 | ![Original dark](frontend/test-results/screenshots/theme-dark.png) Original dark | ![Original light](frontend/test-results/screenshots/theme-light.png) Original light | ![Amber terminal](frontend/test-results/screenshots/theme-amber.png) Amber terminal |
 | ![Phosphor green](frontend/test-results/screenshots/theme-phosphor.png) Phosphor green | ![Dusk](frontend/test-results/screenshots/theme-dusk.png) Dusk | ![Arctic](frontend/test-results/screenshots/theme-arctic.png) Arctic |
 | ![Graphite](frontend/test-results/screenshots/theme-graphite.png) Graphite | ![Sand](frontend/test-results/screenshots/theme-sand.png) Sand | ![High contrast](frontend/test-results/screenshots/theme-contrast.png) High contrast |
-
-Original light keeps the original look's dark panels and buttons, where some
-text is hard to read.
 
 ### Phone layout
 

@@ -67,6 +67,10 @@ def render(manifest: dict, image: str) -> str:
               for c in cases
               if c.get("status") == "passed"
               and "jumper_rx_transitions" in (c.get("waveform_content") or {}).get("digital", {})]
+    ain3 = sorted({stats["ain3_expected_v"] for c in cases
+                   for name, stats in ((c.get("waveform_content") or {})
+                                       .get("analog") or {}).items()
+                   if "ain3_expected_v" in stats})
     date = manifest["generated_at"][:10]
     lines = [
         "# Hardware Screenshot Matrix",
@@ -85,9 +89,19 @@ def render(manifest: dict, image: str) -> str:
         "hardware-features` from `frontend/`. The browser runs at 1440×1400, so mixed",
         "captures show their digital and analog lanes together. Each case checks the",
         "exact session, then the raw waveform payload the renderer draws: digital",
-        "words must be complete and valid, analog samples must be in 0–3.5 V. It",
-        "does not check which analog input a trace came from.",
+        "words must be complete and valid, analog samples must be in 0–3.5 V.",
     ]
+    if ain3:
+        lines += [
+            f"Every analog case also had to read the {ain3[0]:g} V held on AIN3 on its",
+            "`a1` trace (mean within 0.15 V, `PLAYWRIGHT_AIN3_VOLTS`), so a trace",
+            "from another input fails the case.",
+        ]
+    else:
+        lines += [
+            "This run did not check which analog input a trace came from",
+            "(`PLAYWRIGHT_AIN3_VOLTS` unset).",
+        ]
     if jumper:
         lines += [
             "The single-shot digital and mixed cases also restart a UART source on",
