@@ -1132,6 +1132,14 @@ export async function installMockApp(page: Page, options: { mockDevice?: boolean
     if (matches('POST', req, '/api/generator/stop')) return route.fulfill(okJson({ ok: true }));
 
     if (matches('GET', req, '/api/mil/max6675/status')) return route.fulfill(okJson(max6675Status()));
+    // The GP8600 pattern panel polls this while mounted, whichever app is open.
+    if (matches('GET', req, '/api/mil/gp8600/status')) return route.fulfill(okJson({
+      running: false, points: 6, min_frequency_hz: 0.1, max_frequency_hz: 396, mock: true,
+      presets: {
+        sine: [0, 0.25, 0.75, 1, 0.75, 0.25], triangle: [0, 1 / 3, 2 / 3, 1, 2 / 3, 1 / 3],
+        sawtooth: [0, 0.2, 0.4, 0.6, 0.8, 1], square: [0, 0, 0, 1, 1, 1], pulse: [1, 0, 0, 0, 0, 0],
+      },
+    }));
     if (matches('PUT', req, '/api/mil/max6675/config')) {
       if (max6675.running) return route.fulfill(okJson({ detail: 'Stop logging before changing the MAX6675 configuration' }, 409));
       const body = req.postDataJSON() as { interval_s: number; channels: Json[]; bus?: Json; stop_after_s?: number | null; auto_resume?: boolean; auto_reconnect?: boolean };

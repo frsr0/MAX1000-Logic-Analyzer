@@ -45,7 +45,8 @@ def content_note(case: dict) -> str:
         if "jumper_rx_transitions" in digital:
             parts.append(f"CH{digital['jumper_rx_channel']} jumper "
                          f"{digital['jumper_rx_transitions']} transitions")
-        parts.append(f"{digital['distinct_words']} distinct words")
+        words = digital['distinct_words']
+        parts.append(f"{words} distinct word{'' if words == 1 else 's'}")
     for name, stats in (content.get("analog") or {}).items():
         parts.append(f"{name} {stats['min_v']:.2f}–{stats['max_v']:.2f} V")
     return ", ".join(parts) or "—"
@@ -84,17 +85,22 @@ def render(manifest: dict, image: str) -> str:
         "hardware-features` from `frontend/`. The browser runs at 1440×1400, so mixed",
         "captures show their digital and analog lanes together. Each case checks the",
         "exact session, then the raw waveform payload the renderer draws: digital",
-        "words must be complete and valid, analog samples must be in 0–3.5 V. The",
-        "single-shot digital and mixed cases also restart a UART source on the",
-        "jumper's TX pin and require transitions on its RX channel",
+        "words must be complete and valid, analog samples must be in 0–3.5 V. It",
+        "does not check which analog input a trace came from.",
     ]
     if jumper:
-        lines[-1] += f" ({min(jumper)}–{max(jumper)} per case in this run)."
+        lines += [
+            "The single-shot digital and mixed cases also restart a UART source on",
+            "the jumper's TX pin and require transitions on its RX channel",
+            f"({min(jumper)}–{max(jumper)} per case in this run). Live packed-narrow",
+            "cases capture only the selected lines and are not jumper-driven.",
+        ]
     else:
-        lines[-1] += "."
+        lines += [
+            "This run had no jumper (`PLAYWRIGHT_JUMPER_TX_PIN=none`): no case drove",
+            "a pin, so the digital lanes are flat.",
+        ]
     lines += [
-        "Live packed-narrow cases capture only the selected lines and are not",
-        "jumper-driven.",
         "",
         "The matrix is an acquisition and UI integration check. Electrical quality",
         "and the register, codec and generator suite are in",
