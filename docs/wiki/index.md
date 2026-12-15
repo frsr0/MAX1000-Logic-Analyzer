@@ -28,6 +28,8 @@ graph TB
         SESS[Session Store]
         API[REST + WS API]
         DEC[Decoder Service]
+        MIL[Hardware lab apps]
+        MCP[MCP server]
     end
 
     subgraph FRONTEND["Web Frontend (frontend/)"]
@@ -46,6 +48,8 @@ graph TB
     API --> CM
     API --> SESS
     API --> DEC
+    API --> MIL
+    MCP --> API
     FRONTEND -- HTTP/WS --> BACKEND
 ```
 
@@ -73,6 +77,7 @@ graph TB
 - [GP8600 Voltage and Current DAC](gp8600.md) - 0-10 V / 0-20 mA wiring through a divider, and the Hardware lab app
 - [MAX485 RS-485 Module](rs485-module.md) - wiring, serial format, A/B scope with transcript, bus monitor, COM bridge and MCP tools, with screenshots
 - [MAX6675 Thermocouple Logger](max6675.md) - wiring, logging, alarms and export
+- [FPGA Image History](../fpga-images.md) - every image's seed, timing, hashes and board results
 - [Recent Software Features](recent-software-features.md) - expanded decoders, Bit Banger scripts, analysis, imports, comparisons, triggers, and UI tools
 - [Verification and Change Traceability](verification-traceability.md) - commit-to-evidence matrix, validation boundaries, and audit rules
 
@@ -89,56 +94,36 @@ graph TB
 
 ## Current Status
 
-- 16-channel digital capture at 200.4 MHz
+- 16-channel digital capture at 200.4 MHz (a contiguous prefix of about 15,000
+  samples; full SDRAM depth up to 100.2 MS/s)
 - 4,194,304-word SDRAM single-shot depth
-- Analog-fast (1 ADC lane), maximum-analog (4 physical lanes), and mixed
+- Analog-fast (1 ADC lane at 992.08 kS/s), two-channel analog (496.04 kS/s
+  each), maximum-analog (4 physical lanes at 248.02 kS/s each), and mixed
   (16 digital + 2 analog) modes, all with single/live variants
 - Narrow packed digital (200 MHz, 1, 2, 4 or 8 adjacent channels)
 - UART, I²C, SPI, RS-485, SWD, raw Bit Banger, and PWM generation
 - 24-bit generator divider, exact on-wire rate reporting, and repeating
-  UART/RS-485/Bit Banger output during live capture
+  UART/RS-485/Bit Banger output during live capture; on generation 11 a
+  repeating pattern can stop at the end of its pass
 - Hardware route capabilities advertise optional RS-485 DE and SPI CS/MISO auxiliary routes
 - Bit Engine/Bit Banger PWM loopback for hardware self-test
-- MCP4725 MIL DAC voltage test and bounded stepped waveform generation; see
-  [the focused 2026-09-28 physical record](../evidence/mcp4725-fast-2026-09-28/README.md)
 - Readback compression (`raw` / direct `rle` / packed `delta_rle` modes)
-- Current software baseline is commit `47bce3d` (`Close global coverage gaps`)
-  atop `a84501e` (`Harden accelerometer live transport`). Backend coverage is
-  100% across 10,968 statements and 3,386 branches with 633 passing tests plus
-  one opt-in hardware skip; frontend coverage is 100% across 4,412 statements,
-  3,359 branches, 1,110 functions, and 3,780 lines with 391 passing tests plus
-  one opt-in hardware skip. The frontend production build also passes.
-- Built with Quartus, targeting Intel MAX 10 `10M08SAU169C8G`, FAST_SPEED build
-- The current 2026-11-28 image (generation 8, two-channel analog and exact packed
-  steps) was built with Quartus 25.1 and fitter **seed 4** (POF SHA-256
-  `8860B553…FAB996`, checksum `0x01DA86D2`). Slow-85C setup slack is
-  `sys_clk +0.600 ns`, `fast_clk +0.174 ns` and `sdram_core_clk +0.360 ns`. It
-  supersedes the seed-8 generation-7 image (analog at 992 kS/s, checksum
-  `0x01D7AB13`), the seed-4 generation-6 image (packed analog only, checksum `0x01D469FE`), the
-  seed-8 generation-5 image (multi-channel narrow mode, checksum `0x01D3A01A`)
-  and the 2026-11-26 seed-6 image below.
-- The 2026-11-26 image was built with Quartus 25.1 and fitter **seed 6**
-  (POF SHA-256 `017AA139…884333`, checksum `0x01D61500`). Slow-85C setup slack is
-  `fast_clk +0.395 ns`, `sdram_core_clk +0.464 ns`, and `sys_clk +0.631 ns`; all
-  66 timing checks are clean. The connected-board suite passes 449/449 (0
-  skipped, jumper fitted, `HW_VALIDATION_JUMPER_PRESENT=1`), the codec suite
-  46/46, and the GHDL gate 77/77. It supersedes the 2026-11-25 seed-7 image.
-- The 2026-09-09 full mixed-signal image was built with Quartus 25.1 and fitter
-  **seed 10**, then programmed into configuration flash on 2026-09-09. Slow-85C setup
-  slack is `fast_clk +0.253 ns`, `sdram_core_clk +0.178 ns`, and
-  `sys_clk +0.278 ns`; every reported timing check is clean. The image has SOF
-  checksum `0x0050492F`.
-- That 2026-09-09 image passed the 10-check smoke test, the 421-check full suite, all 57
-  GHDL benches, and browser runs of 5/5 feature plus 34/34 hardware-aligned UI
-  tests. The 37-case screenshot matrix was regenerated and visually reviewed
-  on 2026-09-09. Live readback throughput remains transport- and
-  compressibility-dependent; see
-  [`hdl/mso-capture.md`](hdl/mso-capture.md#rate-behavior-and-livecontinuous-capture)
-  and [Verification and Change Traceability](verification-traceability.md).
-
-The later MCP4725 pin-map change and software have focused physical evidence.
-The September full-device regression and post-fit timing figures above do not
-transfer to that change; see [Current Status](current-status.md).
+- Hardware lab apps: LIS3DH accelerometer, MCP4725 DAC, GP8600 DAC, MAX6675
+  thermocouple logger, MAX485 RS-485 module, machine-in-loop emulator
+- MCP server over the same backend, reaching every REST operation and the
+  window's own controls (see WEBAPP.md, "AI / MCP integration")
+- Per-install access token on every API, WebSocket and MCP request; phones on
+  the same network pair through a QR code
+- Built with Quartus 25.1, targeting Intel MAX 10 `10M08SAU169C8G`, FAST_SPEED build
+- The board runs the generation-11 image (2026-12-14, fitter **seed 4**; POF
+  SHA-256 `B503A697…EEEDC5F`, Programmer checksum `0x01D76A6F`). Slow-85C
+  setup slack is `sdram_core_clk +0.193 ns`, `fast_clk +0.277 ns` and
+  `sys_clk +0.546 ns`; 7,690/8,064 LEs. On it the full hardware suite passed
+  429/429 (13 skipped for fixtures not fitted) and the codec suite three times.
+  Every image, current and superseded, is in
+  [docs/fpga-images.md](../fpga-images.md).
+- Software gates (2026-12-15): backend 1,438, host 1,405 and frontend 752
+  unit tests, each at 100% coverage; GHDL 84 testbenches.
 
 For the distinction between source coverage, simulation, build/timing evidence,
 and exact-image board validation, see

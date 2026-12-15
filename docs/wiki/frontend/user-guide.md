@@ -110,8 +110,10 @@ waveform and decoded `0x0f` register / `0x33` response transaction.
 
 ## Test a wired MCP4725 DAC
 
-Open **MIL → MCP4725 DAC and signal generator**. The verified wiring uses SDA
-D4 (J1/13), SCL D3 (J1/12), VOUT AIN4 (J1/6), 3.3 V, and common ground. Set
+Open **Hardware lab → MCP4725 DAC**. The wiring measured on 2026-11-16 uses SDA
+D3 (J1/12), SCL D4 (J1/13), VOUT AIN4 (J1/6), 3.3 V, and common ground (the
+2026-09-28 record lists SDA and SCL the other way round). The card opens with
+SDA D5, so select D3. Set
 the actual address (verified board: `0x60`) and match the selected I²C and
 analogue pins to your wiring. Run **Run three-point test** to check voltages and
 physical ACKs; then choose a shape and **Run waveform and save trace**.
@@ -124,11 +126,26 @@ the trace is not a simultaneous fast analogue capture. Mock mode labels its
 synthetic results **SIMULATED**. See the [wiring and limits guide](../mcp4725.md)
 and [physical screenshots](../../evidence/mcp4725-fast-2026-09-28/README.md).
 
+## Other Hardware lab apps
+
+The **Hardware lab** page is a launchpad of six apps; an app keeps running
+while another is open. Besides the accelerometer and the MCP4725:
+
+- **GP8600 DAC**: set, sweep or loop a 0-5/10 V or 0-20 mA output and watch it
+  live. Its output reaches 12 V, so it is read through a divider; see the
+  [GP8600 guide](../gp8600.md) before wiring it.
+- **MAX6675 thermocouple logger**: up to four channels with alarms, notes and
+  CSV export; see the [MAX6675 guide](../max6675.md).
+- **MAX485 RS-485 module**: send and scope the A/B bus, monitor it, or bridge
+  it to a COM port; see the [RS-485 guide](../rs485-module.md).
+- **Machine-in-loop emulator**: protocol presets, commands, register map and
+  TX/RX waveforms.
+
 ## Other pages
 
 | Page | Purpose |
 |---|---|
-| **MIL** | Run protocol tests and the wired MCP4725 DAC/analogue generator workflow |
+| **Hardware lab** | Launchpad of the six device and protocol-test apps above |
 | **Diagnostics** | Inspect backend logs, device state, debug information, and self-tests |
 | **Settings** | Manage control lock, virtual serial bridge, layouts, and app preferences |
 

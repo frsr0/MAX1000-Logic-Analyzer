@@ -48,6 +48,7 @@ SPI───load──┤ FIFO      ├───┤ 2-bit      ├─── gen_
 | `Gen_I2C_Test` | 1 | IN | I2C test mode enable |
 | `Gen_SPI_Test` | 1 | IN | SPI test mode enable |
 | `Gen_Repeat` | 1 | IN | Repeat loaded FIFO (loop mode) |
+| `Gen_Finish` | 1 | IN | In repeat mode, stop at the end of the current pass (generation 11, `REG_GEN_DATA` bit 5) |
 | `Gen_RS485_Pair` | 1 | IN | RS-485 half-duplex pair mode |
 | `Gen_Accel_Attach` | 1 | IN | Mirror accel bus on capture pins |
 | `Gen_RX_Data` | 8 | OUT | RX FIFO data (loopback read) |
@@ -65,7 +66,8 @@ SPI───load──┤ FIFO      ├───┤ 2-bit      ├─── gen_
 - `Gen_Load_We` loads one byte per cycle
 - `Gen_Busy` = generation active
 - `Gen_Repeat` recycles the loaded byte pattern at the FIFO boundary until
-  `Gen_Clear`/stop. The normal one-shot path remains unchanged.
+  `Gen_Clear`/stop, or until the pass ends with `Gen_Finish` set. The normal
+  one-shot path remains unchanged.
 
 ## Bit_Engine
 
@@ -162,6 +164,36 @@ the armed UART/RS-485/Bit Banger state, while the FPGA repeats the FIFO pattern
 across rolling-capture resets without host-timed re-kicks. Generator stop
 clears both the FPGA repeat and remembered live state.
 
+### Finishing a pass (generation 11)
+
+`CMD_GEN_STOP` and `Gen_Clear` stop the engine at once, part way through
+whatever it is sending. An I²C write cut off that way can leave a module
+stuck (the GP8600 DAC stopped driving its output while still acknowledging),
+so generation 11 adds a graceful stop: setting `REG_GEN_DATA` bit 5
+(`GEN_FLAG_FINISH`, 0x20) together with the repeat flag lets the pass in
+progress play out. At the last symbol of the pass the engine holds it one
+more tick so it lasts its full time, then empties the FIFO, pulses Done and
+goes idle. `Gen_Clear` still cuts immediately.
+
+The host side is `finish_live_gen()` in `host/driver/ols_spi_device.py`,
+which may raise the symbol rate first so a slow pattern ends quickly, and
+`finish_orphan_loop()`, which a new connection calls before its first reset
+so a loop left running by a crashed backend ends its pass first; it acts only
+on images that report generation 11 or later (`graceful_stop`), and the
+GP8600 app refuses to start a loop on an older image.
+
+```mermaid
+sequenceDiagram
+    participant H as Host driver
+    participant R as REG_GEN_DATA
+    participant E as Bit_Engine
+    H->>R: repeat (0x04) + finish (0x20) flags
+    E->>E: play to the end of the current pass
+    E->>E: hold the last symbol its full time
+    E-->>H: Done, Gen_Busy low
+    H->>E: CMD_GEN_STOP, clear flags
+```
+
 ## Dependencies
 
 | Component | File |
@@ -197,4 +229,5 @@ clears both the FPGA repeat and remembered live state.
 | `tb_bit_engine_div24.vhd` | Cycle-exact 24-bit divider values, including the 1,200-baud regression |
 | `tb_gen_start_sim.vhd` | Start FSM timing simulation |
 | `host/driver/tests/test_ols_spi_device.py` | Host repeat flag is written for PWM |
+| `hdl/tb/tb_bit_engine_finish.vhd` | Finish ends exactly at the end of a pass, holds the last symbol, leaves the FIFO empty, restarts cleanly |
 | `host/driver/tests/test_ols_spi.py` | Host-side symbol encoder tests |

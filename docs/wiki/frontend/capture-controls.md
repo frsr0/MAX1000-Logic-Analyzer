@@ -110,6 +110,12 @@ Connected to `useApp().captureSettings` with `setCaptureSettings()` partial upda
 
 ![Pre-trigger at 25%: the hint shows the pre- and post-trigger sample split](../../../frontend/test-results/screenshots/hardware-pretrigger-controls.png)
 
+*Since 2026-12-13 the trigger-position slider is hidden on the board: the
+flashed `FAST_SPEED` image keeps no samples from before the trigger, so a
+hardware trigger is marked at sample 0 and a stored pre-trigger setting gets a
+warning. The screenshot above predates that change; the slider still shows on
+the mock device.*
+
 ![A capture queued with Run in background, finished as a real MAX1000 session](../../../frontend/test-results/screenshots/hardware-capture-job.png)
 
 ![Capture queue: a submitted job polled to its resulting session](../../../frontend/test-results/screenshots/capture-job-queue.png)

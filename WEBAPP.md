@@ -109,7 +109,22 @@ The MCP tools cover device status and control, captures, sessions, bounded raw
 waveform/edge/value queries, protocol decoders, measurements, text exports,
 generator routes (UART, RS-485, I²C, SPI, and SWD), COM-port/FTDI inspection,
 virtual-port status/pair creation, SWD bridge control, debugger status, and the
-Hardware lab's MAX6675 logger and [RS-485 module](docs/wiki/rs485-module.md).
+Hardware lab's [GP8600 DAC](docs/wiki/gp8600.md), MAX6675 logger and
+[RS-485 module](docs/wiki/rs485-module.md). Beyond those:
+
+- `app_api` lists every other REST operation with its parameters, and
+  `app_request` calls one, so anything the app can do is reachable.
+- `app_ui` lists the controls of the open browser or desktop window (view
+  settings, the live view, any button or field) and `app_ui_act` operates one.
+  The request goes out on `/ws/status`; one open, paired window claims it and
+  answers through `/api/ui/claim` and `/api/ui/reply`, so a second window (a
+  phone) never repeats a click. With no window open these tools say so.
+- `show_app_page(page, app=None)` brings a page into view in that window;
+  `page="mil"` with `app` set to `accelerometer`, `mcp4725`, `gp8600`,
+  `max6675`, `rs485` or `emulator` opens that Hardware lab app.
+
+Live WebSocket streams are not available over MCP, and the pairing link
+(`/api/qr`, `/connect`) is deliberately withheld.
 Mutating hardware tools use the analyser control lock. The MCP SDK refuses
 request bodies over 4 MiB with 413, a tighter limit than the backend's
 128 MiB; tool arguments are small, so only a malformed client gets near it.
@@ -192,7 +207,8 @@ sample-clock detect → capabilities → device self-test (Bit Engine PWM loopba
 capture) → 4096-sample digital capture + sanity checks → UART generator
 loopback (`CMD_GEN_CAPTURE`) decoded and byte-compared. Exit code 0 = good;
 the captures it takes are saved as sessions and can be inspected in the web
-UI afterwards. If anything fails, the deeper 577-check suite is
+UI afterwards. If anything fails, run the full connected-board suite
+(`cd host && python -m app.hw_validation`, about 430 checks).
 
 The adapter (`backend/app/hardware/existing_host_adapter.py`) mirrors the
 exact call sequence proven in the original desktop tool —
@@ -226,6 +242,11 @@ hardware commands (Settings page → acquire/force/release, or read-only mode).
 | `exports/` | CSV, JSON (round-trippable), VCD, NPZ, HTML report |
 | `diagnostics/` | Ring-buffer log + WS stream, sanity checks, debug-bundle ZIP |
 | `websocket/` | Topic-based broadcast manager + `/ws/*` endpoints |
+| `mil/` | Hardware lab apps: LIS3DH accelerometer, MCP4725 and GP8600 DACs, MAX6675 logger, MAX485 RS-485 module (scope, monitor, COM bridge), machine-in-loop emulator |
+| `mcp/` | MCP server, the app-wide `app_api`/`app_request` gateway, and the window bridge behind `app_ui`/`app_ui_act` |
+| `serial/` | COM-port and FTDI listing, virtual COM pairs and the SWD bridge |
+| `waveform/` | Software filters, analogue thresholds and bus grouping that produce derived channels |
+| `api/` | FastAPI routers for all of the above; `security.py` holds the access-token check |
 
 **Sessions** are the core unit: every capture produces a session directory
 `data/sessions/<id>/` containing `session.json` (metadata, channels, trigger,
@@ -281,14 +302,36 @@ GET  /api/generator/{capabilities,status}  GET /api/generator/bitbang/presets
 POST /api/generator/{configure,start,stop,send,self-test,preview}
 POST /api/sessions/{id}/validate  GET /api/sessions/{id}/dashboard
 GET  /api/logs | /api/diagnostics        POST /api/diagnostics/{debug-bundle,run-self-test,mock-capture}
-GET  /api/qr | /connect
+GET  /api/qr | /connect | /pair?token=   GET /api/control
 GET  /api/serial/ports | /api/serial/ftdi | /api/serial/layout
 GET  /api/serial/virtual | /api/serial/virtual/log
 POST /api/serial/virtual/{com-pair,start,stop}
+POST /api/capture/jobs                   GET  /api/capture/jobs/{job}   GET /api/capture/scenarios
+POST /api/sessions/delete-matching
+GET  /api/sessions/{id}/{spectrogram,envelope,threshold-sweep,eye,correlation,event-correlation,timing-suspects}
+POST /api/sessions/{id}/export/{pulseview,pdf}
+POST /api/generator/{sweep-preview,sweep-capture}
+POST /api/diagnostics/live-accel-session
+
+Hardware lab (/api/mil):
+GET  /api/mil/{status,presets}           POST /api/mil/{load,start,stop,safe-stop,transaction}
+GET|PUT /api/mil/accelerometer/config    GET /api/mil/accelerometer/status
+POST /api/mil/accelerometer/{start,stop,reconnect}
+POST /api/mil/mcp4725/{test,waveform}
+GET  /api/mil/gp8600/status              POST /api/mil/gp8600/{run,scope,pattern,pattern/stop}
+GET  /api/mil/max6675/{status,data,notes,export.csv}
+PUT  /api/mil/max6675/config             POST /api/mil/max6675/{read,start,stop,clear,notes}
+POST /api/mil/rs485/{run,decode}         GET /api/mil/rs485/{last,trace,monitor,bridge}
+POST /api/mil/rs485/monitor/{start,stop,send,clear}
+POST /api/mil/rs485/bridge/{start,stop}
+
+Window bridge for MCP app_ui: POST /api/ui/{claim,reply}/{request}
 ```
 
 WebSockets: `/ws/status`, `/ws/capture`, `/ws/logs`, `/ws/session/{id}`,
-`/ws/decoder/{id}` — typed JSON messages (`device_connected`,
+`/ws/decoder/{id}`, and for the accelerometer app `/ws/accelerometer`,
+`/ws/accelerometer/pose`, `/ws/accelerometer/waveform` and
+`/ws/accelerometer/waveform-binary` — typed JSON messages (`device_connected`,
 `capture_progress`, `capture_complete`, `session_created`, `waveform_ready`,
 `decoder_progress`, `decoder_complete`, `measurement_updated`, `warning`,
 `log`, …).
@@ -327,10 +370,14 @@ ZIP with status, logs, device debug info and recent session metadata.
 ## Tests
 
 ```bash
-cd backend && python -m pytest app/tests        # 67 tests: API, decoders, LOD, exports, hardware adapter
-cd host && python -m pytest tests driver/tests  # 333 host/driver tests
+cd backend && python -m pytest app/tests        # 1,438 tests: API, decoders, LOD, exports, MIL apps, MCP
+cd host && python -m pytest tests driver/tests  # 1,405 host/driver tests
 cd frontend && npm run typecheck && npm run build
+cd frontend && npm run test:unit                # 752 Vitest unit tests
 ```
+
+Counts are from 2026-12-15. All three suites enforce 100% coverage; the
+README lists the exact CI commands.
 
 Manual E2E flow (mock): connect mock → capture UART demo → add UART decoder →
 packet table shows "Hello MAX1000!" → click packet jumps waveform → place
@@ -354,8 +401,9 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
   ~12–18 MHz (completion waited on an exact write-count the producer never quite
   reached). Open-page policy + producer-done completion fix both: single-shot
   deep capture now completes and reads back clean at every rate up to the full
-  200 MHz sample clock (covered by the hardware regression, 449/449 on the current 2026-11-26 seed-6 image; 0 isolated dropped samples,
-  18–200 MHz, full 4,194,304-word depth).
+  200 MHz sample clock (covered by the hardware regression: 449/449 on the
+  2026-11-26 seed-6 image with 0 isolated dropped samples, 18–200 MHz, full
+  4,194,304-word depth; 429/429 on the current generation-11 image).
 - `CMD_GEN_CAPTURE` UART, RS-485, and SPI loopback routes are covered by the
   smoke/API tests; I²C is additionally validated against the on-board LIS3DH
   accelerometer in the full host validation suite. The UART loopback path is decoded through
@@ -370,7 +418,7 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
   for the four-input physical scan, whose Live view streams without gaps on image
   generation 6 and later; 496.04 kS/s per channel for the two-channel analog
   source on generation 8, Live too; 3.3 V internal reference). Mixed mode
-  carries 16 digital bits plus the reduced two-result ADC frame (`a0`/`a1`) at
+  carries 16 digital bits plus the reduced two-result ADC frame (`a1`/`a2`, AIN3/AIN1) at
   496.04 kframes/s on generation 7 (49.7 kframes/s before), with Live up to
   248.02 kHz. High-speed analog uses one
   selected ADC mux channel; maximum analog uses the validated packed physical
@@ -396,7 +444,10 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
   includes per-route outputs and features for optional CS/MISO and separate DE
   routes. PWM (debug
   CH0), pattern, counter, and PRBS remain mock-only. Raw Bit Banger playback is
-  bounded by the 256-byte (1,024 two-bit symbol) generator FIFO.
+  bounded by the 256-byte (1,024 two-bit symbol) generator FIFO. On image
+  generation 11 a repeating pattern can be told to stop at the end of its
+  current pass (`REG_GEN_DATA` flag bit 5) rather than part way through; the
+  GP8600 app relies on this so an I²C write is never cut off.
 - Segmented/burst capture modes and hardware sequence triggers are not in the
   current core; the capture-mode model has fields reserved for them.
 - Rolling capture on real hardware is bounded by SDRAM write bandwidth, FIFO
@@ -415,9 +466,9 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
 - Mixed/analog/digital recovery is validated by back-to-back hardware tests;
   each capture setup writes the complete mode state.
 - Continuous `Rate_Div=1` startup is covered by HDL and hardware validation.
-- FPGA utilization on the current image (fitter seed 4, 2026-11-28) is
-  7,769/8,064 LEs (96%). Worst slow 1200 mV 85 C setup slack
-  is +0.174 ns on fast_clk (sys_clk +0.600 ns, sdram_core_clk +0.360 ns). Planned: trim duplicate
+- FPGA utilization on the current image (generation 11, fitter seed 4,
+  2026-12-14) is 7,690/8,064 LEs (95%). Worst slow 1200 mV 85 C setup slack
+  is +0.193 ns on sdram_core_clk (fast_clk +0.277 ns, sys_clk +0.546 ns). Planned: trim duplicate
   debug/test mux logic guided by synthesis reports; do not block feature fixes
   on logic cleanup unless compile fails.
 
@@ -432,9 +483,9 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
 - Physical generator routes and register-explorer workflows remain bounded by
   firmware and board routing; software exercisers are
   bounded by the routes listed in `docs/wiki/generator-routing.md`.
-- Web Workers: server-side LOD makes client-side parsing cheap (zero-copy
-  TypedArray views), so workers are not yet needed; revisit if client-side
-  filtering/FFT is added.
+- Web Workers: server-side LOD keeps client-side parsing cheap (zero-copy
+  TypedArray views). Workers parse waveform payloads, the accelerometer live
+  stream, and decode its I²C live; see `docs/wiki/frontend/workers.md`.
 - PulseView-compatible VCD, richer HTML reports, and a dependency-free text PDF
   report are current. HTML remains the plot-rich report path.
 - Generator parameter sweeps can be preview-only for CI or explicitly

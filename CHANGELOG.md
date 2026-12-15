@@ -1,5 +1,66 @@
 # Changelog
 
+## 2026-12-14 - MCP reaches every operation and the window's controls
+
+`app_api` lists every REST operation with its parameters and `app_request`
+calls one, so features with no tool of their own (accelerometer, MCP4725,
+emulator, markers, analysis views, capture arm) work from MCP. `app_ui` lists
+the buttons, fields and rows of the open window and `app_ui_act` operates one;
+one window claims each request, so a phone never repeats a click. The pairing
+link stays withheld. See [WEBAPP.md](WEBAPP.md#ai--mcp-integration).
+
+## 2026-12-14 - FPGA generation 11: a looping pattern finishes its pass
+
+`REG_GEN_DATA` flag bit 5 stops a repeating `Bit_Engine` pattern at the end of
+its current pass, holding the last symbol its full time, instead of cutting
+whatever it was sending. Seed 4; 84 GHDL testbenches (new:
+`tb_bit_engine_finish`). Flashed and verified (checksum `0x01D76A6F`); the full
+hardware suite passed 429/429 with 13 fixture checks skipped. See
+[docs/fpga-images.md](docs/fpga-images.md).
+
+`flash_and_verify.ps1` failed at its first step because the cut-short probe it
+runs had been removed with the one-off probes; the probe is back in
+`host/debug/`.
+
+## 2026-12-14 - Hardware lab: GP8600 voltage and current DAC
+
+A new app drives a DFRobot GP8600 (0-5/10 V or 0-20 mA over I²C, PMOD 1-2,
+address `0x58`) and reads its output on AIN3 through a 6.8k/2.32k divider. It
+checks the module, sets or sweeps the output with read-back, loops a six-value
+pattern (0.1-396 Hz) from the FPGA's own buffer, and plots the output live,
+also during a set or sweep. Stopping a loop lets the I²C write in progress
+finish (generation 11), because a write cut off part way can leave the module
+stuck at zero until it is power cycled; closing the desktop app stops a loop
+first, and connecting finishes one left running by a backend that died. All of
+it is on MCP (`gp8600_*`). See the [GP8600 guide](docs/wiki/gp8600.md).
+
+## 2026-12-13 - Triggers say what the board keeps
+
+The flashed image keeps no samples from before a trigger, so the
+trigger-position slider is hidden on the board, a hardware trigger is marked at
+sample 0, and a stored pre-trigger setting gets a warning. A trigger that never
+comes now ends after one 10 s arm with "No trigger" instead of "FPGA not
+responding". A rising or falling trigger with no channel ticked is refused.
+
+The single-pin live stream no longer reads analog packing left by an earlier
+two- or four-channel capture (an RS-485 A/B run, for example) as pin levels.
+
+## 2026-12-12 - Phones, one-press connect, and cleanup
+
+- **Control from here** in the top bar hands the control lock to the screen you
+  are on; the phone layout keeps the header and capture buttons usable.
+- The top bar and the empty capture screen connect the board in place.
+- Stopping a live ring stream updates every open screen.
+- Sessions: delete everything a search matches, after confirming the count.
+- MCP: every tool an agent calls is announced in the window, with what it asked
+  and got back, and kept in a history.
+- Triggered packed analog captures find the lane the packer started on.
+- One table now defines the capture modes for the backend and the UI.
+- The tkinter desktop GUI (`host/app/OLS_Console.py`) is retired; its decode
+  functions moved to `host/driver/decoders.py`. One-off probes, old reports and
+  the generated graph were removed (they are in git history at `8213838`).
+- Settings and themes: keyboard, contrast and minimap fixes from two reviews.
+
 ## 2026-12-11 - RS-485: send while monitoring, decode again, save on request
 
 - The bus monitor can send while it runs (`rs485_monitor_send` over MCP).

@@ -201,8 +201,9 @@ pattern starts, stops and restarts left a GP8600 DAC on the generator working;
 the previous image hung it after about 25. With the DAC's SDA and SCL
 unplugged, the image then passed the codec suite three times and the full
 hardware validation suite (429/429, 13 checks skipped for missing bench
-fixtures). The cut-short probe that `flash_and_verify.ps1` calls first is no
-longer in the repository, so it did not run.
+fixtures). The cut-short probe that `flash_and_verify.ps1` calls first was
+missing from the tree that day, so it did not run; it was restored the same
+day (06aed0c).
 
 ```powershell
 cd hdl\proj
@@ -375,8 +376,8 @@ cd hdl\proj
 .\flash_and_verify.ps1 -ExpectedChecksum 0x01DA86D2
 ```
 
-Analog accuracy (2026-11-28, `backend/probes/probe_adc_fast_quality.py`, commit
-519f03f; MCP4725 DAC on SDA D3 / SCL D4 driving AIN4, D0 -> AIN6 jumper):
+Analog accuracy (2026-11-28, `backend/probes/probe_adc_fast_quality.py` (removed
+2026-12-12, in git history), commit 519f03f; MCP4725 DAC on SDA D3 / SCL D4 driving AIN4, D0 -> AIN6 jumper):
 one-channel AIN4 reads the same at 992 kS/s and at 99.2 kS/s (means within 1.2
 codes at DAC codes 200..3900); a DAC 0.16 -> 3.14 V step rises 10-90% in 5.0 us,
 which is the MCP4725's own slew; a D0 edge into AIN6 settles within one sample

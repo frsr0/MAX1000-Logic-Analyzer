@@ -11,7 +11,7 @@
 | Speed grade | C8 |
 | Toolchain | Quartus Prime Lite 25.1 |
 | Default profile | `FAST_SPEED=true`, `FAST_RAW_BUILD=false` |
-| Fitter seed (current 2026-11-26 image) | 6 (seed 24 built the superseded 2026-11-26 second-pass image; seed 55 the superseded 2026-11-26 first-pass image; seed 7 the superseded 2026-11-25 image; seed 52 the 2026-11-24 image; seed 1 the 2026-11-23 image; the earlier 2026-11-23 image used seed 42) |
+| Fitter seed (current 2026-12-14 image) | 4 (generation 11; generation 10 used seed 3, generation 9 seed 5, generation 8 seed 4, generation 7 seed 8, and the 2026-11-26 image seed 6; seed 24 built the superseded 2026-11-26 second-pass image; seed 55 the superseded 2026-11-26 first-pass image; seed 7 the superseded 2026-11-25 image; seed 52 the 2026-11-24 image; seed 1 the 2026-11-23 image; the earlier 2026-11-23 image used seed 42) |
 | Logic use | 7,676/8,064 LEs (95%) |
 | Registers / memory | 4,573 registers; 111,455/387,072 memory bits (29%) |
 
@@ -43,7 +43,7 @@ Parameters:
 
 | Parameter | Meaning |
 |---|---|
-| `-Seed` | Fitter seed; default 4 (of seeds 8, 9 and 4 tried on the current RTL only seed 4 closed timing) |
+| `-Seed` | Fitter seed; default 4 (of 9 seeds swept on the current RTL, 4, 11, 6 and 8 closed timing) |
 | `-NoFlash` | Compile without programming |
 | `-Flash` | Program `output_files\OLS_Logic_Analyzer.pof` into CFM |
 | `-RawOnly` | Set `FAST_RAW_BUILD=true` and omit the packed MSO pipeline |
@@ -57,8 +57,11 @@ Arrow USB Programmer2.
 
 ## Timing gate
 
-The current 2026-11-28 image (fitter seed 4, generation 8) has slow 1200 mV,
-85 C setup slack `sys_clk` +0.600 ns, `fast_clk` +0.174 ns and `sdram_core_clk`
+The current 2026-12-14 image (fitter seed 4, generation 11) has slow 1200 mV,
+85 C setup slack `sdram_core_clk` +0.193 ns, `fast_clk` +0.277 ns and
+`sys_clk` +0.546 ns (4 of 9 seeds closed: 4, 11, 6 and 8; 7,690/8,064 LEs).
+Every image's figures are in [FPGA Image History](../../fpga-images.md). The
+2026-11-28 generation-8 image (also seed 4) had slow 1200 mV, 85 C setup slack `sys_clk` +0.600 ns, `fast_clk` +0.174 ns and `sdram_core_clk`
 +0.360 ns (3 seeds tried, only seed 4 closed; seeds 8 at -0.165 ns and 9 at
 -0.561 ns missed on `fast_clk`; 7,769/8,064 LEs). The previous 2026-11-27 seed-8
 generation-7 image had `sys_clk` +0.418 ns, `fast_clk` +0.350 ns and
@@ -127,10 +130,10 @@ The signoff artifacts are under `hdl/proj/output_files/`:
 | `OLS_Logic_Analyzer.sof` | Volatile SRAM image |
 | `OLS_Logic_Analyzer.pof` | Persistent CFM image |
 
-The current (2026-11-28, seed 4, generation 8) build's Programmer (POF) checksum is `0x01DA86D2` (the previous seed-8 generation-7 build was `0x01D7AB13`, the seed-4 generation-6 build `0x01D469FE`, the generation-5 seed-8 build `0x01D3A01A` and the seed-6 build `0x01D61500`; the
+The current (2026-12-14, seed 4, generation 11) build's Programmer (POF) checksum is `0x01D76A6F` (generation 10, seed 3, was `0x01D501DB`; the seed-4 generation-8 build was `0x01DA86D2`, the seed-8 generation-7 build `0x01D7AB13`, the seed-4 generation-6 build `0x01D469FE`, the generation-5 seed-8 build `0x01D3A01A` and the seed-6 build `0x01D61500`; the
 2026-09-09 seed-10 reference SOF was `0x0050492F`). A checksum identifies a build for bench
 records; it is not a cryptographic integrity proof. The current SOF and POF
-SHA-256 hashes are recorded in [Current Status](../current-status.md).
+SHA-256 hashes are recorded in [FPGA Image History](../../fpga-images.md).
 
 ## Verification sequence
 

@@ -71,7 +71,10 @@ has an explicit scope boundary.
 | Machine-in-loop testing | [Machine-In-Loop](backend/machine-in-loop.md) | **SW** service/API coverage; external fixtures required for device claims |
 | MCP4725 DAC test and stepped signal generator | [MCP4725 guide](mcp4725.md), MIL card | **HW** on SDA D3/SCL D4/VOUT AIN4 at `0x60` (re-measured 2026-11-16; the 2026-09-28 record lists SDA D4/SCL D3); **SW** for 506 selectable ordered pin pairs; saved trace replays preflight voltages, with host-timed rate and physical ACKs. [Evidence](../evidence/mcp4725-fast-2026-09-28/README.md) |
 | MAX485 RS-485 module app (A/B scope, send/receive transcript, bus monitor, COM bridge, MCP) | [RS-485 guide](rs485-module.md), MIL card | **HW** for sends and self-sent frames across serial formats; no second bus device, com0com pair, or reply from another device tried |
+| GP8600 voltage/current DAC app (set, sweep, looping six-value pattern, live waveform, MCP) | [GP8600 guide](gp8600.md), MIL card | **HW** at `0x58` on PMOD 1-2, read back on AIN3 through a 6.8k/2.32k divider: 0-6, 0-10 and 0-12 V and 0-20 mA sweeps (2026-12-14); 110 loop starts and stops on generation 11 with the module still working. 0-5 V checked at one low value only. |
 | MAX6675 thermocouple datalogger | [MAX6675 guide](max6675.md), MIL card | **HW** for two sensors on separate lines (PMOD 1-3 and D4/D3/D2): live readings, logging through a capture, CSV export, offsets, high alarm, notes, °F display, resume after a backend restart, automatic reconnect, run length and Clear; **SW** for four channels, shared SO/SCK, desktop alerts and long runs, which were not tested on hardware. |
+| MCP server, `app_api`/`app_request` gateway and `app_ui`/`app_ui_act` window bridge | WEBAPP.md "AI / MCP integration", [desktop/README.md](../../desktop/README.md) | **SW** backend and frontend unit tests |
+| Hardware lab launchpad (six apps; closed apps keep running) | [Pages](frontend/pages.md) | **SW** unit tests |
 | Debug bundles and sanity checks | [WebSocket Diagnostics](backend/websocket-diagnostics.md) | **SW** |
 | Frontend screenshot/e2e suite | [Build and Test](frontend/build-and-test.md) | Typecheck/build pass; hardware scenario includes real-board sessions |
 | Bit Banger scripts and presets | [Recent Software Features](recent-software-features.md) | **SW/HW**; 256-byte (1,024 two-bit symbol) FIFO boundary |
@@ -90,12 +93,14 @@ has an explicit scope boundary.
 | Item | Current validated value |
 |---|---|
 | FPGA | Intel MAX 10 `10M08SAU169C8G` |
-| Full build | `FAST_SPEED=true`, `FAST_RAW_BUILD=false`, Quartus 25.1, seed 3 (2026-11-28) |
-| Timing | Slow-85C setup: `fast_clk` **+0.143 ns**, `sdram_core_clk` **+0.344 ns**, `sys_clk` **+0.308 ns** |
-| Logic use | 7,736/8,064 LEs (96%) |
+| Full build | `FAST_SPEED=true`, `FAST_RAW_BUILD=false`, Quartus 25.1, seed 4 (2026-12-14) |
+| Timing | Slow-85C setup: `sdram_core_clk` **+0.193 ns**, `fast_clk` **+0.277 ns**, `sys_clk` **+0.546 ns** |
+| Logic use | 7,690/8,064 LEs (95%) |
 | Generator divider | 24-bit `REG_GEN_BAUD`; feature-advertised through metadata |
-| Current POF | SHA-256 `73D7D1A1D4BDFE3418BEFC7865CF5515F759B2E4BDECF34ED1B0A4C26E9CD7B5`, checksum `0x01D501DB` (generation 10, metadata `BF 0A`) |
-| Current regression | Seed 3, generation 10 (2026-11-28): codec 46/46 three times; full suite 450/450 passed, 4 skipped (Test 12c mixed-lane identity on the floating AIN3 and AIN1, as on generation 9); browser `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2` and `PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5 (matrix 48/48 cases); `hardware.spec.ts` 35/35 live; 83 GHDL. Earlier images and their results: [docs/fpga-images.md](../fpga-images.md) |
+| Generator finish flag | `REG_GEN_DATA` bit 5 ends a repeating pattern at the end of its pass (generation 11; `tb_bit_engine_finish`) |
+| Current POF | SHA-256 `B503A6974B27DE5B62E3D66D1311815551EC3FA1462A8C6CFBFE4DA1AEEEDC5F`, checksum `0x01D76A6F` (generation 11, metadata byte 11 `0x0B`) |
+| Current regression | Seed 4, generation 11 (2026-12-14): codec suite three times; full suite 429/429 (13 skipped for fixtures not fitted); 84 GHDL. Browser hardware suites were last run on generation 10. |
+| Previous regression | Seed 3, generation 10 (2026-11-28): codec 46/46 three times; full suite 450/450 passed, 4 skipped (Test 12c mixed-lane identity on the floating AIN3 and AIN1, as on generation 9); browser `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2` and `PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5 (matrix 48/48 cases); `hardware.spec.ts` 35/35 live; 83 GHDL. Earlier images and their results: [docs/fpga-images.md](../fpga-images.md) |
 | Historical full-device reference SOF | `0x0050492F` (seed 10), programmed into configuration flash 2026-09-09 |
 | Historical full-device reference regression | 436/436 cold-power-cycle full suite; 57/57 GHDL (2026-09-09); browser hardware suites 5/5 and 34/34. Later MCP4725 pin-map work has [focused evidence](../evidence/mcp4725-fast-2026-09-28/README.md), not this full-suite signoff. |
 

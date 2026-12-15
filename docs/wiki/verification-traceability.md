@@ -36,19 +36,22 @@ has negative setup slack for `fast_clk` and `sys_clk`; see
 
 | Field | Current evidence |
 |---|---|
-| Source baseline | 2026-09-16; commit `47bce3d` (`Close global coverage gaps`) atop `a84501e` (`Harden accelerometer live transport`) |
-| Build (2026-11-28) | Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed 4 (generation 8) |
-| Image (2026-11-28) | POF SHA-256 `8860B553AACFF6D56F842687E7FAB13F67ED2FD44F8B33748390214F78FAB996`; Programmer checksum `0x01DA86D2`; 7,769/8,064 LEs; GHDL 79 passed (new `tb_analog_wrap`); full board suite 449/449 passed, 0 skipped |
-| Timing (2026-11-28) | Slow-85C setup: fast +0.174 ns, SDRAM +0.360 ns, system +0.600 ns |
+| Source baseline | 2026-12-15; commit `31c858e` (software gates below). The previous baseline was 2026-09-16, commit `47bce3d` |
+| Build (2026-12-14) | Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed 4 (generation 11) |
+| Image (2026-12-14) | POF SHA-256 `B503A6974B27DE5B62E3D66D1311815551EC3FA1462A8C6CFBFE4DA1AEEEDC5F`; Programmer checksum `0x01D76A6F`; 7,690/8,064 LEs; GHDL 84 (new `tb_bit_engine_finish`); full board suite 429/429 passed, 13 skipped (fixtures not fitted); codec suite three times; browser suites not rerun |
+| Timing (2026-12-14) | Slow-85C setup: SDRAM +0.193 ns, fast +0.277 ns, system +0.546 ns |
+| Superseded image (2026-11-28, seed 3, generation 10) | POF SHA-256 `73D7D1A1...6E9CD7B5`; checksum `0x01D501DB`; 7,736/8,064 LEs; 450/450 passed, 4 skipped; codec 46/46 three times; browser 5/5 (48/48) and 35/35; GHDL 83 |
+| Superseded image (2026-11-28, seed 4, generation 8) | POF SHA-256 `8860B553AACFF6D56F842687E7FAB13F67ED2FD44F8B33748390214F78FAB996`; Programmer checksum `0x01DA86D2`; 7,769/8,064 LEs; GHDL 79 passed (new `tb_analog_wrap`); full board suite 449/449 passed, 0 skipped |
+| Timing (2026-11-28, generation 8) | Slow-85C setup: fast +0.174 ns, SDRAM +0.360 ns, system +0.600 ns |
 | Hardware suite (2026-11-26) | `python -m app.hw_validation` with `HW_VALIDATION_JUMPER_PRESENT=1`: 449/449 passed, 0 skipped (D1-D2 jumper fitted); codec 46/46 over three consecutive runs; GHDL 77/77 |
 | Superseded image (2026-11-27, seed 8, generation 7) | POF SHA-256 `DF798F3B...CCBAB1F1`; checksum `0x01D7AB13`; 7,699/8,064 LEs; 449/449 passed, 0 skipped |
 | Superseded image (2026-11-27, seed 4, generation 6) | POF SHA-256 `9386EEC2...267111`; checksum `0x01D469FE`; 7,629/8,064 LEs; 449/449 passed, 0 skipped |
 | Superseded image (2026-11-25, seed 7) | POF SHA-256 `8D8A23AD...89FF05`; checksum `0x01DDE292`; 8,013/8,064 LEs; 449/449 passed, 0 skipped |
 | Superseded image (2026-11-24, seed 52) | POF SHA-256 `87771D0A...02967C`; checksum `0x01DE87CA`; 431/431 passed, 8 skipped (no jumper fixture) |
 | Historical image (2026-09-09, seed 10, SOF `0x0050492F`) | Timing fast +0.253 ns, SDRAM +0.178 ns, system +0.278 ns; smoke 10/10; cold-power-cycle full suite 436/436 with 0 failed and 0 skipped; two consecutive 421/421 runs, 842/842 combined; see the historical table below |
-| Host coverage | 1,551 host unit tests at the 100% branch-coverage gate (2026-11-25); the 2026-09-16 run was 1,010 tests, 8,342 statements and 2,488 branches at 100%, zero partial branches |
-| Backend coverage | 633 passed, 1 opt-in hardware skip; 10,968 statements and 3,386 branches at 100%, zero partial branches |
-| Frontend coverage | 391 passed, 1 opt-in hardware skip; 4,412 statements, 3,359 branches, 1,110 functions, and 3,780 lines at 100% |
+| Host coverage | 1,405 host unit tests, 9,087 statements and 2,850 branches at 100% (2026-12-15; 1,551 on 2026-11-25 before the GUI tests were removed); the 2026-09-16 run was 1,010 tests, 8,342 statements and 2,488 branches at 100%, zero partial branches |
+| Backend coverage | 1,438 passed, 1 opt-in hardware skip; 15,171 statements and 4,538 branches at 100% (2026-12-15; 633 on 2026-09-16) |
+| Frontend coverage | 752 passed, 1 skipped; 6,498 statements, 4,940 branches, 1,805 functions, and 5,513 lines at 100% (2026-12-15; 391 on 2026-09-16) |
 | Browser hardware matrix (last run on the seed-10 image, 2026-09-16) | 5/5 feature tests, including 37/37 advertised mode/rate combinations; 26 digital/mixed cases require physical 22→CH13 transitions (40–875 observed); broader hardware-aligned suite 34/34; 114 screenshots regenerated and visually checked using the 1440px documentation viewport plus targeted panel/full-content captures |
 | Rate sweep | Seed-10 image (2026-09-09): 7/7 from 1,200-115,200 baud, every case within +0.79% |
 
@@ -70,7 +73,7 @@ The fit, STA, and assembler reports are in `hdl/proj/output_files/`.
 | 24-bit `REG_GEN_BAUD` and metadata feature byte | `Bit_Engine`, `OLS_Interface`, core/top wiring, host detection | `tb_bit_engine_div24`, Quartus seed sweep, rate sweep | **SIM + BUILD + HW** |
 | SDRAM init comparator register | `SDRAM_Controller_Custom.vhd` | Post-fit STA, full hardware regression | **BUILD + HW** |
 | Auto-discovered analogue jumper fixture | `host/app/hw_validation.py` | Current 427-check suite; missing fixture makes the suite fail via a nonzero skip result | **HW** |
-| Bounded final SPI plateau decode | `host/app/gui_decoders.py` | Host tests and full connected-board suite | **SW + HW** |
+| Bounded final SPI plateau decode | `host/driver/decoders.py` (was `host/app/gui_decoders.py`) | Host tests and full connected-board suite | **SW + HW** |
 | Expanded regression/coverage gates | CI workflows, backend/host/frontend tests, HDL runner | Backend 633-test and frontend 391-test production scopes at literal 100%; 77/77 HDL benches with no exclusions | **SW + SIM** |
 | MCP4725 selectable bus, analogue test, and bounded waveform | `backend/app/mil/mcp4725.py`, host fast I²C RX FIFO, MIL card, corrected MKR/PMOD pin map | [2026-09-28 physical results](../evidence/mcp4725-fast-2026-09-28/README.md): D4/D3/AIN4 at `0x60`, three-point levels and ACKs, 20 writes/s pass, wrong-address NACK; 506 pin pairs covered in software only | **SW + focused HW** |
 

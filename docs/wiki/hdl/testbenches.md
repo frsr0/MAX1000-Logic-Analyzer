@@ -73,7 +73,7 @@ The previous eight XFAILs are now ordinary required tests:
 | Capture/readout | `tb_minimal_capture`, `tb_capture_path`, `tb_capture_compressor`, `tb_delta_rle_backpressure`, `tb_batched_reads`, `tb_core_batched_reads`, `tb_core_stream`, `tb_repeated_blockreads`, `tb_stream_readout`, `tb_stream_tput`, `tb_raw_stream_teardown`, `tb_ols_rle_raw_stream`, `tb_top` |
 | FAST/continuous | `tb_fast_analyzer`, `tb_fast_capture_budget`, `tb_fast_capture_elastic_buffer`, `tb_continuous`, `tb_continuous_rate1`, `tb_continuous_wedge`, `tb_fifo_bridge`, `tb_fla_drop`, `tb_flush_path`, `tb_pump_tput` |
 | Packed/MSO/compression | `tb_analog_packer`, `tb_analog_wrap`, `tb_analog_preamble`, `tb_mso_capture_probe`, `tb_mso_full_roundtrip`, `tb_rle_compressor`, `tb_delta_rle_compressor`, `tb_digital_rle_exactly_once`, `tb_packed_continuous_renew` |
-| Generator/trigger | `tb_signal_gen`, `tb_gen_full`, `tb_gen_loopback`, `tb_gen_start`, `tb_gen_start_sim`, `tb_gen_spi_decode`, `tb_gen_uart_decode`, `tb_gen_uart_repeat_decode`, `tb_bit_engine_repeat`, `tb_bit_engine_div24`, `tb_bit_engine_fifo_counts`, `tb_protocol_trigger`, `tb_level_match_cdc` |
+| Generator/trigger | `tb_signal_gen`, `tb_gen_full`, `tb_gen_loopback`, `tb_gen_start`, `tb_gen_start_sim`, `tb_gen_spi_decode`, `tb_gen_uart_decode`, `tb_gen_uart_repeat_decode`, `tb_bit_engine_repeat`, `tb_bit_engine_div24`, `tb_bit_engine_fifo_counts`, `tb_bit_engine_finish`, `tb_protocol_trigger`, `tb_level_match_cdc` |
 | Peripheral/control | `tb_adc_controller`, `tb_uart_interface`, `tb_sdram_controller`, `tb_sdram_interface`, `tb_led_controller` |
 | Diagnostic/seams | `tb_probe_core`, `tb_probe_run`, `tb_tiny` |
 
@@ -87,7 +87,9 @@ Generation 10 adds three benches for code-review fixes; each passes on the new R
 - `tb_bit_engine_fifo_counts`: host TX writes during a burst load and RX reads during a push keep both FIFO counts equal to the pointer distance every cycle, raise no false RX overflow, and the burst sends every loaded byte (the old RTL assigned a count twice in one cycle and lost an update).
 - `tb_delta_rle_backpressure`: a feeder that offers a sample every cycle, honouring `in_ready`, pushes 4,000 samples and gets all 3,000 expected output words back; the output FIFO peaked at 3 of its 16 words (the old RTL accepted a sample while a block's 16th waited and lost it).
 
-`tb_spi_rsp_bytes` expects `BF 0A`; the GHDL suite is 83 passed.
+`tb_spi_rsp_bytes` expected `BF 0A` then; the GHDL suite was 83 passed.
+
+Generation 11 adds `tb_bit_engine_finish`: a repeating two-byte pattern runs three whole passes, Finish is asked for in the middle of the fourth, and the engine must stop exactly at the end of that pass, hold the last symbol its full time, go idle and leave the FIFO empty; a second run proves a clean restart. `tb_spi_rsp_bytes` expects generation byte `0x0B`. The GHDL suite is 84 passed.
 
 `tb_adc_controller` Test 4 runs against a modular-ADC model that follows the IP handshake (acknowledge at conversion end, results one conversion late, slow path when no command waits; channel-tagged data through `adc_model_tagged` in `sim_pkg`). It checks 400 conversions in 400 slots with every result on its channel and none lost.
 

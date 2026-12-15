@@ -4,9 +4,33 @@ Hardware validation runs against the FPGA image flashed on the MAX1000. These
 tests exercise register writes, capture timing, SDRAM readback, SPI transport,
 and lossless decompression on the real board.
 
-## Current exact-image result — 2026-11-28 (fitter seed 3, generation 10)
+Scripts named in older sections below (`host/debug/hwt_test_*.py`,
+`backend/probes/*.py` and similar one-off probes) were removed on 2026-12-12;
+they are in git history at commit `8213838`, for example
+`git show 8213838:host/debug/hwt_test_compression_matrix.py`. Only
+`host/debug/live_rle_cut_short_probe.py` is still in the tree.
 
-The board runs the code-review image (8952601), built and flashed 2026-11-28
+## Current exact-image result — 2026-12-14 (fitter seed 4, generation 11)
+
+The board runs the finish-pass image (55a0c17), built and flashed 2026-12-14
+with Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed `4`. POF
+SHA-256 `B503A6974B27DE5B62E3D66D1311815551EC3FA1462A8C6CFBFE4DA1AEEEDC5F`;
+Programmer checksum `0x01D76A6F`. Utilisation is 7,690/8,064 logic elements
+(95%). Slow 85 C setup slack is `sdram_core_clk` +0.193 ns, `fast_clk`
++0.277 ns, `sys_clk` +0.546 ns; all 66 timing checks pass (of 9 seeds swept, 4,
+11, 6 and 8 closed). `CMD_GET_METADATA` byte 11 is `0x0B`.
+
+| Check | Result |
+|---|---|
+| GP8600 loop start/stop (loaded into configuration RAM first) | 110 starts, stops and restarts at 1-396 Hz, module still working (generation 10 hung it after about 25) |
+| `flash_and_verify` cut-short probe | not run: the script was missing from the tree that day; it has since been restored |
+| `python -m app.hw_validation codec` | passed three times |
+| Full board suite (GP8600 SDA and SCL unplugged) | 429/429 passed, 13 skipped for bench fixtures that were not fitted |
+| Browser hardware suites | not rerun on this image |
+
+## Previous exact-image result — 2026-11-28 (fitter seed 3, generation 10, superseded)
+
+The board ran the code-review image (8952601), built and flashed 2026-11-28
 with Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed `3`. POF
 SHA-256 `73D7D1A1D4BDFE3418BEFC7865CF5515F759B2E4BDECF34ED1B0A4C26E9CD7B5`; Programmer checksum `0x01D501DB`. Utilisation is 7,736/8,064 logic
 elements (96%). Slow 85 C setup slack is `sys_clk` +0.308 ns, `fast_clk` +0.143 ns, `sdram_core_clk` +0.344 ns; all 66 timing checks pass (of
@@ -70,7 +94,7 @@ missed on `fast_clk` at -0.165 and -0.561 ns). `CMD_GET_METADATA` ends `BF 08`
 | Browser `hardware.spec.ts` | 35/35 |
 | Browser `hardware-features.spec.ts` (`PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2`, `PLAYWRIGHT_JUMPER_RX_CHANNEL=1`) | 5/5 |
 
-Analog accuracy (`backend/probes/probe_adc_fast_quality.py`, commit 519f03f; bench:
+Analog accuracy (`backend/probes/probe_adc_fast_quality.py` (removed 2026-12-12, in git history), commit 519f03f; bench:
 MCP4725 DAC on SDA D3 / SCL D4 driving AIN4, D0 -> AIN6 jumper): one-channel AIN4
 reads the same at 992 kS/s and at 99.2 kS/s (means within 1.2 codes at DAC codes
 200..3900); a DAC 0.16 -> 3.14 V step rises 10-90% in 5.0 us, which is the
@@ -556,7 +580,7 @@ accelerometer capture check completed **2/2 passed**.
 
 The final exhaustive rerun completed **391/391 passed, 0 failed, 0 skipped**.
 
-Full log: `host/fullsuite_postfix_2026-07-27-rerun.txt`.
+Full log: `host/fullsuite_postfix_2026-07-27-rerun.txt` (a local file on the bench machine; it was never committed).
 
 ## Historical web-app smoke result — 2026-08-07
 
@@ -654,18 +678,24 @@ approximately 0.50 MS/s lossless ceiling. Direct `rle` and `delta_rle` remain
 bit-exact in the finite readback matrix through 200.4 MS/s; live throughput is
 reported separately because it is transport- and source-dependent.
 
-Run the smoke test from `backend/`; run the legacy validation/debug tools from
-`host/`, with the FTDI/JTAG hardware connected:
+Run the smoke test from `backend/` and the validation suite from `host/`,
+with the FTDI/JTAG hardware connected:
 
 ```powershell
 cd ..\backend
 python hw_smoke_test.py
 cd ..\host
-python debug/hwt_test_bitbang_pwm.py
-python debug/hwt_test_compression_matrix.py
-python -m app.hw_validation
+python -m app.hw_validation           # full suite
+python -m app.hw_validation codec     # compression codecs and live rate ceiling
 python -m app.hw_validation analog
+python debug/live_rle_cut_short_probe.py --mode both
 ```
+
+`debug/hwt_test_bitbang_pwm.py` and `debug/hwt_test_compression_matrix.py`
+were retired on 2026-12-12 (they are in git history). The codec suite's
+`test_codec_readback_matrix` compares every codec against raw readback, and
+Bit Banger PWM patterns run in the full suite and in the smoke test's Bit
+Engine loopback self-test.
 
 ## PWM/Bit Engine regression
 
@@ -681,7 +711,7 @@ full connected-board coverage now agree on that path.
 
 ## Compression matrix
 
-`hwt_test_compression_matrix.py` captures 4096 digital samples for idle,
+The retired `hwt_test_compression_matrix.py` captured 4096 digital samples for idle,
 10 kHz PWM, 100 kHz PWM, and 1 MHz PWM at 1 MHz, 10 MHz, and 50 MHz sample
 rates. Every compressed result is expanded and compared byte-for-byte with
 raw readback.

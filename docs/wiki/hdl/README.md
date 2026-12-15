@@ -101,6 +101,6 @@ slow-85C setup with `fast_clk` **+0.174 ns**, `sdram_core_clk` **+0.360 ns**, an
 | Speed grade | C8 |
 | Build profile | FAST_SPEED (200 MHz sample clock) |
 | Toolchain / seed | Quartus Prime Lite 25.1 / seed 4 |
-| Current board validation | 2026-11-28; POF SHA-256 `8860B553…FAB996`, checksum `0x01DA86D2`; 300 s soaks of `analog_pair_continuous` (496,040 Hz per channel) and `analog_all_continuous` (248,020 Hz per lane) observed 1.000 with 0 gaps, full suite 449/449 passed, 0 skipped, codec 46/46 three times, GHDL 79 |
-| Utilisation | 7,769/8,064 LEs (96%) |
+| Current board validation | Generation 11, 2026-12-14; POF SHA-256 `B503A697…EEEDC5F`, checksum `0x01D76A6F`; full suite 429/429 (13 skipped for fixtures not fitted), codec suite three times, GHDL 84. The two-channel and four-channel 300 s Live soaks (0 gaps) were run on generation 8. Every image: [docs/fpga-images.md](../../fpga-images.md) |
+| Utilisation | 7,690/8,064 LEs (95%) |
 | Historical reference | 2026-09-09, seed 10, SOF `0x0050492F`: 7,713 LEs (96%), 4,802 registers; unplug/replug full suite 436/436, browser hardware 5/5 and 34/34 |

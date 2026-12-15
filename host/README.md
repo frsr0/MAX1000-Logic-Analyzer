@@ -7,8 +7,15 @@ suite for the MAX1000 logic analyzer. The user interface is the web app in
 ## Entry Points
 
 - `python -m app.hw_validation` - hardware validation suite
+  (`python -m app.hw_validation codec` runs only the codec checks)
+- `python debug/live_rle_cut_short_probe.py --mode both` - checks that a read
+  after a cut-short held-CS stream starts at its own address
+  ([ADR 003](../docs/adr/003-cut-short-stream-contract.md));
+  `hdl/proj/flash_and_verify.ps1` runs it first
+- `python app/program_eeprom.py` - reprograms the FT2232H EEPROM for MPSSE on
+  Channel B, only for recovering a board whose FTDI EEPROM was lost
 
-Run it from `host/`.
+Run them from `host/`.
 
 ## Application Layer
 
@@ -45,6 +52,13 @@ Packet-protocol client and register definitions.
 - Sticky DONE acknowledgement
 - Readback compression register constants
 
+### `driver/decoders.py`
+
+Pure decode functions (UART, I²C, SPI, SWD, Modbus) that the driver and the
+hardware suite use; the backend's UART, I²C and SWD decoders are ports of
+them. They lived in the retired tkinter GUI
+as `gui_decoders.py` until 2026-12-12.
+
 ### `driver/ols_spi_device.py`
 
 High-level device API.
@@ -57,6 +71,10 @@ Common operations include:
 - `capture_with_gen()`
 - `send_raw_symbols(..., repeat=True)` / `set_bitbang_pwm(..., repeat=True)`
   for gapless hardware-looped Bit Engine patterns
+- `finish_live_gen()` stops a repeating pattern at the end of its pass instead
+  of part way through (image generation 11), and `finish_orphan_loop()` lets a
+  loop left running by an earlier connection end its pass before the board is
+  reset
 - `send_rs485()` / `capture_with_gen(proto="RS485")` with optional DE routing
 - `capture_with_gen(proto="SPI")` with optional GPIO CS/MISO and direct capture channels
 - `read_capture_range()`
@@ -74,7 +92,9 @@ by `driver/bit_bang.py`; the FPGA generator FIFO is 256 bytes (1,024 two-bit sym
 The supported readback codecs are:
 
 - `raw`
-- `delta_rle`
+- `rle` (direct run-length; the fastest for logic signals)
+- `delta_rle` (packed deltas plus RLE; the driver falls back to `rle` when a
+  quarter of a batch will not pack)
 
 The host applies the selected codec on the supported readback paths and keeps
 the mixed-signal frame codec separate from the raw SPI wire codecs.
@@ -89,14 +109,18 @@ bytes). `driver/ols_spi.py` is the only SPI transport.
 The repo includes unit and integration coverage in `tests/` and
 `driver/tests/`.
 
-Current baseline (2026-11-25): **1,551 host unit tests pass** with the 100%
-branch-coverage gate. On the attached MAX1000 running the 2026-11-26 seed-6 image
-with the D1-D2 jumper fitted, the connected-board suite (`python -m app.hw_validation`,
-run from `host/` with `HW_VALIDATION_JUMPER_PRESENT=1`) passes **449/449** with 0
-skipped. Without that variable the suite does not look for the jumper, and a
-fitted jumper makes Test 15b (crosstalk) fail; on a bench with no jumper the
-jumper checks skip. The codec suite
-(`python -m app.hw_validation codec`) passes **46/46**.
+Current baseline (2026-12-15): **1,405 host unit tests pass** with the 100%
+branch-coverage gate (the count fell when the tkinter GUI and its tests were
+removed on 2026-12-12). On the attached MAX1000 running the generation-11 image
+(2026-12-14), the connected-board suite (`python -m app.hw_validation`, run
+from `host/`) passed **429/429** with 13 checks skipped for bench fixtures that
+were not fitted, and the codec suite passed three times in a row.
+
+The suite finds a digital jumper between two MKR pins by probing. Set
+`HW_VALIDATION_JUMPER_PRESENT=1` (or `0`) for an unattended run; interactive
+runs ask first. Without the variable the suite does not look for the jumper,
+and a fitted jumper makes Test 15b (crosstalk) fail; on a bench with no jumper
+the jumper checks skip, and `--allow-skips` makes such a run exit 0.
 
 Historical: the 2026-09-09 seed-10 reference run passed **1,010/1,010** host
 tests and the strict **436/436** full hardware checks with zero failures or
@@ -106,7 +130,7 @@ Run:
 
 ```powershell
 cd host
-python -m pytest tests/ driver/tests/ -v
+python -m pytest tests/ driver/tests/ --cov=app --cov=driver --cov-branch --cov-config=../pyproject.toml
 ```
 
 The validation suite and tests cover the same areas from different angles:
@@ -115,11 +139,15 @@ and analog decoding, generator paths, and ring capture behavior.
 
 ## Old probe scripts
 
-One-off probes named in older notes (`host/debug/`, `backend/probes/`) are
-in git history: `git show 8213838:host/debug/<name>.py`.
+One-off probes named in older notes (`host/debug/`, `backend/probes/`) were
+removed on 2026-12-12 and are in git history:
+`git show 8213838:host/debug/<name>.py` or
+`git show 8213838:backend/probes/<name>.py`. Only
+`debug/live_rle_cut_short_probe.py` was restored, because the release gate runs
+it.
 
 ## Requirements
 
 - Python 3.10+
-- `pyftdi>=0.55.0`
-- FTDI D2XX drivers for the hardware path
+- `pyserial`, `pyftdi>=0.55.0` and `numpy` (`pip install -r requirements.txt`)
+- For the board: the FTDI D2XX driver and the `ftd2xx` package

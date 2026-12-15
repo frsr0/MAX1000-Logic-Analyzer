@@ -51,10 +51,11 @@ statement/branch/function/line thresholds are unchanged.
 
 The initial full-source audit on 2026-09-04 found only 110/3,362 statements
 (3.27%) and 43/2,512 branches (1.71%); the former 100% report measured only
-three transport modules. The completed strict suite now has **391 passing
-tests** plus one explicitly skipped hardware test and literal 100% coverage:
-4,412/4,412 statements, 3,359/3,359 branches, 1,110/1,110 functions, and
-3,780/3,780 lines. Playwright and real-board passes remain complementary
+three transport modules. The strict suite first closed on 2026-09-16 with
+391 passing tests. On 2026-12-15 it has **752 passing tests** in 61 files plus
+one explicitly skipped hardware test and literal 100% coverage:
+6,498/6,498 statements, 4,940/4,940 branches, 1,805/1,805 functions, and
+5,513/5,513 lines (`npm run test:unit`). Playwright and real-board passes remain complementary
 evidence, not unmeasured coverage credit.
 
 The accelerometer split is intentional. The worker decodes every ordered

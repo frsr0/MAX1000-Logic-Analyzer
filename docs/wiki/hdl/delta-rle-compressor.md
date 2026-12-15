@@ -29,4 +29,4 @@ emits pairs of full sample words and expands directly to 512 samples per block.
 |---|---|
 | `tb_rle_compressor.vhd` | Direct RLE core |
 | `tb_ols_rle_raw_stream.vhd` | Active streaming RLE path |
-| `host/debug/hwt_test_compression_matrix.py` | Direct hardware payload ratios and lossless expansion |
+| `python -m app.hw_validation codec` (from `host/`) | Hardware payload ratios and lossless expansion against raw (replaces the retired `hwt_test_compression_matrix.py`) |

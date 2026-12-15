@@ -112,8 +112,8 @@ for the physical and register contract.
 
 ## Current verification
 
-As of 2026-09-16, **391/391** normal Vitest tests pass and cover all 4,412
-statements, 3,359 branches, 1,110 functions, and 3,780 lines in the
+As of 2026-12-15, **752** normal Vitest tests pass (one skipped) and cover
+all 6,498 statements, 4,940 branches, 1,805 functions, and 5,513 lines in the
 production TypeScript/TSX scope (100% in every metric). One additional test is
 hardware-gated in the normal run. The attached-board Playwright runs pass 5/5
 feature tests—including all 37 advertised mode/rate combinations—and 34/34

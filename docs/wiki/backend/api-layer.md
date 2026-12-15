@@ -3,8 +3,11 @@
 **Directory:** `backend/app/api/`
 
 FastAPI exposes device control, capture orchestration, sessions, analysis, and
-downloads. Mutating control-plane calls use the `X-Client-Id` header so the
-backend control lock can distinguish browser clients.
+downloads. Every request needs the per-install access token (a paired
+browser's cookie, or `Authorization: Bearer <token>` for scripts and MCP
+clients; see WEBAPP.md, "Access token", and `app/security.py`). Mutating
+control-plane calls use the `X-Client-Id` header so the backend control lock
+can distinguish browser clients.
 
 ## Router index
 
@@ -19,7 +22,9 @@ backend control lock can distinguish browser clients.
 | Measurements | catalog, instance create/update/delete, result computation |
 | Exports | CSV, JSON, VCD, PulseView-VCD, NPZ, HTML, PDF |
 | Generator | sweep preview/capture, capabilities, configure/start/stop/status/preview, presets, send, self-test |
-| MIL | presets, status, load/start/stop, transaction |
+| MIL | presets, status, load/start/stop, transaction, safe-stop (ends a looping output cleanly) |
+| Hardware lab apps | `/api/mil/accelerometer/*`, `/api/mil/mcp4725/*`, `/api/mil/gp8600/*`, `/api/mil/max6675/*`, `/api/mil/rs485/*` (one router, `mil.py`) |
+| UI bridge | `POST /api/ui/claim/{id}`, `POST /api/ui/reply/{id}`: an open window answers the MCP `app_ui`/`app_ui_act` requests it received on `/ws/status` |
 | Serial | physical/FTDI/layout discovery and virtual bridge lifecycle |
 | Diagnostics | logs, diagnostics, debug bundle, self-test, live accelerometer session, mock capture, QR/connect helpers |
 | Validation | `POST /api/sessions/{id}/validate` |
@@ -118,11 +123,12 @@ See [Export and Import Formats](export-formats.md) for per-format options.
 
 | Path | Principal messages |
 |---|---|
-| `/ws/status` | `status_snapshot`, device connect/disconnect, `session_created` |
+| `/ws/status` | `status_snapshot`, device connect/disconnect, `session_created`, `agent_activity` (what an MCP agent is doing) and `ui_command` requests for the window |
 | `/ws/capture` | armed/started/progress/complete/cancelled/error/warning |
 | `/ws/logs` | `log` |
 | `/ws/session/{id}` | `waveform_ready`, `measurement_updated`, session changes |
 | `/ws/decoder/{id}` | decoder completion/error/cancellation state |
+| `/ws/accelerometer`, `/ws/accelerometer/pose`, `/ws/accelerometer/waveform`, `/ws/accelerometer/waveform-binary` | LIS3DH live status, latest pose, and the ordered live waveform (JSON or binary) |
 
 Messages use `{type, data, timestamp}`. See
 [WebSocket & Diagnostics](websocket-diagnostics.md).

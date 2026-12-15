@@ -58,12 +58,18 @@ The core capture engine: registered input sampling, sample rate division, BRAM p
 - `Fast_Mode` → `fast_mode_f` via 2-FF CDC
 - Triple-buffer continuous mode uses `CONT_BUF=512` samples per buffer
 
-### 2. Pre-trigger BRAM (FAST_CLK domain)
+### 2. Pre-trigger BRAM (FAST_CLK domain, non-FAST builds only)
 
-1024-word circular BRAM stores samples before trigger. In single-shot mode, samples flow through:
+In a build without `FAST_SPEED`, a 1024-word circular BRAM stores samples
+before the trigger. In single-shot mode, samples flow through:
 1. Rate-divider tick → sample capture → BRAM write
 2. After `Start_Offset` samples past trigger, switch to SDRAM write
 3. BRAM provides pre-trigger data for the first readout
+
+**The flashed image is a `FAST_SPEED` build and has no pre-trigger branch** (it
+was removed as dead logic in the 2026-11-26 seed-55 build): a hardware-triggered capture starts
+at the trigger, which the app marks at sample 0, and the board offers no
+trigger-position slider. See [Triggers](../backend/triggers.md).
 
 ### 3. Async FIFO Bridge
 

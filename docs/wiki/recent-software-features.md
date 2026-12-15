@@ -4,6 +4,26 @@ This page records the software features added after the original subsystem
 wiki pages were written. It complements the [Feature and Coverage Matrix](feature-matrix.md)
 with user-facing behavior, API names, and implementation boundaries.
 
+## December 2026
+
+Each of these has its own page; the [CHANGELOG](../../CHANGELOG.md) has the detail.
+
+- **Hardware lab launchpad** of six apps, each kept running while another is
+  open ([Pages](frontend/pages.md)).
+- **MAX485 RS-485 module** app with any serial format, transcript, bus monitor
+  and COM bridge ([guide](rs485-module.md)).
+- **GP8600 DAC** app with FPGA-looped patterns that finish their pass
+  ([guide](gp8600.md)).
+- **MCP** reaches every REST operation (`app_api`, `app_request`) and the
+  window's own controls (`app_ui`, `app_ui_act`), and the window shows what an
+  agent is doing (WEBAPP.md, "AI / MCP integration").
+- **Control from here** hands the control lock to the screen you are on, and
+  the phone layout keeps the header and capture buttons usable (the access
+  token and phone pairing date from 2026-11-28; WEBAPP.md, "Access token").
+- **Triggers** on the board start at the trigger (no pre-trigger history) and
+  report "No trigger" after 10 s ([Triggers](backend/triggers.md)).
+- **Sessions** can be deleted in bulk by search, after confirming the count.
+
 ## Expanded decoder catalog
 
 The decoder registry is exposed by `GET /api/decoders` and feeds the frontend
@@ -191,12 +211,13 @@ backend: `LIVE_HW_TEST=1` enables the frontend binary-packet check and
 
 ## Coverage gate closure
 
-The strict production coverage scope is now fully exercised. The backend gate
-passes 633 tests with 10,968 statements and 3,386 branches at 100%, including
-the WebSocket manager, capture manager, host adapter, MIL service, and
-accelerometer service. The frontend gate passes 391 normal tests plus one
-hardware-gated test, covering 4,412 statements, 3,359 branches, 1,110
-functions, and 3,780 lines at 100%. The frontend TypeScript/Vite production
+The strict production coverage scope is fully exercised. On 2026-12-15 the
+backend gate passes 1,438 tests (one hardware-gated test skipped) with 15,171
+statements and 4,538 branches at 100%, the host gate 1,405 tests with 9,087
+statements and 2,850 branches at 100%, and the frontend gate 752 tests (one
+skipped) covering 6,498 statements, 4,940 branches, 1,805 functions and 5,513
+lines at 100%. (The gate first closed on 2026-09-16 with 633 backend and 391
+frontend tests.) The frontend TypeScript/Vite production
 build also passes. These numbers are software evidence and do not replace the
 separate HDL, timing, or physical-board gates.
 

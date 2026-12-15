@@ -12,13 +12,15 @@ current repository includes:
 - A MAX485 RS-485 module app in the Hardware lab: drives the module and scopes
   and decodes its A/B bus ([guide](docs/wiki/rs485-module.md))
 - A MAX6675 thermocouple datalogger for up to four channels in the Hardware lab
+- A GP8600 voltage and current DAC app in the Hardware lab: 0-5/10 V or
+  0-20 mA over I²C, read back through a divider, with FPGA-timed looping
+  patterns and a live waveform ([guide](docs/wiki/gp8600.md))
+- An MCP server that reaches everything the app can do, including the
+  buttons and fields that exist only in the window (see [WEBAPP.md](WEBAPP.md#ai--mcp-integration))
 
-The full-device reference image and host stack have the validation recorded
-below. The seed-7 image also passed timing, was verified in flash, and
-passed focused MCP4725 and capture-path board checks on 2026-09-28.
-The SDRAM read path was fixed on 2026-11-13 and continuous capture was made
-lossless under host reads on 2026-11-15 (seed-1 image, generation 3); see
-[Rebuilding The FPGA Image](#rebuilding-the-fpga-image).
+The board runs the generation-11 image (seed 4, flashed 2026-12-14); every
+image's build and board results are in [docs/fpga-images.md](docs/fpga-images.md).
+See [Rebuilding The FPGA Image](#rebuilding-the-fpga-image).
 
 ## Current Status
 
@@ -47,23 +49,30 @@ This repository is currently verified for:
 - Two-channel analog capture of any two of the four inputs at 496.04 kS/s per
   channel (generation 8), single or Live
 - UART, RS-485, I2C, SPI, SWD transaction capture, and raw two-output Bit Banger generation
-- Browser UI, backend API, and classic host-driver workflow
+- Browser UI, backend API, MCP server, and the host driver with its hardware suite
 - MCP4725 voltage checks and 0.25–2 Hz stepped waveforms with selectable I²C pins and analogue input
+- GP8600 output set, swept and looped as a six-value pattern (0.1-396 Hz) that
+  always finishes its pass before it stops (generation 11)
 
-The full-device baseline below was recorded on the 2026-09-09 image. The
-MCP4725 work has separate, focused physical evidence from 2026-09-28; the
-earlier full-device counts do not establish a full regression on that later
-pin-map change.
+Generation 11 (2026-12-14) changed only the generator: a repeating pattern can
+end at the end of its pass. On it the full hardware suite passed 429/429 (13
+checks skipped for bench fixtures that were not fitted) and the codec suite
+passed three times; the browser suites were not rerun. The fuller board
+baseline below was recorded on generation 10.
 
-Latest validation baseline (2026-11-28, generation 10 image, seed 3; every image's results are in [docs/fpga-images.md](docs/fpga-images.md)):
+Software gates (2026-12-15, commit `31c858e`):
 
-- `backend/app/tests`: `1,066` passed at 100% statement/branch coverage (software counts as of 2026-12-01)
-- Host unit tests: `1,640` passed with the 100% branch-coverage gate
-- `frontend`: `565` unit tests passed at 100% statement/branch/function/line coverage
+- `backend/app/tests`: `1,438` passed, 1 opt-in hardware test skipped, at 100% statement/branch coverage
+- Host unit tests: `1,405` passed with the 100% branch-coverage gate (fewer than before because the tkinter GUI and its tests were removed)
+- `frontend`: `752` unit tests passed (1 skipped) at 100% statement/branch/function/line coverage
+- Native GHDL regression: **84/84** `tb_*.vhd` benches, with zero XFAIL/XPASS/exclusions
+
+Board baseline (2026-11-28, generation 10 image, seed 3; every image's results are in [docs/fpga-images.md](docs/fpga-images.md)):
+
 - Connected-fixture hardware regression (`python -m app.hw_validation`, run from `host/`): **450/450 passed, 0 failed, 4 skipped** (the 4 skips are Test 12c's mixed-lane identity check on AIN3 and AIN1, which nothing drives on this bench; D1-D2 jumper fitted, run with `HW_VALIDATION_JUMPER_PRESENT=1`; without the variable a fitted jumper makes Test 15b fail, and on a bench without the jumper the jumper-dependent checks skip, where `--allow-skips` makes the run exit 0)
 - Codec suite (`python -m app.hw_validation codec`): **46/46**, three consecutive runs
 - Release gate: `hdl\proj\flash_and_verify.ps1` flashes the POF, checks the programmer checksum, then runs the cut-short probe, the codec suite three times and the full suite
-- Native GHDL regression: **83/83 passed**, with zero XFAIL/XPASS/exclusions
+- Native GHDL regression: **83/83 passed** (generation 11 later added `tb_bit_engine_finish`)
 - Real-browser hardware validation: `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2` and `PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5 (matrix 48/48 cases); `hardware.spec.ts` 35/35 live
 
 ## What The Current Bitstream Actually Does
@@ -260,7 +269,7 @@ Requirements: Python 3.10+, Node.js 22.22+ (or 24.15+), and, for real hardware, 
 D2XX driver plus the Python `ftd2xx` package. From a fresh checkout:
 
 ```powershell
-cd C:\path\to\OLS_Logic_Analyzer_Clean
+cd C:\path\to\MAX1000-Logic-Analyzer
 python -m pip install -r backend\requirements.txt
 cd frontend
 npm install
@@ -285,8 +294,8 @@ The Vite server runs at `http://localhost:5173` and proxies API/WebSocket
 traffic to the backend. For a no-hardware check, open **Device**, connect
 **Mock MAX1000 Analyser**, then choose a demo on **Capture**.
 
-The **Hardware lab** page is a launchpad of apps (LIS3DH accelerometer,
-MCP4725 DAC, MAX6675 thermocouple logger, MAX485 RS-485 module,
+The **Hardware lab** page is a launchpad of six apps (LIS3DH accelerometer,
+MCP4725 DAC, GP8600 DAC, MAX6675 thermocouple logger, MAX485 RS-485 module,
 machine-in-loop emulator). Click a
 tile to open an app and **Apps** to return; clicking **Hardware lab** in the
 sidebar while on the page also returns to the launchpad. Closed apps keep
@@ -309,6 +318,15 @@ after a disconnect, and has per-channel offsets, high/low/fault alarms, notes
 and a run length. The tested wiring is two sensors: SO, CS and SCK on PMOD 1-3,
 and on D4, D3 and D2. A read takes 0.03 s (fast) or 0.32 s (slow); four sensors sweep in 0.42 s. The SPI clock is
 selectable from 50 kHz to 2 MHz. See the [MAX6675 guide](docs/wiki/max6675.md).
+
+The **GP8600 DAC** app drives a DFRobot GP8600 module on PMOD 1-2 (SDA PIO_01,
+SCL PIO_02, address `0x58`) and reads its output on AIN3 **through a resistor
+divider**: the output reaches 12 V, so never wire it straight to an analogue
+input. It checks the module, sets or sweeps the output with read-back, loops a
+six-value pattern from the FPGA's own buffer, and plots the output live. A
+loop needs image generation 11, which lets the I²C write in progress finish
+before the generator stops; a write cut off part way can leave the module
+stuck at zero until it is power cycled. See the [GP8600 guide](docs/wiki/gp8600.md).
 
 For the attached MAX1000, install the FTDI D2XX driver, connect the board, and
 select **MAX1000 OLS Logic Analyzer** → **Connect**. Verify the complete device
@@ -333,14 +351,27 @@ backend and the frontend; users do not need to run two terminals. Real hardware
 still requires the FTDI D2XX driver. See [WEBAPP.md](WEBAPP.md) and
 [desktop/README.md](desktop/README.md) for build options and troubleshooting.
 
-### Classic Host App
+### Host driver and hardware suite
 
-The original host tools remain under [`host/`](host/). See
-[host/README.md](host/README.md).
+[`host/`](host/) holds the Python SPI driver the backend uses and the
+connected-board validation suite. The old tkinter desktop GUI was retired on
+2026-12-12; the web app replaces it. See [host/README.md](host/README.md).
 
 ## Validation Commands
 
 ### Backend and Host Tests
+
+The full suites with the 100% coverage gate, as CI runs them:
+
+```powershell
+cd backend
+python -m pytest app/tests --cov=app --cov-branch --cov-config=../pyproject.toml
+cd ..\host
+python -m pytest tests/ driver/tests/ --cov=app --cov=driver --cov-branch --cov-config=../pyproject.toml
+cd ..
+```
+
+Focused runs:
 
 ```powershell
 $env:PYTHONPATH='backend'
@@ -356,6 +387,7 @@ python -m pytest host/driver/tests/test_ols_spi_device.py host/driver/tests/test
 ```powershell
 npm --prefix frontend run typecheck
 npm --prefix frontend run build
+npm --prefix frontend run test:unit     # all unit tests with the 100% coverage gate
 $env:PLAYWRIGHT_USE_MOCK='1'
 npm --prefix frontend run test:e2e -- hardware.spec.ts
 
@@ -379,15 +411,18 @@ python -m app.hw_validation
 
 ## Rebuilding The FPGA Image
 
-The current image is seed `4`, generation 11, built and flashed on 2026-12-14: a repeating generator pattern can finish its pass before stopping. See [docs/fpga-images.md](docs/fpga-images.md). Before it, seed `3`, generation 10, built and flashed on 2026-11-28, carried fixes from a code review: the `Bit_Engine` FIFO counts stay exact when the host reads or writes during a burst, `spi_packet_rx` checks LEN before storing it, `capture_compressor` never accepts a sample it would drop, and `spi_packet_tx` keeps a build request that arrives as a send ends. Its `CMD_GET_METADATA` bytes 10/11 were `BF 0A`. Slow 85 °C post-fit setup slack is `sys_clk` +0.308 ns, `fast_clk` +0.143 ns, `sdram_core_clk` +0.344 ns. It uses 7,736 of 8,064 logic elements (96%). Its POF SHA-256 is `73D7D1A1D4BDFE3418BEFC7865CF5515F759B2E4BDECF34ED1B0A4C26E9CD7B5` (Programmer checksum `0x01D501DB`). Of 7 seeds swept, 2 closed timing (3 and 8); `compile.ps1` then defaulted to seed 3 (before that, 5); it now defaults to seed 4. Generation 9 made the level trigger compare one real sample (`level_match_cdc`); generation 8 added two-channel analog.
+The current image is seed `4`, generation 11, built and flashed on 2026-12-14: a repeating generator pattern can finish its pass before stopping (`REG_GEN_DATA` flag bit 5). Its `CMD_GET_METADATA` byte 11 is `0x0B`. Slow 85 °C post-fit setup slack is `sdram_core_clk` +0.193 ns, `fast_clk` +0.277 ns, `sys_clk` +0.546 ns; it uses 7,690 of 8,064 logic elements (95%). Its POF SHA-256 is `B503A6974B27DE5B62E3D66D1311815551EC3FA1462A8C6CFBFE4DA1AEEEDC5F` (Programmer checksum `0x01D76A6F`). Of 9 seeds swept, 4 closed timing (4, 11, 6 and 8). See [docs/fpga-images.md](docs/fpga-images.md). Before it, seed `3`, generation 10, built and flashed on 2026-11-28, carried fixes from a code review: the `Bit_Engine` FIFO counts stay exact when the host reads or writes during a burst, `spi_packet_rx` checks LEN before storing it, `capture_compressor` never accepts a sample it would drop, and `spi_packet_tx` keeps a build request that arrives as a send ends. Its `CMD_GET_METADATA` bytes 10/11 were `BF 0A`. Slow 85 °C post-fit setup slack is `sys_clk` +0.308 ns, `fast_clk` +0.143 ns, `sdram_core_clk` +0.344 ns. It uses 7,736 of 8,064 logic elements (96%). Its POF SHA-256 is `73D7D1A1D4BDFE3418BEFC7865CF5515F759B2E4BDECF34ED1B0A4C26E9CD7B5` (Programmer checksum `0x01D501DB`). Of 7 seeds swept, 2 closed timing (3 and 8); `compile.ps1` then defaulted to seed 3 (before that, 5); it now defaults to seed 4. Generation 9 made the level trigger compare one real sample (`level_match_cdc`); generation 8 added two-channel analog.
 
 ```powershell
 cd hdl\proj
-.\compile.ps1          # default seed 3
-.\flash_and_verify.ps1 -ExpectedChecksum 0x01D501DB
+.\compile.ps1          # default seed 4
+.\flash_and_verify.ps1 -ExpectedChecksum 0x01D76A6F
 ```
 
-With the digital D1-D2 jumper fitted, set `HW_VALIDATION_JUMPER_PRESENT=1` before an unattended run; otherwise the suite does not look for the jumper and Test 15b (crosstalk) fails.
+`flash_and_verify.ps1` first runs `host\debug\live_rle_cut_short_probe.py`; it
+was missing when generation 11 was flashed and has since been restored.
+
+With a digital jumper fitted between two MKR pins (the suite finds which), set `HW_VALIDATION_JUMPER_PRESENT=1` before an unattended run; otherwise the suite does not look for the jumper and Test 15b (crosstalk) fails.
 
 Every image, with its timing, hashes, seed sweep and validation results, is in [docs/fpga-images.md](docs/fpga-images.md).
 
@@ -403,7 +438,9 @@ For more detail, see:
 - `frontend/` - React UI, waveform viewer, Playwright E2E tests
 - `hdl/` - RTL, Quartus project, constraints, simulation
 - `host/` - Python SPI driver, protocol decode helpers, hardware validation
-- `docs/` - design notes and mode-planning documents
+- `desktop/` - Electron and PyInstaller packaging for the portable Windows app
+- `scripts/` - repository checks (source hygiene) and helper scripts
+- `docs/` - the [project wiki](docs/wiki/index.md), FPGA image history, ADRs and evidence
 
 ## License
 

@@ -1,20 +1,40 @@
-The board now runs the 2026-11-28 generation-10 image (fitter seed **3**; POF
-SHA-256 `73D7D1A1D4BDFE3418BEFC7865CF5515F759B2E4BDECF34ED1B0A4C26E9CD7B5`,
-Programmer checksum `0x01D501DB`). It carries fixes from a code review: the `Bit_Engine` FIFO counts stay exact when the host reads or writes during a burst, `spi_packet_rx` checks LEN before storing it, `capture_compressor` never accepts a sample it would drop, and `spi_packet_tx` keeps a build request that arrives as a send ends
-(metadata `BF 0A`). It uses 7,736/8,064 logic elements (96%); slow 85 C setup
-slack is `sys_clk` +0.308 ns, `fast_clk` +0.143 ns, `sdram_core_clk` +0.344 ns (2 of 7 seeds closed: 3 and 8). Board evidence (2026-11-28):
-codec 46/46 three times; full suite 450/450 passed, 4 skipped (Test 12c mixed-lane identity on the floating AIN3 and AIN1, as on generation 9); browser `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2` and `PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5 (matrix 48/48 cases); `hardware.spec.ts` 35/35 live. Software gates: GHDL 83, backend 1,066, host 1,640, frontend 565 unit tests as of 2026-12-01 (all at 100% coverage). See
-[hardware-validation](hardware-validation.md).
+The board now runs the 2026-12-14 generation-11 image (fitter seed **4**; POF
+SHA-256 `B503A6974B27DE5B62E3D66D1311815551EC3FA1462A8C6CFBFE4DA1AEEEDC5F`,
+Programmer checksum `0x01D76A6F`, metadata byte 11 `0x0B`). It changes only the
+generator: `REG_GEN_DATA` flag bit 5 stops a repeating `Bit_Engine` pattern at
+the end of its current pass, holding the last symbol its full time, instead of
+part way through, so a bus transaction in the pattern is never cut off. It uses
+7,690/8,064 logic elements (95%); slow 85 C setup slack is `sdram_core_clk`
++0.193 ns, `fast_clk` +0.277 ns, `sys_clk` +0.546 ns (4 of 9 seeds closed: 4,
+11, 6 and 8). Board evidence (2026-12-14): 110 pattern starts, stops and
+restarts left a GP8600 DAC on the generator working (generation 10 hung it
+after about 25); with the DAC's I²C lines unplugged, the codec suite passed
+three times and the full suite 429/429 (13 skipped for fixtures not fitted).
+The browser hardware suites were not rerun. Software gates (2026-12-15):
+GHDL 84 testbenches, backend 1,438, host 1,405, frontend 752 unit tests, all at
+100% coverage.
 
-The web app now needs the per-install access token on every API, WebSocket and
+The generation-10 image before it (2026-11-28, seed 3, checksum `0x01D501DB`)
+carried code-review fixes and has the fuller board evidence: codec 46/46 three
+times; full suite 450/450 passed, 4 skipped (Test 12c mixed-lane identity on
+the floating AIN3 and AIN1); browser `hardware-features.spec.ts` with
+`PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2` and
+`PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5 (matrix 48/48 cases); `hardware.spec.ts`
+35/35 live. See [hardware-validation](hardware-validation.md).
+
+The web app needs the per-install access token on every API, WebSocket and
 MCP request; a browser pairs once through the banner link or the Diagnostics QR
 code. See WEBAPP.md, "Access token".
 
-Software added since that evidence, with no FPGA change: the
-[MAX485 RS-485 module app](rs485-module.md) in the Hardware lab. Its page says
-what has and has not been run on a board.
+Software added since the generation-10 evidence: the Hardware lab became a
+launchpad of six apps (the [MAX6675 thermocouple logger](max6675.md) dates
+from 2026-11-17), adding the [MAX485 RS-485 module](rs485-module.md) and the
+[GP8600 DAC](gp8600.md) (whose looping pattern needs generation 11); the tkinter desktop GUI was
+retired; and the MCP server gained `app_api`/`app_request` (every REST
+operation) and `app_ui`/`app_ui_act` (the window's own controls). Each app's
+page says what has and has not been run on a board.
 
-Every earlier image (generation 9 back to the 2026-09-28 build), with its
+Every earlier image (generation 10 back to the 2026-09-28 build), with its
 timing, hashes and board evidence, is in [docs/fpga-images.md](../fpga-images.md).
 Sections below that quote seed 6 (2026-11-26) or seed 10 (2026-09-09) describe
 older images.
@@ -268,7 +288,18 @@ until `POST /api/generator/stop`; the host does not schedule per-chunk restarts.
 
 ## Verification baseline
 
-### Software baseline — 2026-09-16
+### Software baseline — 2026-12-15
+
+At commit `31c858e` every gate passed over its full configured scope:
+
+| Scope | Result | Coverage scope |
+|---|---:|---|
+| Backend | **1,438 passed, 1 opt-in hardware skip** | 15,171 statements and 4,538 branches; 100% |
+| Host | **1,405 passed** | 9,087 statements and 2,850 branches; 100% |
+| Frontend | **752 passed, 1 skipped** (61 files) | 6,498 statements, 4,940 branches, 1,805 functions, 5,513 lines; 100% in every metric |
+| GHDL | **84 testbenches** | every `hdl/tb/tb_*.vhd` |
+
+### Software baseline — 2026-09-16 (historical)
 
 The software baseline recorded here is commit `47bce3d`, following the live
 accelerometer transport hardening in `a84501e`. At that baseline, global
@@ -334,8 +365,9 @@ At the 2026-09-16 baseline, **391 frontend tests passed**, covering all
 configured production TypeScript/TSX scope. See
 [Frontend Build and Test](frontend/build-and-test.md).
 
-Current host unit tests (2026-11-25) pass **1,551 tests** with the 100%
-branch-coverage gate. At the 2026-09-16 software baseline, the host run passed **1,010 tests**, with
+Current host unit tests (2026-12-15) pass **1,405 tests** with the 100%
+branch-coverage gate (1,551 on 2026-11-25, before the tkinter GUI and its tests
+were removed). At the 2026-09-16 software baseline, the host run passed **1,010 tests**, with
 all **8,342 statements** and **2,488 branches** covered (zero missing or partial
 branches). The backend run passed **633 tests**, covering all **10,968 statements**
 and **3,386 branches**. These baseline results are execution evidence, not proof
@@ -362,15 +394,19 @@ With the board connected, run:
 
 ```powershell
 python backend/hw_smoke_test.py
-python host/app/hw_validation.py
-python host/debug/rate_sweep_probe.py
+cd host
+python -m app.hw_validation
+python debug/live_rle_cut_short_probe.py --mode both
 ```
+
+`rate_sweep_probe.py`, which older notes name, was removed on 2026-12-12 and is
+in git history (`git show 8213838:host/debug/rate_sweep_probe.py`).
 
 Build and persist a new image from `hdl/proj/`:
 
 ```powershell
 $env:QUARTUS_DIR='C:\altera_lite\25.1std\quartus\bin64'
-.\compile.ps1 -Flash -Seed 1
+.\compile.ps1 -Flash          # the current seed, 4
 ```
 
 `-Flash` programs the POF/CFM image so it survives power cycles. Quartus 25.1
