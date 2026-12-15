@@ -81,7 +81,9 @@ exclusive.
 | `PLAYWRIGHT_USE_MOCK=1` | Starts Vite only; `mockApp.ts` intercepts API and WebSocket behavior |
 | `PLAYWRIGHT_USE_MOCK=0` | Starts/reuses Vite and the real backend, then runs against hardware |
 | unset | Specs may probe the backend and choose their supported path |
-| `PLAYWRIGHT_HARDWARE_MATRIX=1` | Enables the strict 37-capture physical matrix |
+| `PLAYWRIGHT_HARDWARE_MATRIX=1` | Enables the strict 48-case physical matrix |
+| `PLAYWRIGHT_FEATURE_TOUR=1` | Enables `feature-tour.spec.ts`: documentation screenshots of every theme, the Hardware lab apps, an MCP agent and the phone layout. It drives a GP8600 on PIO_01/PIO_02 (0–10 V range only, shunt out) and ends with the output at zero |
+| `UPDATE_SCREENSHOTS=1` | Writes screenshots to the tracked `test-results/screenshots/` instead of `test-results/playwright/screenshots/` |
 | `PLAYWRIGHT_JUMPER_TX_PIN` | Generator pool pin driving the matrix jumper (default `22`, also when empty; `none` on a bench with no jumper skips only the jumper observation). The Hardware Matrix workflow takes it from its `jumper_tx_pin` manual input, else the `PLAYWRIGHT_JUMPER_TX_PIN` repository variable (`jumper_rx_channel` / `PLAYWRIGHT_JUMPER_RX_CHANNEL` likewise) |
 | `PLAYWRIGHT_JUMPER_RX_CHANNEL` | Capture channel 0-15 that must see that jumper (default `13`) |
 
@@ -93,16 +95,24 @@ npm run test:e2e -- hardware.spec.ts
 # Strict advertised-mode matrix
 $env:PLAYWRIGHT_HARDWARE_MATRIX='1'
 npm run test:e2e -- hardware-features.spec.ts
+
+# Documentation screenshots (GP8600 wired as in docs/wiki/gp8600.md)
+$env:PLAYWRIGHT_FEATURE_TOUR='1'
+npm run test:e2e -- feature-tour.spec.ts
 ```
 
-The matrix (48 cases on 2026-11-28) requires `status=passed`, a completed
+To refresh the README screenshots, run all three on the board with
+`UPDATE_SCREENSHOTS=1`, in that order: matrix, live `hardware.spec.ts`, tour.
+
+The matrix (48 cases on 2026-12-15) requires `status=passed`, a completed
 waveform, and an effective-rate error below 2% for every advertised
 combination. Its manifest is
 `frontend/test-results/screenshots/hardware-validated-matrix.json`; after a run,
 `python scripts/render_screenshot_matrix.py --image "<image description>"`
 rewrites [Hardware Screenshot Matrix](../hardware-screenshot-matrix.md) from it.
 Run the matrix before the live `hardware.spec.ts` gallery: the live waveform
-screenshots open sessions the matrix created.
+screenshots open sessions the matrix created. The tour's theme pictures open
+the LIS3DH session the live suite records.
 
 ## CI gates
 

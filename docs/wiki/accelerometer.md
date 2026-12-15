@@ -82,6 +82,10 @@ transactions and exposes the USB/ring transport ceiling when it is lower than
 the sensor rate. The implementation follows ST’s [LIS3DH datasheet](https://www.st.com/resource/en/datasheet/CD00274221.pdf),
 including the mode-dependent ODR table and full-scale sensitivities.
 
+![The accelerometer app tracking the board live](../../frontend/test-results/screenshots/accelerometer-live.png)
+
+*The Hardware lab app tracking the board on 2026-12-15.*
+
 ## Host and application surfaces
 
 | Layer | Implementation |

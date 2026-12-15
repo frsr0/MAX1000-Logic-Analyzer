@@ -10,7 +10,9 @@ part way through, so a bus transaction in the pattern is never cut off. It uses
 restarts left a GP8600 DAC on the generator working (generation 10 hung it
 after about 25); with the DAC's I²C lines unplugged, the codec suite passed
 three times and the full suite 429/429 (13 skipped for fixtures not fitted).
-The browser hardware suites were not rerun. Software gates (2026-12-15):
+The browser hardware suites ran on 2026-12-15 with the GP8600 holding AIN3 at
+about 2.57 V and no jumper fitted: matrix 48/48, `hardware.spec.ts` 36/36 live,
+the new feature tour 7/7. Software gates (2026-12-15):
 GHDL 84 testbenches, backend 1,438, host 1,405, frontend 752 unit tests, all at
 100% coverage.
 
@@ -415,6 +417,15 @@ on-board FTDI JTAG interface. See [Build Flow](hdl/build-flow.md).
 
 ## Known boundaries
 
+- One-channel and two-channel analog captures sometimes read a floating input
+  instead of AIN3, at about 1.3 V, depending on the capture mode that ran
+  before (seen 2026-12-15 on generation 11 with only AIN3 driven). Four-channel
+  and mixed captures read AIN3 correctly every time. With the DAC moved from
+  2.57 V to 1.02 V, the wrong readings stayed near 1.3 V, so they are not AIN3.
+  The capture matrix does not check which input a trace came from, so it still
+  passes. Not yet diagnosed.
+- The Original light theme keeps the original look's dark panels, buttons and
+  inputs, where some text is hard to read. Sand is the readable light theme.
 - The generator pattern is bounded by the 256-byte (1,024 two-bit symbol)
   generator FIFO. Large arbitrary
   waveforms must be shortened, chunked, or rejected.

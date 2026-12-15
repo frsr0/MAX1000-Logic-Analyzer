@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-28T14:48:02.852Z",
+  "generated_at": "2026-12-15T10:33:39.670Z",
   "cases": [
     {
       "status": "passed",
@@ -14,14 +14,12 @@
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 65529,
+          "min": 65535,
           "max": 65535,
-          "distinct_words": 2,
-          "jumper_rx_channel": 1,
-          "jumper_rx_transitions": 483
+          "distinct_words": 1
         }
       },
-      "session_id": "ses_8df2defb66"
+      "session_id": "ses_391d499078"
     },
     {
       "status": "passed",
@@ -36,14 +34,12 @@
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 65529,
+          "min": 65535,
           "max": 65535,
-          "distinct_words": 2,
-          "jumper_rx_channel": 1,
-          "jumper_rx_transitions": 800
+          "distinct_words": 1
         }
       },
-      "session_id": "ses_661e623021"
+      "session_id": "ses_0290f2ef29"
     },
     {
       "status": "passed",
@@ -58,14 +54,12 @@
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 65529,
+          "min": 65535,
           "max": 65535,
-          "distinct_words": 2,
-          "jumper_rx_channel": 1,
-          "jumper_rx_transitions": 195
+          "distinct_words": 1
         }
       },
-      "session_id": "ses_f11264fdc7"
+      "session_id": "ses_fe7a8fa55e"
     },
     {
       "status": "passed",
@@ -80,14 +74,12 @@
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 65529,
+          "min": 65535,
           "max": 65535,
-          "distinct_words": 2,
-          "jumper_rx_channel": 1,
-          "jumper_rx_transitions": 873
+          "distinct_words": 1
         }
       },
-      "session_id": "ses_69b61ab91b"
+      "session_id": "ses_ad0e894091"
     },
     {
       "status": "passed",
@@ -102,14 +94,12 @@
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 65529,
+          "min": 65535,
           "max": 65535,
-          "distinct_words": 2,
-          "jumper_rx_channel": 1,
-          "jumper_rx_transitions": 699
+          "distinct_words": 1
         }
       },
-      "session_id": "ses_d8fd3e33e5"
+      "session_id": "ses_e812a0de97"
     },
     {
       "status": "passed",
@@ -124,14 +114,12 @@
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 65529,
+          "min": 65535,
           "max": 65535,
-          "distinct_words": 2,
-          "jumper_rx_channel": 1,
-          "jumper_rx_transitions": 439
+          "distinct_words": 1
         }
       },
-      "session_id": "ses_7c98e90f28"
+      "session_id": "ses_5253238607"
     },
     {
       "status": "passed",
@@ -146,14 +134,12 @@
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 65529,
+          "min": 65535,
           "max": 65535,
-          "distinct_words": 2,
-          "jumper_rx_channel": 1,
-          "jumper_rx_transitions": 350
+          "distinct_words": 1
         }
       },
-      "session_id": "ses_dab4d93c41"
+      "session_id": "ses_cd64c3c2cd"
     },
     {
       "status": "passed",
@@ -168,14 +154,12 @@
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 65529,
+          "min": 65535,
           "max": 65535,
-          "distinct_words": 2,
-          "jumper_rx_channel": 1,
-          "jumper_rx_transitions": 173
+          "distinct_words": 1
         }
       },
-      "session_id": "ses_6ac9399234"
+      "session_id": "ses_2c90ca8f26"
     },
     {
       "status": "passed",
@@ -190,14 +174,12 @@
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 65529,
+          "min": 65535,
           "max": 65535,
-          "distinct_words": 2,
-          "jumper_rx_channel": 1,
-          "jumper_rx_transitions": 89
+          "distinct_words": 1
         }
       },
-      "session_id": "ses_8abe4d10cf"
+      "session_id": "ses_38efbb5921"
     },
     {
       "status": "passed",
@@ -212,14 +194,12 @@
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 65529,
+          "min": 65535,
           "max": 65535,
-          "distinct_words": 2,
-          "jumper_rx_channel": 1,
-          "jumper_rx_transitions": 71
+          "distinct_words": 1
         }
       },
-      "session_id": "ses_a9d6b15e01"
+      "session_id": "ses_d80b35b6ec"
     },
     {
       "status": "passed",
@@ -234,14 +214,12 @@
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 65529,
+          "min": 65535,
           "max": 65535,
-          "distinct_words": 2,
-          "jumper_rx_channel": 1,
-          "jumper_rx_transitions": 46
+          "distinct_words": 1
         }
       },
-      "session_id": "ses_72173d4500"
+      "session_id": "ses_94444c298e"
     },
     {
       "status": "passed",
@@ -256,14 +234,12 @@
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 65529,
+          "min": 65535,
           "max": 65535,
-          "distinct_words": 2,
-          "jumper_rx_channel": 1,
-          "jumper_rx_transitions": 18
+          "distinct_words": 1
         }
       },
-      "session_id": "ses_9bdf79b9e4"
+      "session_id": "ses_41f241c428"
     },
     {
       "status": "passed",
@@ -278,14 +254,12 @@
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 65529,
+          "min": 65535,
           "max": 65535,
-          "distinct_words": 2,
-          "jumper_rx_channel": 1,
-          "jumper_rx_transitions": 10
+          "distinct_words": 1
         }
       },
-      "session_id": "ses_33a623a620"
+      "session_id": "ses_59c0e4f1c3"
     },
     {
       "status": "passed",
@@ -300,14 +274,12 @@
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 65529,
+          "min": 65535,
           "max": 65535,
-          "distinct_words": 2,
-          "jumper_rx_channel": 1,
-          "jumper_rx_transitions": 5
+          "distinct_words": 1
         }
       },
-      "session_id": "ses_3874e24975"
+      "session_id": "ses_7582462b32"
     },
     {
       "status": "passed",
@@ -322,12 +294,12 @@
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 65529,
+          "min": 65535,
           "max": 65535,
-          "distinct_words": 2
+          "distinct_words": 1
         }
       },
-      "session_id": "ses_3ab5b69f41"
+      "session_id": "ses_1c536cbbbe"
     },
     {
       "status": "passed",
@@ -342,12 +314,12 @@
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 65529,
+          "min": 65535,
           "max": 65535,
-          "distinct_words": 2
+          "distinct_words": 1
         }
       },
-      "session_id": "ses_9649ea0b6b"
+      "session_id": "ses_164bfeb40e"
     },
     {
       "status": "passed",
@@ -362,12 +334,12 @@
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 65529,
+          "min": 65535,
           "max": 65535,
-          "distinct_words": 2
+          "distinct_words": 1
         }
       },
-      "session_id": "ses_2dd9593a6c"
+      "session_id": "ses_3656d5b6f4"
     },
     {
       "status": "passed",
@@ -382,12 +354,12 @@
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 65529,
+          "min": 65535,
           "max": 65535,
-          "distinct_words": 2
+          "distinct_words": 1
         }
       },
-      "session_id": "ses_a893b285cb"
+      "session_id": "ses_a88c9eb492"
     },
     {
       "status": "passed",
@@ -402,12 +374,12 @@
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 65529,
+          "min": 65535,
           "max": 65535,
-          "distinct_words": 2
+          "distinct_words": 1
         }
       },
-      "session_id": "ses_055a88a49d"
+      "session_id": "ses_8e1bacd31e"
     },
     {
       "status": "passed",
@@ -427,7 +399,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_0823efac39"
+      "session_id": "ses_5700a63732"
     },
     {
       "status": "passed",
@@ -447,7 +419,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_992f9fb195"
+      "session_id": "ses_8dcacf0f4b"
     },
     {
       "status": "passed",
@@ -467,7 +439,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_ac7c856cbe"
+      "session_id": "ses_f110a72b84"
     },
     {
       "status": "passed",
@@ -487,7 +459,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_1fdc8a894d"
+      "session_id": "ses_86f1135dfb"
     },
     {
       "status": "passed",
@@ -507,7 +479,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_bac426b6d4"
+      "session_id": "ses_8240e8d8ad"
     },
     {
       "status": "passed",
@@ -527,7 +499,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_952bf02a40"
+      "session_id": "ses_73c5ceda1d"
     },
     {
       "status": "passed",
@@ -547,7 +519,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_55cf09a45d"
+      "session_id": "ses_c6729deac3"
     },
     {
       "status": "passed",
@@ -567,7 +539,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_6a5d0eeb06"
+      "session_id": "ses_69306c222c"
     },
     {
       "status": "passed",
@@ -587,7 +559,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_c43c2c5174"
+      "session_id": "ses_13ec9f6c13"
     },
     {
       "status": "passed",
@@ -607,7 +579,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_84eae909aa"
+      "session_id": "ses_b9cce7b0c8"
     },
     {
       "status": "passed",
@@ -627,7 +599,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_8b10749c6d"
+      "session_id": "ses_08958f45f1"
     },
     {
       "status": "passed",
@@ -642,12 +614,12 @@
       "waveform_content": {
         "digital": {
           "samples": 4096,
-          "min": 1,
+          "min": 3,
           "max": 3,
-          "distinct_words": 2
+          "distinct_words": 1
         }
       },
-      "session_id": "ses_ac310a0342"
+      "session_id": "ses_8874310c1f"
     },
     {
       "status": "passed",
@@ -662,12 +634,12 @@
       "waveform_content": {
         "digital": {
           "samples": 4096,
-          "min": 1,
+          "min": 3,
           "max": 3,
-          "distinct_words": 2
+          "distinct_words": 1
         }
       },
-      "session_id": "ses_aa5ab6f1ba"
+      "session_id": "ses_c1bc006264"
     },
     {
       "status": "passed",
@@ -687,7 +659,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_c0c5e9c6a6"
+      "session_id": "ses_b3601a29da"
     },
     {
       "status": "passed",
@@ -707,7 +679,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_5578779a5a"
+      "session_id": "ses_9fc0ed9201"
     },
     {
       "status": "passed",
@@ -727,7 +699,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_fe6a46ae2e"
+      "session_id": "ses_1a92d0a5a1"
     },
     {
       "status": "passed",
@@ -747,7 +719,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_25dd0db5b1"
+      "session_id": "ses_32db42098e"
     },
     {
       "status": "passed",
@@ -765,13 +737,13 @@
         "analog": {
           "a1": {
             "samples": 1024,
-            "min_v": 1.2216849327087402,
-            "max_v": 1.2926007509231567,
-            "distinct_values": 12
+            "min_v": 2.5320146083831787,
+            "max_v": 2.609377145767212,
+            "distinct_values": 91
           }
         }
       },
-      "session_id": "ses_31a90e1d28"
+      "session_id": "ses_14f71f7ff1"
     },
     {
       "status": "passed",
@@ -789,13 +761,13 @@
         "analog": {
           "a1": {
             "samples": 1024,
-            "min_v": 1.2136263847351074,
-            "max_v": 1.29340660572052,
-            "distinct_values": 20
+            "min_v": 2.5279853343963623,
+            "max_v": 2.609377145767212,
+            "distinct_values": 92
           }
         }
       },
-      "session_id": "ses_322b4f4f75"
+      "session_id": "ses_a7bd1591ea"
     },
     {
       "status": "passed",
@@ -813,13 +785,13 @@
         "analog": {
           "a1": {
             "samples": 1024,
-            "min_v": 1.228131890296936,
-            "max_v": 1.2950183153152466,
-            "distinct_values": 16
+            "min_v": 2.535238027572632,
+            "max_v": 2.612600803375244,
+            "distinct_values": 89
           }
         }
       },
-      "session_id": "ses_2a029516d0"
+      "session_id": "ses_2065eaebb9"
     },
     {
       "status": "passed",
@@ -837,13 +809,13 @@
         "analog": {
           "a1": {
             "samples": 1024,
-            "min_v": 1.2200732231140137,
-            "max_v": 1.2926007509231567,
-            "distinct_values": 20
+            "min_v": 2.532820463180542,
+            "max_v": 2.610183000564575,
+            "distinct_values": 91
           }
         }
       },
-      "session_id": "ses_2a68a2d277"
+      "session_id": "ses_8f423aa487"
     },
     {
       "status": "passed",
@@ -852,7 +824,7 @@
       "api_mode": "analog_all",
       "requested_rate_hz": 248020,
       "effective_rate_hz": 248020,
-      "samples": 488,
+      "samples": 1000,
       "digital_channels": 0,
       "analog_channels": [
         "a1",
@@ -863,32 +835,32 @@
       "waveform_content": {
         "analog": {
           "a1": {
-            "samples": 488,
-            "min_v": 1.2265201807022095,
-            "max_v": 3.2419779300689697,
-            "distinct_values": 125
+            "samples": 1000,
+            "min_v": 2.5312087535858154,
+            "max_v": 2.6085712909698486,
+            "distinct_values": 91
           },
           "a2": {
-            "samples": 488,
-            "min_v": 1.8518681526184082,
-            "max_v": 3.222637414932251,
-            "distinct_values": 106
+            "samples": 1000,
+            "min_v": 2.498168468475342,
+            "max_v": 2.5860073566436768,
+            "distinct_values": 84
           },
           "a3": {
-            "samples": 488,
-            "min_v": 1.5738461017608643,
-            "max_v": 1.7092307806015015,
-            "distinct_values": 38
+            "samples": 1000,
+            "min_v": 2.4264469146728516,
+            "max_v": 2.5739192962646484,
+            "distinct_values": 106
           },
           "a4": {
-            "samples": 488,
-            "min_v": 2.9067399501800537,
-            "max_v": 3.299999952316284,
-            "distinct_values": 156
+            "samples": 1000,
+            "min_v": 2.4006593227386475,
+            "max_v": 2.5650548934936523,
+            "distinct_values": 120
           }
         }
       },
-      "session_id": "ses_214bd99559"
+      "session_id": "ses_673ec4d111"
     },
     {
       "status": "passed",
@@ -897,7 +869,7 @@
       "api_mode": "analog_all_continuous",
       "requested_rate_hz": 248020,
       "effective_rate_hz": 248020,
-      "samples": 488,
+      "samples": 1000,
       "digital_channels": 0,
       "analog_channels": [
         "a1",
@@ -908,32 +880,32 @@
       "waveform_content": {
         "analog": {
           "a1": {
-            "samples": 488,
-            "min_v": 1.2168498039245605,
-            "max_v": 3.2355310916900635,
-            "distinct_values": 124
+            "samples": 1000,
+            "min_v": 2.5255677700042725,
+            "max_v": 2.609377145767212,
+            "distinct_values": 92
           },
           "a2": {
-            "samples": 488,
-            "min_v": 1.835750937461853,
-            "max_v": 3.2186079025268555,
-            "distinct_values": 99
+            "samples": 1000,
+            "min_v": 2.458681344985962,
+            "max_v": 2.58681321144104,
+            "distinct_values": 92
           },
           "a3": {
-            "samples": 488,
-            "min_v": 1.5923808813095093,
-            "max_v": 1.6874724626541138,
-            "distinct_values": 42
+            "samples": 1000,
+            "min_v": 2.4240293502807617,
+            "max_v": 2.5747251510620117,
+            "distinct_values": 112
           },
           "a4": {
-            "samples": 488,
-            "min_v": 2.893040180206299,
-            "max_v": 3.299999952316284,
-            "distinct_values": 161
+            "samples": 1000,
+            "min_v": 2.4038827419281006,
+            "max_v": 2.5650548934936523,
+            "distinct_values": 130
           }
         }
       },
-      "session_id": "ses_beaf9f27b1"
+      "session_id": "ses_c4a7f93dbd"
     },
     {
       "status": "passed",
@@ -942,7 +914,7 @@
       "api_mode": "analog_pair",
       "requested_rate_hz": 496040,
       "effective_rate_hz": 496040,
-      "samples": 464,
+      "samples": 1032,
       "digital_channels": 0,
       "analog_channels": [
         "a1",
@@ -951,20 +923,20 @@
       "waveform_content": {
         "analog": {
           "a1": {
-            "samples": 464,
-            "min_v": 1.2716482877731323,
-            "max_v": 1.29340660572052,
-            "distinct_values": 17
+            "samples": 1032,
+            "min_v": 1.3191940784454346,
+            "max_v": 1.3981684446334839,
+            "distinct_values": 15
           },
           "a2": {
-            "samples": 464,
-            "min_v": 1.270842432975769,
-            "max_v": 1.2926007509231567,
+            "samples": 1032,
+            "min_v": 1.33047616481781,
+            "max_v": 1.3981684446334839,
             "distinct_values": 15
           }
         }
       },
-      "session_id": "ses_7117e81794"
+      "session_id": "ses_7a9a941cfa"
     },
     {
       "status": "passed",
@@ -973,7 +945,7 @@
       "api_mode": "analog_pair_continuous",
       "requested_rate_hz": 496040,
       "effective_rate_hz": 496040,
-      "samples": 464,
+      "samples": 1024,
       "digital_channels": 0,
       "analog_channels": [
         "a1",
@@ -982,20 +954,20 @@
       "waveform_content": {
         "analog": {
           "a1": {
-            "samples": 464,
-            "min_v": 1.2756776809692383,
-            "max_v": 1.29340660572052,
-            "distinct_values": 13
+            "samples": 1024,
+            "min_v": 1.2845420837402344,
+            "max_v": 1.290183186531067,
+            "distinct_values": 8
           },
           "a2": {
-            "samples": 464,
-            "min_v": 1.2700365781784058,
-            "max_v": 1.2942124605178833,
-            "distinct_values": 14
+            "samples": 1024,
+            "min_v": 1.2853479385375977,
+            "max_v": 1.290183186531067,
+            "distinct_values": 7
           }
         }
       },
-      "session_id": "ses_9e2e091e46"
+      "session_id": "ses_76f3e5e549"
     },
     {
       "status": "passed",
@@ -1013,28 +985,26 @@
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 65529,
+          "min": 65535,
           "max": 65535,
-          "distinct_words": 2,
-          "jumper_rx_channel": 1,
-          "jumper_rx_transitions": 208
+          "distinct_words": 1
         },
         "analog": {
           "a1": {
             "samples": 1024,
-            "min_v": 1.2321611642837524,
-            "max_v": 1.6713552474975586,
-            "distinct_values": 23
+            "min_v": 2.5320146083831787,
+            "max_v": 2.6085712909698486,
+            "distinct_values": 92
           },
           "a2": {
             "samples": 1024,
-            "min_v": 1.6544321775436401,
-            "max_v": 1.8558974266052246,
-            "distinct_values": 23
+            "min_v": 2.44820499420166,
+            "max_v": 2.58923077583313,
+            "distinct_values": 102
           }
         }
       },
-      "session_id": "ses_58763abd69"
+      "session_id": "ses_c66e13131c"
     },
     {
       "status": "passed",
@@ -1052,28 +1022,26 @@
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 65529,
+          "min": 65535,
           "max": 65535,
-          "distinct_words": 2,
-          "jumper_rx_channel": 1,
-          "jumper_rx_transitions": 203
+          "distinct_words": 1
         },
         "analog": {
           "a1": {
             "samples": 1024,
-            "min_v": 1.228131890296936,
-            "max_v": 1.6713552474975586,
-            "distinct_values": 26
+            "min_v": 2.5320146083831787,
+            "max_v": 2.6134066581726074,
+            "distinct_values": 88
           },
           "a2": {
             "samples": 1024,
-            "min_v": 1.651208758354187,
-            "max_v": 1.8518681526184082,
-            "distinct_values": 22
+            "min_v": 2.432893753051758,
+            "max_v": 2.58439564704895,
+            "distinct_values": 107
           }
         }
       },
-      "session_id": "ses_50f645b189"
+      "session_id": "ses_836233c1b0"
     },
     {
       "status": "passed",
@@ -1091,26 +1059,26 @@
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 65529,
+          "min": 65535,
           "max": 65535,
-          "distinct_words": 2
+          "distinct_words": 1
         },
         "analog": {
           "a1": {
             "samples": 1024,
-            "min_v": 1.2297435998916626,
-            "max_v": 1.6705493927001953,
-            "distinct_values": 23
+            "min_v": 2.5344321727752686,
+            "max_v": 2.610183000564575,
+            "distinct_values": 92
           },
           "a2": {
             "samples": 1024,
-            "min_v": 1.6544321775436401,
-            "max_v": 1.8534798622131348,
-            "distinct_values": 22
+            "min_v": 2.4353113174438477,
+            "max_v": 2.590036630630493,
+            "distinct_values": 105
           }
         }
       },
-      "session_id": "ses_cd11c8a69c"
+      "session_id": "ses_11266e6528"
     },
     {
       "status": "passed",
@@ -1128,26 +1096,26 @@
       "waveform_content": {
         "digital": {
           "samples": 1024,
-          "min": 65529,
+          "min": 65535,
           "max": 65535,
-          "distinct_words": 2
+          "distinct_words": 1
         },
         "analog": {
           "a1": {
             "samples": 1024,
-            "min_v": 1.2224907875061035,
-            "max_v": 1.6705493927001953,
-            "distinct_values": 22
+            "min_v": 2.5279853343963623,
+            "max_v": 2.609377145767212,
+            "distinct_values": 93
           },
           "a2": {
             "samples": 1024,
-            "min_v": 1.6495970487594604,
-            "max_v": 1.8454211950302124,
-            "distinct_values": 22
+            "min_v": 2.4175822734832764,
+            "max_v": 2.5876190662384033,
+            "distinct_values": 103
           }
         }
       },
-      "session_id": "ses_fb95100e97"
+      "session_id": "ses_ef6f31f232"
     }
   ],
   "passed": 48,

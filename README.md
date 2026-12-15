@@ -57,8 +57,8 @@ This repository is currently verified for:
 Generation 11 (2026-12-14) changed only the generator: a repeating pattern can
 end at the end of its pass. On it the full hardware suite passed 429/429 (13
 checks skipped for bench fixtures that were not fitted) and the codec suite
-passed three times; the browser suites were not rerun. The fuller board
-baseline below was recorded on generation 10.
+passed three times. The browser suites ran on 2026-12-15 with the GP8600 holding AIN3 and no jumper: matrix 48/48, `hardware.spec.ts` 36/36 live, feature tour 7/7.
+The fuller board baseline below was recorded on generation 10.
 
 Software gates (2026-12-15, commit `31c858e`):
 
@@ -180,85 +180,119 @@ Main storage paths:
 
 ## UI Screenshots
 
-The capture screenshots below were regenerated on 2026-11-28 from the attached
-MAX1000 running the generation-9 image (seed 5); they were not regenerated for
-generation 10, whose changes do not alter the UI. They come from the hardware matrix
-(`hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, 48/48 cases)
-and the live `hardware.spec.ts` suite (35/35). The MCP4725 screenshot was
-recorded separately on 2026-09-28. The browser tests require the named session
-to be active and its waveform payload to finish loading before writing each
-PNG. Every matrix case has its own screenshot in the
-[hardware screenshot matrix](docs/wiki/hardware-screenshot-matrix.md). On this
-bench only AIN4 (the MCP4725 DAC) and AIN6 (a jumper from D0) are wired; AIN3
-and AIN1 float, so their traces are flat or drift.
+Regenerated on 2026-12-15 from the attached MAX1000 running the generation-11
+image (seed 4, Programmer checksum `0x01D76A6F`). They come from three
+Playwright suites run on the board: the hardware matrix
+(`hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, 48/48), the
+live `hardware.spec.ts` suite (36/36) and the feature tour
+(`feature-tour.spec.ts` with `PLAYWRIGHT_FEATURE_TOUR=1`, 7/7), all with
+`UPDATE_SCREENSHOTS=1`. Every matrix case has its own picture in the
+[hardware screenshot matrix](docs/wiki/hardware-screenshot-matrix.md).
 
-### Device Overview
+On this bench only a GP8600 DAC is wired: SDA on PIO_01, SCL on PIO_02, and its
+output to AIN3 (J1/5) through the 6.8 kΩ / 2.32 kΩ divider. No jumper links the
+digital pins, so the digital lanes of these captures are flat, and AIN1, AIN4
+and AIN6 float. The MCP4725 and MAX6675 apps have no device here: their
+pictures come from the mock device and say SIMULATED.
+
+### Device overview
 
 ![Device page](frontend/test-results/screenshots/live-device-page.png)
 
-### Mixed-Signal Capture
-
-![Mixed-signal capture](frontend/test-results/screenshots/live-mixed-analog-waveform.png)
-
-This capture is deliberately signal-dense so the digital transitions and ADC
-waveform remain legible when the README image is shown at its normal size.
-
-### Live Generator Loopback
-
-![UART generator loopback and decode](frontend/test-results/screenshots/live-generator-session-waveform.png)
-
-### On-board LIS3DH Capture
+### On-board LIS3DH capture
 
 ![LIS3DH I2C waveform and decoded WHO_AM_I response](frontend/test-results/screenshots/live-accelerometer-session-waveform.png)
 
-### Generator Controls
+*Real I²C traffic to the board's own accelerometer, captured on the sensor pins
+and decoded into the packet table.*
+
+### Generator loopback
+
+![UART generator loopback and decode](frontend/test-results/screenshots/live-generator-session-waveform.png)
+
+*The generator sends "Hello!" at 115200 baud on D3 and the capture decodes it.*
 
 ![Generator controls](frontend/test-results/screenshots/generator-page-latest.png)
 
-### Analog Fast Hardware Waveform (1 ADC lane)
+### Analog capture
 
-![Analog fast hardware waveform](frontend/test-results/screenshots/live-analog-fast-waveform.png)
+![Four analog inputs captured together](frontend/test-results/screenshots/live-maximum-analog-waveform.png)
 
-*One-channel analog on AIN3 (J1/5) at the full 992.08 kS/s ADC rate. AIN3 is
-not wired on this bench, so the trace is the floating input (1.21-1.29 V), read
-from the board, not synthetic data.*
+*AIN3, AIN1, AIN4 and AIN6 together at 248.02 kS/s per lane. AIN3 carries the
+GP8600 at 10 V, about 2.57 V after the divider. The three floating inputs read
+close to it.*
 
-### Maximum Analog Hardware Waveform (4 ADC lanes)
+![One analog input at the full ADC rate](frontend/test-results/screenshots/live-analog-fast-waveform.png)
 
-![Maximum analog hardware waveform](frontend/test-results/screenshots/live-maximum-analog-waveform.png)
+*One channel, AIN3, at 992.08 kS/s: 2.53–2.61 V in this run.* One-channel and
+two-channel captures sometimes read a floating input (about 1.3 V) instead of
+AIN3, depending on which capture mode ran before. The two-channel matrix cases
+in this run read that way, so their picture is left out here. See
+[current status](docs/wiki/current-status.md#known-boundaries).
 
-*AIN3, AIN1, AIN4 and AIN6 captured together at 248.02 kS/s per lane. AIN4
-carries the MCP4725 DAC output (about 1.6 V) and AIN6 follows the D0 jumper;
-AIN3 and AIN1 float.*
+### Hardware lab
 
-### Two-Channel Analog (generation 8 and later)
+![Hardware lab launchpad with the GP8600 tile badged as looping](frontend/test-results/screenshots/mil-launchpad.png)
 
-![Two-channel analog hardware waveform](frontend/test-results/screenshots/live-analog-pair-waveform.png)
+*The launchpad badges an app that keeps working while it is closed: here the
+GP8600's pattern loop.*
 
-*Two inputs, each at 496.04 kS/s (half the ADC rate), here the default pair AIN3
-and AIN1. Neither is wired on this bench, so both traces sit flat near 1.28 V;
-pick AIN4 or AIN6 under Analog inputs to see a driven signal.*
+![GP8600 looping a six-step sine, seen in the live view](frontend/test-results/screenshots/gp8600-loop.png)
 
-### MAX485 RS-485 module in the Hardware lab
+*The board loops a six-value sine on the GP8600 (0–10 V at 1 Hz) while the live
+view samples AIN3. Above it, the result of "Sweep and check": all five steps
+passed.*
+
+![LIS3DH accelerometer app tracking the board](frontend/test-results/screenshots/accelerometer-live.png)
+
+![Machine-in-loop emulator answering a Modbus RTU read](frontend/test-results/screenshots/mil-transaction.png)
+
+![MCP4725 app on the mock device](frontend/test-results/screenshots/mcp4725-simulated.png)
+
+*Simulated.* The [MCP4725 wiki guide](docs/wiki/mcp4725.md) covers wiring and
+limits, and the [timing-clean test record](docs/evidence/mcp4725-fast-timing-clean/README.md)
+has pictures of a wired DAC from 2026-09-28.
+
+![MAX6675 thermocouple logger on the mock device](frontend/test-results/screenshots/mil-max6675.png)
 
 ![A hardware RS-485 send: A and B, A − B with decoded bytes, and the transcript](docs/images/rs485/send-hardware.png)
 
-*A 9600-baud send on the board, scoped on A and B (AIN4 and AIN3) and decoded.
-The [RS-485 guide](docs/wiki/rs485-module.md) has the wiring and more
-screenshots.*
+*A 9600-baud RS-485 send recorded on the board on 2026-12-11, when a MAX485
+module was wired (A and B on AIN4 and AIN3). The
+[RS-485 guide](docs/wiki/rs485-module.md) has the wiring and more pictures.*
 
-### MCP4725 DAC in the MIL tab
+### An AI agent at work (MCP)
 
-![Wired MCP4725 24-step sine test](docs/evidence/mcp4725-fast-timing-clean/02-twentyfour-steps-0_25hz.png)
+![An MCP agent's capture, shown in the agent banner](frontend/test-results/screenshots/mcp-agent-capture.png)
 
-*On the verified, timing-clean seed-7 image, the wired DAC passed voltage, I²C
-ACK, and host-timed rate checks at 24 steps per cycle and 0.25 Hz. The displayed
-trace replays analogue levels measured before the timed run; it is not a
-simultaneous fast analogue capture.*
+*An MCP client asked for a capture: the banner shows the agent's calls and the
+window opens the session it saved.*
 
-The [MCP4725 wiki guide](docs/wiki/mcp4725.md) covers wiring, selectable
-routes, test controls, and limits. The [timing-clean physical test record](docs/evidence/mcp4725-fast-timing-clean/README.md)
-contains seven screenshots and raw browser results.
+### Sessions and settings
+
+![Sessions page searching saved captures](frontend/test-results/screenshots/sessions-page.png)
+
+![Settings page](frontend/test-results/screenshots/settings-page.png)
+
+### Themes
+
+The nine themes on the same LIS3DH session:
+
+| | | |
+|---|---|---|
+| ![Original dark](frontend/test-results/screenshots/theme-dark.png) Original dark | ![Original light](frontend/test-results/screenshots/theme-light.png) Original light | ![Amber terminal](frontend/test-results/screenshots/theme-amber.png) Amber terminal |
+| ![Phosphor green](frontend/test-results/screenshots/theme-phosphor.png) Phosphor green | ![Dusk](frontend/test-results/screenshots/theme-dusk.png) Dusk | ![Arctic](frontend/test-results/screenshots/theme-arctic.png) Arctic |
+| ![Graphite](frontend/test-results/screenshots/theme-graphite.png) Graphite | ![Sand](frontend/test-results/screenshots/theme-sand.png) Sand | ![High contrast](frontend/test-results/screenshots/theme-contrast.png) High contrast |
+
+Original light keeps the original look's dark panels and buttons, where some
+text is hard to read.
+
+### Phone layout
+
+<p>
+<img src="frontend/test-results/screenshots/phone-capture.png" alt="Capture page on a phone" width="300">
+<img src="frontend/test-results/screenshots/phone-hardware-lab.png" alt="Hardware lab on a phone" width="300">
+</p>
 
 
 ## Running It

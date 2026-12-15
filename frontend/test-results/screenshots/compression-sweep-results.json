@@ -2,14 +2,14 @@
   {
     "rate_hz": 1000000,
     "codec": "raw",
-    "elapsed_ms": 188,
-    "throughput_msps": 0.266,
-    "session_id": "ses_6fd76d75b1",
+    "elapsed_ms": 202,
+    "throughput_msps": 0.248,
+    "session_id": "ses_ded780d770",
     "timings": {
-      "capture_s": 0.09109880006872118,
-      "wait_s": 0.0009625998791307211,
-      "readback_s": 0.03497299994342029,
-      "blocks_s": 0.0349585001822561,
+      "capture_s": 0.09011250000912696,
+      "wait_s": 0.0009655000176280737,
+      "readback_s": 0.0336016999790445,
+      "blocks_s": 0.03358220000518486,
       "decode_s": null,
       "raw_retry_s": null
     }
@@ -17,29 +17,29 @@
   {
     "rate_hz": 1000000,
     "codec": "delta_rle",
-    "elapsed_ms": 385,
-    "throughput_msps": 0.13,
-    "session_id": "ses_8ca7c64554",
+    "elapsed_ms": 393,
+    "throughput_msps": 0.127,
+    "session_id": "ses_f36296ad6a",
     "timings": {
-      "capture_s": 0.08123199990950525,
-      "wait_s": 0.0008755000308156013,
-      "readback_s": 0.025381699902936816,
-      "blocks_s": 0.02248510019853711,
-      "decode_s": 0.002651299349963665,
+      "capture_s": 0.08303839998552576,
+      "wait_s": 0.001006700040306896,
+      "readback_s": 0.026962800009641796,
+      "blocks_s": 0.02361560013378039,
+      "decode_s": 0.0031106999958865345,
       "raw_retry_s": 0
     }
   },
   {
     "rate_hz": 10000000,
     "codec": "raw",
-    "elapsed_ms": 380,
-    "throughput_msps": 0.132,
-    "session_id": "ses_a35169543b",
+    "elapsed_ms": 449,
+    "throughput_msps": 0.111,
+    "session_id": "ses_d06414654d",
     "timings": {
-      "capture_s": 0.04666340001858771,
-      "wait_s": 0.001240300014615059,
-      "readback_s": 0.03472870006226003,
-      "blocks_s": 0.03470169985666871,
+      "capture_s": 0.04600829997798428,
+      "wait_s": 0.0010985999833792448,
+      "readback_s": 0.03451239998685196,
+      "blocks_s": 0.034501400019507855,
       "decode_s": null,
       "raw_retry_s": null
     }
@@ -47,15 +47,15 @@
   {
     "rate_hz": 10000000,
     "codec": "delta_rle",
-    "elapsed_ms": 361,
-    "throughput_msps": 0.139,
-    "session_id": "ses_3c64a9fd71",
+    "elapsed_ms": 377,
+    "throughput_msps": 0.133,
+    "session_id": "ses_c0fcb56a5c",
     "timings": {
-      "capture_s": 0.03594670002348721,
-      "wait_s": 0.001091300044208765,
-      "readback_s": 0.024805700173601508,
-      "blocks_s": 0.021989500150084496,
-      "decode_s": 0.0026104997377842665,
+      "capture_s": 0.0402421000180766,
+      "wait_s": 0.000999299983959645,
+      "readback_s": 0.028791800024919212,
+      "blocks_s": 0.024316899944096804,
+      "decode_s": 0.004159600008279085,
       "raw_retry_s": 0
     }
   }

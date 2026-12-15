@@ -4,7 +4,7 @@
      manifest; rerun it after a matrix run instead of editing by hand. -->
 
 These screenshots come from completed acquisitions on the connected MAX1000
-on 2026-11-28 (generation 9, seed 5, Programmer checksum 0x01D476F2; jumper on pool pin 2 -> CH1). The run completed **48/48 cases**
+on 2026-12-15 (generation 11, seed 4, Programmer checksum 0x01D76A6F; the GP8600 DAC holds AIN3 at about 2.57 V and no jumper is fitted). The run completed **48/48 cases**
 with `failed=0`. Each case records the requested and
 effective rate, sample count, channels, waveform content statistics and
 session ID in the
@@ -14,11 +14,10 @@ Run it with `PLAYWRIGHT_HARDWARE_MATRIX=1 npx playwright test
 hardware-features` from `frontend/`. The browser runs at 1440×1400, so mixed
 captures show their digital and analog lanes together. Each case checks the
 exact session, then the raw waveform payload the renderer draws: digital
-words must be complete and valid, analog samples must be in 0–3.5 V. The
-single-shot digital and mixed cases also restart a UART source on the
-jumper's TX pin and require transitions on its RX channel (5–873 per case in this run).
-Live packed-narrow cases capture only the selected lines and are not
-jumper-driven.
+words must be complete and valid, analog samples must be in 0–3.5 V. It
+does not check which analog input a trace came from.
+This run had no jumper (`PLAYWRIGHT_JUMPER_TX_PIN=none`): no case drove
+a pin, so the digital lanes are flat.
 
 The matrix is an acquisition and UI integration check. Electrical quality
 and the register, codec and generator suite are in
@@ -28,119 +27,119 @@ and the register, codec and generator suite are in
 
 | Rate | Effective | Samples | Content | Screenshot |
 |---:|---:|---:|---|---|
-| 10 kHz | 10 kHz | 1,024 | CH1 jumper 483 transitions, 2 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-single-10000.png) |
-| 100 kHz | 100 kHz | 1,024 | CH1 jumper 800 transitions, 2 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-single-100000.png) |
-| 500 kHz | 499.751 kHz | 1,024 | CH1 jumper 195 transitions, 2 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-single-500000.png) |
-| 1 MHz | 1.002 MHz | 1,024 | CH1 jumper 873 transitions, 2 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-single-1000000.png) |
-| 1.25 MHz | 1.252 MHz | 1,024 | CH1 jumper 699 transitions, 2 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-single-1250000.png) |
-| 2 MHz | 2.004 MHz | 1,024 | CH1 jumper 439 transitions, 2 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-single-2000000.png) |
-| 2.5 MHz | 2.505 MHz | 1,024 | CH1 jumper 350 transitions, 2 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-single-2500000.png) |
-| 5 MHz | 5.01 MHz | 1,024 | CH1 jumper 173 transitions, 2 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-single-5000000.png) |
-| 10 MHz | 10.02 MHz | 1,024 | CH1 jumper 89 transitions, 2 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-single-10000000.png) |
-| 12.5 MHz | 12.525 MHz | 1,024 | CH1 jumper 71 transitions, 2 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-single-12500000.png) |
-| 20 MHz | 20.04 MHz | 1,024 | CH1 jumper 46 transitions, 2 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-single-20000000.png) |
-| 50 MHz | 50.1 MHz | 1,024 | CH1 jumper 18 transitions, 2 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-single-50000000.png) |
-| 100 MHz | 100.2 MHz | 1,024 | CH1 jumper 10 transitions, 2 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-single-100000000.png) |
-| 200 MHz | 200.4 MHz | 1,024 | CH1 jumper 5 transitions, 2 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-single-200000000.png) |
+| 10 kHz | 10 kHz | 1,024 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-single-10000.png) |
+| 100 kHz | 100 kHz | 1,024 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-single-100000.png) |
+| 500 kHz | 499.751 kHz | 1,024 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-single-500000.png) |
+| 1 MHz | 1.002 MHz | 1,024 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-single-1000000.png) |
+| 1.25 MHz | 1.252 MHz | 1,024 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-single-1250000.png) |
+| 2 MHz | 2.004 MHz | 1,024 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-single-2000000.png) |
+| 2.5 MHz | 2.505 MHz | 1,024 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-single-2500000.png) |
+| 5 MHz | 5.01 MHz | 1,024 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-single-5000000.png) |
+| 10 MHz | 10.02 MHz | 1,024 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-single-10000000.png) |
+| 12.5 MHz | 12.525 MHz | 1,024 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-single-12500000.png) |
+| 20 MHz | 20.04 MHz | 1,024 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-single-20000000.png) |
+| 50 MHz | 50.1 MHz | 1,024 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-single-50000000.png) |
+| 100 MHz | 100.2 MHz | 1,024 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-single-100000000.png) |
+| 200 MHz | 200.4 MHz | 1,024 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-single-200000000.png) |
 
 ## Digital capture — live
 
 | Rate | Effective | Samples | Content | Screenshot |
 |---:|---:|---:|---|---|
-| 10 kHz | 10 kHz | 1,024 | 2 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-live-10000.png) |
-| 100 kHz | 100 kHz | 1,024 | 2 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-live-100000.png) |
-| 500 kHz | 499.751 kHz | 1,024 | 2 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-live-500000.png) |
-| 1 MHz | 1.002 MHz | 1,024 | 2 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-live-1000000.png) |
-| 1.25 MHz | 1.252 MHz | 1,024 | 2 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-live-1250000.png) |
+| 10 kHz | 10 kHz | 1,024 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-live-10000.png) |
+| 100 kHz | 100 kHz | 1,024 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-live-100000.png) |
+| 500 kHz | 499.751 kHz | 1,024 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-live-500000.png) |
+| 1 MHz | 1.002 MHz | 1,024 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-live-1000000.png) |
+| 1.25 MHz | 1.252 MHz | 1,024 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-capture-live-1250000.png) |
 
 ## High-speed few channels — live
 
 | Rate | Effective | Samples | Content | Screenshot |
 |---:|---:|---:|---|---|
-| 10 kHz | 10 kHz | 4,096 | 1 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-live-10000.png) |
-| 100 kHz | 100 kHz | 4,096 | 1 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-live-100000.png) |
-| 500 kHz | 499.751 kHz | 4,096 | 1 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-live-500000.png) |
-| 1 MHz | 1.002 MHz | 4,096 | 1 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-live-1000000.png) |
-| 1.25 MHz | 1.252 MHz | 4,096 | 1 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-live-1250000.png) |
-| 2 MHz | 2.004 MHz | 4,096 | 1 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-live-2000000.png) |
-| 2.5 MHz | 2.505 MHz | 4,096 | 1 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-live-2500000.png) |
-| 5 MHz | 5.01 MHz | 4,096 | 1 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-live-5000000.png) |
-| 10 MHz | 10.02 MHz | 4,096 | 1 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-live-10000000.png) |
-| 12.5 MHz | 12.525 MHz | 4,096 | 1 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-live-12500000.png) |
-| 20 MHz | 20.04 MHz | 4,096 | 1 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-live-20000000.png) |
+| 10 kHz | 10 kHz | 4,096 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-live-10000.png) |
+| 100 kHz | 100 kHz | 4,096 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-live-100000.png) |
+| 500 kHz | 499.751 kHz | 4,096 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-live-500000.png) |
+| 1 MHz | 1.002 MHz | 4,096 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-live-1000000.png) |
+| 1.25 MHz | 1.252 MHz | 4,096 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-live-1250000.png) |
+| 2 MHz | 2.004 MHz | 4,096 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-live-2000000.png) |
+| 2.5 MHz | 2.505 MHz | 4,096 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-live-2500000.png) |
+| 5 MHz | 5.01 MHz | 4,096 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-live-5000000.png) |
+| 10 MHz | 10.02 MHz | 4,096 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-live-10000000.png) |
+| 12.5 MHz | 12.525 MHz | 4,096 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-live-12500000.png) |
+| 20 MHz | 20.04 MHz | 4,096 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-live-20000000.png) |
 
 ## High-speed few channels 0:2 — live
 
 | Rate | Effective | Samples | Content | Screenshot |
 |---:|---:|---:|---|---|
-| 1 MHz | 1.002 MHz | 4,096 | 2 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-0-2-live-1000000.png) |
-| 10 MHz | 10.02 MHz | 4,096 | 2 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-0-2-live-10000000.png) |
+| 1 MHz | 1.002 MHz | 4,096 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-0-2-live-1000000.png) |
+| 10 MHz | 10.02 MHz | 4,096 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-0-2-live-10000000.png) |
 
 ## High-speed few channels 4:4 — live
 
 | Rate | Effective | Samples | Content | Screenshot |
 |---:|---:|---:|---|---|
-| 1 MHz | 1.002 MHz | 4,096 | 1 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-4-4-live-1000000.png) |
-| 5 MHz | 5.01 MHz | 4,096 | 1 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-4-4-live-5000000.png) |
+| 1 MHz | 1.002 MHz | 4,096 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-4-4-live-1000000.png) |
+| 5 MHz | 5.01 MHz | 4,096 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-4-4-live-5000000.png) |
 
 ## High-speed few channels 8:8 — live
 
 | Rate | Effective | Samples | Content | Screenshot |
 |---:|---:|---:|---|---|
-| 1 MHz | 1.002 MHz | 4,096 | 1 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-8-8-live-1000000.png) |
-| 2.5 MHz | 2.505 MHz | 4,096 | 1 distinct words | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-8-8-live-2500000.png) |
+| 1 MHz | 1.002 MHz | 4,096 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-8-8-live-1000000.png) |
+| 2.5 MHz | 2.505 MHz | 4,096 | 1 distinct word | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-high-speed-few-channels-8-8-live-2500000.png) |
 
 ## Analog — one channel — single
 
 | Rate | Effective | Samples | Content | Screenshot |
 |---:|---:|---:|---|---|
-| 99.208 kHz | 99.208 kHz | 1,024 | a1 1.22–1.29 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-analog-one-channel-single-99208.png) |
-| 992.08 kHz | 992.08 kHz | 1,024 | a1 1.21–1.29 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-analog-one-channel-single-992080.png) |
+| 99.208 kHz | 99.208 kHz | 1,024 | a1 2.53–2.61 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-analog-one-channel-single-99208.png) |
+| 992.08 kHz | 992.08 kHz | 1,024 | a1 2.53–2.61 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-analog-one-channel-single-992080.png) |
 
 ## Analog — one channel — live
 
 | Rate | Effective | Samples | Content | Screenshot |
 |---:|---:|---:|---|---|
-| 99.208 kHz | 99.208 kHz | 1,024 | a1 1.23–1.30 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-analog-one-channel-live-99208.png) |
-| 992.08 kHz | 992.08 kHz | 1,024 | a1 1.22–1.29 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-analog-one-channel-live-992080.png) |
+| 99.208 kHz | 99.208 kHz | 1,024 | a1 2.54–2.61 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-analog-one-channel-live-99208.png) |
+| 992.08 kHz | 992.08 kHz | 1,024 | a1 2.53–2.61 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-analog-one-channel-live-992080.png) |
 
 ## Analog — four channels — single
 
 | Rate | Effective | Samples | Content | Screenshot |
 |---:|---:|---:|---|---|
-| 248.02 kHz | 248.02 kHz | 488 | a1 1.23–3.24 V, a2 1.85–3.22 V, a3 1.57–1.71 V, a4 2.91–3.30 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-analog-four-channels-single-248020.png) |
+| 248.02 kHz | 248.02 kHz | 1,000 | a1 2.53–2.61 V, a2 2.50–2.59 V, a3 2.43–2.57 V, a4 2.40–2.57 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-analog-four-channels-single-248020.png) |
 
 ## Analog — four channels — live
 
 | Rate | Effective | Samples | Content | Screenshot |
 |---:|---:|---:|---|---|
-| 248.02 kHz | 248.02 kHz | 488 | a1 1.22–3.24 V, a2 1.84–3.22 V, a3 1.59–1.69 V, a4 2.89–3.30 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-analog-four-channels-live-248020.png) |
+| 248.02 kHz | 248.02 kHz | 1,000 | a1 2.53–2.61 V, a2 2.46–2.59 V, a3 2.42–2.57 V, a4 2.40–2.57 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-analog-four-channels-live-248020.png) |
 
 ## Analog — two channels — single
 
 | Rate | Effective | Samples | Content | Screenshot |
 |---:|---:|---:|---|---|
-| 496.04 kHz | 496.04 kHz | 464 | a1 1.27–1.29 V, a2 1.27–1.29 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-analog-two-channels-single-496040.png) |
+| 496.04 kHz | 496.04 kHz | 1,032 | a1 1.32–1.40 V, a2 1.33–1.40 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-analog-two-channels-single-496040.png) |
 
 ## Analog — two channels — live
 
 | Rate | Effective | Samples | Content | Screenshot |
 |---:|---:|---:|---|---|
-| 496.04 kHz | 496.04 kHz | 464 | a1 1.28–1.29 V, a2 1.27–1.29 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-analog-two-channels-live-496040.png) |
+| 496.04 kHz | 496.04 kHz | 1,024 | a1 1.28–1.29 V, a2 1.29–1.29 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-analog-two-channels-live-496040.png) |
 
 ## Digital + analog — single
 
 | Rate | Effective | Samples | Content | Screenshot |
 |---:|---:|---:|---|---|
-| 49.604 kHz | 49.604 kHz | 1,024 | CH1 jumper 208 transitions, 2 distinct words, a1 1.23–1.67 V, a2 1.65–1.86 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-analog-single-49604.png) |
-| 496.04 kHz | 496.04 kHz | 1,024 | CH1 jumper 203 transitions, 2 distinct words, a1 1.23–1.67 V, a2 1.65–1.85 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-analog-single-496040.png) |
+| 49.604 kHz | 49.604 kHz | 1,024 | 1 distinct word, a1 2.53–2.61 V, a2 2.45–2.59 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-analog-single-49604.png) |
+| 496.04 kHz | 496.04 kHz | 1,024 | 1 distinct word, a1 2.53–2.61 V, a2 2.43–2.58 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-analog-single-496040.png) |
 
 ## Digital + analog — live
 
 | Rate | Effective | Samples | Content | Screenshot |
 |---:|---:|---:|---|---|
-| 49.604 kHz | 49.604 kHz | 1,024 | 2 distinct words, a1 1.23–1.67 V, a2 1.65–1.85 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-analog-live-49604.png) |
-| 248.02 kHz | 248.02 kHz | 1,024 | 2 distinct words, a1 1.22–1.67 V, a2 1.65–1.85 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-analog-live-248020.png) |
+| 49.604 kHz | 49.604 kHz | 1,024 | 1 distinct word, a1 2.53–2.61 V, a2 2.44–2.59 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-analog-live-49604.png) |
+| 248.02 kHz | 248.02 kHz | 1,024 | 1 distinct word, a1 2.53–2.61 V, a2 2.42–2.59 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-analog-live-248020.png) |
 
 ## Setup panel at every advertised rate
 

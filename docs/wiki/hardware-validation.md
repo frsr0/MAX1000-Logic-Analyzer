@@ -26,7 +26,7 @@ Programmer checksum `0x01D76A6F`. Utilisation is 7,690/8,064 logic elements
 | `flash_and_verify` cut-short probe | not run: the script was missing from the tree that day; it has since been restored |
 | `python -m app.hw_validation codec` | passed three times |
 | Full board suite (GP8600 SDA and SCL unplugged) | 429/429 passed, 13 skipped for bench fixtures that were not fitted |
-| Browser hardware suites | not rerun on this image |
+| Browser hardware suites (2026-12-15; GP8600 holding AIN3 at about 2.57 V, no jumper) | `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1` and `PLAYWRIGHT_JUMPER_TX_PIN=none` 5/5 (matrix 48/48 cases, but the two-channel cases read a floating input instead of AIN3: see [current status](current-status.md#known-boundaries)); `hardware.spec.ts` 36/36 live; `feature-tour.spec.ts` 7/7 |
 
 ## Previous exact-image result — 2026-11-28 (fitter seed 3, generation 10, superseded)
 

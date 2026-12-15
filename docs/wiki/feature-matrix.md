@@ -99,7 +99,7 @@ has an explicit scope boundary.
 | Generator divider | 24-bit `REG_GEN_BAUD`; feature-advertised through metadata |
 | Generator finish flag | `REG_GEN_DATA` bit 5 ends a repeating pattern at the end of its pass (generation 11; `tb_bit_engine_finish`) |
 | Current POF | SHA-256 `B503A6974B27DE5B62E3D66D1311815551EC3FA1462A8C6CFBFE4DA1AEEEDC5F`, checksum `0x01D76A6F` (generation 11, metadata byte 11 `0x0B`) |
-| Current regression | Seed 4, generation 11 (2026-12-14): codec suite three times; full suite 429/429 (13 skipped for fixtures not fitted); 84 GHDL. Browser hardware suites were last run on generation 10. |
+| Current regression | Seed 4, generation 11 (2026-12-14): codec suite three times; full suite 429/429 (13 skipped for fixtures not fitted); 84 GHDL; browser (2026-12-15, no jumper) matrix 48/48, `hardware.spec.ts` 36/36 live, feature tour 7/7. |
 | Previous regression | Seed 3, generation 10 (2026-11-28): codec 46/46 three times; full suite 450/450 passed, 4 skipped (Test 12c mixed-lane identity on the floating AIN3 and AIN1, as on generation 9); browser `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2` and `PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5 (matrix 48/48 cases); `hardware.spec.ts` 35/35 live; 83 GHDL. Earlier images and their results: [docs/fpga-images.md](../fpga-images.md) |
 | Historical full-device reference SOF | `0x0050492F` (seed 10), programmed into configuration flash 2026-09-09 |
 | Historical full-device reference regression | 436/436 cold-power-cycle full suite; 57/57 GHDL (2026-09-09); browser hardware suites 5/5 and 34/34. Later MCP4725 pin-map work has [focused evidence](../evidence/mcp4725-fast-2026-09-28/README.md), not this full-suite signoff. |
