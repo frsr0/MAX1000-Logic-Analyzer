@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-15T10:33:39.670Z",
+  "generated_at": "2026-12-15T11:35:36.112Z",
   "cases": [
     {
       "status": "passed",
@@ -19,7 +19,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_391d499078"
+      "session_id": "ses_9e4c835c2c"
     },
     {
       "status": "passed",
@@ -39,7 +39,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_0290f2ef29"
+      "session_id": "ses_29d4cd8a1c"
     },
     {
       "status": "passed",
@@ -59,7 +59,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_fe7a8fa55e"
+      "session_id": "ses_662f23aaa5"
     },
     {
       "status": "passed",
@@ -79,7 +79,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_ad0e894091"
+      "session_id": "ses_caca52228c"
     },
     {
       "status": "passed",
@@ -99,7 +99,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_e812a0de97"
+      "session_id": "ses_8bfe779c85"
     },
     {
       "status": "passed",
@@ -119,7 +119,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_5253238607"
+      "session_id": "ses_a23282c811"
     },
     {
       "status": "passed",
@@ -139,7 +139,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_cd64c3c2cd"
+      "session_id": "ses_13762738de"
     },
     {
       "status": "passed",
@@ -159,7 +159,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_2c90ca8f26"
+      "session_id": "ses_3ca76afd56"
     },
     {
       "status": "passed",
@@ -179,7 +179,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_38efbb5921"
+      "session_id": "ses_8cb97bf6ae"
     },
     {
       "status": "passed",
@@ -199,7 +199,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_d80b35b6ec"
+      "session_id": "ses_3ccf1c027e"
     },
     {
       "status": "passed",
@@ -219,7 +219,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_94444c298e"
+      "session_id": "ses_f2666d14e5"
     },
     {
       "status": "passed",
@@ -239,7 +239,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_41f241c428"
+      "session_id": "ses_a609d24ea3"
     },
     {
       "status": "passed",
@@ -259,7 +259,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_59c0e4f1c3"
+      "session_id": "ses_0949347032"
     },
     {
       "status": "passed",
@@ -279,7 +279,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_7582462b32"
+      "session_id": "ses_266abd0ebf"
     },
     {
       "status": "passed",
@@ -299,7 +299,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_1c536cbbbe"
+      "session_id": "ses_ad19795959"
     },
     {
       "status": "passed",
@@ -319,7 +319,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_164bfeb40e"
+      "session_id": "ses_e8bb35533f"
     },
     {
       "status": "passed",
@@ -339,7 +339,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_3656d5b6f4"
+      "session_id": "ses_c36c927add"
     },
     {
       "status": "passed",
@@ -359,7 +359,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_a88c9eb492"
+      "session_id": "ses_39b18fdc45"
     },
     {
       "status": "passed",
@@ -379,7 +379,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_8e1bacd31e"
+      "session_id": "ses_2108b03819"
     },
     {
       "status": "passed",
@@ -399,7 +399,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_5700a63732"
+      "session_id": "ses_b943966286"
     },
     {
       "status": "passed",
@@ -419,7 +419,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_8dcacf0f4b"
+      "session_id": "ses_115fe34ccf"
     },
     {
       "status": "passed",
@@ -439,7 +439,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_f110a72b84"
+      "session_id": "ses_7602a33bd8"
     },
     {
       "status": "passed",
@@ -459,7 +459,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_86f1135dfb"
+      "session_id": "ses_4c489b0406"
     },
     {
       "status": "passed",
@@ -479,7 +479,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_8240e8d8ad"
+      "session_id": "ses_2adc784cf3"
     },
     {
       "status": "passed",
@@ -499,7 +499,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_73c5ceda1d"
+      "session_id": "ses_9ff668cbbb"
     },
     {
       "status": "passed",
@@ -519,7 +519,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_c6729deac3"
+      "session_id": "ses_26ac18cc6a"
     },
     {
       "status": "passed",
@@ -539,7 +539,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_69306c222c"
+      "session_id": "ses_b755f56fc3"
     },
     {
       "status": "passed",
@@ -559,7 +559,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_13ec9f6c13"
+      "session_id": "ses_bdefefaea1"
     },
     {
       "status": "passed",
@@ -579,7 +579,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_b9cce7b0c8"
+      "session_id": "ses_3281065724"
     },
     {
       "status": "passed",
@@ -599,7 +599,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_08958f45f1"
+      "session_id": "ses_aa981e6909"
     },
     {
       "status": "passed",
@@ -619,7 +619,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_8874310c1f"
+      "session_id": "ses_a611968ebd"
     },
     {
       "status": "passed",
@@ -639,7 +639,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_c1bc006264"
+      "session_id": "ses_b8e21fdb68"
     },
     {
       "status": "passed",
@@ -659,7 +659,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_b3601a29da"
+      "session_id": "ses_980913262d"
     },
     {
       "status": "passed",
@@ -679,7 +679,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_9fc0ed9201"
+      "session_id": "ses_02fc5cbb98"
     },
     {
       "status": "passed",
@@ -699,7 +699,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_1a92d0a5a1"
+      "session_id": "ses_dfa273418b"
     },
     {
       "status": "passed",
@@ -719,7 +719,7 @@
           "distinct_words": 1
         }
       },
-      "session_id": "ses_32db42098e"
+      "session_id": "ses_85c1b935a9"
     },
     {
       "status": "passed",
@@ -728,30 +728,6 @@
       "api_mode": "analog_fast",
       "requested_rate_hz": 99208,
       "effective_rate_hz": 99208,
-      "samples": 1024,
-      "digital_channels": 0,
-      "analog_channels": [
-        "a1"
-      ],
-      "waveform_content": {
-        "analog": {
-          "a1": {
-            "samples": 1024,
-            "min_v": 2.5320146083831787,
-            "max_v": 2.609377145767212,
-            "distinct_values": 91
-          }
-        }
-      },
-      "session_id": "ses_14f71f7ff1"
-    },
-    {
-      "status": "passed",
-      "mode": "Analog — one channel",
-      "acquisition": "single",
-      "api_mode": "analog_fast",
-      "requested_rate_hz": 992080,
-      "effective_rate_hz": 992080,
       "samples": 1024,
       "digital_channels": 0,
       "analog_channels": [
@@ -762,12 +738,40 @@
           "a1": {
             "samples": 1024,
             "min_v": 2.5279853343963623,
-            "max_v": 2.609377145767212,
-            "distinct_values": 92
+            "max_v": 2.6134066581726074,
+            "mean_v": 2.5715,
+            "ain3_expected_v": 2.57,
+            "distinct_values": 97
           }
         }
       },
-      "session_id": "ses_a7bd1591ea"
+      "session_id": "ses_13111ebe28"
+    },
+    {
+      "status": "passed",
+      "mode": "Analog — one channel",
+      "acquisition": "single",
+      "api_mode": "analog_fast",
+      "requested_rate_hz": 992080,
+      "effective_rate_hz": 992080,
+      "samples": 1024,
+      "digital_channels": 0,
+      "analog_channels": [
+        "a1"
+      ],
+      "waveform_content": {
+        "analog": {
+          "a1": {
+            "samples": 1024,
+            "min_v": 2.5287911891937256,
+            "max_v": 2.6142125129699707,
+            "mean_v": 2.572,
+            "ain3_expected_v": 2.57,
+            "distinct_values": 100
+          }
+        }
+      },
+      "session_id": "ses_7a65d23511"
     },
     {
       "status": "passed",
@@ -785,13 +789,15 @@
         "analog": {
           "a1": {
             "samples": 1024,
-            "min_v": 2.535238027572632,
-            "max_v": 2.612600803375244,
-            "distinct_values": 89
+            "min_v": 2.5336263179779053,
+            "max_v": 2.6166300773620605,
+            "mean_v": 2.5716,
+            "ain3_expected_v": 2.57,
+            "distinct_values": 97
           }
         }
       },
-      "session_id": "ses_2065eaebb9"
+      "session_id": "ses_42a891b68e"
     },
     {
       "status": "passed",
@@ -809,13 +815,15 @@
         "analog": {
           "a1": {
             "samples": 1024,
-            "min_v": 2.532820463180542,
-            "max_v": 2.610183000564575,
-            "distinct_values": 91
+            "min_v": 2.530402898788452,
+            "max_v": 2.6117947101593018,
+            "mean_v": 2.5708,
+            "ain3_expected_v": 2.57,
+            "distinct_values": 96
           }
         }
       },
-      "session_id": "ses_8f423aa487"
+      "session_id": "ses_6e798255fc"
     },
     {
       "status": "passed",
@@ -836,31 +844,36 @@
         "analog": {
           "a1": {
             "samples": 1000,
-            "min_v": 2.5312087535858154,
-            "max_v": 2.6085712909698486,
-            "distinct_values": 91
+            "min_v": 2.530402898788452,
+            "max_v": 2.609377145767212,
+            "mean_v": 2.5707,
+            "ain3_expected_v": 2.57,
+            "distinct_values": 98
           },
           "a2": {
             "samples": 1000,
-            "min_v": 2.498168468475342,
-            "max_v": 2.5860073566436768,
-            "distinct_values": 84
+            "min_v": 2.4965567588806152,
+            "max_v": 2.583589792251587,
+            "mean_v": 2.5569,
+            "distinct_values": 85
           },
           "a3": {
             "samples": 1000,
-            "min_v": 2.4264469146728516,
-            "max_v": 2.5739192962646484,
+            "min_v": 2.4296703338623047,
+            "max_v": 2.573113441467285,
+            "mean_v": 2.5437,
             "distinct_values": 106
           },
           "a4": {
             "samples": 1000,
-            "min_v": 2.4006593227386475,
-            "max_v": 2.5650548934936523,
-            "distinct_values": 120
+            "min_v": 2.4256410598754883,
+            "max_v": 2.563443183898926,
+            "mean_v": 2.5181,
+            "distinct_values": 118
           }
         }
       },
-      "session_id": "ses_673ec4d111"
+      "session_id": "ses_72d8a60346"
     },
     {
       "status": "passed",
@@ -882,30 +895,35 @@
           "a1": {
             "samples": 1000,
             "min_v": 2.5255677700042725,
-            "max_v": 2.609377145767212,
-            "distinct_values": 92
+            "max_v": 2.6166300773620605,
+            "mean_v": 2.571,
+            "ain3_expected_v": 2.57,
+            "distinct_values": 98
           },
           "a2": {
             "samples": 1000,
-            "min_v": 2.458681344985962,
-            "max_v": 2.58681321144104,
-            "distinct_values": 92
+            "min_v": 2.507838726043701,
+            "max_v": 2.5827839374542236,
+            "mean_v": 2.5565,
+            "distinct_values": 87
           },
           "a3": {
             "samples": 1000,
-            "min_v": 2.4240293502807617,
-            "max_v": 2.5747251510620117,
-            "distinct_values": 112
+            "min_v": 2.438534736633301,
+            "max_v": 2.5715017318725586,
+            "mean_v": 2.5414,
+            "distinct_values": 102
           },
           "a4": {
             "samples": 1000,
-            "min_v": 2.4038827419281006,
-            "max_v": 2.5650548934936523,
-            "distinct_values": 130
+            "min_v": 2.430476188659668,
+            "max_v": 2.564249038696289,
+            "mean_v": 2.5144,
+            "distinct_values": 121
           }
         }
       },
-      "session_id": "ses_c4a7f93dbd"
+      "session_id": "ses_dc5f517e64"
     },
     {
       "status": "passed",
@@ -924,19 +942,22 @@
         "analog": {
           "a1": {
             "samples": 1032,
-            "min_v": 1.3191940784454346,
-            "max_v": 1.3981684446334839,
-            "distinct_values": 15
+            "min_v": 2.5320146083831787,
+            "max_v": 2.6158242225646973,
+            "mean_v": 2.5718,
+            "ain3_expected_v": 2.57,
+            "distinct_values": 98
           },
           "a2": {
             "samples": 1032,
-            "min_v": 1.33047616481781,
-            "max_v": 1.3981684446334839,
-            "distinct_values": 15
+            "min_v": 2.456263780593872,
+            "max_v": 2.58923077583313,
+            "mean_v": 2.5565,
+            "distinct_values": 104
           }
         }
       },
-      "session_id": "ses_7a9a941cfa"
+      "session_id": "ses_c411c1ef5a"
     },
     {
       "status": "passed",
@@ -955,19 +976,22 @@
         "analog": {
           "a1": {
             "samples": 1024,
-            "min_v": 1.2845420837402344,
-            "max_v": 1.290183186531067,
-            "distinct_values": 8
+            "min_v": 2.529597043991089,
+            "max_v": 2.6158242225646973,
+            "mean_v": 2.571,
+            "ain3_expected_v": 2.57,
+            "distinct_values": 96
           },
           "a2": {
             "samples": 1024,
-            "min_v": 1.2853479385375977,
-            "max_v": 1.290183186531067,
-            "distinct_values": 7
+            "min_v": 2.504615306854248,
+            "max_v": 2.58681321144104,
+            "mean_v": 2.556,
+            "distinct_values": 102
           }
         }
       },
-      "session_id": "ses_76f3e5e549"
+      "session_id": "ses_643ca85d35"
     },
     {
       "status": "passed",
@@ -992,19 +1016,22 @@
         "analog": {
           "a1": {
             "samples": 1024,
-            "min_v": 2.5320146083831787,
-            "max_v": 2.6085712909698486,
-            "distinct_values": 92
+            "min_v": 2.5263736248016357,
+            "max_v": 2.6117947101593018,
+            "mean_v": 2.5731,
+            "ain3_expected_v": 2.57,
+            "distinct_values": 100
           },
           "a2": {
             "samples": 1024,
-            "min_v": 2.44820499420166,
-            "max_v": 2.58923077583313,
-            "distinct_values": 102
+            "min_v": 2.4917216300964355,
+            "max_v": 2.5876190662384033,
+            "mean_v": 2.5567,
+            "distinct_values": 104
           }
         }
       },
-      "session_id": "ses_c66e13131c"
+      "session_id": "ses_5d67acdf7d"
     },
     {
       "status": "passed",
@@ -1029,19 +1056,22 @@
         "analog": {
           "a1": {
             "samples": 1024,
-            "min_v": 2.5320146083831787,
-            "max_v": 2.6134066581726074,
-            "distinct_values": 88
+            "min_v": 2.5336263179779053,
+            "max_v": 2.6190476417541504,
+            "mean_v": 2.5721,
+            "ain3_expected_v": 2.57,
+            "distinct_values": 95
           },
           "a2": {
             "samples": 1024,
-            "min_v": 2.432893753051758,
-            "max_v": 2.58439564704895,
-            "distinct_values": 107
+            "min_v": 2.4465932846069336,
+            "max_v": 2.5884249210357666,
+            "mean_v": 2.5566,
+            "distinct_values": 103
           }
         }
       },
-      "session_id": "ses_836233c1b0"
+      "session_id": "ses_b37b7d7eff"
     },
     {
       "status": "passed",
@@ -1066,19 +1096,22 @@
         "analog": {
           "a1": {
             "samples": 1024,
-            "min_v": 2.5344321727752686,
-            "max_v": 2.610183000564575,
-            "distinct_values": 92
+            "min_v": 2.530402898788452,
+            "max_v": 2.6117947101593018,
+            "mean_v": 2.5715,
+            "ain3_expected_v": 2.57,
+            "distinct_values": 95
           },
           "a2": {
             "samples": 1024,
-            "min_v": 2.4353113174438477,
+            "min_v": 2.422417640686035,
             "max_v": 2.590036630630493,
-            "distinct_values": 105
+            "mean_v": 2.5557,
+            "distinct_values": 102
           }
         }
       },
-      "session_id": "ses_11266e6528"
+      "session_id": "ses_b794467767"
     },
     {
       "status": "passed",
@@ -1103,19 +1136,22 @@
         "analog": {
           "a1": {
             "samples": 1024,
-            "min_v": 2.5279853343963623,
-            "max_v": 2.609377145767212,
-            "distinct_values": 93
+            "min_v": 2.529597043991089,
+            "max_v": 2.6134066581726074,
+            "mean_v": 2.5717,
+            "ain3_expected_v": 2.57,
+            "distinct_values": 97
           },
           "a2": {
             "samples": 1024,
-            "min_v": 2.4175822734832764,
-            "max_v": 2.5876190662384033,
-            "distinct_values": 103
+            "min_v": 2.444981575012207,
+            "max_v": 2.5884249210357666,
+            "mean_v": 2.5565,
+            "distinct_values": 100
           }
         }
       },
-      "session_id": "ses_ef6f31f232"
+      "session_id": "ses_1afedddaca"
     }
   ],
   "passed": 48,

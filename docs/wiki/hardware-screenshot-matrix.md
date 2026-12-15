@@ -14,8 +14,10 @@ Run it with `PLAYWRIGHT_HARDWARE_MATRIX=1 npx playwright test
 hardware-features` from `frontend/`. The browser runs at 1440×1400, so mixed
 captures show their digital and analog lanes together. Each case checks the
 exact session, then the raw waveform payload the renderer draws: digital
-words must be complete and valid, analog samples must be in 0–3.5 V. It
-does not check which analog input a trace came from.
+words must be complete and valid, analog samples must be in 0–3.5 V.
+Every analog case also had to read the 2.57 V held on AIN3 on its
+`a1` trace (mean within 0.15 V, `PLAYWRIGHT_AIN3_VOLTS`), so a trace
+from another input fails the case.
 This run had no jumper (`PLAYWRIGHT_JUMPER_TX_PIN=none`): no case drove
 a pin, so the digital lanes are flat.
 
@@ -100,46 +102,46 @@ and the register, codec and generator suite are in
 
 | Rate | Effective | Samples | Content | Screenshot |
 |---:|---:|---:|---|---|
-| 99.208 kHz | 99.208 kHz | 1,024 | a1 2.54–2.61 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-analog-one-channel-live-99208.png) |
+| 99.208 kHz | 99.208 kHz | 1,024 | a1 2.53–2.62 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-analog-one-channel-live-99208.png) |
 | 992.08 kHz | 992.08 kHz | 1,024 | a1 2.53–2.61 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-analog-one-channel-live-992080.png) |
 
 ## Analog — four channels — single
 
 | Rate | Effective | Samples | Content | Screenshot |
 |---:|---:|---:|---|---|
-| 248.02 kHz | 248.02 kHz | 1,000 | a1 2.53–2.61 V, a2 2.50–2.59 V, a3 2.43–2.57 V, a4 2.40–2.57 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-analog-four-channels-single-248020.png) |
+| 248.02 kHz | 248.02 kHz | 1,000 | a1 2.53–2.61 V, a2 2.50–2.58 V, a3 2.43–2.57 V, a4 2.43–2.56 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-analog-four-channels-single-248020.png) |
 
 ## Analog — four channels — live
 
 | Rate | Effective | Samples | Content | Screenshot |
 |---:|---:|---:|---|---|
-| 248.02 kHz | 248.02 kHz | 1,000 | a1 2.53–2.61 V, a2 2.46–2.59 V, a3 2.42–2.57 V, a4 2.40–2.57 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-analog-four-channels-live-248020.png) |
+| 248.02 kHz | 248.02 kHz | 1,000 | a1 2.53–2.62 V, a2 2.51–2.58 V, a3 2.44–2.57 V, a4 2.43–2.56 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-analog-four-channels-live-248020.png) |
 
 ## Analog — two channels — single
 
 | Rate | Effective | Samples | Content | Screenshot |
 |---:|---:|---:|---|---|
-| 496.04 kHz | 496.04 kHz | 1,032 | a1 1.32–1.40 V, a2 1.33–1.40 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-analog-two-channels-single-496040.png) |
+| 496.04 kHz | 496.04 kHz | 1,032 | a1 2.53–2.62 V, a2 2.46–2.59 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-analog-two-channels-single-496040.png) |
 
 ## Analog — two channels — live
 
 | Rate | Effective | Samples | Content | Screenshot |
 |---:|---:|---:|---|---|
-| 496.04 kHz | 496.04 kHz | 1,024 | a1 1.28–1.29 V, a2 1.29–1.29 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-analog-two-channels-live-496040.png) |
+| 496.04 kHz | 496.04 kHz | 1,024 | a1 2.53–2.62 V, a2 2.50–2.59 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-analog-two-channels-live-496040.png) |
 
 ## Digital + analog — single
 
 | Rate | Effective | Samples | Content | Screenshot |
 |---:|---:|---:|---|---|
-| 49.604 kHz | 49.604 kHz | 1,024 | 1 distinct word, a1 2.53–2.61 V, a2 2.45–2.59 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-analog-single-49604.png) |
-| 496.04 kHz | 496.04 kHz | 1,024 | 1 distinct word, a1 2.53–2.61 V, a2 2.43–2.58 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-analog-single-496040.png) |
+| 49.604 kHz | 49.604 kHz | 1,024 | 1 distinct word, a1 2.53–2.61 V, a2 2.49–2.59 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-analog-single-49604.png) |
+| 496.04 kHz | 496.04 kHz | 1,024 | 1 distinct word, a1 2.53–2.62 V, a2 2.45–2.59 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-analog-single-496040.png) |
 
 ## Digital + analog — live
 
 | Rate | Effective | Samples | Content | Screenshot |
 |---:|---:|---:|---|---|
-| 49.604 kHz | 49.604 kHz | 1,024 | 1 distinct word, a1 2.53–2.61 V, a2 2.44–2.59 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-analog-live-49604.png) |
-| 248.02 kHz | 248.02 kHz | 1,024 | 1 distinct word, a1 2.53–2.61 V, a2 2.42–2.59 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-analog-live-248020.png) |
+| 49.604 kHz | 49.604 kHz | 1,024 | 1 distinct word, a1 2.53–2.61 V, a2 2.42–2.59 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-analog-live-49604.png) |
+| 248.02 kHz | 248.02 kHz | 1,024 | 1 distinct word, a1 2.53–2.61 V, a2 2.44–2.59 V | [PNG](../../frontend/test-results/screenshots/hardware-validated-matrix-digital-analog-live-248020.png) |
 
 ## Setup panel at every advertised rate
 

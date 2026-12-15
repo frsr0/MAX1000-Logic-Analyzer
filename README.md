@@ -229,6 +229,12 @@ close to it.*
 another capture mode; that is fixed (see
 [current status](docs/wiki/current-status.md#known-boundaries)).
 
+![Two analog inputs at half the ADC rate each](frontend/test-results/screenshots/hardware-validated-matrix-analog-two-channels-single-496040.png)
+
+*Two channels, AIN3 and AIN1, at 496.04 kS/s each: AIN3 2.53–2.62 V. The
+matrix now fails any analog case whose `a1` trace doesn't read the level held
+on AIN3 (`PLAYWRIGHT_AIN3_VOLTS`).*
+
 ### Hardware lab
 
 ![Hardware lab launchpad with the GP8600 tile badged as looping](frontend/test-results/screenshots/mil-launchpad.png)

@@ -84,6 +84,7 @@ exclusive.
 | `PLAYWRIGHT_HARDWARE_MATRIX=1` | Enables the strict 48-case physical matrix |
 | `PLAYWRIGHT_FEATURE_TOUR=1` | Enables `feature-tour.spec.ts`: documentation screenshots of every theme, the Hardware lab apps, an MCP agent and the phone layout. It drives a GP8600 on PIO_01/PIO_02 (0–10 V range only, shunt out) and ends with the output at zero |
 | `UPDATE_SCREENSHOTS=1` | Writes screenshots to the tracked `test-results/screenshots/` instead of `test-results/playwright/screenshots/` |
+| `PLAYWRIGHT_AIN3_VOLTS` | The level held on AIN3 in volts (e.g. `2.57` with the GP8600 at 10 V through its divider). Set, every analog matrix case must read it on `a1`, mean within 0.15 V, so a trace from another input fails; unset, the input is not checked |
 | `PLAYWRIGHT_JUMPER_TX_PIN` | Generator pool pin driving the matrix jumper (default `22`, also when empty; `none` on a bench with no jumper skips only the jumper observation). The Hardware Matrix workflow takes it from its `jumper_tx_pin` manual input, else the `PLAYWRIGHT_JUMPER_TX_PIN` repository variable (`jumper_rx_channel` / `PLAYWRIGHT_JUMPER_RX_CHANNEL` likewise) |
 | `PLAYWRIGHT_JUMPER_RX_CHANNEL` | Capture channel 0-15 that must see that jumper (default `13`) |
 
