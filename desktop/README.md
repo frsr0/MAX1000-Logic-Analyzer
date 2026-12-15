@@ -26,6 +26,13 @@ missing or too old:
 - the FTDI D2XX DLL to bundle (see Hardware note). This one it cannot install:
   without it the build stops and says how to get it, or pass `-SkipFtdiDll`.
 
+The bundle records the commit it was built from (Git is checked for and
+installed too): the app's status bar shows it as `v3.0.0 · <commit>`,
+`-dirty` when tracked files had uncommitted changes, and every session it
+records carries it as `app_commit` (see
+[the session model](../docs/wiki/backend/session-model.md#which-build-made-a-session)).
+A folder that is not a git checkout builds with the commit unknown.
+
 `-NoInstall` checks only and reports what is missing. If a fresh install is
 not yet the `python` or `node` on PATH, the script says so; open a new
 terminal and run it again.

@@ -15,6 +15,7 @@ class Session(BaseModel):
     created_at: float
     modified_at: float
     app_version: str
+    app_commit: str            # commit of the app that made it
     device: DeviceMetadata
     settings: CaptureSettings
     sample_rate: float
@@ -32,6 +33,25 @@ class Session(BaseModel):
     diagnostics: list[dict]
     generator: dict | None
 ```
+
+## Which build made a session
+
+A new session records the app that made it: `app_version` and `app_commit`,
+the full commit the backend was built from with `-dirty` when tracked files
+had uncommitted changes (`backend/app/build_info.py`). `Session.__init__`
+fills both in unless the caller passes them. Pydantic also runs `__init__`
+when it loads a saved session, so the session store and the JSON importer
+load inside `loading_saved_sessions()`: a session keeps what it was saved with,
+and one saved before the field existed reads `""`. The Capture page's Loaded
+session panel shows it as "Recorded by v3.0.0 · 2a6b5a0".
+
+The commit comes from `build_info.json` in a desktop bundle, written by
+`backend/ols_backend.spec` at build time with the build time, or from `git`
+when the backend runs from a checkout; with neither it is `""`. The backend
+also reports its own build in `/api/status` (`app_commit`, and `app_build`
+with `commit`, `dirty`, `built_at` and `source`), in MCP `debugger_status`,
+in the debug bundle's `environment.json` and in the startup banner, and the
+status bar shows it next to the version.
 
 `summary()` returns the bounded list-page representation, including duration,
 channel/decoder/marker counts, notes preview, device name, and mock flag.
