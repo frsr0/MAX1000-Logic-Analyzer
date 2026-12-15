@@ -1,8 +1,11 @@
 """PyInstaller spec for the backend bundled into the Windows desktop app."""
+from datetime import datetime, timezone
 from importlib.util import find_spec
 from pathlib import Path
+import json
 import os
 import struct
+import subprocess
 import sys
 
 from PyInstaller.utils.hooks import collect_submodules
@@ -97,7 +100,33 @@ def _host_data():
     return files
 
 
+def _build_info():
+    """build_info.json for app/build_info.py: the commit this bundle is built
+    from, whether tracked files had uncommitted changes, and when."""
+    def git(*args):
+        try:
+            done = subprocess.run(["git", "-C", str(ROOT), *args],
+                                  capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return done.stdout.strip() if done.returncode == 0 else None
+
+    commit = git("rev-parse", "HEAD") or ""
+    changes = git("status", "--porcelain", "--untracked-files=no")
+    info = {"commit": commit, "dirty": bool(changes),
+            "built_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    if not commit:
+        print("WARNING: git could not name the commit: the app will report it as unknown")
+    else:
+        print(f"Building from commit {commit}{' with uncommitted changes' if changes else ''}")
+    path = Path(workpath) / "build_info.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(info, indent=2), encoding="utf-8")
+    return str(path)
+
+
 datas = _host_data()
+datas.append((_build_info(), "."))
 if FRONTEND_DIST.exists():
     datas.append((str(FRONTEND_DIST), "frontend/dist"))
 if (ROOT / "data" / "mil").exists():

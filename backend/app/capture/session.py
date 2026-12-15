@@ -3,9 +3,14 @@ from __future__ import annotations
 
 import time
 import uuid
-from typing import Annotated, Any, Dict, List, Literal, Optional
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Annotated, Any, Dict, Iterator, List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
+
+from ..build_info import APP_COMMIT
+from ..config import APP_VERSION
 
 ChannelType = Literal["digital", "analog", "derived", "decoder", "bus"]
 ReadbackCompression = Literal["raw", "delta_rle", "delta", "rle"]
@@ -182,6 +187,19 @@ class DeviceMetadata(BaseModel):
     extra: Dict[str, Any] = Field(default_factory=dict)
 
 
+_loading_saved = ContextVar("loading_saved_session", default=False)
+
+
+@contextmanager
+def loading_saved_sessions() -> Iterator[None]:
+    """Load saved sessions as they were saved: Session() stamps nothing."""
+    token = _loading_saved.set(True)
+    try:
+        yield
+    finally:
+        _loading_saved.reset(token)
+
+
 class Session(BaseModel):
     """A complete capture session. Raw samples live next to this in NPZ files;
     everything else is serialised here."""
@@ -189,7 +207,11 @@ class Session(BaseModel):
     name: str = "Untitled capture"
     created_at: float = Field(default_factory=time.time)
     modified_at: float = Field(default_factory=time.time)
+    # The app that made the session: its version and the commit it was built
+    # from (build_info.build_id: full hash, "-dirty" for uncommitted changes;
+    # "" for a session older than the field or an unknown build).
     app_version: str = ""
+    app_commit: str = ""
     device: DeviceMetadata = Field(default_factory=DeviceMetadata)
     # capture configuration as run
     settings: CaptureSettings = Field(default_factory=CaptureSettings)
@@ -208,6 +230,15 @@ class Session(BaseModel):
     exports: List[ExportRecord] = Field(default_factory=list)
     diagnostics: List[Dict[str, Any]] = Field(default_factory=list)
     generator: Optional[Dict[str, Any]] = None
+
+    def __init__(self, **data: Any) -> None:
+        # A new session records the app that made it. Pydantic runs this when
+        # it loads a saved session too, so loaders use loading_saved_sessions()
+        # and a session keeps what it was saved with.
+        if not _loading_saved.get():
+            data.setdefault("app_version", APP_VERSION)
+            data.setdefault("app_commit", APP_COMMIT)
+        super().__init__(**data)
 
     def touch(self) -> None:
         self.modified_at = time.time()

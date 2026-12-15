@@ -48,6 +48,22 @@ it('renders status, navigation, read-only and toast chrome and dismisses notific
   expect(screen.queryByText('check cable')).toBeNull();
 });
 
+it('shows the version and commit the backend was built from', () => {
+  const commit = '50ea400175dcd674d8aebf4573b9bf19392dde68';
+  useApp.setState({ status: { ...status, app_version: '3.0.0', app_commit: `${commit}-dirty`,
+    app_build: { commit, dirty: true, built_at: '2026-12-15T15:00:00+00:00', source: 'bundle' } } as never });
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({})));
+  const view = render(<AppShell />);
+  const build = screen.getByLabelText('App build');
+  expect(build.textContent).toBe('v3.0.0 · 50ea400-dirty');
+  expect(build.getAttribute('title')).toBe(
+    `Commit ${commit}, with uncommitted changes, built 2026-12-15T15:00:00+00:00`);
+  view.unmount();
+  useApp.setState({ status: null });
+  render(<AppShell />);
+  expect(screen.getByLabelText('App build').textContent).toBe('v...');
+});
+
 it('opens, searches, runs and closes command-palette navigation', async () => {
   useApp.setState({ page: 'diagnostics' });
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => Response.json(String(input).includes('/serial/virtual')

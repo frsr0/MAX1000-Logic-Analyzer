@@ -142,3 +142,20 @@ it('shows when a loaded session has no channel metadata', () => {
 
   expect(screen.getByLabelText('Loaded session metadata').textContent).toContain('No channel metadata');
 });
+
+it('says which build of the app recorded a loaded session, when it is known', () => {
+  const commit = '50ea400175dcd674d8aebf4573b9bf19392dde68';
+  useApp.setState({
+    activeSession: session('stamped', { app_version: '3.0.0', app_commit: commit }),
+    status: { device_connected: true, device_kind: 'hardware', capture_state: 'idle' } as never,
+  });
+  const view = render(<CapturePage />);
+  const recorded = screen.getByText('Recorded by v3.0.0 · 50ea400');
+  expect(recorded.getAttribute('title')).toBe(`Commit ${commit}`);
+  view.unmount();
+
+  // A session saved before the app recorded either shows neither.
+  useApp.setState({ activeSession: session('legacy', { app_version: '', app_commit: undefined }) });
+  render(<CapturePage />);
+  expect(screen.getByLabelText('Loaded session metadata').textContent).not.toContain('Recorded by');
+});

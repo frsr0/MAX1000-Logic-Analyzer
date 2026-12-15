@@ -8,6 +8,7 @@ import time
 import zipfile
 from typing import TYPE_CHECKING
 
+from ..build_info import APP_COMMIT, BUILD
 from ..config import APP_VERSION
 from .logger import get_logs
 
@@ -22,6 +23,8 @@ def build_debug_bundle(mgr: "CaptureManager") -> bytes:
         z.writestr("logs.json", json.dumps(get_logs(limit=2000), indent=2))
         z.writestr("environment.json", json.dumps({
             "app_version": APP_VERSION,
+            "app_commit": APP_COMMIT,
+            "app_build": BUILD,
             "python": platform.python_version(),
             "platform": platform.platform(),
             "time": time.strftime("%Y-%m-%d %H:%M:%S"),

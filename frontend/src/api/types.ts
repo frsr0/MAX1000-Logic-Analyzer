@@ -248,6 +248,9 @@ export interface Session {
   created_at: number;
   modified_at: number;
   app_version: string;
+  /** Commit of the app that made it (full hash, "-dirty" for uncommitted
+   *  changes); "" or absent when unknown or older than the field. */
+  app_commit?: string;
   device: DeviceMetadata;
   settings: CaptureSettings;
   sample_rate: number;
@@ -276,8 +279,19 @@ export interface CaptureHealth {
   observed_fraction: number | null;
 }
 
+export interface AppBuild {
+  commit: string;
+  dirty: boolean;
+  /** ISO time a desktop bundle was built; "" when run from a checkout. */
+  built_at: string;
+  source: 'bundle' | 'git' | 'unknown';
+}
+
 export interface BackendStatus {
   app_version: string;
+  /** The backend's commit, as Session.app_commit. */
+  app_commit?: string;
+  app_build?: AppBuild;
   uptime_s: number;
   device_connected: boolean;
   device_kind: string | null;

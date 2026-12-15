@@ -6,6 +6,7 @@ import { api } from '../api/client';
 import { waveformView } from '../state/waveformStore';
 import { ConnectBoard } from '../layout/ConnectBoard';
 import { modeLabel } from '../state/captureModes';
+import { buildLabel, buildTitle } from '../state/buildLabel';
 import { DecoderTable } from '../decoders/DecoderTable';
 import { AnalogPanel } from '../panels/AnalogPanel';
 import { CaptureControls } from '../panels/CaptureControls';
@@ -118,6 +119,11 @@ export function CapturePage() {
               <span className="context-label">Loaded session</span>
               <strong>{modeLabel(activeSession.settings.mode)}</strong>
               <span>{sessionRateLabel(activeSession.sample_rate)} · {sessionChannelsLabel(activeSession.channels)}</span>
+              {buildLabel(activeSession.app_version, activeSession.app_commit) && (
+                <span className="hint" title={buildTitle(activeSession.app_commit)}>
+                  Recorded by {buildLabel(activeSession.app_version, activeSession.app_commit)}
+                </span>
+              )}
             </div>
             <WaveformCanvas
               channels={enabledChannels}

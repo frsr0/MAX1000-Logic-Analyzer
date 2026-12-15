@@ -22,6 +22,7 @@ $BackendBuild = Join-Path $Desktop "build\backend"
 $PythonMin = [version]"3.10.0"
 $PythonWingetId = "Python.Python.3.12"
 $NodeWingetId = "OpenJS.NodeJS.LTS"
+$GitWingetId = "Git.Git"
 $NodeRule = "Node.js 22.22.2+, 24.15+ or 26+"
 
 function Run-Step {
@@ -125,6 +126,23 @@ Run-Step "Checking build prerequisites" {
         }
     }
     Write-Host "Node.js $node, npm $(& npm --version)"
+
+    # The backend bundle records the commit it was built from (app/build_info.py).
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+        Write-Host "Git is needed to record which commit the app is built from (not found)."
+        Install-WithWinget $GitWingetId "Git"
+        if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+            throw "Git is still not on PATH. Open a new terminal, then run this again."
+        }
+    }
+    $commit = & git -C $Root rev-parse --short HEAD 2>$null
+    if ($LASTEXITCODE -ne 0 -or -not $commit) {
+        Write-Warning "$Root is not a git checkout: the app will report its commit as unknown."
+    } else {
+        $changes = & git -C $Root status --porcelain --untracked-files=no
+        $state = if ($changes) { " (with uncommitted changes)" } else { "" }
+        Write-Host "Building commit $commit$state"
+    }
 
     $requirements = Join-Path $Desktop "requirements-build.txt"
     if ($NoInstall) {

@@ -11,6 +11,7 @@ import { MachineInLoopPage } from '../pages/MachineInLoopPage';
 import { SessionsPage } from '../pages/SessionsPage';
 import { SettingsPage } from '../pages/SettingsPage';
 import { waveformView } from '../state/waveformStore';
+import { buildLabel, buildTitle } from '../state/buildLabel';
 import { ConnectBoard, ControlHere, useHeldElsewhere } from './ConnectBoard';
 
 const NAV: { id: Page; icon: string; label: string }[] = [
@@ -223,7 +224,9 @@ export function AppShell() {
             </>
           )}
           <span className="spacer" />
-          <span className="hint">v{status?.app_version ?? '...'}</span>
+          <span className="hint" aria-label="App build" title={buildTitle(status?.app_commit, status?.app_build?.built_at)}>
+            {status ? buildLabel(status.app_version, status.app_commit) : 'v...'}
+          </span>
         </footer>
       </div>
       <div className="toasts" aria-live="polite">

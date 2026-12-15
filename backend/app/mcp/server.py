@@ -21,6 +21,7 @@ from ..api import sessions as sessions_api
 from ..capture.session import CaptureSettings, DecoderInstance, TriggerConfig, new_id
 from ..capture.waveform_query import WaveformQuery
 from ..capture.sample_format import find_edges
+from ..build_info import APP_COMMIT
 from ..config import APP_NAME, APP_VERSION
 from ..decoders import registry
 from ..decoders.service import decoder_service
@@ -502,7 +503,7 @@ def ftdi_devices() -> dict:
 def debugger_status() -> dict:
     """Combine analyser status with COM-port, FTDI, and active-device debug info."""
     result: dict[str, Any] = {
-        "app": {"name": APP_NAME, "version": APP_VERSION},
+        "app": {"name": APP_NAME, "version": APP_VERSION, "commit": APP_COMMIT},
         "analyser": capture_manager.status(),
         "serial": list_serial_ports(),
         "ftdi": list_ftdi_devices(),

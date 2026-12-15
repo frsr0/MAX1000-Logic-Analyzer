@@ -17,7 +17,7 @@ import numpy as np
 from ..config import SESSION_DIR
 from .lod import LodPyramid
 from .sample_format import WaveformData
-from .session import Session, new_id
+from .session import Session, loading_saved_sessions, new_id
 
 
 # Session and decoder ids become directory and file names, and some arrive
@@ -80,8 +80,9 @@ class SessionStore:
             f = d / "session.json"
             if f.exists():
                 try:
-                    self._sessions[d.name] = Session.model_validate_json(
-                        f.read_text(encoding="utf-8"))
+                    with loading_saved_sessions():
+                        self._sessions[d.name] = Session.model_validate_json(
+                            f.read_text(encoding="utf-8"))
                 except Exception as exc:  # noqa: BLE001 - keep loading the rest
                     log.warning("Skipping unreadable session %s: %s", d.name, exc)
                     continue

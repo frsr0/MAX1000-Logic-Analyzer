@@ -8,7 +8,7 @@ from typing import Optional, Tuple
 import numpy as np
 
 from ..capture.sample_format import WaveformData
-from ..capture.session import Session
+from ..capture.session import Session, loading_saved_sessions
 from ..config import MAX_SAMPLES
 
 # Imported arrays: plain numeric types, one dimension, at most MAX_SAMPLES
@@ -63,7 +63,8 @@ def session_from_json(text: str) -> Tuple[Session, Optional[WaveformData], dict]
     doc = json.loads(text)
     if doc.get("format") != "msa-session":
         raise ValueError("Not an MSA session JSON export")
-    session = Session.model_validate(doc["session"])
+    with loading_saved_sessions():
+        session = Session.model_validate(doc["session"])
     wf = None
     if "waveform" in doc:
         wave = doc["waveform"]

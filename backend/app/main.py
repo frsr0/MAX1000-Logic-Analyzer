@@ -22,6 +22,7 @@ from .api import (capture, decoders, devices, diagnostics, exports, generator,
                   measurements, mil, serial, sessions, status, ui, validation,
                   waveform)
 from .api.mil import max6675_logger
+from .build_info import APP_COMMIT
 from .config import APP_NAME, APP_VERSION, FRONTEND_DIST, PORT
 from .diagnostics.logger import setup_logging
 from .hardware.base import HardwareError
@@ -63,7 +64,8 @@ def lan_ip() -> str | None:
 async def lifespan(app: FastAPI):
     setup_logging()
     manager.set_loop(asyncio.get_running_loop())
-    log.info("%s v%s starting", APP_NAME, APP_VERSION)
+    log.info("%s v%s (%s) starting", APP_NAME, APP_VERSION,
+             APP_COMMIT or "commit unknown")
     urls = [f"http://127.0.0.1:{PORT}"]  # not localhost: see security._pair
     ip = lan_ip()
     if ip:
@@ -72,6 +74,7 @@ async def lifespan(app: FastAPI):
         "",
         "=" * 60,
         f"  {APP_NAME} v{APP_VERSION}",
+        f"  Built from commit {APP_COMMIT or 'unknown'}",
         "=" * 60,
         "  Open the app (pairing link: it signs this browser in):",
         *[f"    {pairing_url(u)}" for u in urls],

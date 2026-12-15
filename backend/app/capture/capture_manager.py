@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 
 from .modes import LIVE_MODES, MODES
+from ..build_info import APP_COMMIT, BUILD
 from ..config import APP_VERSION
 from ..decoders import registry as decoder_registry
 from ..decoders.base import DecodeCancelled, DecodeContext
@@ -311,6 +312,9 @@ class CaptureManager:
         dev = self.device
         return {
             "app_version": APP_VERSION,
+            # The commit this backend was built from (build_info).
+            "app_commit": APP_COMMIT,
+            "app_build": BUILD,
             "uptime_s": time.time() - self.started_at,
             "device_connected": dev is not None and dev.is_connected(),
             "device_kind": self.device_kind,
