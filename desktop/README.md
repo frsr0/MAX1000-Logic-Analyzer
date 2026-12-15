@@ -27,6 +27,25 @@ The build machine needs Node.js 22.22+ (or 24.15+), Python 3.10+, and the backen
 dependencies. `-SkipFrontend`, `-SkipBackend`, and `-SkipDesktopInstall` are
 available for incremental builds after the relevant artifact already exists.
 
+PyInstaller prints a few warnings that are expected and need no action (checked
+2026-12-15 with PyInstaller 6.22 on Python 3.11; the bundle served the API and
+MCP and found the board):
+
+- `Library ftd2xx64.dll required via ctypes not found`: the FTDI D2XX driver
+  supplies that DLL on the user's machine at run time; it is not bundled (see
+  Hardware note).
+- `Ignoring /usr/local/lib/libftd2xx.dylib ...` and the `CoreFoundation` /
+  `IOKit` lines: macOS-only code paths in `ftd2xx` and `pyserial`.
+- `Hidden import "tzdata" not found!`: PyInstaller's `zoneinfo` hook asks for
+  it on Windows; the app uses no named time zones.
+- `Hidden import "importlib_resources.trees" not found!` (on a machine that
+  has the `importlib_resources` backport installed): the hook targets an old
+  backport version; on Python 3.10+ its users take `importlib.resources` from
+  the standard library.
+- `Skipping unreadable session ...`: the spec imports the backend to collect
+  its modules, which reads the build machine's `data/sessions`; one damaged
+  session there is skipped, and none are bundled.
+
 ## MCP
 
 The app serves MCP at `http://127.0.0.1:8765/mcp/` (set `OLS_PORT` to use
