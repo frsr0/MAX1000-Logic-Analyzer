@@ -134,11 +134,13 @@ it('fills a preset, lets a value be edited, loops it and stops', async () => {
     values: [0.5, 0.5, 0.5, 2, 2, 3], frequency_hz: 1,
   }));
   expect((await screen.findByRole('status')).textContent).toContain('HARDWARE LOOPING');
+  expect(useApp.getState().milBadges).toEqual({ gp8600: 'looping' });
   expect(button('Restart loop').disabled).toBe(false);
   await waitFor(() => expect(button('Stop loop').disabled).toBe(false));
   fireEvent.click(button('Stop loop'));
   await waitFor(() => expect(stop).toHaveBeenCalled());
   await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
+  expect(useApp.getState().milBadges).toEqual({});
 });
 
 it('blocks unusable patterns and reports pattern errors', async () => {
@@ -188,10 +190,12 @@ it('follows a loop started elsewhere', async () => {
   expect(screen.queryByText(/Every value must be/)).toBeNull();
   expect((screen.getByLabelText('Pattern frequency (Hz)') as HTMLInputElement).value).toBe('0.1');
   expect(screen.getByRole('button', { name: 'Restart loop' })).toBeTruthy();
+  expect(useApp.getState().milBadges).toEqual({ gp8600: 'looping' });
   // a failed poll keeps the last state without a toast
   status.mockRejectedValue(new Error('gone'));
   await act(() => vi.advanceTimersByTimeAsync(2000));
   expect(toast).not.toHaveBeenCalled();
   view.unmount();
+  expect(useApp.getState().milBadges).toEqual({});
   vi.useRealTimers();
 });

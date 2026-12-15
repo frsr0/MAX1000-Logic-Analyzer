@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import type { Gp8600Mode, Gp8600PatternRequest, Gp8600PatternStatus, Gp8600Preset } from '../api/types';
+import { useMilAppBadge } from '../mil/useMilAppBadge';
 import { useApp } from '../state/appStore';
 
 const PRESET_LABELS: Record<Gp8600Preset, string> = {
@@ -65,6 +66,8 @@ export function MilGp8600Pattern({ route, full, unit, ready, refresh, onLooping 
   }, [looping, onLooping]);
 
   const running = status?.running === true;
+  // The board is reserved while a pattern loops, so say so on the launchpad.
+  useMilAppBadge('gp8600', running ? 'looping' : null);
   const maxHz = status?.max_frequency_hz ?? 396;
   const minHz = status?.min_frequency_hz ?? 0.1;
   const valuesValid = values.every((value) => value >= 0 && value <= full);
