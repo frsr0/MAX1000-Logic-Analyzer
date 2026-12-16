@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch, call, ANY
 import pytest
 
 import driver.ols_spi_device as _ols_dev
+from driver.spi_protocol import SPIDevice as _SPIDevice
 
 from driver.spi_protocol import (
     CMD_ACK_CAPTURE_DONE,
@@ -854,6 +855,35 @@ class TestOLSDeviceSPI:
         assert [c.args[0] for c in device_spi.pkt.write_register.call_args_list] \
             == [REG_GEN_DATA, REG_GEN_DATA]
 
+    @pytest.mark.parametrize("reply", [None, (0x10, 0, b"\x00")])
+    def test_wait_gen_idle_lost_or_short_reply_is_not_idle(
+            self, device_spi, reply):
+        device_spi.pkt = MagicMock()
+        device_spi.pkt.get_status.side_effect = lambda: \
+            _SPIDevice.parse_status(reply)
+        assert device_spi._wait_gen_idle(timeout=0.02, poll=0.001) is False
+        assert device_spi.pkt.get_status.call_count > 1
+
+    def test_wait_gen_idle_true_when_real_reply_follows_lost_ones(
+            self, device_spi):
+        device_spi.pkt = MagicMock()
+        replies = iter([None, (0x10, 0, b"\x00"), (0x10, 0, b"\x00\x01"),
+                        (0x10, 0, b"\x00\x00")])
+        device_spi.pkt.get_status.side_effect = lambda: \
+            _SPIDevice.parse_status(next(replies))
+        assert device_spi._wait_gen_idle(timeout=1.0, poll=0.0) is True
+
+    def test_finish_live_gen_false_when_every_status_reply_is_lost(
+            self, device_spi):
+        device_spi.pkt = MagicMock()
+        device_spi.set_live_gen(pack_symbols([3] * 16), symbol_rate=115200)
+        device_spi.pkt.get_status.return_value = {}
+        device_spi.pkt.reset_mock()
+        device_spi.pkt.get_status.return_value = {}
+        assert device_spi.finish_live_gen(timeout=0.02) is False
+        device_spi.pkt.transaction.assert_called_once_with(
+            CMD_GEN_STOP, timeout=0.5)
+
     def test_a_held_pattern_survives_reset_and_capture_setup(self, device_spi):
         device_spi.pkt = MagicMock()
         device_spi.set_live_gen(pack_symbols([3] * 16), symbol_rate=115200,
@@ -1326,8 +1356,9 @@ class TestOLSDeviceSPIGenerator:
         device_spi.pkt.transaction = MagicMock(return_value=(0x10, 0, b""))
         device_spi.pkt.get_status = MagicMock(
             side_effect=[
-                # Consumed by _wait_gen_idle (gen_busy absent -> returns immediately).
-                {"capture_status": ST_CAPTURE_IDLE, "capture_seq": 7},
+                # Consumed by _wait_gen_idle (explicit gen_busy False -> idle).
+                {"capture_status": ST_CAPTURE_IDLE, "capture_seq": 7,
+                 "gen_busy": False},
                 # Consumed by the capture_seq read BEFORE CMD_GEN_CAPTURE
                 # (its internal arm increments it by one, like
                 # CMD_ARM_CAPTURE); expected_seq = prev+1 = 7, matching the

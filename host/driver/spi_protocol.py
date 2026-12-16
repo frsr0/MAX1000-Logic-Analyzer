@@ -1053,10 +1053,13 @@ class SPIDevice:
             info = {
                 'capture_status': st,
                 'fifo_level': pl[0] if len(pl) > 0 else 0,
-                'gen_busy': bool(pl[1] & 1) if len(pl) > 1 else False,
-                'gen_start_req': bool(pl[1] & 2) if len(pl) > 1 else False,
                 'gen_load_events': pl[2] if len(pl) > 2 else 0,
             }
+            # Only report generator state the reply actually carried: a
+            # missing byte must not read as "generator idle".
+            if len(pl) > 1:
+                info['gen_busy'] = bool(pl[1] & 1)
+                info['gen_start_req'] = bool(pl[1] & 2)
             if len(pl) >= 24:
                 (info['capture_seq'], info['producer_index'],
                  info['oldest_index'], info['newest_index'],

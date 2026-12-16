@@ -2258,7 +2258,8 @@ class OLSDeviceSPI:
         deadline = time.time() + max(0.0, float(timeout))
         while time.time() < deadline:
             st = self.pkt.get_status()
-            if not st.get('gen_busy'):
+            # A lost or short reply has no gen_busy key: that is not idle.
+            if 'gen_busy' in st and not st['gen_busy']:
                 return True
             time.sleep(max(0.0, float(poll)))
         return False
