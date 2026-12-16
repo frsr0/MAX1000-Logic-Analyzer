@@ -1,5 +1,7 @@
 // Analysis results that open as tabs in the main area of the Capture page,
-// next to the waveform. They belong to the session they were computed from.
+// next to the waveform. They belong to the session they were computed from: switching
+// sessions sets the open session's tabs aside and brings the other session's back.
+// Memory only, and for the few sessions used last.
 import { create } from 'zustand';
 import type { EyeDiagram, EyeOptions } from '../api/client';
 import type { ChartZoom } from '../panels/charts/geometry';
@@ -50,7 +52,17 @@ export type AnalysisView = {
 } & ViewBody;
 export type ViewKind = AnalysisView['kind'];
 
+/** Sessions (the open one included) whose tabs are kept; the least recently used go first. */
+export const MAX_SESSIONS = 5;
+
+/** The tabs of a session that is not open, as they were left. */
+interface ParkedViews { sessionId: string; views: AnalysisView[]; active: string; zooms: Record<string, ChartZoom> }
+
 interface AnalysisViewsState {
+  /** The session `views`, `active` and `zooms` belong to; null before one is open. */
+  sessionId: string | null;
+  /** Tabs of other sessions, least recently used first. */
+  parked: ParkedViews[];
   views: AnalysisView[];
   /** 'waveform' or the id of a view. */
   active: string;
@@ -64,14 +76,25 @@ interface AnalysisViewsState {
   replace: (view: AnalysisView) => void;
   close: (id: string) => void;
   setActive: (id: string) => void;
-  clearForSession: (sessionId: string) => void;
+  /** Makes this the open session: sets the previous one's tabs aside and restores this one's. */
+  switchSession: (sessionId: string | null) => void;
+  /** Drops every tab of a session (it was deleted). */
+  forget: (sessionId: string) => void;
+  /** Ids of the sessions that have tabs, the open one first. */
+  sessionsWithViews: () => string[];
   clear: () => void;
 }
 
 const omit = (zooms: Record<string, ChartZoom>, ids: string[]) =>
   Object.fromEntries(Object.entries(zooms).filter(([id]) => !ids.includes(id)));
 
-export const useAnalysisViews = create<AnalysisViewsState>((set) => ({
+/** Drops the least recently used parked sessions until the open one and the parked ones fit. */
+const fit = (parked: ParkedViews[], openHasViews: boolean) =>
+  parked.slice(Math.max(0, parked.length + (openHasViews ? 1 : 0) - MAX_SESSIONS));
+
+export const useAnalysisViews = create<AnalysisViewsState>((set, get) => ({
+  sessionId: null,
+  parked: [],
   views: [],
   active: WAVEFORM_TAB,
   shownCount: 0,
@@ -82,6 +105,7 @@ export const useAnalysisViews = create<AnalysisViewsState>((set) => ({
   }),
   show: (view) => set((state) => ({
     shownCount: state.shownCount + 1,
+    parked: fit(state.parked, true),
     // New data (a recompute) starts unzoomed.
     zooms: omit(state.zooms, [view.id]),
     views: state.views.some((v) => v.id === view.id)
@@ -103,12 +127,26 @@ export const useAnalysisViews = create<AnalysisViewsState>((set) => ({
   }),
   setActive: (id) => set((state) => (
     id === WAVEFORM_TAB || state.views.some((v) => v.id === id) ? { active: id } : state)),
-  clearForSession: (sessionId) => set((state) => {
-    const views = state.views.filter((v) => v.sessionId !== sessionId);
+  switchSession: (sessionId) => set((state) => {
+    if (sessionId === state.sessionId) return state;
+    const parked = state.parked.filter((p) => p.sessionId !== sessionId);
+    if (state.sessionId !== null && state.views.length) {
+      parked.push({ sessionId: state.sessionId, views: state.views, active: state.active, zooms: state.zooms });
+    }
+    const back = state.parked.find((p) => p.sessionId === sessionId);
+    const views = back?.views ?? [];
     return {
-      views, active: views.some((v) => v.id === state.active) ? state.active : WAVEFORM_TAB,
-      zooms: omit(state.zooms, state.views.filter((v) => v.sessionId === sessionId).map((v) => v.id)),
+      sessionId, views, active: back?.active ?? WAVEFORM_TAB, zooms: back?.zooms ?? {},
+      parked: fit(parked, views.length > 0),
     };
   }),
-  clear: () => set({ views: [], active: WAVEFORM_TAB, zooms: {} }),
+  forget: (sessionId) => set((state) => ({
+    parked: state.parked.filter((p) => p.sessionId !== sessionId),
+    ...(state.sessionId === sessionId ? { views: [], active: WAVEFORM_TAB, zooms: {} } : {}),
+  })),
+  sessionsWithViews: () => {
+    const { sessionId, views, parked } = get();
+    return [...(sessionId !== null && views.length ? [sessionId] : []), ...parked.map((p) => p.sessionId)];
+  },
+  clear: () => set({ sessionId: null, parked: [], views: [], active: WAVEFORM_TAB, zooms: {} }),
 }));

@@ -342,14 +342,25 @@ it('closes tabs with named close buttons and falls back to the neighbour or the 
   expect(screen.getAllByRole('tab')).toHaveLength(1);
 });
 
-it('drops the analysis tabs when another session becomes active', () => {
+it('keeps each session\'s analysis tabs and brings them back when that session is active again', () => {
   useApp.setState({ activeSession: session('v') });
   render(<CapturePage />);
-  act(() => { useAnalysisViews.getState().show(eyeView('eye:a')); });
-  expect(screen.getAllByRole('tab')).toHaveLength(2);
+  act(() => { useAnalysisViews.getState().show(eyeView('eye:a')); useAnalysisViews.getState().show(eyeView('eye:b')); });
+  act(() => { useAnalysisViews.getState().setActive('eye:a'); });
+  expect(screen.getAllByRole('tab')).toHaveLength(3);
   act(() => { useApp.setState({ activeSession: session('other') }); });
   expect(screen.getAllByRole('tab')).toHaveLength(1);
   expect(useAnalysisViews.getState().active).toBe('waveform');
+  act(() => { useAnalysisViews.getState().show(eyeView('eye:c', 'other')); });
+  act(() => { useApp.setState({ activeSession: session('v') }); });
+  expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Waveform', 'Eye: a', 'Eye: b']);
+  expect(screen.getByRole('tab', { name: 'Eye: a' }).getAttribute('aria-selected')).toBe('true');
+  // leaving the capture page and coming back does not lose them either
+  cleanup();
+  render(<CapturePage />);
+  expect(screen.getAllByRole('tab')).toHaveLength(3);
+  act(() => { useApp.setState({ activeSession: session('other') }); });
+  expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Waveform', 'Eye: c']);
 });
 
 it('closes the setup panel on a phone when an analysis opens, and leaves it open on a wide screen', () => {

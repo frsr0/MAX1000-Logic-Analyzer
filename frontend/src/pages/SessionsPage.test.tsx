@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { api } from '../api/client';
+import { api, ApiError } from '../api/client';
 import type { SessionSummary } from '../api/types';
 import { useApp } from '../state/appStore';
+import { useAnalysisViews, type AnalysisView } from '../state/analysisViews';
+import { viewMeta } from '../test/viewMeta';
 import { SessionsPage } from './SessionsPage';
 
 const summary = (id: string, extra: Partial<SessionSummary> = {}): SessionSummary => ({
@@ -18,7 +20,15 @@ beforeEach(() => {
   localStorage.clear();
   useApp.setState(useApp.getInitialState(), true);
   vi.spyOn(api, 'sessions').mockResolvedValue(listing([]));
+  useAnalysisViews.getState().clear();
 });
+const withTabs = (...ids: string[]) => {
+  for (const id of ids) {
+    useAnalysisViews.getState().switchSession(id);
+    useAnalysisViews.getState().show({ id: `eye:${id}`, kind: 'eye', title: `Eye: ${id}`, sessionId: id, ...viewMeta,
+      data: { channel: 'd0', baud: 1, unit_samples: 1, traces: 1, grid: [] } } as AnalysisView);
+  }
+};
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 it('keeps the library usable when initial and reload list requests fail', async () => {
@@ -95,7 +105,12 @@ it('opens, renames, tags, duplicates and conditionally deletes rows', async () =
   expect(api.deleteSession).not.toHaveBeenCalled();
   fireEvent.click(within(row).getByRole('button', { name: 'Del' }));
   fireEvent.click(within(row).getByRole('button', { name: 'Delete' }));
+  withTabs('a', 'b');
+  fireEvent.click(within(row).getByRole('button', { name: 'Del' }));
+  fireEvent.click(within(row).getByRole('button', { name: 'Delete' }));
   await waitFor(() => expect(api.deleteSession).toHaveBeenCalledWith('a'));
+  // the deleted session's analysis tabs go with it, the other's stay
+  await waitFor(() => expect(useAnalysisViews.getState().sessionsWithViews()).toEqual(['b']));
 
   openSession.mockRejectedValueOnce(new Error('cannot open'));
   fireEvent.click(within(row).getByRole('button', { name: 'Open' }));
@@ -192,8 +207,16 @@ it('deletes every session the listed search matches, after asking', async () => 
   fireEvent.change(screen.getByLabelText('Search sessions'), { target: { value: 'HW' } });
   fireEvent.click(await screen.findByRole('button', { name: 'Delete all 1 matching' }));
   expect(remove).not.toHaveBeenCalled();
+  // Bulk delete does not say which sessions went: those with tabs that are now gone lose them.
+  withTabs('gone', 'kept', 'flaky');
+  vi.spyOn(api, 'session').mockImplementation(async (id: string) => {
+    if (id === 'gone') throw new ApiError(404, 'not found');
+    if (id === 'flaky') throw new Error('offline');
+    return {} as never;
+  });
   fireEvent.click(screen.getByRole('button', { name: 'Delete all' }));
   await waitFor(() => expect(toast).toHaveBeenCalledWith('success', 'Deleted 1 sessions'));
+  expect(useAnalysisViews.getState().sessionsWithViews()).toEqual(['flaky', 'kept']);
   expect(remove).toHaveBeenCalledWith('HW', 1);
 
   remove.mockRejectedValueOnce(new Error('changed'));

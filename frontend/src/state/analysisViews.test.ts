@@ -54,19 +54,69 @@ it('setActive accepts the waveform and existing views only', () => {
   expect(state().active).toBe('eye:a');
 });
 
-it('clearForSession drops that session only and falls back when the active view went', () => {
-  state().show(eye('eye:a', 's1')); state().show(eye('eye:b', 's2'));
-  state().clearForSession('s1');
-  expect(state().views.map((v) => v.id)).toEqual(['eye:b']);
-  expect(state().active).toBe('eye:b');
-  state().clearForSession('s2');
-  expect(state().active).toBe('waveform');
+const ids = () => state().views.map((v) => v.id);
+
+it('keeps each session\'s tabs, zooms and active tab, and brings them back when it is opened again', () => {
+  state().switchSession('s1');
+  state().show(eye('eye:a', 's1')); state().show(eye('eye:b', 's1'));
+  state().setZoom('eye:a', { x: { lo: 0, hi: 1 } });
+  state().setActive('eye:a');
+  state().switchSession('s2');
+  expect([ids(), state().active, state().zooms]).toEqual([[], 'waveform', {}]);
+  state().show(eye('eye:c', 's2'));
+  state().switchSession('s1');
+  expect([ids(), state().active, state().zooms]).toEqual([['eye:a', 'eye:b'], 'eye:a', { 'eye:a': { x: { lo: 0, hi: 1 } } }]);
+  expect(state().parked.map((p) => p.sessionId)).toEqual(['s2']);
+  state().switchSession('s2');
+  expect([ids(), state().active]).toEqual([['eye:c'], 'eye:c']);
+  // opening the session that is already open changes nothing; a session without tabs leaves nothing parked
+  const before = state();
+  state().switchSession('s2');
+  expect(state()).toBe(before);
+  state().close('eye:c');
+  state().switchSession('s3');
+  expect(state().parked.map((p) => p.sessionId)).toEqual(['s1']);
+  state().switchSession(null);
+  expect(state().sessionId).toBeNull();
+});
+
+it('keeps the tabs of at most five sessions, dropping the least recently used', () => {
+  for (let n = 1; n <= 6; n++) {
+    state().switchSession(`s${n}`);
+    state().show(eye(`eye:${n}`, `s${n}`));
+  }
+  // s6 is open; s1 was the least recently used of the six
+  expect(state().sessionsWithViews()).toEqual(['s6', 's2', 's3', 's4', 's5']);
+  state().switchSession('s2');
+  expect(ids()).toEqual(['eye:2']);
+  expect(state().sessionsWithViews()).toEqual(['s2', 's3', 's4', 's5', 's6']);
+  // an open session without tabs takes no room, so five can be parked
+  state().switchSession('empty');
+  expect(state().sessionsWithViews()).toEqual(['s3', 's4', 's5', 's6', 's2']);
+  state().show(eye('eye:new', 'empty'));
+  expect(state().sessionsWithViews()).toEqual(['empty', 's4', 's5', 's6', 's2']);
+});
+
+it('forget drops the tabs of a parked or open session', () => {
+  state().switchSession('s1'); state().show(eye('eye:a', 's1'));
+  state().switchSession('s2'); state().show(eye('eye:b', 's2'));
+  state().forget('s1');
+  expect(state().sessionsWithViews()).toEqual(['s2']);
+  state().forget('s2');
+  expect([state().sessionsWithViews(), ids(), state().active]).toEqual([[], [], 'waveform']);
+  state().forget('s2'); // already gone
+  state().show(eye('eye:c', 's2'));
+  state().forget('other');
+  expect(ids()).toEqual(['eye:c']);
 });
 
 it('clear removes everything', () => {
+  state().switchSession('s1');
   state().show(eye('eye:a'));
+  state().switchSession('s2');
+  state().show(eye('eye:b'));
   state().clear();
-  expect([state().views, state().active]).toEqual([[], 'waveform']);
+  expect([state().views, state().active, state().parked, state().sessionId]).toEqual([[], 'waveform', [], null]);
 });
 
 it('keeps a zoom per view, drops it when the view is recomputed, closed or cleared', () => {
@@ -87,7 +137,7 @@ it('keeps a zoom per view, drops it when the view is recomputed, closed or clear
   state().setZoom('eye:b', { x: { lo: 0, hi: 1 } });
   state().close('eye:a');
   expect(Object.keys(state().zooms)).toEqual(['eye:b']);
-  state().clearForSession('t');
+  state().close('eye:b');
   expect(state().zooms).toEqual({});
   state().setZoom('eye:b', { x: { lo: 0, hi: 1 } });
   state().clear();

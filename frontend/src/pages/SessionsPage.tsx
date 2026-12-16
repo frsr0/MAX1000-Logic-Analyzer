@@ -1,8 +1,9 @@
 // Session library: open, rename, duplicate, delete, tag, compare, import.
 import { useEffect, useRef, useState } from 'react';
-import { api } from '../api/client';
+import { api, ApiError } from '../api/client';
 import { useApp } from '../state/appStore';
 import { ConfirmButton } from '../components/ConfirmButton';
+import { useAnalysisViews } from '../state/analysisViews';
 
 function formatRate(rate: number) {
   return rate >= 1e6 ? `${(rate / 1e6).toFixed(1)} MHz` : `${(rate / 1e3).toFixed(1)} kHz`;
@@ -37,8 +38,18 @@ export function SessionsPage() {
     } catch (e: any) {
       toast('error', e.message);
     }
+    await dropViewsOfMissingSessions();
     await reload();
     await refreshSessions();
+  };
+
+  // A bulk delete does not say which sessions it removed: ask about the ones that have analysis tabs.
+  const dropViewsOfMissingSessions = async () => {
+    for (const id of useAnalysisViews.getState().sessionsWithViews()) {
+      try { await api.session(id); } catch (e) {
+        if (e instanceof ApiError && e.status === 404) useAnalysisViews.getState().forget(id);
+      }
+    }
   };
 
   const open = async (id: string) => {
@@ -152,6 +163,7 @@ export function SessionsPage() {
                 <ConfirmButton label="Del" question={`Delete session "${s.name}"?`} confirmLabel="Delete"
                   className="slim" onConfirm={async () => {
                     await api.deleteSession(s.id);
+                    useAnalysisViews.getState().forget(s.id);
                     reload();
                   }} />
               </td>

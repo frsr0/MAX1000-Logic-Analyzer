@@ -1286,6 +1286,48 @@ test.describe('mock fixture sessions', () => {
     });
   }
 
+  // Each session keeps its own analysis tabs while another one is open.
+  for (const [label, size] of [['desktop', { width: 1280, height: 800 }], ['phone', { width: 375, height: 812 }]] as const) {
+    test(`mock analysis tabs are kept per session when switching sessions (${label})`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await page.reload();
+      const openSession = async (name: string) => {
+        await page.getByRole('button', { name: 'Sessions', exact: true }).click();
+        const row = page.locator('tr').filter({ has: page.locator(`input[value="${name}"]`) }).first();
+        await row.getByRole('button', { name: 'Open' }).click();
+        // The waveform stays mounted (hidden) behind a restored analysis tab.
+        await expect(page.locator('canvas.waveform-canvas')).toHaveAttribute('aria-label', `Waveform for ${name}`);
+      };
+      const mainTabs = page.getByRole('tablist', { name: 'Main view' });
+      await openSession('MAX1000 mixed analog sweep');
+      if (await page.getByRole('button', { name: 'Analog', exact: true }).count() === 0) {
+        await page.getByRole('button', { name: 'Show setup' }).click();
+      }
+      await page.getByRole('button', { name: 'Analog', exact: true }).click();
+      await page.getByRole('button', { name: 'Compute spectrum' }).click();
+      await expect(mainTabs.getByRole('tab', { name: 'Spectrum: a1' })).toHaveAttribute('aria-selected', 'true');
+      // Zoom in so there is something to find again.
+      const chart = (await page.getByLabel('Spectrum: a1 chart').boundingBox())!;
+      await page.mouse.move(chart.x + chart.width * 0.3, chart.y + chart.height * 0.4);
+      await page.mouse.down();
+      await page.mouse.move(chart.x + chart.width * 0.6, chart.y + chart.height * 0.4, { steps: 5 });
+      await page.mouse.up();
+      await expect(page.getByText(/^Zoom .*Hz/)).toBeVisible();
+      const zoomText = await page.getByText(/^Zoom .*Hz/).textContent();
+
+      await openSession('MAX1000 hardware demo');
+      await expect(mainTabs.getByRole('tab')).toHaveCount(1);
+      await expect(page.getByLabel('Spectrum: a1 chart')).toHaveCount(0);
+      await takeScreenshot(page, `analysis-tabs-other-session-${label}.png`, { fullPage: true });
+
+      await openSession('MAX1000 mixed analog sweep');
+      await expect(mainTabs.getByRole('tab', { name: 'Spectrum: a1' })).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByLabel('Spectrum: a1 chart')).toBeVisible();
+      await expect(page.getByText(/^Zoom .*Hz/)).toHaveText(zoomText!);
+      await takeScreenshot(page, `analysis-tabs-restored-${label}.png`, { fullPage: true });
+    });
+  }
+
   test('accelerometer session renders waveform and decode on the mock fixture', async ({ page }) => {
     await page.getByRole('button', { name: 'Sessions', exact: true }).click();
     const accelRow = page.locator('tr').filter({
