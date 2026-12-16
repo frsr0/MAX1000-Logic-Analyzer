@@ -16,7 +16,7 @@ The Capture page exposes 11 tabs:
 | `ExportPanel` | CSV, JSON, VCD, PulseView-VCD, NPZ, HTML, and PDF downloads |
 | `RawInspector` | Bounded raw sample/value/hex inspection |
 | `DashboardPanel` | Protocol activity, event/error density, and decoder summaries |
-| `EyePanel` | Folded eye diagram and timing-suspect analysis |
+| `EyePanel` | Folded eye diagram of digital lines or analog voltage (optional differential subtract and threshold), with eye height and width |
 
 Panels store small configuration/metadata in Zustand and leave waveform arrays
 in the shared `WaveformView`. Actions that mutate hardware honor the current

@@ -73,6 +73,30 @@ Spectrum, spectrogram, correlation, envelope, threshold sweep, event
 correlation, eye diagram, timing suspects, and sanity checks are adjacent
 analysis endpoints described in [API Layer](api-layer.md).
 
+### Eye diagram
+
+`GET /api/sessions/{id}/eye?channel=&baud=` (optional `ui_width`, `bins_x`,
+`bins_y`, `subtract`, `threshold`) folds one channel into unit intervals.
+
+- Digital or derived channel: bits are folded on a fixed grid from the first
+  rising edge (`kind: "digital"`, edge timing only).
+- Analog channel (`kind: "analog"`): the voltage is folded. `subtract` names a
+  second analog channel subtracted sample by sample (differential, e.g.
+  RS-485 A-B; 404 if unknown, 400 if not analog or the same channel).
+  `threshold` is the crossing level, by default the midpoint of the 1st to 99th
+  percentile range. One trace starts 0.5 UI before every threshold crossing
+  (both directions, skipping crossings closer than 0.5 UI to the last used),
+  so async serial re-synchronises on each start bit. Crossings use hysteresis
+  of 10% of that range each side of the threshold, so a line that idles on
+  the threshold (RS-485 A-B with the driver off rests at 0 V) does not trigger
+  on noise. Up to 10,000 traces are linearly interpolated onto the grid, each
+  point joined to the previous one by a vertical run so fast edges are drawn;
+  the y axis spans `v_min` to `v_max`.
+- Analog responses add `subtract`, `v_min`, `v_max`, `threshold`,
+  `eye_height_v` (empty rows around the threshold in the centre column) and
+  `eye_width_ui` (hit-free columns around the centre along the threshold
+  rows). Both are `null` when the eye is closed.
+
 ## Live behavior
 
 Every live chunk invalidates LOD state and publishes `waveform_ready`. The

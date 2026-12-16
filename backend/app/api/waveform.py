@@ -291,14 +291,43 @@ def analog_digital_event_correlation(session_id: str, analog_channel: str,
 @router.get("/api/sessions/{session_id}/eye")
 def digital_eye_diagram(session_id: str, channel: str, baud: float,
                         ui_width: float = 2.0, bins_x: int = 160,
-                        bins_y: int = 64):
-    """Fold a digital channel into a normalized-unit-interval eye diagram."""
+                        bins_y: int = 64, subtract: Optional[str] = None,
+                        threshold: Optional[float] = None):
+    """Fold a channel into a normalized-unit-interval eye diagram.
+
+    Digital/derived channel: the 0/1 bits are folded on a fixed grid that
+    starts at the first rising edge and steps one unit interval (UI) at a time
+    (``kind: "digital"``, edge timing only).
+
+    Analog channel (``kind: "analog"``): the voltage is folded.  ``subtract``
+    names a second analog channel subtracted sample by sample (differential,
+    e.g. RS-485 A-B).  ``threshold`` is the crossing level (default: midpoint
+    of the 1st..99th percentile range of the signal).  One trace is triggered
+    on every threshold crossing, either direction, with hysteresis of 10% of
+    that range each side (so a line idling on the threshold does not trigger),
+    skipping crossings closer than 0.5 UI to the previous one used (async serial re-synchronises on every
+    start bit, so a fixed grid would smear).  Each trace is ``ui_width`` UI long
+    and starts 0.5 UI before its crossing, sampled at fractional positions with
+    linear interpolation; consecutive points are joined by vertical runs so
+    edges are drawn.  The y axis spans the robust range plus a 5% margin
+    (``v_min``..``v_max``; row 0 is the top).
+
+    Metrics come from the hit grid, ignoring counts.  The eye is closed (both
+    metrics None) when the three rows around the threshold are hit in the
+    centre column.  Otherwise ``eye_height_v`` is the run of empty rows around
+    the threshold row in the centre column, and ``eye_width_ui`` is the run of
+    columns with no hits in those three rows, expanded left and right from the
+    centre column.
+    """
     get_session_or_404(session_id)
     wf = get_waveform_or_404(session_id)
-    try:
-        bits = wf.channel_bits(channel).astype(np.float32)
-    except KeyError as e:
-        raise HTTPException(404, str(e))
+    is_analog = channel in wf.analog
+    bits = None
+    if not is_analog:
+        try:
+            bits = wf.channel_bits(channel).astype(np.float32)
+        except KeyError as e:
+            raise HTTPException(404, str(e))
     if baud <= 0:
         raise HTTPException(400, "baud must be positive")
     unit_samples = wf.sample_rate / float(baud)
@@ -307,6 +336,24 @@ def digital_eye_diagram(session_id: str, channel: str, baud: float,
     bins_x = max(16, min(512, int(bins_x)))
     bins_y = max(8, min(128, int(bins_y)))
     width = max(1.0, min(4.0, float(ui_width)))
+    if is_analog:
+        signal = np.asarray(wf.analog[channel], dtype=np.float64)
+        if subtract is not None:
+            if subtract == channel:
+                raise HTTPException(400, "subtract must differ from channel")
+            if subtract not in wf.analog:
+                known = subtract in wf.derived_digital or (
+                    subtract.startswith("d") and subtract[1:].isdigit())
+                if known:
+                    raise HTTPException(400, f"subtract channel is not analog: {subtract}")
+                raise HTTPException(404, f"No analog channel: {subtract}")
+            other = np.asarray(wf.analog[subtract], dtype=np.float64)
+            length = min(len(signal), len(other))
+            signal = signal[:length] - other[:length]
+        result = _analog_eye(signal, unit_samples, width, bins_x, bins_y, threshold)
+        return {"channel": channel, "baud": float(baud),
+                "unit_samples": float(unit_samples), "kind": "analog",
+                "subtract": subtract, **result}
     starts = find_edges(bits.astype(np.uint8), "rising")
     origin = int(starts[0]) if len(starts) else 0
     span = unit_samples * width
@@ -326,7 +373,90 @@ def digital_eye_diagram(session_id: str, channel: str, baud: float,
         grid /= float(trace_count)
     return {"channel": channel, "baud": float(baud),
             "unit_samples": float(unit_samples), "traces": trace_count,
-            "grid": grid.tolist()}
+            "grid": grid.tolist(), "kind": "digital"}
+
+
+def _analog_eye(signal: np.ndarray, unit: float, width: float, bins_x: int,
+                bins_y: int, threshold: Optional[float]) -> dict:
+    """Threshold-triggered voltage eye; see digital_eye_diagram docstring."""
+    max_traces = 10_000
+    lo, hi = (float(v) for v in np.percentile(signal, [1, 99]))
+    if hi - lo < 1e-9:
+        hi = lo + 1e-9
+    margin = (hi - lo) * 0.05
+    v_min, v_max = lo - margin, hi + margin
+    level = float(threshold) if threshold is not None else (lo + hi) / 2.0
+    span = unit * width
+    grid = np.zeros((bins_y, bins_x), dtype=np.float64)
+    # Schmitt-trigger crossings: an edge counts only once the signal leaves a
+    # band of +/-10% of the range around the threshold on the far side. A bus
+    # that idles on the threshold (RS-485 A-B with the driver off sits at 0 V)
+    # would otherwise trigger a trace on every noise wiggle and close the eye.
+    hyst = 0.1 * (hi - lo)
+    side = np.where(signal > level + hyst, 1, np.where(signal < level - hyst, -1, 0))
+    known = np.flatnonzero(side)
+    crossings = np.zeros(0)
+    if len(known):
+        held = side[known]
+        change = np.flatnonzero(held[1:] != held[:-1]) + 1
+        idx = known[change]  # first sample past the far band edge
+        edge = np.where(held[change] > 0, level + hyst, level - hyst)
+        # signal[idx - 1] is not past that edge, so the denominator is never zero
+        crossings = (idx - 1) + (edge - signal[idx - 1]) / (signal[idx] - signal[idx - 1])
+    starts: List[float] = []
+    last = -np.inf
+    for c in crossings.tolist():
+        if c - last < 0.5 * unit:
+            continue
+        start = c - 0.5 * unit
+        if start < 0 or start + span > len(signal) - 1:
+            continue
+        starts.append(start)
+        last = c
+        if len(starts) >= max_traces:
+            break
+    traces = len(starts)
+    if traces:
+        pos = np.asarray(starts)[:, None] + np.linspace(0, span, bins_x, endpoint=False)[None, :]
+        i0 = np.floor(pos).astype(np.int64)
+        frac = pos - i0
+        vals = signal[i0] * (1.0 - frac) + signal[i0 + 1] * frac
+        rows = np.rint((vals - v_min) / (v_max - v_min) * (bins_y - 1))
+        rows = (bins_y - 1) - np.clip(rows, 0, bins_y - 1).astype(np.int64)
+        # Join each point to the one before it with a vertical run, like a
+        # scope trace: a fast edge spans one sample, so plain points would
+        # leave the transitions (and the eye's sides) undrawn.
+        top = np.concatenate((rows[:, :1], np.minimum(rows[:, 1:], rows[:, :-1])), axis=1)
+        bottom = np.concatenate((rows[:, :1], np.maximum(rows[:, 1:], rows[:, :-1])), axis=1)
+        for r in range(bins_y):
+            grid[r] += ((top <= r) & (r <= bottom)).sum(axis=0)
+    hits = grid > 0
+    if traces:
+        grid /= float(traces)
+    thr_row = int(np.clip((bins_y - 1) - round((level - v_min) / (v_max - v_min) * (bins_y - 1)),
+                          0, bins_y - 1))
+    centre = bins_x // 2
+    height = width_ui = None
+    band = hits[max(0, thr_row - 1):thr_row + 2].any(axis=0)
+    if traces and not band[centre]:
+        column = hits[:, centre]
+        up = thr_row
+        while up > 0 and not column[up - 1]:
+            up -= 1
+        down = thr_row
+        while down < bins_y - 1 and not column[down + 1]:
+            down += 1
+        height = (down - up + 1) * (v_max - v_min) / (bins_y - 1)
+        left = right = centre
+        while left > 0 and not band[left - 1]:
+            left -= 1
+        while right < bins_x - 1 and not band[right + 1]:
+            right += 1
+        width_ui = (right - left + 1) * width / bins_x
+    return {"traces": traces, "grid": grid.tolist(), "v_min": v_min,
+            "v_max": v_max, "threshold": level,
+            "eye_height_v": None if height is None else float(height),
+            "eye_width_ui": None if width_ui is None else float(width_ui)}
 
 
 @router.get("/api/sessions/{session_id}/timing-suspects")

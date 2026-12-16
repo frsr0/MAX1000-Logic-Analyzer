@@ -12,6 +12,14 @@ import { parseWaveformPayload, WaveformPayload } from './binary';
 import { backendUrl } from './endpoint';
 import { reportControlLost, reportUnpaired } from './pairing';
 
+export interface EyeDiagram {
+  channel: string; baud: number; unit_samples: number; traces: number; grid: number[][];
+  kind?: 'digital' | 'analog';
+  subtract?: string | null;
+  v_min?: number; v_max?: number; threshold?: number;
+  eye_height_v?: number | null; eye_width_ui?: number | null;
+}
+
 export function clientId(): string {
   let id = localStorage.getItem('msa_client_id');
   if (!id) {
@@ -177,9 +185,12 @@ export const api = {
     if (threshold !== undefined) q.set('threshold', String(threshold));
     return get<any>(`/api/sessions/${id}/event-correlation?${q.toString()}`);
   },
-  eyeDiagram: (id: string, channel: string, baud: number) =>
-    get<{ channel: string; baud: number; unit_samples: number; traces: number; grid: number[][] }>(
-      `/api/sessions/${id}/eye?channel=${encodeURIComponent(channel)}&baud=${encodeURIComponent(baud)}`),
+  eyeDiagram: (id: string, channel: string, baud: number, opts: { subtract?: string; threshold?: number } = {}) => {
+    let url = `/api/sessions/${id}/eye?channel=${encodeURIComponent(channel)}&baud=${encodeURIComponent(baud)}`;
+    if (opts.subtract) url += `&subtract=${encodeURIComponent(opts.subtract)}`;
+    if (opts.threshold !== undefined) url += `&threshold=${encodeURIComponent(opts.threshold)}`;
+    return get<EyeDiagram>(url);
+  },
   timingSuspects: (id: string, channel: string) =>
     get<{ channel: string; median_samples: number | null; suspects: any[] }>(
       `/api/sessions/${id}/timing-suspects?channel=${encodeURIComponent(channel)}`),

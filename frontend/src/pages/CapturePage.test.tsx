@@ -260,12 +260,19 @@ it('badges tabs with counts, keeps their names, and dims tabs with nothing to sh
   waveformView.markers = [];
 });
 
-it('dims Eye diagram without digital channels and Dashboard without decoders', () => {
+it('dims Eye diagram without digital or analog channels and Dashboard without decoders', () => {
+  useApp.setState({ activeSession: session('s2', {
+    channels: [{ id: 'bus0', name: 'bus0', type: 'bus' }] as never[],
+  }) });
+  render(<CapturePage />);
+  expect(screen.getByRole('button', { name: 'Eye diagram' }).className).toContain('tab-empty');
+  expect(screen.getByRole('button', { name: 'Eye diagram' }).title).toContain('No digital or analog channels');
+  cleanup();
   useApp.setState({ activeSession: session('s', {
     channels: [{ id: 'a0', name: 'a0', type: 'analog' }] as never[],
   }) });
   render(<CapturePage />);
-  expect(screen.getByRole('button', { name: 'Eye diagram' }).className).toContain('tab-empty');
+  expect(screen.getByRole('button', { name: 'Eye diagram' }).className).not.toContain('tab-empty');
   expect(screen.getByRole('button', { name: 'Dashboard' }).className).toContain('tab-empty');
   expect(screen.getByRole('button', { name: 'Analog' }).className).not.toContain('tab-empty');
   fireEvent.click(screen.getByRole('button', { name: 'Dashboard' }));

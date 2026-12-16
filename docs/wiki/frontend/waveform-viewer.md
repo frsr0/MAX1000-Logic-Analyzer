@@ -77,6 +77,10 @@ Each channel has an assigned colour (configurable in ChannelPanel):
 
 ![Accelerometer I2C session with decode (mock fixture)](../../../frontend/test-results/screenshots/accelerometer-session-waveform.png)
 
+The Eye diagram tab folds a digital channel, or an analog channel's voltage
+(with optional differential subtract and threshold), into unit intervals. Analog
+results show the voltage range, the threshold line, and eye height and width.
+
 ![Eye diagram](../../../frontend/test-results/screenshots/eye-diagram.png)
 
 ![Markers panel](../../../frontend/test-results/screenshots/markers-panel.png)

@@ -84,8 +84,8 @@ function tabInfo(id: Tab, session: Session | null, bookmarkCount: number):
       return { count: 0, emptyReason: session.channels.some((c) => c.type === 'analog')
         ? undefined : 'No analog channels in this capture' };
     case 'eye':
-      return { count: 0, emptyReason: session.channels.some((c) => c.type === 'digital' || c.type === 'derived')
-        ? undefined : 'No digital channels in this capture' };
+      return { count: 0, emptyReason: session.channels.some((c) => c.type === 'digital' || c.type === 'derived' || c.type === 'analog')
+        ? undefined : 'No digital or analog channels in this capture' };
     case 'raw':
       return { count: 0, emptyReason: session.channels.some((c) => c.type === 'digital')
         ? undefined : 'No digital channels in this capture' };

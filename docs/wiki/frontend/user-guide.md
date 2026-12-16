@@ -65,7 +65,9 @@ Press **Capture** to create a session. The waveform viewer supports:
 - channel visibility and ordering through **Channels**;
 - hardware/software trigger configuration through **Trigger**;
 - decoder configuration and packet annotations through **Decoders**;
-- measurements, analogue analysis, eye diagrams, markers, exports, and raw
+- measurements, analogue analysis, eye diagrams (digital or analog; pick an
+  analog channel, optionally subtract a second one for a differential pair such
+  as RS-485 A/B), markers, exports, and raw
   inspection through the remaining side-panel tabs.
 
 The large waveform stays in the viewer store rather than React component state,
