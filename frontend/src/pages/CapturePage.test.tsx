@@ -93,6 +93,10 @@ it('opens capture setup on a phone with no board connected', () => {
   expect(screen.queryByText('capture controls')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Open capture setup' }));
   expect(screen.getByText('capture controls')).toBeTruthy();
+  // No session row here, so the panel carries its own way back.
+  fireEvent.click(screen.getByRole('button', { name: 'Hide setup' }));
+  expect(screen.queryByText('capture controls')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Open capture setup' })).toBeTruthy();
 });
 
 it('points a read-only viewer to Settings and offers no dead buttons', () => {

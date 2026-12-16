@@ -1240,3 +1240,6 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .channel-row.analog .ch-pin, .channel-row.analog select { order: 2; }
 .channel-row.analog .ch-pin { flex: 1 1 auto; margin-left: 58px; text-align: left; }
 .raw-controls input[type="number"] { width: 96px; flex: 0 0 auto; }
+
+/* The setup panel's own close button, shown only when no session row holds one. */
+.side-panel-close { display: block; margin: 6px 8px 0 auto; }

@@ -217,6 +217,13 @@ export function CapturePage() {
       </div>
       {panelOpen && (
         <div className="side-panel">
+          {/* With no session there is no session row and its Hide setup button: on a phone
+              the panel covers the page, so it needs its own way back. */}
+          {!activeSession && (
+            <button className="slim side-panel-close" aria-expanded={panelOpen} onClick={() => setPanelOpen(false)}>
+              Hide setup
+            </button>
+          )}
           <div className="tab-bar" aria-label="Capture workflow">
             {TAB_GROUPS.map((group) => (
               <div key={group.label} className="tab-group">
