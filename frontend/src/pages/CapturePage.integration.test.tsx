@@ -36,6 +36,10 @@ beforeEach(() => {
 
 afterEach(() => cleanup());
 
+function openDetails() {
+  fireEvent.click(screen.getByRole('button', { name: 'Session details' }));
+}
+
 it('keeps loaded analogue metadata separate from the next capture configuration', () => {
   const loaded = session('history', {
     name: 'Analogue history',
@@ -74,6 +78,7 @@ it('keeps loaded analogue metadata separate from the next capture configuration'
   });
 
   const view = render(<CapturePage />);
+  openDetails();
 
   expect(screen.getByLabelText('Loaded session metadata').textContent).toContain(
     'Loaded session');
@@ -121,6 +126,7 @@ it('handles legacy session metadata without inventing a physical mapping', () =>
   });
 
   render(<CapturePage />);
+  openDetails();
 
   expect(screen.getByLabelText('Loaded session metadata').textContent).toContain('future_mode');
   expect(screen.getByLabelText('Loaded session metadata').textContent).toContain('2.0 MHz');
@@ -140,6 +146,7 @@ it('shows when a loaded session has no channel metadata', () => {
   });
 
   render(<CapturePage />);
+  openDetails();
 
   expect(screen.getByLabelText('Loaded session metadata').textContent).toContain('No channel metadata');
 });
@@ -151,6 +158,7 @@ it('says which build of the app recorded a loaded session, when it is known', ()
     status: { device_connected: true, device_kind: 'hardware', capture_state: 'idle' } as never,
   });
   const view = render(<CapturePage />);
+  openDetails();
   const recorded = screen.getByText('Recorded by v3.0.0 · 50ea400');
   expect(recorded.getAttribute('title')).toBe(`Commit ${commit}`);
   view.unmount();
@@ -158,6 +166,7 @@ it('says which build of the app recorded a loaded session, when it is known', ()
   // A session saved before the app recorded either shows neither.
   useApp.setState({ activeSession: session('legacy', { app_version: '', app_commit: undefined }) });
   render(<CapturePage />);
+  openDetails();
   expect(screen.getByLabelText('Loaded session metadata').textContent).not.toContain('Recorded by');
 });
 

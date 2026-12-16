@@ -112,6 +112,7 @@ try {
     assert.equal(result.bus_passed, true);
   });
   await card.getByRole('button', { name: 'Open scope trace' }).click();
+  await page.getByRole('button', { name: 'Session details' }).click();
   await page.getByText('Loaded session', { exact: true }).waitFor();
   const captureText = await page.locator('.capture-page').innerText();
   assert.ok(captureText.includes('MCP4725 square (verified AIN4'));

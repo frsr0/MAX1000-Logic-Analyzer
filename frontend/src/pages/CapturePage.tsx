@@ -109,6 +109,7 @@ export function CapturePage() {
     .filter((m) => m.kind !== 'cursor_a' && m.kind !== 'cursor_b').length;
   const [panelOpen, setPanelOpen] = useState(window.innerWidth > 900);
   const [tableOpen, setTableOpen] = useState(true);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const previousLastSessionId = useRef(status?.last_session_id);
   const { views, active: activeView, shownCount, setActive, close: closeView, clear: clearViews } = useAnalysisViews();
   const shownView = views.find((v) => v.id === activeView);
@@ -140,6 +141,9 @@ export function CapturePage() {
   const enabledChannels = activeSession?.channels ?? [];
   const deviceName = activeSession?.device.device_name ?? 'No capture loaded';
   const connected = Boolean(status?.device_connected);
+  const summary = activeSession
+    ? `${activeSession.num_samples.toLocaleString()} samples @ ${sessionRateLabel(activeSession.sample_rate)}${activeSession.device.mock ? ' · MOCK' : ''} · ${modeLabel(activeSession.settings.mode)}`
+    : '';
 
   return (
     <div className={`capture-page ${panelOpen ? 'panel-open' : ''}`}>
@@ -147,13 +151,22 @@ export function CapturePage() {
         {activeSession ? (
           <>
             <div className="session-bar">
-              <strong>{activeSession.name}</strong>
-              <span className="hint">
-                {activeSession.num_samples.toLocaleString()} samples @{' '}
-                {sessionRateLabel(activeSession.sample_rate)}
-                {activeSession.device.mock ? ' · MOCK' : ''}
-              </span>
+              <div className="main-tabs" role="tablist" aria-label="Main view">
+                <div className={`main-tab${!shownView ? ' selected' : ''}`}>
+                  <button role="tab" aria-selected={!shownView} onClick={() => setActive(WAVEFORM_TAB)}>Waveform</button>
+                </div>
+                {views.map((v) => (
+                  <div key={v.id} className={`main-tab${v === shownView ? ' selected' : ''}`}>
+                    <button role="tab" aria-selected={v === shownView} onClick={() => setActive(v.id)}>{v.title}</button>
+                    <button className="main-tab-close" aria-label={`Close ${v.title}`} onClick={() => closeView(v.id)}>×</button>
+                  </div>
+                ))}
+              </div>
+              <span className="session-summary" title={`${summary} · ${deviceName}`}>{summary}</span>
               <span className="badge badge-soft">{deviceName}</span>
+              <button className="slim" aria-expanded={detailsOpen} onClick={() => setDetailsOpen(!detailsOpen)}>
+                Session details
+              </button>
               <button className="slim" onClick={() => setTableOpen(!tableOpen)}>
                 {tableOpen ? 'Hide packets' : 'Show packets'}
               </button>
@@ -161,27 +174,18 @@ export function CapturePage() {
                 {panelOpen ? 'Hide setup' : 'Show setup'}
               </button>
             </div>
-            <div className="loaded-session-context" aria-label="Loaded session metadata">
-              <span className="context-label">Loaded session</span>
-              <strong>{modeLabel(activeSession.settings.mode)}</strong>
-              <span>{sessionRateLabel(activeSession.sample_rate)} · {sessionChannelsLabel(activeSession.channels)}</span>
-              {buildLabel(activeSession.app_version, activeSession.app_commit) && (
-                <span className="hint" title={buildTitle(activeSession.app_commit)}>
-                  Recorded by {buildLabel(activeSession.app_version, activeSession.app_commit)}
-                </span>
-              )}
-            </div>
-            <div className="main-tabs" role="tablist" aria-label="Main view">
-              <div className={`main-tab${!shownView ? ' selected' : ''}`}>
-                <button role="tab" aria-selected={!shownView} onClick={() => setActive(WAVEFORM_TAB)}>Waveform</button>
+            {detailsOpen && (
+              <div className="loaded-session-context" aria-label="Loaded session metadata">
+                <span className="context-label">Loaded session</span>
+                <strong>{modeLabel(activeSession.settings.mode)}</strong>
+                <span>{sessionRateLabel(activeSession.sample_rate)} · {sessionChannelsLabel(activeSession.channels)}</span>
+                {buildLabel(activeSession.app_version, activeSession.app_commit) && (
+                  <span className="hint" title={buildTitle(activeSession.app_commit)}>
+                    Recorded by {buildLabel(activeSession.app_version, activeSession.app_commit)}
+                  </span>
+                )}
               </div>
-              {views.map((v) => (
-                <div key={v.id} className={`main-tab${v === shownView ? ' selected' : ''}`}>
-                  <button role="tab" aria-selected={v === shownView} onClick={() => setActive(v.id)}>{v.title}</button>
-                  <button className="main-tab-close" aria-label={`Close ${v.title}`} onClick={() => closeView(v.id)}>×</button>
-                </div>
-              ))}
-            </div>
+            )}
             {/* Hidden, not unmounted: the waveform keeps its zoom, rows and selection. */}
             <div className="main-view-pane" hidden={Boolean(shownView)}>
               <WaveformCanvas

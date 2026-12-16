@@ -406,11 +406,20 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .session-bar {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
+  gap: 8px;
+  padding: 0 8px 0 0;
   background: rgba(255, 255, 255, 0.02);
   border-bottom: 1px solid var(--border);
+  flex: none;
 }
+.session-bar .main-tabs { flex: 1 1 0; min-width: 0; border-bottom: 0; }
+.session-bar .session-summary {
+  flex: 0 1 auto; min-width: 0; max-width: 42%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text-dim); font-size: 12px;
+}
+.session-bar .slim { white-space: nowrap; flex: none; }
+.session-bar .badge { flex: none; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
 .side-panel {
   width: 340px;
   flex-shrink: 0;
@@ -490,16 +499,19 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .capture-setup-state p { max-width: 480px; margin: 8px auto 18px; }
 .setup-step { color: var(--accent); font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
 .loaded-session-context {
-  display: grid;
-  gap: 3px;
-  padding: 8px 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 5px 10px;
   border: 1px solid var(--border-soft);
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.025);
   color: var(--text-dim);
   font-size: 11px;
 }
-.loaded-session-context { margin: 0 12px 8px; }
+.loaded-session-context { margin: 4px 12px; flex: none; }
+.loaded-session-context .hint { margin: 0; }
 .loaded-session-context strong { color: var(--text); font-size: 12px; }
 .context-label { color: var(--accent); font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .setup-actions { justify-content: center; }
@@ -1023,8 +1035,11 @@ input[type="checkbox"] { accent-color: var(--accent); }
   .topbar { flex-wrap: wrap; }
   .topbar button { margin-left: auto; white-space: nowrap; }
   /* The session row must never push its buttons off screen. */
-  .session-bar { flex-wrap: wrap; }
-  .session-bar .badge, .loaded-session-context { display: none; }
+  .session-bar { flex-wrap: wrap; padding: 0 8px 6px; }
+  .session-bar .main-tabs { flex: 1 0 100%; }
+  .session-bar .session-summary { flex: 1 1 100%; order: 2; max-width: 100%; }
+  .session-bar .badge { display: none; }
+  .session-bar > button { order: 3; }
 }
 
 .dashboard-bar { display: grid; grid-template-columns: minmax(80px, 150px) 1fr 42px; gap: 8px; align-items: center; margin: 5px 0; font-size: 12px; }

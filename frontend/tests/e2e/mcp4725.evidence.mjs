@@ -163,6 +163,7 @@ try {
       assert.ok(result.measured_max_v > 2.3 && result.measured_max_v < 2.7);
     });
   await card.getByRole('button', { name: 'Open scope capture' }).click();
+  await page.getByRole('button', { name: 'Session details' }).click();
   await page.getByText('Loaded session', { exact: true }).waitFor();
   const captureText = await page.locator('.capture-page').innerText();
   assert.ok(captureText.includes('MCP4725 square'));
@@ -221,6 +222,7 @@ try {
       assert.equal(result.trace_v.length, 12 * 2 * 8);
     });
   await card.getByRole('button', { name: 'Open scope capture' }).click();
+  await page.getByRole('button', { name: 'Session details' }).click();
   await page.getByText('Loaded session', { exact: true }).waitFor();
   const mockCaptureText = await page.locator('.capture-page').innerText();
   assert.ok(mockCaptureText.includes('MCP4725 triangle'));

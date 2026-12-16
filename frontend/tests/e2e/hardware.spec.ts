@@ -790,6 +790,7 @@ test('mock eye diagram folds a digital channel at a configured rate', async ({ p
   const center = eye.grid.slice(25, 40).flat().reduce((sum, value) => sum + value, 0);
   expect(rails, 'eye fixture should show stable high/low rails').toBeGreaterThan(center * 2);
   await takeScreenshot(page, 'eye-diagram.png', { fullPage: true });
+  console.log('CHROME eye-main-view', (await page.getByLabel('Eye: d0 chart').boundingBox())!.y);
   await takeScreenshot(page, 'eye-main-view.png', { fullPage: true });
   // The waveform stays alive behind its tab and comes back.
   await mainTabs.getByRole('tab', { name: 'Waveform' }).click();
@@ -842,6 +843,7 @@ test('mock analysis tabs stay usable on a phone', async ({ page }) => {
   expect(box!.x + box!.width).toBeLessThanOrEqual(375);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   expect(await tabs.evaluate((el) => getComputedStyle(el).overflowX)).toBe('auto');
+  console.log('CHROME phone-eye', box!.y);
   await takeScreenshot(page, 'phone-eye-main-view.png', { fullPage: true });
   await tabs.getByRole('tab', { name: 'Waveform' }).click();
   await expect(chart).toHaveCount(0);
@@ -1087,6 +1089,7 @@ test.describe('mock fixture sessions', () => {
     const canvas = page.getByLabel('Waveform for MAX1000 mixed analog sweep');
     await expect(canvas).toHaveAttribute('aria-busy', 'false');
     await page.getByRole('button', { name: 'Capture setup', exact: true }).click();
+    await page.getByRole('button', { name: 'Session details' }).click();
     await expect(page.getByLabel('Loaded session metadata')).toContainText('Digital + analog');
     await expect(page.getByLabel('Loaded session metadata')).toContainText('125.0 kHz');
     await expect(page.getByLabel('Loaded session metadata')).toContainText('ADC1/AIN3');
@@ -1111,6 +1114,7 @@ test.describe('mock fixture sessions', () => {
   await expect(page.getByLabel('Max frequency')).toHaveValue('auto');
   await page.getByLabel('Max frequency').selectOption('nyquist');
   await expect(page.getByLabel('Max frequency')).toHaveValue('nyquist');
+  console.log('CHROME spectrum', (await page.getByLabel('Spectrum: a1 chart').boundingBox())!.y);
   await takeScreenshot(page, 'analog-spectrum.png', { fullPage: true });
   await mainTabs.getByRole('button', { name: 'Close Spectrum: a1' }).click();
   await expect(page.getByLabel('Spectrum: a1 chart')).toHaveCount(0);

@@ -148,7 +148,13 @@ it('renders a loaded capture and exercises every side-panel tab', () => {
   }) });
   render(<CapturePage />);
 
-  expect(screen.getByText('Fast capture')).toBeTruthy();
+  // The session name lives in the top bar only; this row carries the summary.
+  expect(screen.queryByText('Fast capture')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Session details' }));
+  expect(screen.getByLabelText('Loaded session metadata')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Session details' }).getAttribute('aria-expanded')).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: 'Session details' }));
+  expect(screen.queryByLabelText('Loaded session metadata')).toBeNull();
   expect(screen.getByText(/1,234,567 samples @ 2.5 MHz · MOCK/)).toBeTruthy();
   expect(screen.getByText('fixture')).toBeTruthy();
   expect(screen.getByText('decoder table')).toBeTruthy();
