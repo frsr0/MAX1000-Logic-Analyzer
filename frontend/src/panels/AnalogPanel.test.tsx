@@ -14,6 +14,7 @@ import { AnalogPanel } from './AnalogPanel';
 import { useApp } from '../state/appStore';
 import { api } from '../api/client';
 import { waveformView } from '../state/waveformStore';
+import { useAnalysisViews } from '../state/analysisViews';
 import { session } from '../test/session';
 import type { ChannelInfo } from '../api/types';
 import type { WaveformPayload } from '../api/binary';
@@ -24,14 +25,7 @@ const channel = (id: string, type: ChannelInfo['type']): ChannelInfo => ({
   threshold: 0.5, coupling: '', members: [], display_base: 'hex',
 });
 
-const draw = vi.fn();
-let resize!: ResizeObserverCallback;
-const ctx = new Proxy({} as Record<string, unknown>, {
-  get(object, property) {
-    return object[property as string] ?? ((...args: unknown[]) => draw(String(property), ...args));
-  },
-  set(object, property, value) { object[property as string] = value; return true; },
-}) as unknown as CanvasRenderingContext2D;
+const views = () => useAnalysisViews.getState().views;
 
 const mixedSession = (id = 'mixed') => session(id, {
   num_samples: 100,
@@ -50,22 +44,14 @@ function payload(entries: [string, Float32Array][]): WaveformPayload {
 beforeEach(() => {
   localStorage.clear();
   useApp.setState(useApp.getInitialState(), true);
-  worker.fetchWindow.mockReset(); worker.dispose.mockReset(); draw.mockClear();
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx);
-  Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 480 });
-  Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 2 });
+  worker.fetchWindow.mockReset(); worker.dispose.mockReset();
+  useAnalysisViews.getState().clear();
   waveformView.selectionStart = null; waveformView.selectionEnd = null;
   waveformView.cursorA = null; waveformView.cursorB = null;
-  vi.stubGlobal('ResizeObserver', class {
-    constructor(callback: ResizeObserverCallback) { resize = callback; }
-    observe() {}
-    disconnect() {}
-  });
 });
 
 afterEach(() => {
   cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals();
-  Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth');
 });
 
 it('uses a real digital channel and an accurate action label for event correlation', async () => {
@@ -80,19 +66,17 @@ it('uses a real digital channel and an accurate action label for event correlati
   fireEvent.change(screen.getByLabelText('Digital channel'), { target: { value: 'derived' } });
   fireEvent.click(screen.getByRole('button', { name: 'Correlate events' }));
   await waitFor(() => expect(eventCorrelation).toHaveBeenCalledWith('mixed', 'a0', 'derived'));
-  resize([], {} as ResizeObserver);
   expect((await screen.findByRole('table', { name: 'Event correlation result' })).textContent).toContain('Paired edges2');
   expect(screen.getByRole('table', { name: 'Event correlation result' }).textContent).toContain('Threshold0.50000');
-  await waitFor(() => expect(draw.mock.calls.some(([method]) => method === 'lineTo')).toBe(true));
-  const canvas = document.querySelector('canvas')!;
-  Object.defineProperty(canvas, 'parentElement', { configurable: true, value: null });
-  Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 0 });
+  expect(views().map((v) => [v.id, v.title, v.summary])).toEqual([[
+    'event-correlation:a0-derived', 'Event correlation: a0 ↔ derived', ['Paired edges: 2', 'Threshold: 0.50000 V']]]);
+  // The chart is in the main view, not the panel; the numbers stay as text here.
+  expect(document.querySelector('canvas')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Show event correlation in main view' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Correlate events' }));
   await waitFor(() => expect(eventCorrelation).toHaveBeenCalledTimes(2));
-  // The redraw runs after the reply's state update renders; check the
-  // canvas size once that redraw has happened.
   await waitFor(() => expect(screen.getByRole('table', { name: 'Event correlation result' }).textContent).toContain('Paired edges0'));
-  expect((canvas as HTMLCanvasElement).width).toBe(480);
+  expect(views()[0].summary).toEqual(['Paired edges: 0', 'Threshold: 0.0000 V']);
 });
 
 it.each([
@@ -118,7 +102,8 @@ it('computes spectra for the whole capture and a reversed selection', async () =
   fireEvent.click(screen.getByRole('button', { name: 'Compute spectrum' }));
   expect(await screen.findByText('Peaks: 1.50 kHz')).toBeTruthy();
   expect(spectrum).toHaveBeenNthCalledWith(1, 'mixed', 'a0', 0, -1);
-  await waitFor(() => expect(draw.mock.calls).toContainEqual(['fillText', '1.0 kHz', 410, 256]));
+  expect(views().map((v) => [v.id, v.title, v.summary])).toEqual([['spectrum:a0', 'Spectrum: a0', ['Peaks: 1.50 kHz']]]);
+  expect(useAnalysisViews.getState().active).toBe('spectrum:a0');
 
   waveformView.selectionStart = 9.2; waveformView.selectionEnd = 2.8;
   act(() => waveformView.notify());
@@ -127,6 +112,8 @@ it('computes spectra for the whole capture and a reversed selection', async () =
   fireEvent.change(screen.getByLabelText('Analog channel'), { target: { value: 'a1' } });
   fireEvent.click(screen.getByRole('button', { name: 'Compute spectrum' }));
   await waitFor(() => expect(spectrum).toHaveBeenNthCalledWith(2, 'mixed', 'a1', 2, 10));
+  await waitFor(() => expect(views().map((v) => v.id)).toEqual(['spectrum:a0', 'spectrum:a1']));
+  expect(views()[1].summary).toEqual(['Samples 2 to 10']);
   fireEvent.click(screen.getByRole('button', { name: 'Compute spectrum' }));
   await waitFor(() => expect(spectrum).toHaveBeenCalledTimes(3));
   fireEvent.click(screen.getByRole('button', { name: 'Spectrogram' }));
@@ -156,7 +143,7 @@ it('draws spectrogram, correlation, envelope, and threshold results', async () =
   fireEvent.click(screen.getByRole('button', { name: 'Spectrogram' }));
   fireEvent.click(screen.getByRole('button', { name: 'Compute spectrogram' }));
   await waitFor(() => expect(api.spectrogram).toHaveBeenCalledOnce());
-  await waitFor(() => expect(draw.mock.calls).toContainEqual(['fillText', '2.0 kHz', 4, 12]));
+  await waitFor(() => expect(views().map((v) => v.id)).toEqual(['spectrogram:a0']));
   fireEvent.click(screen.getByRole('button', { name: 'Compute spectrogram' }));
   await waitFor(() => expect(api.spectrogram).toHaveBeenCalledTimes(2));
   waveformView.cursorA = 4; waveformView.cursorB = null;
@@ -195,6 +182,10 @@ it('draws spectrogram, correlation, envelope, and threshold results', async () =
   expect(sweep.textContent).toContain('0.50003');
   expect(sweep.textContent).toContain('12.50');
   expect(document.querySelector('canvas')).toBeNull();
+  // Correlation and the threshold sweep stay in the panel; only charts get a main-view tab.
+  expect(views().map((v) => v.id)).toEqual(['spectrogram:a0', 'envelope:a0']);
+  expect(views()[1].data).toEqual({ min: [-2, -1], max: [1, 3], channel: 'a0', duration_s: 100 / 1000 });
+  expect(screen.queryByRole('button', { name: /in main view/ })).toBeNull();
 });
 
 it('plots XY data for whole/cursor ranges and rejects missing or empty arrays', async () => {
@@ -210,11 +201,10 @@ it('plots XY data for whole/cursor ranges and rejects missing or empty arrays', 
   await waitFor(() => expect(screen.getByLabelText('Analog channel')).toHaveProperty('value', 'a0'));
   fireEvent.click(screen.getByRole('button', { name: 'XY scope' }));
 
-  // Only strokes from the XY plot itself count below.
-  draw.mockClear();
   fireEvent.click(screen.getByRole('button', { name: 'Plot XY' }));
   await waitFor(() => expect(worker.fetchWindow).toHaveBeenNthCalledWith(1, 'mixed', 0, 100, 2000, ['a0', 'a1']));
-  await waitFor(() => expect(draw.mock.calls.some(([method]) => method === 'stroke')).toBe(true));
+  await waitFor(() => expect(views().map((v) => [v.id, v.title]))
+    .toEqual([['xy:a0-a1', 'XY: a0 vs a1']]));
 
   waveformView.cursorA = 70; waveformView.cursorB = 10;
   act(() => waveformView.notify());
@@ -270,17 +260,29 @@ it('disables the cursor range without a selection and hides it for whole-capture
   expect(screen.getByRole('button', { name: 'Envelope' }).getAttribute('aria-pressed')).toBe('true');
 });
 
-it('keeps the canvas at its own content width and redraws it on resize', async () => {
+it('offers a named button per chart that re-opens a closed main-view tab, and forgets it on a new session', async () => {
   vi.spyOn(api, 'spectrum').mockResolvedValue({ freqs: [0, 1000], magnitude: [0, 2] });
+  vi.spyOn(api, 'spectrogram').mockResolvedValue({ freqs: [0, 1000], times: [0, 1], magnitude: [[0, 1]] });
   useApp.setState({ activeSession: mixedSession() });
   render(<AnalogPanel />);
   await waitFor(() => expect(screen.getByLabelText('Analog channel')).toHaveProperty('value', 'a0'));
-  const canvas = document.querySelector('canvas') as HTMLCanvasElement;
-  expect(canvas.style.width).toBe('');
-  Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 300 });
-  act(() => resize([], {} as ResizeObserver));
-  expect(canvas.width).toBe(600);
-  expect(canvas.style.width).toBe('');
+  expect(document.querySelector('canvas')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Show spectrum in main view' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Compute spectrum' }));
+  const show = await screen.findByRole('button', { name: 'Show spectrum in main view' });
+  act(() => useAnalysisViews.getState().close('spectrum:a0'));
+  expect(views()).toEqual([]);
+  fireEvent.click(show);
+  expect(useAnalysisViews.getState().active).toBe('spectrum:a0');
+  // each mode has its own button and only for its own result
+  fireEvent.click(screen.getByRole('button', { name: 'Spectrogram' }));
+  expect(screen.queryByRole('button', { name: 'Show spectrum in main view' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Compute spectrogram' }));
+  expect(await screen.findByRole('button', { name: 'Show spectrogram in main view' })).toBeTruthy();
+  useApp.setState({ activeSession: mixedSession('other') });
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Show spectrogram in main view' })).toBeNull());
+  fireEvent.click(screen.getByRole('button', { name: 'Spectrum' }));
+  expect(screen.queryByRole('button', { name: 'Show spectrum in main view' })).toBeNull();
 });
 
 it('shows spectrogram, envelope and XY summaries as text', async () => {

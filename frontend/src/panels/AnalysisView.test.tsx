@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { AnalysisView } from './AnalysisView';
 import type { AnalysisView as View } from '../state/analysisViews';
 
@@ -70,4 +70,41 @@ it('does not draw into a wrapper with no size yet', () => {
   size = { w: 0, h: 0 };
   render(<AnalysisView view={view()} />);
   expect(draw).not.toHaveBeenCalled();
+});
+
+const spectrumView = (freqs: number[], peaks?: { frequency_hz: number; magnitude: number }[]): View => ({
+  id: 'spectrum:a0', kind: 'spectrum', title: 'Spectrum: a0', sessionId: 's',
+  data: { freqs, magnitude: freqs.map(() => 1), peaks }, summary: ['Peaks: 5.00 kHz'] });
+const labels = () => draw.mock.calls.filter(([m]) => m === 'fillText').map(([, t]) => t);
+const kilo = Array.from({ length: 101 }, (_, i) => i * 1000);
+
+it('offers a Max frequency control for spectra, defaulting to Auto around the highest peak', () => {
+  render(<AnalysisView view={spectrumView(kilo, [{ frequency_hz: 5000, magnitude: 1 }])} />);
+  const select = screen.getByLabelText('Max frequency') as HTMLSelectElement;
+  expect(select.value).toBe('auto');
+  expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
+    'Auto (20 kHz)', 'Nyquist (100 kHz)', '1 kHz', '2 kHz', '5 kHz', '10 kHz', '20 kHz', '50 kHz']);
+  expect(labels()).toContain('20 kHz');
+  expect(labels()).not.toContain('100 kHz');
+});
+
+it('redraws the spectrum for a fixed limit or Nyquist, and the other kinds have no such control', () => {
+  render(<AnalysisView view={spectrumView(kilo, [{ frequency_hz: 5000, magnitude: 1 }])} />);
+  draw.mockClear();
+  fireEvent.change(screen.getByLabelText('Max frequency'), { target: { value: 'nyquist' } });
+  expect(labels()).toContain('100 kHz');
+  draw.mockClear();
+  fireEvent.change(screen.getByLabelText('Max frequency'), { target: { value: '2000' } });
+  expect((screen.getByLabelText('Max frequency') as HTMLSelectElement).value).toBe('2000');
+  expect(labels()).toContain('2 kHz');
+  cleanup();
+  render(<AnalysisView view={view()} />);
+  expect(screen.queryByLabelText('Max frequency')).toBeNull();
+});
+
+it('falls back to Auto when the chosen limit does not fit a different spectrum', () => {
+  const { rerender } = render(<AnalysisView view={spectrumView(kilo)} />);
+  fireEvent.change(screen.getByLabelText('Max frequency'), { target: { value: '50000' } });
+  rerender(<AnalysisView view={spectrumView([0, 500, 1000])} />);
+  expect((screen.getByLabelText('Max frequency') as HTMLSelectElement).value).toBe('auto');
 });

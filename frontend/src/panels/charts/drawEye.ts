@@ -1,13 +1,9 @@
 // Eye-density heatmap with axis labels. Pure: draws into a context whose
 // transform already maps one unit to one CSS pixel.
 import type { EyeDiagram } from '../../api/client';
+import { labelFontPx } from './common';
 
 const uiLabel = (value: number) => `${Number(value.toFixed(2))} UI`;
-
-/** Label size grows with the chart, within a readable range. */
-export function labelFontPx(width: number, height: number): number {
-  return Math.max(11, Math.min(18, Math.round(Math.min(width, height) / 32)));
-}
 
 export function drawEye(ctx: CanvasRenderingContext2D, data: EyeDiagram, width: number, height: number): void {
   const rows = data.grid.length;

@@ -7,9 +7,16 @@ import { api } from '../api/client';
 import { useApp } from '../state/appStore';
 import { waveformView } from '../state/waveformStore';
 import { WaveformClient } from '../workers/waveformClient';
-import { canvasContentWidth } from './canvasSize';
+import { useAnalysisViews, type AnalysisView } from '../state/analysisViews';
+import { envelopeView, eventCorrelationView, spectrogramView, spectrumView, xyView } from './charts/analogViews';
 
 type Mode = 'spectrum' | 'xy' | 'spectrogram' | 'correlation' | 'envelope' | 'threshold' | 'event-correlation';
+type ChartMode = Extract<Mode, AnalysisView['kind']>;
+
+const SHOW_LABEL: Record<ChartMode, string> = {
+  spectrum: 'spectrum', spectrogram: 'spectrogram', envelope: 'envelope',
+  xy: 'XY plot', 'event-correlation': 'event correlation',
+};
 
 function currentSelection(): [number, number] | null {
   const { selectionStart, selectionEnd, cursorA, cursorB } = waveformView;
@@ -34,14 +41,12 @@ export function AnalogPanel() {
   const [rangeMode, setRangeMode] = useState<'whole' | 'selection'>('whole');
   const [, setViewVersion] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [spectrumData, setSpectrumData] = useState<{ freqs: number[]; magnitude: number[]; peaks?: { frequency_hz: number; magnitude: number }[] } | null>(null);
-  const [xyData, setXyData] = useState<{ x: Float32Array; y: Float32Array } | null>(null);
-  const [spectrogramData, setSpectrogramData] = useState<{ freqs: number[]; times: number[]; magnitude: number[][] } | null>(null);
+  // The latest result per chart mode; the chart itself lives in the main view.
+  const [shown, setShown] = useState<Partial<Record<ChartMode, AnalysisView>>>({});
+  const showView = useAnalysisViews((state) => state.show);
   const [correlationData, setCorrelationData] = useState<{ delay_s: number | null; correlation?: number } | null>(null);
-  const [envelopeData, setEnvelopeData] = useState<{ min: number[]; max: number[] } | null>(null);
   const [thresholdData, setThresholdData] = useState<{ level: number; rising_edges: number; frequency_hz: number }[] | null>(null);
   const [eventCorrelationData, setEventCorrelationData] = useState<any>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
   const clientRef = useRef<WaveformClient | null>(null);
   const requestId = useRef(0);
 
@@ -62,11 +67,8 @@ export function AnalogPanel() {
   useEffect(() => {
     requestId.current++;
     setBusy(false);
-    setSpectrumData(null);
-    setXyData(null);
-    setSpectrogramData(null);
+    setShown({});
     setCorrelationData(null);
-    setEnvelopeData(null);
     setThresholdData(null);
     setEventCorrelationData(null);
     setChA((current) => analogChannels.some((c) => c.id === current)
@@ -91,12 +93,18 @@ export function AnalogPanel() {
     }
   };
 
+  // Remember the result for this mode and open it as a tab in the main view.
+  const publish = (view: AnalysisView) => {
+    setShown((current) => ({ ...current, [view.kind]: view }));
+    showView(view);
+  };
+
   const runSpectrum = async () => {
     if (!chA) return;
     const sel = rangeUsed;
     await runAnalysis(
       () => api.spectrum(activeSession!.id, chA, sel?.[0] ?? 0, sel?.[1] ?? -1),
-      setSpectrumData,
+      (data) => publish(spectrumView(activeSession!.id, chA, data, sel)),
     );
   };
 
@@ -112,8 +120,8 @@ export function AnalogPanel() {
       if (!x || !y || !x.length || !y.length) {
         throw new Error('No analog samples for the selected channels/range');
       }
-      return { x, y };
-    }, setXyData);
+      return { x, y, xName: chA, yName: chB };
+    }, (data) => publish(xyView(activeSession!.id, data, sel)));
   };
 
   const runSpectrogram = async () => {
@@ -121,7 +129,7 @@ export function AnalogPanel() {
     const sel = rangeUsed;
     await runAnalysis(
       () => api.spectrogram(activeSession!.id, chA, sel?.[0] ?? 0, sel?.[1] ?? -1),
-      setSpectrogramData,
+      (data) => publish(spectrogramView(activeSession!.id, chA, data, sel)),
     );
   };
 
@@ -136,7 +144,11 @@ export function AnalogPanel() {
 
   const runEnvelope = async () => {
     if (!chA) return;
-    await runAnalysis(() => api.envelope(activeSession!.id, chA), setEnvelopeData);
+    await runAnalysis(
+      () => api.envelope(activeSession!.id, chA),
+      (data) => publish(envelopeView(activeSession!.id, chA,
+        { ...data, duration_s: activeSession!.num_samples / activeSession!.sample_rate })),
+    );
   };
 
   const runThresholdSweep = async () => {
@@ -150,134 +162,13 @@ export function AnalogPanel() {
   const runEventCorrelation = async () => {
     await runAnalysis(
       () => api.eventCorrelation(activeSession!.id, chA, digitalCh),
-      setEventCorrelationData,
+      (data) => {
+        setEventCorrelationData(data);
+        publish(eventCorrelationView(activeSession!.id,
+          { pairs: data.pairs ?? [], threshold: data.threshold, analogName: chA, digitalName: digitalCh }));
+      },
     );
   };
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const el = canvas;
-    const ro = new ResizeObserver(() => draw());
-    ro.observe(el);
-    draw();
-    return () => ro.disconnect();
-
-    function draw() {
-    const dpr = window.devicePixelRatio || 1;
-    const w = canvasContentWidth(el);
-    const h = 260;
-    el.width = w * dpr;
-    el.height = h * dpr;
-    el.style.height = `${h}px`;
-    const ctx = el.getContext('2d')!;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#10131a';
-    ctx.fillRect(0, 0, w, h);
-
-    if (mode === 'spectrum' && spectrumData) {
-      const { freqs, magnitude } = spectrumData;
-      if (!freqs.length) return;
-      let maxMag = 1e-9;
-      for (const m of magnitude) if (m > maxMag) maxMag = m;
-      const maxFreq = freqs[freqs.length - 1] || 1;
-      ctx.strokeStyle = '#7fa3c8';
-      ctx.beginPath();
-      for (let i = 0; i < freqs.length; i++) {
-        const px = (freqs[i] / maxFreq) * w;
-        const py = h - (magnitude[i] / maxMag) * (h - 8) - 4;
-        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-      }
-      ctx.stroke();
-      ctx.fillStyle = '#9aa7b8';
-      ctx.font = '11px monospace';
-      ctx.fillText('0 Hz', 4, h - 4);
-      ctx.fillText(`${(maxFreq / 1e3).toFixed(1)} kHz`, w - 70, h - 4);
-    } else if (mode === 'spectrogram' && spectrogramData) {
-      const rows = spectrogramData.magnitude;
-      let maxMag = 1e-9;
-      for (const row of rows) for (const value of row) maxMag = Math.max(maxMag, value);
-      const cellW = w / Math.max(1, rows.length);
-      const cellH = h / Math.max(1, spectrogramData.freqs.length);
-      for (let x = 0; x < rows.length; x++) {
-        for (let y = 0; y < rows[x].length; y++) {
-          const level = Math.min(1, rows[x][y] / maxMag);
-          ctx.fillStyle = `hsl(${240 - level * 240} 80% ${20 + level * 55}%)`;
-          ctx.fillRect(x * cellW, h - (y + 1) * cellH, Math.ceil(cellW), Math.ceil(cellH) + 1);
-        }
-      }
-      ctx.fillStyle = '#d5dbe3'; ctx.font = '11px monospace';
-      ctx.fillText('time →', 4, h - 4);
-      const lastFreq = spectrogramData.freqs.length
-        ? spectrogramData.freqs[spectrogramData.freqs.length - 1] : 0;
-      ctx.fillText(`${(lastFreq / 1e3).toFixed(1)} kHz`, 4, 12);
-    } else if (mode === 'envelope' && envelopeData) {
-      // Reduce instead of spreading: a large envelope would overflow the
-      // argument list and throw RangeError.
-      let lo = Infinity, hi = -Infinity;
-      for (const v of envelopeData.min) if (v < lo) lo = v;
-      for (const v of envelopeData.max) if (v > hi) hi = v;
-      if (!Number.isFinite(lo)) lo = 0;
-      if (!Number.isFinite(hi)) hi = 0;
-      const range = hi - lo || 1;
-      ctx.fillStyle = 'rgba(79,195,247,0.28)'; ctx.beginPath();
-      envelopeData.max.forEach((v, i) => {
-        const x = i * w / Math.max(1, envelopeData.max.length - 1);
-        const y = h - ((v - lo) / range) * (h - 12) - 6;
-        if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
-      });
-      for (let i = envelopeData.min.length - 1; i >= 0; i--) {
-        const x = i * w / Math.max(1, envelopeData.min.length - 1);
-        const y = h - ((envelopeData.min[i] - lo) / range) * (h - 12) - 6;
-        ctx.lineTo(x, y);
-      }
-      ctx.closePath(); ctx.fill();
-    } else if (mode === 'xy' && xyData) {
-      const { x, y } = xyData;
-      let xlo = Infinity, xhi = -Infinity, ylo = Infinity, yhi = -Infinity;
-      for (let i = 0; i < x.length; i++) {
-        if (x[i] < xlo) xlo = x[i];
-        if (x[i] > xhi) xhi = x[i];
-        if (y[i] < ylo) ylo = y[i];
-        if (y[i] > yhi) yhi = y[i];
-      }
-      const xrng = xhi - xlo || 1;
-      const yrng = yhi - ylo || 1;
-      ctx.strokeStyle = 'rgba(255,213,79,0.6)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      for (let i = 0; i < x.length; i++) {
-        const px = ((x[i] - xlo) / xrng) * (w - 16) + 8;
-        const py = h - (((y[i] - ylo) / yrng) * (h - 16) + 8);
-        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-      }
-      ctx.stroke();
-    } else if (mode === 'event-correlation' && eventCorrelationData) {
-      const pairs = eventCorrelationData.pairs ?? [];
-      // Reduce instead of spreading: pairing many edges would overflow the
-      // argument list and throw RangeError.
-      let maxAbs = 1;
-      for (const p of pairs) {
-        const v = Math.abs(Number((p as { lag_samples?: unknown }).lag_samples));
-        if (Number.isFinite(v) && v > maxAbs) maxAbs = v;
-      }
-      ctx.fillStyle = '#d5dbe3'; ctx.font = '13px monospace';
-      ctx.strokeStyle = '#7fa3c8'; ctx.beginPath();
-      pairs.slice(0, 500).forEach((pair: any, i: number) => {
-        const x = (i / Math.max(1, Math.min(499, pairs.length - 1))) * (w - 20) + 10;
-        const y = h / 2 - (Number(pair.lag_samples) / maxAbs) * (h / 2 - 20);
-        if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
-      });
-      ctx.stroke();
-      ctx.fillText('lag samples (analog ↔ digital)', 12, h - 10);
-    } else {
-      ctx.fillStyle = '#5a6472';
-      ctx.font = '12px sans-serif';
-      ctx.fillText('Run to plot', 10, h / 2);
-    }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, spectrumData, xyData, spectrogramData, envelopeData, eventCorrelationData]);
 
   if (!activeSession) return <NoSession />;
   if (!analogChannels.length) {
@@ -290,13 +181,7 @@ export function AnalogPanel() {
   );
   const usesRange = mode === 'spectrum' || mode === 'spectrogram' || mode === 'xy' || mode === 'correlation';
   const twoChannel = mode === 'xy' || mode === 'correlation';
-  let envelopeStats: [number, number] | null = null;
-  if (envelopeData && envelopeData.min.length && envelopeData.max.length) {
-    let lo = Infinity, hi = -Infinity;
-    for (const v of envelopeData.min) if (v < lo) lo = v;
-    for (const v of envelopeData.max) if (v > hi) hi = v;
-    envelopeStats = [lo, hi];
-  }
+  const chartMode = mode === 'correlation' || mode === 'threshold' ? null : mode;
   const eventPairs: unknown[] = eventCorrelationData?.pairs ?? [];
 
   return (
@@ -370,22 +255,13 @@ export function AnalogPanel() {
         onClick={mode === 'spectrum' ? runSpectrum : mode === 'xy' ? runXY : mode === 'spectrogram' ? runSpectrogram : mode === 'correlation' ? runCorrelation : mode === 'envelope' ? runEnvelope : mode === 'threshold' ? runThresholdSweep : runEventCorrelation}>
         {busy ? 'Working…' : mode === 'spectrum' ? 'Compute spectrum' : mode === 'xy' ? 'Plot XY' : mode === 'spectrogram' ? 'Compute spectrogram' : mode === 'correlation' ? 'Correlate channels' : mode === 'envelope' ? 'Compute envelope' : mode === 'threshold' ? 'Sweep thresholds' : 'Correlate events'}
       </button>
-      {mode === 'spectrum' && spectrumData?.peaks?.length ? (
-        <div className="hint">Peaks: {spectrumData.peaks.map((p) => `${(p.frequency_hz / 1e3).toFixed(2)} kHz`).join(' · ')}</div>
-      ) : null}
       {twoChannel && chA === chB && (
         <div className="hint">{mode === 'xy' ? 'Pick two different channels for an XY plot.' : 'Pick two different channels to correlate.'}</div>
       )}
-      {mode === 'spectrogram' && spectrogramData && (
-        <div className="hint">{spectrogramData.magnitude.length} time slices × {spectrogramData.freqs.length} frequency bins
-          {spectrogramData.freqs.length ? `, up to ${(spectrogramData.freqs[spectrogramData.freqs.length - 1] / 1e3).toFixed(1)} kHz` : ''}</div>
-      )}
-      {mode === 'envelope' && envelopeData && (
-        <div className="hint">{envelopeData.max.length} envelope points{envelopeStats ? `, ${envelopeStats[0].toPrecision(4)} V to ${envelopeStats[1].toPrecision(4)} V` : ''}</div>
-      )}
-      {mode === 'xy' && xyData && (
-        <div className="hint">{xyData.x.length.toLocaleString()} XY points plotted</div>
-      )}
+      {chartMode && shown[chartMode] && <>
+        {chartMode !== 'event-correlation' && shown[chartMode]!.summary?.map((line, i) => <div key={i} className="hint">{line}</div>)}
+        <button type="button" onClick={() => showView(shown[chartMode]!)}>Show {SHOW_LABEL[chartMode]} in main view</button>
+      </>}
 
       {mode === 'correlation' && correlationData && (
         <table className="data-table kv analog-stats" aria-label="Correlation result">
@@ -420,7 +296,6 @@ export function AnalogPanel() {
         </table>
       )}
 
-      {mode !== 'correlation' && mode !== 'threshold' && <canvas ref={canvasRef} className="analog-canvas" aria-label="Analysis plot" />}
     </div>
   );
 }

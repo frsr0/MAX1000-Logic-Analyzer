@@ -1,0 +1,112 @@
+import { expect, it } from 'vitest';
+import { autoMaxFrequency, drawEnvelope, drawEventCorrelation, drawSpectrogram, drawSpectrum, drawXY,
+  frequencyChoices, nyquistOf } from './drawAnalog';
+
+function recorder() {
+  const calls: [string, ...unknown[]][] = [];
+  const ctx = new Proxy({} as Record<string, unknown>, {
+    get(object, property) { return object[property as string] ?? ((...args: unknown[]) => calls.push([String(property), ...args])); },
+    set(object, property, value) { object[property as string] = value; return true; },
+  }) as unknown as CanvasRenderingContext2D;
+  return { ctx, calls };
+}
+const texts = (calls: [string, ...unknown[]][]) => calls.filter(([m]) => m === 'fillText').map(([, t]) => t);
+const count = (calls: [string, ...unknown[]][], method: string) => calls.filter(([m]) => m === method).length;
+const freqs = Array.from({ length: 101 }, (_, i) => i * 1000); // 0..100 kHz
+
+it('finds Nyquist and the fixed limits below it', () => {
+  expect([nyquistOf({ freqs }), nyquistOf({ freqs: [] })]).toEqual([100_000, 1]);
+  expect(frequencyChoices(100_000)).toEqual([1e3, 2e3, 5e3, 1e4, 2e4, 5e4]);
+  expect(frequencyChoices(500)).toEqual([]);
+});
+
+it('auto range shows four times the highest peak, within 1/100 of Nyquist and Nyquist', () => {
+  const magnitude = freqs.map(() => 0);
+  const peaks = (...hz: number[]) => hz.map((frequency_hz) => ({ frequency_hz, magnitude: 1 }));
+  expect(autoMaxFrequency({ freqs, magnitude })).toBe(100_000);
+  expect(autoMaxFrequency({ freqs, magnitude, peaks: [] })).toBe(100_000);
+  expect(autoMaxFrequency({ freqs, magnitude, peaks: peaks(4800, 2000) })).toBe(19_200);
+  expect(autoMaxFrequency({ freqs, magnitude, peaks: peaks(100) })).toBe(1000);
+  expect(autoMaxFrequency({ freqs, magnitude, peaks: peaks(60_000) })).toBe(100_000);
+  expect(autoMaxFrequency({ freqs, magnitude, peaks: peaks(0) })).toBe(100_000);
+});
+
+it('draws the spectrum over the chosen frequency range with unit labels and peak markers', () => {
+  const { ctx, calls } = recorder();
+  const magnitude = freqs.map((f) => (f === 5000 ? 2 : 0.1));
+  drawSpectrum(ctx, { freqs, magnitude, peaks: [{ frequency_hz: 5000, magnitude: 2 }, { frequency_hz: 90_000, magnitude: 1 }] }, 800, 400, 20_000);
+  expect(texts(calls)).toEqual(expect.arrayContaining(['0 Hz', '10 kHz', '20 kHz', 'frequency', 'magnitude', '5 kHz']));
+  expect(texts(calls)).not.toContain('90 kHz');
+  expect(count(calls, 'clip')).toBe(1);
+  // stops after the first point beyond the range
+  expect(count(calls, 'lineTo')).toBeLessThan(freqs.length);
+});
+
+it('defaults the spectrum to its whole range, flips peak labels near the right edge, and handles no data', () => {
+  const a = recorder();
+  drawSpectrum(a.ctx, { freqs, magnitude: freqs.map(() => 1), peaks: [{ frequency_hz: 99_000, magnitude: 1 }] }, 800, 400);
+  expect(texts(a.calls)).toContain('99 kHz');
+  expect(a.calls.filter(([m]) => m === 'fillText').length).toBeGreaterThan(0);
+  const b = recorder();
+  drawSpectrum(b.ctx, { freqs: [], magnitude: [] }, 800, 400);
+  expect(texts(b.calls)).toContain('magnitude');
+});
+
+it('draws a spectrogram with time and frequency axes', () => {
+  const { ctx, calls } = recorder();
+  drawSpectrogram(ctx, { freqs: [0, 2000], times: [0, 0.002], magnitude: [[0, 2], [1, 4]] }, 800, 400);
+  expect(texts(calls)).toEqual(expect.arrayContaining(['0 s', '2 ms', '0 Hz', '2 kHz', 'time', 'frequency']));
+  expect(count(calls, 'fillRect')).toBe(1 + 4);
+});
+
+it('draws an empty spectrogram without cells', () => {
+  const { ctx, calls } = recorder();
+  drawSpectrogram(ctx, { freqs: [], times: [], magnitude: [] }, 800, 400);
+  expect(count(calls, 'fillRect')).toBe(1);
+});
+
+it('draws an envelope band with volt and time labels, and falls back to a unit range when empty or flat', () => {
+  const a = recorder();
+  drawEnvelope(a.ctx, { min: [-2, -1, -3], max: [1, 3, 2], duration_s: 0.002 }, 800, 400);
+  expect(texts(a.calls)).toEqual(expect.arrayContaining(['-3 V', '3 V', '2 ms', 'voltage']));
+  expect(count(a.calls, 'fill')).toBe(1);
+  const b = recorder();
+  drawEnvelope(b.ctx, { min: [], max: [], duration_s: 1 }, 800, 400);
+  expect(texts(b.calls)).toContain('1 V');
+  const c = recorder();
+  drawEnvelope(c.ctx, { min: [1], max: [1], duration_s: 1 }, 800, 400);
+  expect(texts(c.calls)).toContain('2 V');
+  const d = recorder();
+  drawEnvelope(d.ctx, { min: [1], max: [], duration_s: 1 }, 800, 400);
+  expect(texts(d.calls)).toContain('2 V');
+});
+
+it('draws XY points on volt axes named after the channels, tolerating flat and empty data', () => {
+  const a = recorder();
+  drawXY(a.ctx, { x: new Float32Array([2, -1, 3]), y: new Float32Array([0, 2, -2]), xName: 'a0', yName: 'a1' }, 800, 400);
+  expect(texts(a.calls)).toEqual(expect.arrayContaining(['a0 (X)', 'a1 (Y)', '3 V', '-2 V']));
+  expect(count(a.calls, 'lineTo')).toBeGreaterThanOrEqual(2);
+  const b = recorder();
+  drawXY(b.ctx, { x: new Float32Array([1]), y: new Float32Array([1]), xName: 'a0', yName: 'a1' }, 800, 400);
+  expect(texts(b.calls)).toContain('2 V');
+  const c = recorder();
+  drawXY(c.ctx, { x: new Float32Array(), y: new Float32Array(), xName: 'a0', yName: 'a1' }, 800, 400);
+  expect(texts(c.calls)).toContain('1 V');
+});
+
+it('draws the lag of each edge pair around a zero line and ignores bad lags when scaling', () => {
+  const a = recorder();
+  drawEventCorrelation(a.ctx, { analogName: 'a0', digitalName: 'd1',
+    pairs: [{ lag_samples: 2 }, { lag_samples: -3 }, { lag_samples: 1 }, { lag_samples: 'bad' }] }, 800, 400);
+  expect(texts(a.calls)).toEqual(expect.arrayContaining(['lag (samples)', 'edge pair (a0 ↔ d1)', '-2', '2']));
+  expect(count(a.calls, 'lineTo')).toBeGreaterThanOrEqual(3);
+  const b = recorder();
+  drawEventCorrelation(b.ctx, { analogName: 'a0', digitalName: 'd1', pairs: [] }, 800, 400);
+  expect(texts(b.calls)).toContain('lag (samples)');
+  const many = recorder();
+  drawEventCorrelation(many.ctx, { analogName: 'a0', digitalName: 'd1',
+    pairs: Array.from({ length: 600 }, (_, i) => ({ lag_samples: i % 7 })) }, 800, 400);
+  // only the first 500 pairs are drawn and labelled
+  expect(texts(many.calls)).toContain('500');
+  expect(texts(many.calls)).not.toContain('600');
+});

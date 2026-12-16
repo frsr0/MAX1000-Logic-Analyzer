@@ -1075,8 +1075,31 @@ test.describe('mock fixture sessions', () => {
     await analogRow.getByRole('button', { name: 'Open' }).click();
     await page.getByRole('button', { name: 'Analog', exact: true }).click();
   await page.getByRole('button', { name: 'Compute spectrum' }).click();
-  await expect(page.getByText('Peaks: 1.00 kHz', { exact: true })).toBeVisible();
+  // The panel keeps the numbers as text; the chart opens as a tab in the main area.
+  await expect(page.getByText('Peaks: 1.00 kHz', { exact: true }).first()).toBeVisible();
+  const mainTabs = page.getByRole('tablist', { name: 'Main view' });
+  await expect(mainTabs.getByRole('tab', { name: 'Spectrum: a1' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByLabel('Spectrum: a1 chart')).toBeVisible();
+  await expect(page.getByLabel('Max frequency')).toHaveValue('auto');
+  await page.getByLabel('Max frequency').selectOption('nyquist');
+  await expect(page.getByLabel('Max frequency')).toHaveValue('nyquist');
   await takeScreenshot(page, 'analog-spectrum.png', { fullPage: true });
+  await mainTabs.getByRole('button', { name: 'Close Spectrum: a1' }).click();
+  await expect(page.getByLabel('Spectrum: a1 chart')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Show spectrum in main view' }).click();
+  await expect(page.getByLabel('Spectrum: a1 chart')).toBeVisible();
+
+  // Other charts get their own tabs; the tables (correlation, threshold sweep) stay in the panel.
+  await page.getByRole('button', { name: 'Spectrogram', exact: true }).click();
+  await page.getByRole('button', { name: 'Compute spectrogram' }).click();
+  await expect(mainTabs.getByRole('tab', { name: 'Spectrogram: a1' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByLabel('Spectrogram: a1 chart')).toBeVisible();
+  await takeScreenshot(page, 'analog-spectrogram.png', { fullPage: true });
+  await page.getByRole('button', { name: 'Envelope', exact: true }).click();
+  await page.getByRole('button', { name: 'Compute envelope' }).click();
+  await expect(mainTabs.getByRole('tab', { name: 'Envelope: a1' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByLabel('Envelope: a1 chart')).toBeVisible();
+  await expect(mainTabs.getByRole('tab')).toHaveCount(4);
   });
 
   test('accelerometer session renders waveform and decode on the mock fixture', async ({ page }) => {

@@ -5,6 +5,25 @@ import type { EyeDiagram } from '../api/client';
 
 export const WAVEFORM_TAB = 'waveform';
 
+export interface SpectrumData {
+  freqs: number[]; magnitude: number[]; peaks?: { frequency_hz: number; magnitude: number }[];
+}
+export interface SpectrogramData { freqs: number[]; times: number[]; magnitude: number[][] }
+/** Min/max envelope of the whole capture; `duration_s` spans its x axis. */
+export interface EnvelopeData { min: number[]; max: number[]; duration_s: number }
+export interface XYData { x: Float32Array; y: Float32Array; xName: string; yName: string }
+export interface EventCorrelationData {
+  pairs: { lag_samples?: unknown }[]; threshold?: number; analogName: string; digitalName: string;
+}
+
+type ViewBody =
+  | { kind: 'eye'; data: EyeDiagram }
+  | { kind: 'spectrum'; data: SpectrumData }
+  | { kind: 'spectrogram'; data: SpectrogramData }
+  | { kind: 'envelope'; data: EnvelopeData }
+  | { kind: 'xy'; data: XYData }
+  | { kind: 'event-correlation'; data: EventCorrelationData };
+
 export type AnalysisView = {
   /** One view per analysis kind and channel set, e.g. `eye:a3-a1`; recomputing replaces it. */
   id: string;
@@ -12,7 +31,8 @@ export type AnalysisView = {
   sessionId: string;
   /** The key result lines as text, so the numbers are not only pixels on a canvas. */
   summary?: string[];
-} & { kind: 'eye'; data: EyeDiagram };
+} & ViewBody;
+export type ViewKind = AnalysisView['kind'];
 
 interface AnalysisViewsState {
   views: AnalysisView[];

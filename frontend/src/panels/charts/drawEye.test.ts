@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { drawEye, labelFontPx } from './drawEye';
+import { drawEye } from './drawEye';
 import type { EyeDiagram } from '../../api/client';
 
 function recorder() {
@@ -12,10 +12,6 @@ function recorder() {
 }
 const eye = (extra: Partial<EyeDiagram> = {}): EyeDiagram => ({ channel: 'a0', baud: 9600, unit_samples: 5, traces: 3, grid: [[0, 2], [1, 0]], ...extra });
 const texts = (calls: [string, ...unknown[]][]) => calls.filter(([m]) => m === 'fillText').map(([, t]) => t);
-
-it('scales label size with the chart within limits', () => {
-  expect([labelFontPx(100, 100), labelFontPx(800, 480), labelFontPx(3000, 2000)]).toEqual([11, 15, 18]);
-});
 
 it('fills one cell per grid bin and labels the unit-interval axis', () => {
   const { ctx, calls } = recorder();

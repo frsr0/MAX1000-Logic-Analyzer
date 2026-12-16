@@ -62,7 +62,7 @@ it('shows busy state, reports analysis errors, and safely accepts an empty grid'
   expect(useAnalysisViews.getState().views).toEqual([]);
   fireEvent.click(screen.getByRole('button', { name: 'Compute eye diagram' }));
   expect(await screen.findByText('0 folded traces · 0.00 samples/UI')).toBeTruthy();
-  expect(useAnalysisViews.getState().views[0].data.grid).toEqual([]);
+  expect((useAnalysisViews.getState().views[0].data as { grid: number[][] }).grid).toEqual([]);
 });
 
 it('does not show an old analysis result after the user changes sessions', async () => {
