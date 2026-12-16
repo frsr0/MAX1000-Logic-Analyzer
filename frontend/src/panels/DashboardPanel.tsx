@@ -3,17 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { useApp } from '../state/appStore';
 import { waveformView } from '../state/waveformStore';
-
-const ACRONYMS: Record<string, string> = {
-  uart: 'UART', rs485: 'RS-485', spi: 'SPI', i2c: 'I²C', can: 'CAN', lin: 'LIN', usb: 'USB', swd: 'SWD', jtag: 'JTAG',
-};
+import { kindLabel } from '../decoders/labels';
 
 /** `uart_byte` -> "UART byte", `decoder_error` -> "Decoder error". */
-export function eventTypeLabel(type: string): string {
-  const words = String(type).split('_').filter(Boolean).map((word) => word.toLowerCase());
-  if (!words.length) return String(type);
-  return words.map((word, i) => ACRONYMS[word] ?? (i === 0 ? word.charAt(0).toUpperCase() + word.slice(1) : word)).join(' ');
-}
+export const eventTypeLabel = kindLabel;
 
 export function plural(count: number, noun: string): string {
   return `${count === 1 ? noun : `${noun}s`}`;

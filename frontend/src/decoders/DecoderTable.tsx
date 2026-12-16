@@ -1,6 +1,7 @@
 // Packet table: paginated, searchable, severity filter; row click jumps the
 // waveform to the packet (and vice versa via annotation click).
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { fieldLabel, kindLabel, rawSearchTerm } from './labels';
 import { api } from '../api/client';
 import type { DecoderEvent } from '../api/types';
 import { useApp } from '../state/appStore';
@@ -18,6 +19,7 @@ export function DecoderTable() {
   const [search, setSearch] = useState('');
   const [severity, setSeverity] = useState('');
   const [selected, setSelected] = useState<string>('');
+  const knownKinds = useRef(new Set<string>());
 
   const decoders = activeSession?.decoders.filter((d) => d.status === 'done') ?? [];
   const effective = decId || decoders[0]?.id || '';
@@ -25,8 +27,12 @@ export function DecoderTable() {
   useEffect(() => {
     if (!activeSession || !effective) { setEvents([]); setTotal(0); return; }
     let stale = false;
-    api.decoderTable(activeSession.id, effective, offset, PAGE, search, severity)
-      .then((r) => { if (!stale) { setEvents(r.events); setTotal(r.total); } })
+    api.decoderTable(activeSession.id, effective, offset, PAGE, rawSearchTerm(search, knownKinds.current), severity)
+      .then((r) => {
+        if (stale) return;
+        for (const e of r.events) knownKinds.current.add(String(e.type));
+        setEvents(r.events); setTotal(r.total);
+      })
       .catch(() => { if (!stale) setEvents([]); });
     return () => { stale = true; };
   }, [activeSession?.id, effective, offset, search, severity,
@@ -36,11 +42,19 @@ export function DecoderTable() {
     return <div className="decoder-table empty hint">Run a decoder to see the packet table.</div>;
   }
 
-  const fieldKeys: string[] = [];
-  for (const e of events.slice(0, 30)) {
+  const allKeys: string[] = [];
+  for (const e of events) {
     for (const k of Object.keys(e.fields)) {
-      if (!fieldKeys.includes(k)) fieldKeys.push(k);
+      if (!allKeys.includes(k)) allKeys.push(k);
     }
+  }
+  // A field with one value on every loaded row is shown once, not per row.
+  const constants: { key: string; text: string }[] = [];
+  const fieldKeys: string[] = [];
+  for (const k of allKeys) {
+    const seen = new Set(events.map((e) => formatField(e.fields[k])).filter((t) => t !== ''));
+    if (events.length >= 2 && seen.size === 1) constants.push({ key: k, text: [...seen][0] });
+    else fieldKeys.push(k);
   }
 
   return (
@@ -64,12 +78,19 @@ export function DecoderTable() {
         <span className="hint">{offset + 1}–{Math.min(offset + PAGE, total)}</span>
         <button disabled={offset + PAGE >= total} onClick={() => setOffset(offset + PAGE)}>⟩</button>
       </div>
+      {constants.length > 0 && (
+        <div className="table-constants hint">
+          All rows: {constants.map((c, i) => (
+            <span key={c.key} title={c.key}>{i > 0 ? ' · ' : ''}{fieldLabel(c.key)} {c.text}</span>
+          ))}
+        </div>
+      )}
       <div className="table-scroll">
         <table className="data-table">
           <thead>
             <tr>
               <th>#</th><th>time</th><th>type</th><th>label</th>
-              {fieldKeys.map((k) => <th key={k}>{k}</th>)}
+              {fieldKeys.map((k) => <th key={k} title={k}>{fieldLabel(k)}</th>)}
             </tr>
           </thead>
           <tbody>
@@ -82,7 +103,7 @@ export function DecoderTable() {
                 }}>
                 <td className="mono">{offset + i + 1}</td>
                 <td className="mono">{fmtTime(e.start_time)}</td>
-                <td>{e.type}</td>
+                <td title={e.type}>{kindLabel(e.type)}</td>
                 <td className="mono">{e.label}</td>
                 {fieldKeys.map((k) => (
                   <td key={k} className="mono">{formatField(e.fields[k])}</td>

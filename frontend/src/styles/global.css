@@ -662,6 +662,11 @@ input[type="checkbox"] { accent-color: var(--accent); }
   border-bottom: 1px solid var(--border);
 }
 .table-toolbar input { flex: 1; max-width: 260px; }
+.table-constants {
+  padding: 3px 10px;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
 
 .decoder-card {
   background: var(--bg3);
