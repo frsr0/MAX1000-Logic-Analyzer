@@ -417,14 +417,17 @@ input[type="checkbox"] { accent-color: var(--accent); }
   border-bottom: 1px solid var(--border);
   flex: none;
 }
-.session-bar .main-tabs { flex: 1 1 0; min-width: 0; border-bottom: 0; }
+/* The tabs keep their width (scrolling past a minimum); the summary gives way first. */
+.session-bar .main-tabs { flex: 0 1 auto; min-width: 120px; border-bottom: 0; }
 .session-bar .session-summary {
-  flex: 0 1 auto; min-width: 0; max-width: 42%;
+  flex: 1 1 0; min-width: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--text-dim); font-size: 12px;
 }
 .session-bar .slim { white-space: nowrap; flex: none; }
 .session-bar .badge { flex: none; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+/* The top bar already shows the device: drop the repeat when the row is short of room. */
+@media (max-width: 1100px) { .session-bar .badge { display: none; } }
 .side-panel {
   width: 340px;
   flex-shrink: 0;
