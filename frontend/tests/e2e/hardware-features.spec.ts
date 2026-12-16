@@ -277,7 +277,7 @@ test('hardware capture controls screenshot matrix covers every advertised rate',
     // Set the acquisition every time: a source tile keeps the previous one,
     // and Live and One capture offer different rates for some sources.
     if (acquisition === 'live') {
-      await page.getByRole('button', { name: 'Live', exact: true }).click();
+      await page.getByTitle(/^Live: continuously capture/).click();
     } else if (await page.getByRole('button', { name: 'Single', exact: true }).isEnabled()) {
       await page.getByRole('button', { name: 'Single', exact: true }).click();
     }
@@ -451,7 +451,7 @@ test('hardware capture matrix validates every advertised mode and rate before ev
   for (const item of matrix) {
     await page.locator('.source-row', { hasText: item.mode }).click();
     if (item.acquisition === 'live') {
-      await page.getByRole('button', { name: 'Live', exact: true }).click();
+      await page.getByTitle(/^Live: continuously capture/).click();
     } else {
       await page.getByRole('button', { name: 'Single', exact: true }).click();
     }

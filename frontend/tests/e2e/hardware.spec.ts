@@ -399,7 +399,7 @@ test('capture controls reflect MAX1000 modes', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Delta + RLE', exact: true })).toHaveClass(/active/);
   await takeScreenshot(page, 'capture-compression-delta-rle.png', { fullPage: true });
 
-  await page.getByRole('button', { name: 'Live', exact: true }).click();
+  await page.getByTitle(/^Live: continuously capture/).click();
   await expect(page.getByRole('option', { name: '1.25 MHz' })).toBeAttached();
   await expect(page.getByRole('option', { name: '2 MHz' })).toHaveCount(0);
   await expect(page.getByText('Live view always reads back uncompressed')).toBeVisible();
