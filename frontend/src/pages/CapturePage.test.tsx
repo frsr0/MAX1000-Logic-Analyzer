@@ -85,6 +85,16 @@ it('opens capture setup from the ready state on a narrow layout', () => {
   expect(screen.getByText('capture controls')).toBeTruthy();
 });
 
+it('opens capture setup on a phone with no board connected', () => {
+  setWidth(400);
+  useApp.setState({ status: { device_connected: false } as never, controlMode: true });
+  render(<CapturePage />);
+
+  expect(screen.queryByText('capture controls')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Open capture setup' }));
+  expect(screen.getByText('capture controls')).toBeTruthy();
+});
+
 it('points a read-only viewer to Settings and offers no dead buttons', () => {
   useApp.setState({ status: { device_connected: true } as never, controlMode: false });
   const { rerender } = render(<CapturePage />);

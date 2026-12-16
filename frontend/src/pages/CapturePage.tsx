@@ -208,7 +208,7 @@ export function CapturePage() {
             <div className="button-row setup-actions">
               {!connected && controlMode && <ConnectBoard demo />}
               {!controlMode && <button className="primary" onClick={() => setPage('settings')}>Open Settings</button>}
-              {connected && controlMode && !panelOpen && <button className="primary" onClick={() => { setPanelOpen(true); setTab('capture'); }}>Open capture setup</button>}
+              {!panelOpen && <button className="primary" onClick={() => { setPanelOpen(true); setTab('capture'); }}>Open capture setup</button>}
               <button onClick={() => setPage('sessions')}>Open saved sessions</button>
             </div>
           </div>

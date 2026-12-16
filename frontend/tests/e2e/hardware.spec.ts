@@ -309,6 +309,7 @@ test.beforeEach(async ({ page }) => {
     await installMockApp(page, {
       mockDevice: test.info().title.includes('mock device scenarios'),
       denyAcquire: test.info().title.includes('control lock denial'),
+      noBoard: test.info().title.includes('no board'),
     });
     await page.goto('/');
     return;
@@ -1495,5 +1496,21 @@ for (const width of [1280, 375]) {
     await page.getByLabel('Search sessions').fill('');
     await page.getByRole('button', { name: 'Show all' }).click();
     await expect(page.getByText(/Showing 5 of 5 sessions/)).toBeVisible();
+  });
+}
+
+for (const width of [1280, 375]) {
+  test(`mock capture setup opens with no board at ${width}px wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 375 ? 812 : 900 });
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Connect your MAX1000' })).toBeVisible();
+    await takeScreenshot(page, `capture-no-board-${width}.png`);
+    if (width === 375) {
+      // The setup panel starts closed on a phone and must still be reachable.
+      await page.getByRole('button', { name: 'Open capture setup' }).click();
+    }
+    await expect(page.getByLabel('Sample rate')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await takeScreenshot(page, `capture-no-board-setup-${width}.png`);
   });
 }

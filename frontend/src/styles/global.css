@@ -536,7 +536,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .loaded-session-context .hint { margin: 0; }
 .loaded-session-context strong { color: var(--text); font-size: 12px; }
 .context-label { color: var(--accent); font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
-.setup-actions { justify-content: center; }
+.setup-actions { justify-content: center; flex-wrap: wrap; }
 .source-list { display: flex; flex-direction: column; gap: 4px; }
 .source-row {
   min-height: 32px;
@@ -1075,6 +1075,8 @@ input[type="checkbox"] { accent-color: var(--accent); }
     top: 44px;
     bottom: 28px;
     z-index: 20;
+    /* Opaque: it floats over the page here. */
+    background: var(--bg2);
     box-shadow: -10px 0 30px rgba(0, 0, 0, 0.45);
   }
   .app-title { display: none; }

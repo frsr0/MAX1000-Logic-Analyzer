@@ -843,7 +843,7 @@ function matches(method: string, req: Request, suffix: string) {
 const isTestRun = (x: any) => x.tags.some((t: string) => ['test', 'self-test', 'selftest'].includes(t.toLowerCase()))
   || String(x.name).toLowerCase().startsWith('generator self-test');
 
-export async function installMockApp(page: Page, options: { mockDevice?: boolean; denyAcquire?: boolean } = {}) {
+export async function installMockApp(page: Page, options: { mockDevice?: boolean; denyAcquire?: boolean; noBoard?: boolean } = {}) {
   const deletedSessionIds: string[] = [];
   // Same search and filter rules as backend/app/api/sessions.py.
   const listedSessions = (q: URLSearchParams) => {
@@ -861,6 +861,7 @@ export async function installMockApp(page: Page, options: { mockDevice?: boolean
   };
   const mockDevice = Boolean(options.mockDevice);
   const denyAcquire = Boolean(options.denyAcquire);
+  const noBoard = Boolean(options.noBoard);
   let addedDecoder: Json | null = null;
   const fixtureMarkers: Json[] = [];
   // In-memory MAX6675 datalogger: channel 1 on SO 15 / CS 16 / SCK 17, the rest disabled.
@@ -977,7 +978,9 @@ export async function installMockApp(page: Page, options: { mockDevice?: boolean
       return;
     }
 
-    if (matches('GET', req, '/api/status')) return route.fulfill(okJson(makeStatus(mockDevice)));
+    if (matches('GET', req, '/api/status')) return route.fulfill(okJson(noBoard
+      ? { ...makeStatus(mockDevice), device_connected: false, device_kind: null, device: null }
+      : makeStatus(mockDevice)));
     if (matches('GET', req, '/api/devices')) return route.fulfill(okJson({ devices: [makeDevice(), { ...makeDevice(), id: 'mock', name: 'Mock MAX1000 Analyser', driver: 'mock', connection: 'mock', mock: true, detail: 'Synthetic device for preview and tests' }] }));
     if (matches('POST', req, '/api/connect')) return route.fulfill(okJson({ connected: true, metadata: makeStatus(mockDevice).device }));
     if (matches('POST', req, '/api/disconnect')) return route.fulfill(okJson({ connected: false }));
@@ -1006,6 +1009,7 @@ export async function installMockApp(page: Page, options: { mockDevice?: boolean
     ] }));
     if (matches('GET', req, '/api/sessions')) {
       const found = listedSessions(new URL(req.url()).searchParams);
+      if (noBoard) return route.fulfill(okJson({ ...found, sessions: [], total: 0, counts: { all: 0, mock: 0, tests: 0, modes: {} } }));
       return route.fulfill(okJson(found));
     }
     if (matches('POST', req, '/api/sessions/delete-matching')) {
