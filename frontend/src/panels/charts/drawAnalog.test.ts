@@ -52,6 +52,27 @@ it('defaults the spectrum to its whole range, flips peak labels near the right e
   expect(texts(b.calls)).toContain('magnitude');
 });
 
+it('scales past a DC spike and stacks or drops crowded peak labels', () => {
+  const { ctx, calls } = recorder();
+  // A 3.3 offset at 0 Hz and eight peaks packed into the first few kHz (the RS-485 capture).
+  const magnitude = freqs.map((f) => (f === 0 ? 3.3 : f <= 8000 ? 0.2 : 0.01));
+  const peaks = [1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000].map((frequency_hz) => ({ frequency_hz, magnitude: 0.2 }));
+  drawSpectrum(ctx, { freqs, magnitude, peaks }, 800, 400, 100_000);
+  const labels = texts(calls);
+  expect(labels).toContain('0 Hz (DC) 3.3, off scale');
+  // the y axis follows the 0.2 peaks, not the 3.3 DC bin
+  expect(labels).not.toContain('3');
+  const tops = calls.filter(([m, t]) => m === 'fillText' && typeof t === 'string' && /kHz$/.test(t)
+    && ['1 kHz', '2 kHz', '3 kHz', '4 kHz', '5 kHz', '6 kHz', '7 kHz', '8 kHz'].includes(t))
+    .map(([, , , y]) => y as number);
+  expect(new Set(tops).size).toBeGreaterThan(1); // more than one row used
+  expect(tops.length).toBeLessThan(8); // some labels left out rather than overlapping
+  // only a DC bin: falls back to it for the scale, and says nothing about "off scale"
+  const only = recorder();
+  drawSpectrum(only.ctx, { freqs: [0], magnitude: [2] }, 800, 400, 1000);
+  expect(texts(only.calls).some((t) => String(t).includes('off scale'))).toBe(false);
+});
+
 it('draws a spectrogram with time and frequency axes', () => {
   const { ctx, calls } = recorder();
   drawSpectrogram(ctx, { freqs: [0, 2000], times: [0, 0.002], magnitude: [[0, 2], [1, 4]] }, 800, 400);

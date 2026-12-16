@@ -30,8 +30,14 @@ export function drawSpectrum(ctx: CanvasRenderingContext2D, data: SpectrumData, 
   clearChart(ctx, width, height);
   const { freqs, magnitude } = data;
   const plot = plotArea(width, height);
+  // Scale to the largest bin in view, leaving out 0 Hz: a DC offset (an
+  // RS-485 line idling at 2.5 V) would otherwise flatten everything else.
   let maxMag = 1e-9;
-  for (const m of magnitude) if (m > maxMag) maxMag = m;
+  for (let i = 0; i < freqs.length && freqs[i] <= maxFreq; i++) {
+    if (freqs[i] > 0 && magnitude[i] > maxMag) maxMag = magnitude[i];
+  }
+  if (maxMag === 1e-9) for (const m of magnitude) if (m > maxMag) maxMag = m;
+  const dcOffScale = freqs[0] === 0 && magnitude[0] > maxMag * 1.05;
   drawFrame(ctx, plot,
     toTicks(niceTicks(0, maxFreq), 0, maxFreq, formatHz),
     toTicks(niceTicks(0, maxMag, 4), 0, maxMag, formatPlain),
@@ -48,13 +54,30 @@ export function drawSpectrum(ctx: CanvasRenderingContext2D, data: SpectrumData, 
   }
   ctx.stroke();
   ctx.restore();
+  if (dcOffScale) {
+    text(ctx, `0 Hz (DC) ${formatPlain(magnitude[0])}, off scale`, plot.left + 6, plot.top + plot.height - 6,
+      'left', 'bottom', '#8a96a8');
+  }
   ctx.strokeStyle = 'rgba(255,213,79,0.55)'; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
-  for (const peak of (data.peaks ?? []).slice(0, 8)) {
-    if (peak.frequency_hz > maxFreq) continue;
+  // Close peaks would print their labels on top of each other: stack them in
+  // up to three rows and leave out a label that fits nowhere (the summary
+  // above the chart lists every peak as text).
+  const rows: [number, number][][] = [[], [], []];
+  const right = plot.left + plot.width;
+  const peaks = (data.peaks ?? []).slice(0, 8).filter((p) => p.frequency_hz <= maxFreq)
+    .sort((a, b) => a.frequency_hz - b.frequency_hz);
+  for (const peak of peaks) {
     const x = plot.left + (peak.frequency_hz / maxFreq) * plot.width;
     ctx.beginPath(); ctx.moveTo(x, plot.top); ctx.lineTo(x, plot.top + plot.height); ctx.stroke();
-    text(ctx, formatHz(peak.frequency_hz), Math.min(x + 4, plot.left + plot.width - 4), plot.top + 4,
-      x + 4 > plot.left + plot.width - plot.font * 6 ? 'right' : 'left', 'top', '#ffd54f');
+    const label = formatHz(peak.frequency_hz);
+    const w = plot.font * 0.62 * label.length; // monospace estimate
+    const flip = x + 4 + w > right;
+    const span: [number, number] = flip ? [x - 4 - w, x - 4] : [x + 4, x + 4 + w];
+    const row = rows.findIndex((used) => used.every(([a, b]) => span[1] + 6 < a || span[0] > b + 6));
+    if (row < 0) continue;
+    rows[row].push(span);
+    text(ctx, label, flip ? x - 4 : x + 4, plot.top + 4 + row * plot.font * 1.35,
+      flip ? 'right' : 'left', 'top', '#ffd54f');
   }
   ctx.setLineDash([]);
 }
