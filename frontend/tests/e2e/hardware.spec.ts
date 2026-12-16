@@ -710,8 +710,8 @@ test('mock decoder builder adds and runs a decoder instance', async ({ page }) =
   await page.locator('.sidebar button[title="Capture"]').click();
   await page.getByRole('button', { name: 'Decoders' }).click();
   await page.getByRole('button', { name: '+ Add decoder' }).click();
-  await expect(page.getByLabel('Decoder')).toBeVisible();
-  await page.getByLabel('Decoder').selectOption('uart');
+  await expect(page.getByRole('combobox', { name: 'Decoder', exact: true })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Decoder', exact: true }).selectOption('uart');
   await page.getByRole('button', { name: 'Add & run' }).click();
   await expect(page.locator('.decoder-card')).toHaveCount(2);
   await expect(page.getByRole('button', { name: '+ Add decoder' })).toBeVisible();
