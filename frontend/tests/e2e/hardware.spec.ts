@@ -773,7 +773,12 @@ test('mock eye diagram folds a digital channel at a configured rate', async ({ p
   await page.getByRole('button', { name: 'Eye diagram', exact: true }).click();
   await page.getByLabel('Bit/clock rate (baud)').fill('10000');
   await page.getByRole('button', { name: 'Compute eye diagram' }).click();
-  await expect(page.getByText(/24 folded traces/)).toBeVisible();
+  // The panel keeps the numbers as text; the chart opens as a tab in the main area.
+  await expect(page.getByText(/24 folded traces/).first()).toBeVisible();
+  const mainTabs = page.getByRole('tablist', { name: 'Main view' });
+  await expect(mainTabs.getByRole('tab', { name: 'Eye: d0' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByLabel('Eye: d0 chart')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Eye: d0' })).toBeVisible();
   const eye = await page.evaluate(async () => {
     const response = await fetch('/api/sessions/session-analog/eye?channel=d0&baud=10000');
     return response.json() as Promise<{ baud: number; unit_samples: number; grid: number[][] }>;
@@ -784,8 +789,14 @@ test('mock eye diagram folds a digital channel at a configured rate', async ({ p
     + eye.grid.slice(46, 56).flat().reduce((sum, value) => sum + value, 0);
   const center = eye.grid.slice(25, 40).flat().reduce((sum, value) => sum + value, 0);
   expect(rails, 'eye fixture should show stable high/low rails').toBeGreaterThan(center * 2);
-  await expect(page.getByLabel('Eye diagram')).toBeVisible();
   await takeScreenshot(page, 'eye-diagram.png', { fullPage: true });
+  await takeScreenshot(page, 'eye-main-view.png', { fullPage: true });
+  // The waveform stays alive behind its tab and comes back.
+  await mainTabs.getByRole('tab', { name: 'Waveform' }).click();
+  await expect(page.getByLabel('Eye: d0 chart')).toHaveCount(0);
+  await expect(page.locator('.waveform-canvas')).toBeVisible();
+  await mainTabs.getByRole('tab', { name: 'Eye: d0' }).click();
+  await expect(page.getByLabel('Eye: d0 chart')).toBeVisible();
 
   // Adjustable settings: folded until opened; analog-only ones follow the channel.
   await page.getByText('Eye settings', { exact: true }).click();
@@ -803,6 +814,7 @@ test('mock eye diagram folds a digital channel at a configured rate', async ({ p
     page.getByRole('button', { name: 'Compute eye diagram' }).click(),
   ]);
   expect(new URL(request.url()).searchParams.get('ui_width')).toBe('3');
+  await expect(mainTabs.getByRole('tab', { name: 'Eye: a1' })).toHaveAttribute('aria-selected', 'true');
   await takeScreenshot(page, 'eye-diagram-settings.png', { fullPage: true });
   await page.getByRole('button', { name: 'Reset to defaults' }).click();
   await expect(page.getByLabel('Window (UI)')).toHaveValue('2');

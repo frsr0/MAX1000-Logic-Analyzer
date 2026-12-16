@@ -1,0 +1,53 @@
+import { expect, it } from 'vitest';
+import { drawEye, labelFontPx } from './drawEye';
+import type { EyeDiagram } from '../../api/client';
+
+function recorder() {
+  const calls: [string, ...unknown[]][] = [];
+  const ctx = new Proxy({} as Record<string, unknown>, {
+    get(object, property) { return object[property as string] ?? ((...args: unknown[]) => calls.push([String(property), ...args])); },
+    set(object, property, value) { object[property as string] = value; return true; },
+  }) as unknown as CanvasRenderingContext2D;
+  return { ctx, calls };
+}
+const eye = (extra: Partial<EyeDiagram> = {}): EyeDiagram => ({ channel: 'a0', baud: 9600, unit_samples: 5, traces: 3, grid: [[0, 2], [1, 0]], ...extra });
+const texts = (calls: [string, ...unknown[]][]) => calls.filter(([m]) => m === 'fillText').map(([, t]) => t);
+
+it('scales label size with the chart within limits', () => {
+  expect([labelFontPx(100, 100), labelFontPx(800, 480), labelFontPx(3000, 2000)]).toEqual([11, 15, 18]);
+});
+
+it('fills one cell per grid bin and labels the unit-interval axis', () => {
+  const { ctx, calls } = recorder();
+  drawEye(ctx, eye({ ui_width: 3 }), 800, 400);
+  expect(calls.filter(([m]) => m === 'fillRect')).toHaveLength(4);
+  expect(calls).toContainEqual(['fillRect', 400, 200, 400, 200]);
+  expect(texts(calls)).toEqual(['−1.5 UI', '−0.75 UI', '0 UI', '+0.75 UI', '+1.5 UI']);
+});
+
+it('defaults to a two-UI window and survives an empty grid', () => {
+  const { ctx, calls } = recorder();
+  drawEye(ctx, eye({ grid: [] }), 400, 200);
+  expect(calls.some(([m]) => m === 'fillRect')).toBe(false);
+  expect(texts(calls)).toContain('−1 UI');
+});
+
+it('labels the voltage range and the threshold line for an analog eye', () => {
+  const { ctx, calls } = recorder();
+  drawEye(ctx, eye({ kind: 'analog', v_min: -3.5, v_max: 3.5, threshold: 0.5 }), 800, 400);
+  expect(texts(calls)).toEqual(expect.arrayContaining(['3.50 V', '-3.50 V', 'threshold 0.50 V']));
+  expect(calls).toContainEqual(['moveTo', 0, (3.5 - 0.5) / 7 * 400]);
+});
+
+it('draws the voltage range without a threshold line when there is none, and tolerates a flat range', () => {
+  const { ctx, calls } = recorder();
+  drawEye(ctx, eye({ kind: 'analog', v_min: 1, v_max: 1 }), 800, 400);
+  expect(texts(calls)).toContain('1.00 V');
+  expect(texts(calls).some((t) => String(t).startsWith('threshold'))).toBe(false);
+});
+
+it('skips voltage labels when an analog response has no range', () => {
+  const { ctx, calls } = recorder();
+  drawEye(ctx, eye({ kind: 'analog' }), 800, 400);
+  expect(texts(calls).some((t) => String(t).endsWith(' V'))).toBe(false);
+});

@@ -5,6 +5,8 @@ import { useApp } from '../state/appStore';
 import { api } from '../api/client';
 import type { Session } from '../api/types';
 import { waveformView } from '../state/waveformStore';
+import { WAVEFORM_TAB, useAnalysisViews } from '../state/analysisViews';
+import { AnalysisView } from '../panels/AnalysisView';
 import { ConnectBoard } from '../layout/ConnectBoard';
 import { modeLabel } from '../state/captureModes';
 import { buildLabel, buildTitle } from '../state/buildLabel';
@@ -108,6 +110,10 @@ export function CapturePage() {
   const [panelOpen, setPanelOpen] = useState(window.innerWidth > 900);
   const [tableOpen, setTableOpen] = useState(true);
   const previousLastSessionId = useRef(status?.last_session_id);
+  const { views, active: activeView, setActive, close: closeView, clear: clearViews } = useAnalysisViews();
+  const shownView = views.find((v) => v.id === activeView);
+  // Analyses belong to the session they were computed from.
+  useEffect(() => { clearViews(); }, [activeSession?.id]);
 
   useEffect(() => {
     const last = status?.last_session_id;
@@ -161,11 +167,26 @@ export function CapturePage() {
                 </span>
               )}
             </div>
-            <WaveformCanvas
-              channels={enabledChannels}
-              onSelectRegion={() => waveformView.notify()}
-            />
-            {tableOpen && <DecoderTable />}
+            <div className="main-tabs" role="tablist" aria-label="Main view">
+              <div className={`main-tab${!shownView ? ' selected' : ''}`}>
+                <button role="tab" aria-selected={!shownView} onClick={() => setActive(WAVEFORM_TAB)}>Waveform</button>
+              </div>
+              {views.map((v) => (
+                <div key={v.id} className={`main-tab${v === shownView ? ' selected' : ''}`}>
+                  <button role="tab" aria-selected={v === shownView} onClick={() => setActive(v.id)}>{v.title}</button>
+                  <button className="main-tab-close" aria-label={`Close ${v.title}`} onClick={() => closeView(v.id)}>×</button>
+                </div>
+              ))}
+            </div>
+            {/* Hidden, not unmounted: the waveform keeps its zoom, rows and selection. */}
+            <div className="main-view-pane" hidden={Boolean(shownView)}>
+              <WaveformCanvas
+                channels={enabledChannels}
+                onSelectRegion={() => waveformView.notify()}
+              />
+              {tableOpen && <DecoderTable />}
+            </div>
+            {shownView && <AnalysisView view={shownView} />}
           </>
         ) : (
           <div className="empty-state capture-setup-state">

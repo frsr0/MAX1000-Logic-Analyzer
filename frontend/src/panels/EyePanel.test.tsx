@@ -3,25 +3,18 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { EyePanel } from './EyePanel';
 import { useApp } from '../state/appStore';
+import { useAnalysisViews } from '../state/analysisViews';
 import { session } from '../test/session';
 import type { ChannelInfo } from '../api/types';
 
 const digital = (id: string, type: ChannelInfo['type'] = 'digital'): ChannelInfo => ({ id, name: id,
   type, enabled: true, units: '', volts_per_div: 1, offset: 0, probe_attenuation: 1,
   cal_gain: 1, cal_offset: 0, threshold: 0.5, coupling: '', members: [], display_base: 'hex' });
-const draw = vi.fn();
-const ctx = new Proxy({} as Record<string, unknown>, {
-  get(object, property) { return object[property as string] ?? ((...args: unknown[]) => draw(String(property), ...args)); },
-  set(object, property, value) { object[property as string] = value; return true; },
-}) as unknown as CanvasRenderingContext2D;
 
 beforeEach(() => {
-  localStorage.clear(); useApp.setState(useApp.getInitialState(), true); draw.mockClear();
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx);
-  Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 480 });
-  Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 2 });
+  localStorage.clear(); useApp.setState(useApp.getInitialState(), true); useAnalysisViews.getState().clear();
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth'); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 it.each([
   [null, 'No session open.'],
@@ -32,7 +25,7 @@ it.each([
   expect(screen.getByText(text)).toBeTruthy();
 });
 
-it('requests the selected line and draws a normalized eye-density grid', async () => {
+it('requests the selected line and opens the eye as a main-view tab', async () => {
   const fetcher = vi.fn(async () => Response.json({ grid: [[0, 2], [1, 0]], traces: 1234, unit_samples: 8.5 }));
   vi.stubGlobal('fetch', fetcher);
   useApp.setState({ activeSession: session('s', { channels: [digital('d0'), digital('f0', 'derived'), digital('bus', 'bus')] }) });
@@ -44,11 +37,13 @@ it('requests the selected line and draws a normalized eye-density grid', async (
   fireEvent.click(screen.getByRole('button', { name: 'Compute eye diagram' }));
   expect(await screen.findByText('1,234 folded traces · 8.50 samples/UI')).toBeTruthy();
   expect(fetcher).toHaveBeenCalledWith('/api/sessions/s/eye?channel=f0&baud=1', expect.anything());
-  // The canvas is drawn in an effect after the result text renders.
-  const canvas = screen.getByLabelText('Eye diagram') as HTMLCanvasElement;
-  await waitFor(() => expect(draw.mock.calls).toContainEqual(['moveTo', 240, 0]));
-  expect([canvas.width, canvas.height, canvas.style.width]).toEqual([960, 560, '']);
-  expect(draw.mock.calls.filter(([method]) => method === 'fillRect')).toHaveLength(4);
+  // The chart opens as a tab in the main view; the panel holds no canvas.
+  expect(document.querySelector('canvas')).toBeNull();
+  const { views, active } = useAnalysisViews.getState();
+  expect(active).toBe('eye:f0');
+  expect(views).toEqual([{ id: 'eye:f0', kind: 'eye', title: 'Eye: f0', sessionId: 's',
+    data: { grid: [[0, 2], [1, 0]], traces: 1234, unit_samples: 8.5 },
+    summary: ['1,234 folded traces · 8.50 samples/UI'] }]);
 });
 
 it('shows busy state, reports analysis errors, and safely accepts an empty grid', async () => {
@@ -64,12 +59,10 @@ it('shows busy state, reports analysis errors, and safely accepts an empty grid'
   expect(screen.getByRole('button', { name: 'Computing…' }).hasAttribute('disabled')).toBe(true);
   fail(new Error('insufficient transitions'));
   await waitFor(() => expect(useApp.getState().toasts.some((toast) => toast.message === 'insufficient transitions')).toBe(true));
-  const canvas = screen.getByLabelText('Eye diagram');
-  Object.defineProperty(canvas, 'parentElement', { configurable: true, value: null });
-  Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 0 });
+  expect(useAnalysisViews.getState().views).toEqual([]);
   fireEvent.click(screen.getByRole('button', { name: 'Compute eye diagram' }));
   expect(await screen.findByText('0 folded traces · 0.00 samples/UI')).toBeTruthy();
-  await waitFor(() => expect((canvas as HTMLCanvasElement).width).toBe(480));
+  expect(useAnalysisViews.getState().views[0].data.grid).toEqual([]);
 });
 
 it('does not show an old analysis result after the user changes sessions', async () => {
@@ -129,23 +122,21 @@ it('falls back to the first channel when the UART rx line is not a digital chann
   expect(screen.getByLabelText('Bit/clock rate (baud)')).toHaveProperty('value', '19200');
 });
 
-it('redraws at the canvas content width when the panel is resized', async () => {
-  let resize!: ResizeObserverCallback;
-  vi.stubGlobal('ResizeObserver', class {
-    constructor(callback: ResizeObserverCallback) { resize = callback; }
-    observe() {}
-    disconnect() {}
-  });
+it('re-opens the eye in the main view after its tab was closed', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ grid: [[1]], traces: 1, unit_samples: 2 })));
   useApp.setState({ activeSession: session('r', { channels: [digital('d0')] }) });
   render(<EyePanel />);
   await waitFor(() => expect(screen.getByLabelText('Channel')).toHaveProperty('value', 'd0'));
+  expect(screen.queryByRole('button', { name: 'Show eye diagram in main view' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Compute eye diagram' }));
-  const canvas = await screen.findByLabelText('Eye diagram') as HTMLCanvasElement;
-  await waitFor(() => expect(canvas.width).toBe(960));
-  Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 300 });
-  act(() => resize([], {} as ResizeObserver));
-  expect(canvas.width).toBe(600);
+  const show = await screen.findByRole('button', { name: 'Show eye diagram in main view' });
+  act(() => useAnalysisViews.getState().close('eye:d0'));
+  expect(useAnalysisViews.getState().views).toEqual([]);
+  fireEvent.click(show);
+  expect(useAnalysisViews.getState().active).toBe('eye:d0');
+  // changing the session drops the button along with the result
+  useApp.setState({ activeSession: session('r2', { channels: [digital('d0')] }) });
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Show eye diagram in main view' })).toBeNull());
 });
 
 const rs485 = (settings: Record<string, unknown>, channels: Record<string, string>) => ({ id: 'r', decoder_id: 'rs485', name: 'r',
@@ -171,10 +162,9 @@ it('lists analog channels in their own group and passes subtract and threshold',
   expect(await screen.findByText('Eye height: 2.35 V · Eye width: 0.81 UI')).toBeTruthy();
   expect(fetcher).toHaveBeenCalledWith('/api/sessions/m/eye?channel=a0&baud=115200&subtract=a1&threshold=0.5', expect.anything());
   expect(screen.getByText('500 folded traces · 51.60 samples/UI')).toBeTruthy();
-  // y axis labels and the dashed threshold line are drawn
-  await waitFor(() => expect(draw.mock.calls).toContainEqual(['fillText', '3.50 V', 4, 12]));
-  expect(draw.mock.calls).toContainEqual(['fillText', '-3.50 V', 4, 260]);
-  expect(draw.mock.calls).toContainEqual(['moveTo', 0, 140 - 20]);
+  expect(useAnalysisViews.getState().views.map(({ id, title, summary }) => ({ id, title, summary }))).toEqual([{
+    id: 'eye:a0-a1', title: 'Eye: a0 − a1',
+    summary: ['500 folded traces · 51.60 samples/UI', 'Eye height: 2.35 V · Eye width: 0.81 UI'] }]);
 });
 
 it('does not send subtract or threshold for a digital channel and ignores a blank threshold', async () => {
@@ -200,18 +190,6 @@ it('shows closed-eye metrics and skips analog labels when the range is absent', 
   await waitFor(() => expect(screen.getByLabelText('Channel')).toHaveProperty('value', 'a0'));
   fireEvent.click(screen.getByRole('button', { name: 'Compute eye diagram' }));
   expect(await screen.findByText('Eye height: closed · Eye width: closed')).toBeTruthy();
-  await waitFor(() => expect(draw.mock.calls.some(([method]) => method === 'fillRect')).toBe(true));
-  expect(draw.mock.calls.some(([method, text]) => method === 'fillText' && String(text).endsWith(' V'))).toBe(false);
-});
-
-it('draws analog labels without a threshold line when the backend omits it', async () => {
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json(analogEye({ threshold: undefined, v_min: 1, v_max: 1 }))));
-  useApp.setState({ activeSession: session('t', { channels: [digital('a0', 'analog')] }) });
-  render(<EyePanel />);
-  await waitFor(() => expect(screen.getByLabelText('Channel')).toHaveProperty('value', 'a0'));
-  fireEvent.click(screen.getByRole('button', { name: 'Compute eye diagram' }));
-  await waitFor(() => expect(draw.mock.calls).toContainEqual(['fillText', '1.00 V', 4, 12]));
-  expect(draw.mock.calls).not.toContainEqual(['moveTo', 0, expect.anything()]);
 });
 
 it('pre-fills channel, subtract and baud from an RS-485 decoder and names it in the rate link', async () => {
@@ -290,17 +268,6 @@ it('hints to compute again once a setting changes after a result', async () => {
   expect(screen.getByText('Settings changed — compute again')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Reset to defaults' }));
   expect(screen.queryByText('Settings changed — compute again')).toBeNull();
-});
-
-it('labels the eye x axis from the response window width', async () => {
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json(analogEye({ ui_width: 3 }))));
-  useApp.setState({ activeSession: session('ax', { channels: [digital('a0', 'analog')] }) });
-  render(<EyePanel />);
-  await waitFor(() => expect(screen.getByLabelText('Channel')).toHaveProperty('value', 'a0'));
-  compute();
-  await waitFor(() => expect(draw.mock.calls).toContainEqual(['fillText', '−1.5 UI', 4, 275]));
-  expect(draw.mock.calls).toContainEqual(['fillText', '0 UI', 230, 275]);
-  expect(draw.mock.calls.some(([m, t]) => m === 'fillText' && t === '+1.5 UI')).toBe(true);
 });
 
 it('hides analog-only eye settings for digital channels', async () => {

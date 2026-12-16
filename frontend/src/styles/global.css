@@ -389,6 +389,19 @@ input[type="checkbox"] { accent-color: var(--accent); }
 
 .capture-page { flex: 1; display: flex; min-width: 0; min-height: 0; }
 .capture-main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.main-tabs { display: flex; gap: 2px; padding: 4px 8px 0; overflow-x: auto; flex: none; border-bottom: 1px solid var(--border); scrollbar-width: thin; }
+.main-tab { display: flex; align-items: stretch; flex: none; border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; }
+.main-tab button { background: transparent; border: 0; border-radius: 0; color: var(--text-dim); white-space: nowrap; padding: 6px 10px; }
+.main-tab.selected { background: var(--panel, rgba(255, 255, 255, 0.05)); border-color: var(--border); }
+.main-tab.selected button { color: var(--text); }
+.main-tab .main-tab-close { padding: 6px 7px 6px 2px; line-height: 1; }
+.main-view-pane { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.main-view-pane[hidden] { display: none; }
+.analysis-view { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow-y: auto; }
+.analysis-view-head { padding: 8px 12px 0; flex: none; }
+.analysis-view-head h3 { margin: 0 0 4px; font-size: 15px; }
+.analysis-view-chart { flex: 1; position: relative; min-height: 260px; margin: 8px 12px 12px; border: 1px solid var(--border); border-radius: 4px; background: #10131a; }
+.analysis-view-chart canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .session-bar {
   display: flex;
   align-items: center;

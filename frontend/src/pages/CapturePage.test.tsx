@@ -28,6 +28,7 @@ import { CapturePage } from './CapturePage';
 import { api } from '../api/client';
 import { useApp } from '../state/appStore';
 import { waveformView } from '../state/waveformStore';
+import { useAnalysisViews, type AnalysisView } from '../state/analysisViews';
 import { session } from '../test/session';
 
 function setWidth(width: number) {
@@ -37,6 +38,7 @@ function setWidth(width: number) {
 beforeEach(() => {
   localStorage.clear();
   useApp.setState(useApp.getInitialState(), true);
+  useAnalysisViews.getState().clear();
   setWidth(1200);
 });
 
@@ -277,4 +279,67 @@ it('dims Eye diagram without digital or analog channels and Dashboard without de
   expect(screen.getByRole('button', { name: 'Analog' }).className).not.toContain('tab-empty');
   fireEvent.click(screen.getByRole('button', { name: 'Dashboard' }));
   expect(screen.getByText('dashboard panel')).toBeTruthy();
+});
+
+const eyeView = (id: string, sessionId = 'v', title = `Eye: ${id.slice(4)}`): AnalysisView => ({
+  id, title, sessionId, kind: 'eye', summary: [`${title} summary`],
+  data: { channel: 'd0', baud: 9600, unit_samples: 5, traces: 3, grid: [[1]] } });
+
+it('shows a Main view tab strip with the waveform selected, and no strip without a session', () => {
+  const { unmount } = render(<CapturePage />);
+  expect(screen.queryByRole('tablist', { name: 'Main view' })).toBeNull();
+  unmount();
+  useApp.setState({ activeSession: session('v') });
+  render(<CapturePage />);
+  const tabs = screen.getAllByRole('tab');
+  expect(tabs.map((t) => t.textContent)).toEqual(['Waveform']);
+  expect(screen.getByRole('tab', { name: 'Waveform' }).getAttribute('aria-selected')).toBe('true');
+  expect(screen.getByRole('tablist', { name: 'Main view' })).toBeTruthy();
+});
+
+it('switches between the waveform and analysis tabs, keeping the waveform mounted but hidden', () => {
+  useApp.setState({ activeSession: session('v') });
+  render(<CapturePage />);
+  const waveform = screen.getByRole('button', { name: 'waveform canvas', hidden: true });
+  act(() => { useAnalysisViews.getState().show(eyeView('eye:d0')); });
+
+  expect(screen.getByRole('tab', { name: 'Eye: d0' }).getAttribute('aria-selected')).toBe('true');
+  expect(screen.getByRole('tab', { name: 'Waveform' }).getAttribute('aria-selected')).toBe('false');
+  expect(screen.getByRole('heading', { name: 'Eye: d0' })).toBeTruthy();
+  expect(screen.getByText('Eye: d0 summary')).toBeTruthy();
+  // The very same element is still there, only hidden, and so are the packets.
+  expect(screen.getByRole('button', { name: 'waveform canvas', hidden: true })).toBe(waveform);
+  expect(waveform.closest('[hidden]')).toBeTruthy();
+  expect(screen.getByText('decoder table', { ignore: '' }).closest('[hidden]')).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('tab', { name: 'Waveform' }));
+  expect(screen.getByRole('button', { name: 'waveform canvas' })).toBe(waveform);
+  expect(waveform.closest('[hidden]')).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'Eye: d0' })).toBeNull();
+
+  fireEvent.click(screen.getByRole('tab', { name: 'Eye: d0' }));
+  expect(waveform.closest('[hidden]')).toBeTruthy();
+});
+
+it('closes tabs with named close buttons and falls back to the neighbour or the waveform', () => {
+  useApp.setState({ activeSession: session('v') });
+  render(<CapturePage />);
+  act(() => { useAnalysisViews.getState().show(eyeView('eye:a')); useAnalysisViews.getState().show(eyeView('eye:b')); });
+  expect(screen.getAllByRole('button', { name: /^Close / }).map((b) => b.getAttribute('aria-label')))
+    .toEqual(['Close Eye: a', 'Close Eye: b']);
+  fireEvent.click(screen.getByRole('button', { name: 'Close Eye: b' }));
+  expect(screen.getByRole('tab', { name: 'Eye: a' }).getAttribute('aria-selected')).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: 'Close Eye: a' }));
+  expect(screen.getByRole('tab', { name: 'Waveform' }).getAttribute('aria-selected')).toBe('true');
+  expect(screen.getAllByRole('tab')).toHaveLength(1);
+});
+
+it('drops the analysis tabs when another session becomes active', () => {
+  useApp.setState({ activeSession: session('v') });
+  render(<CapturePage />);
+  act(() => { useAnalysisViews.getState().show(eyeView('eye:a')); });
+  expect(screen.getAllByRole('tab')).toHaveLength(2);
+  act(() => { useApp.setState({ activeSession: session('other') }); });
+  expect(screen.getAllByRole('tab')).toHaveLength(1);
+  expect(useAnalysisViews.getState().active).toBe('waveform');
 });

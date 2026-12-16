@@ -2,7 +2,7 @@ import { NoSession } from './NoSession';
 import { useEffect, useRef, useState } from 'react';
 import { api, type EyeDiagram, type EyeEdge, type EyeOptions } from '../api/client';
 import { useApp } from '../state/appStore';
-import { canvasContentWidth } from './canvasSize';
+import { useAnalysisViews, type AnalysisView } from '../state/analysisViews';
 
 const COMMON_RATES = [9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600, 1000000];
 
@@ -37,7 +37,19 @@ function eyeOptions(settings: EyeSettings, analog: boolean): EyeOptions {
   return opts;
 }
 
-const uiLabel = (value: number) => `${Number(value.toFixed(2))} UI`;
+type EyeView = Extract<AnalysisView, { kind: 'eye' }>;
+
+// Result lines, shown in the panel and in the main view as text.
+function eyeSummary(data: EyeDiagram): string[] {
+  const lines = [`${data.traces.toLocaleString()} folded traces · ${data.unit_samples.toFixed(2)} samples/UI`];
+  if (data.kind === 'analog' && data.edge && data.hysteresis_pct !== undefined && data.holdoff_ui !== undefined) {
+    lines.push(`Edge: ${data.edge} · Hysteresis ${data.hysteresis_pct}% · Holdoff ${data.holdoff_ui} UI`);
+  }
+  if (data.kind === 'analog') {
+    lines.push(`Eye height: ${data.eye_height_v == null ? 'closed' : `${data.eye_height_v.toFixed(2)} V`} · Eye width: ${data.eye_width_ui == null ? 'closed' : `${data.eye_width_ui.toFixed(2)} UI`}`);
+  }
+  return lines;
+}
 
 type DecoderLike = { decoder_id: string; settings: Record<string, unknown>; channels: Record<string, string> };
 type RateSource = { label: string; baud: number; channel?: string; subtract?: string };
@@ -68,7 +80,8 @@ export function EyePanel() {
   const [settings, setSettings] = useState<EyeSettings>(DEFAULT_SETTINGS);
   const [computedKey, setComputedKey] = useState('');
   const [busy, setBusy] = useState(false);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [view, setView] = useState<EyeView | null>(null);
+  const showView = useAnalysisViews((state) => state.show);
   const requestId = useRef(0);
   const isAnalog = analog.some((c) => c.id === channel);
 
@@ -82,60 +95,11 @@ export function EyePanel() {
       setChannel(source.channel);
       setSubtract(source.subtract ?? '');
     } else if (selectable.length && !selectable.some((c) => c.id === channel)) setChannel(selectable[0].id);
-    setData(null); setComputedKey('');
+    setData(null); setView(null); setComputedKey('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSession?.id]);
 
   const source = rateSource(activeSession?.decoders, analog.map((c) => c.id));
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas || !data) return;
-    const height = 280;
-    const draw = () => {
-    const width = canvasContentWidth(canvas);
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = width * dpr; canvas.height = height * dpr;
-    canvas.style.height = `${height}px`;
-    const ctx = canvas.getContext('2d')!;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const rows = data.grid.length;
-    const cols = data.grid[0]?.length ?? 0;
-    let max = 1e-9;
-    for (const row of data.grid) for (const value of row) max = Math.max(max, value);
-    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
-      const level = data.grid[y][x] / max;
-      ctx.fillStyle = `hsl(${240 - level * 240} 80% ${18 + level * 58}%)`;
-      ctx.fillRect(x * width / cols, y * height / rows, Math.ceil(width / cols), Math.ceil(height / rows));
-    }
-    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath(); ctx.moveTo(width / 2, 0); ctx.lineTo(width / 2, height); ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = '#d5dbe3'; ctx.font = '11px monospace';
-    if (data.kind === 'analog' && data.v_min !== undefined && data.v_max !== undefined) {
-      const span = data.v_max - data.v_min || 1;
-      if (data.threshold !== undefined) {
-        const y = (data.v_max - data.threshold) / span * height;
-        ctx.strokeStyle = 'rgba(255,255,255,0.6)';
-        ctx.setLineDash([6, 4]);
-        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke();
-        ctx.setLineDash([]);
-      }
-      ctx.fillText(`${data.v_max.toFixed(2)} V`, 4, 12);
-      ctx.fillText(`${data.v_min.toFixed(2)} V`, 4, height - 20);
-    }
-    const half = (data.ui_width ?? 2) / 2;
-    const rightLabel = `+${uiLabel(half)}`;
-    ctx.fillText(`−${uiLabel(half)}`, 4, height - 5); ctx.fillText('0 UI', width / 2 - 10, height - 5);
-    ctx.fillText(rightLabel, width - 6 * rightLabel.length - 4, height - 5);
-    };
-    draw();
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(draw);
-    ro.observe(canvas);
-    return () => ro.disconnect();
-  }, [data]);
 
   if (!activeSession) return <NoSession />;
   if (!channels.length && !analog.length) return <div className="panel-body hint">No digital or analog channels in this capture.</div>;
@@ -156,7 +120,16 @@ export function EyePanel() {
     setBusy(true);
     try {
       const result = await api.eyeDiagram(activeSession.id, channel, baud, buildOptions());
-      if (current === requestId.current) { setData(result); setComputedKey(optionsKey); }
+      if (current === requestId.current) {
+        const next: EyeView = {
+          id: `eye:${channel}${subtractWith ? `-${subtractWith}` : ''}`,
+          kind: 'eye',
+          title: subtractWith ? `Eye: ${channel} − ${subtractWith}` : `Eye: ${channel}`,
+          sessionId: activeSession.id, data: result, summary: eyeSummary(result),
+        };
+        setData(result); setView(next); setComputedKey(optionsKey);
+        showView(next);
+      }
     } catch (e: any) {
       if (current === requestId.current) toast('error', e.message);
     } finally {
@@ -200,44 +173,40 @@ export function EyePanel() {
     )}
     <details className="eye-settings">
       <summary>Eye settings</summary>
-      <label className="field"><span>Window (UI)</span>
-        <input type="number" min={1} max={4} step={0.5} value={settings.uiWidth} onChange={(e) => patch({ uiWidth: e.target.value })} />
-      </label>
-      <label className="field"><span>Horizontal bins</span>
-        <input type="number" min={16} max={512} step={1} value={settings.binsX} onChange={(e) => patch({ binsX: e.target.value })} />
-      </label>
-      <label className="field"><span>Vertical bins</span>
-        <input type="number" min={8} max={128} step={1} value={settings.binsY} onChange={(e) => patch({ binsY: e.target.value })} />
-      </label>
-      <label className="field"><span>Max traces</span>
-        <input type="number" min={1} max={50000} step={1} value={settings.maxTraces} onChange={(e) => patch({ maxTraces: e.target.value })} />
-      </label>
-      {isAnalog && <>
-        <label className="field"><span>Hysteresis (%)</span>
-          <input type="number" min={0} max={45} step={1} value={settings.hysteresis} onChange={(e) => patch({ hysteresis: e.target.value })} />
+      <div className="field-pair">
+        <label className="field"><span>Window (UI)</span>
+          <input type="number" min={1} max={4} step={0.5} value={settings.uiWidth} onChange={(e) => patch({ uiWidth: e.target.value })} />
         </label>
-        <label className="field"><span>Trigger edge</span>
-          <select value={settings.edge} onChange={(e) => patch({ edge: e.target.value as EyeEdge })}>
-            <option value="both">Both</option>
-            <option value="rising">Rising</option>
-            <option value="falling">Falling</option>
-          </select>
+        <label className="field"><span>Max traces</span>
+          <input type="number" min={1} max={50000} step={1} value={settings.maxTraces} onChange={(e) => patch({ maxTraces: e.target.value })} />
         </label>
-        <label className="field"><span>Holdoff (UI)</span>
-          <input type="number" min={0} step={0.1} value={settings.holdoff} onChange={(e) => patch({ holdoff: e.target.value })} />
+        <label className="field"><span>Horizontal bins</span>
+          <input type="number" min={16} max={512} step={1} value={settings.binsX} onChange={(e) => patch({ binsX: e.target.value })} />
         </label>
-      </>}
+        <label className="field"><span>Vertical bins</span>
+          <input type="number" min={8} max={128} step={1} value={settings.binsY} onChange={(e) => patch({ binsY: e.target.value })} />
+        </label>
+        {isAnalog && <>
+          <label className="field"><span>Hysteresis (%)</span>
+            <input type="number" min={0} max={45} step={1} value={settings.hysteresis} onChange={(e) => patch({ hysteresis: e.target.value })} />
+          </label>
+          <label className="field"><span>Holdoff (UI)</span>
+            <input type="number" min={0} step={0.1} value={settings.holdoff} onChange={(e) => patch({ holdoff: e.target.value })} />
+          </label>
+          <label className="field"><span>Trigger edge</span>
+            <select value={settings.edge} onChange={(e) => patch({ edge: e.target.value as EyeEdge })}>
+              <option value="both">Both</option>
+              <option value="rising">Rising</option>
+              <option value="falling">Falling</option>
+            </select>
+          </label>
+        </>}
+      </div>
       <button type="button" onClick={() => setSettings(DEFAULT_SETTINGS)}>Reset to defaults</button>
     </details>
     <button className="primary" disabled={busy} onClick={run}>{busy ? 'Computing…' : 'Compute eye diagram'}</button>
-    {data && <div className="hint">{data.traces.toLocaleString()} folded traces · {data.unit_samples.toFixed(2)} samples/UI</div>}
+    {data && eyeSummary(data).map((line) => <div key={line} className="hint">{line}</div>)}
     {data && computedKey !== optionsKey && <div className="hint">Settings changed — compute again</div>}
-    {data?.kind === 'analog' && data.edge && data.hysteresis_pct !== undefined && data.holdoff_ui !== undefined && <div className="hint">
-      Edge: {data.edge} · Hysteresis {data.hysteresis_pct}% · Holdoff {data.holdoff_ui} UI
-    </div>}
-    {data?.kind === 'analog' && <div className="hint">
-      Eye height: {data.eye_height_v == null ? 'closed' : `${data.eye_height_v.toFixed(2)} V`} · Eye width: {data.eye_width_ui == null ? 'closed' : `${data.eye_width_ui.toFixed(2)} UI`}
-    </div>}
-    <canvas ref={canvasRef} className="analog-canvas" aria-label="Eye diagram" />
+    {view && <button type="button" onClick={() => showView(view)}>Show eye diagram in main view</button>}
   </div>;
 }
