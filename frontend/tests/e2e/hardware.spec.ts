@@ -869,6 +869,20 @@ test('mock analysis tabs stay usable on a phone', async ({ page }) => {
   await expect(page.getByText(/^Zoom .*UI/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   await takeScreenshot(page, 'phone-eye-zoomed.png', { fullPage: true });
+  // The analog charts fit too, colour keys and numbered peaks included.
+  await page.getByRole('button', { name: 'Show setup' }).click();
+  await page.getByRole('button', { name: 'Analog', exact: true }).click();
+  await page.getByRole('button', { name: 'Compute spectrum' }).click();
+  await expect(tabs.getByRole('tab', { name: /^Spectrum: / })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByLabel(/^Spectrum: .* chart$/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await takeScreenshot(page, 'phone-spectrum.png', { fullPage: true });
+  await page.getByRole('button', { name: 'Show setup' }).click();
+  await page.getByRole('button', { name: 'Spectrogram', exact: true }).click();
+  await page.getByRole('button', { name: 'Compute spectrogram' }).click();
+  await expect(page.getByLabel(/^Spectrogram: .* chart$/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await takeScreenshot(page, 'phone-spectrogram.png', { fullPage: true });
   await tabs.getByRole('tab', { name: 'Waveform' }).click();
   await expect(chart).toHaveCount(0);
   await expect(page.locator('.waveform-canvas')).toBeVisible();
@@ -1142,7 +1156,7 @@ test.describe('mock fixture sessions', () => {
     await page.getByRole('button', { name: 'Analog', exact: true }).click();
   await page.getByRole('button', { name: 'Compute spectrum' }).click();
   // The panel keeps the numbers as text; the chart opens as a tab in the main area.
-  await expect(page.getByText('Peaks: 1.00 kHz', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('Peaks: 1 1 kHz 1', { exact: true }).first()).toBeVisible();
   const mainTabs = page.getByRole('tablist', { name: 'Main view' });
   await expect(mainTabs.getByRole('tab', { name: 'Spectrum: a1' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByLabel('Spectrum: a1 chart')).toBeVisible();
@@ -1153,6 +1167,12 @@ test.describe('mock fixture sessions', () => {
   await page.mouse.move(spectrumBox.x + spectrumBox.width * 0.3, spectrumBox.y + spectrumBox.height * 0.4);
   await expect(page.getByLabel('Cursor readout')).toHaveText(/^f .* (Hz|kHz|MHz) · /);
   await takeScreenshot(page, 'analog-spectrum.png', { fullPage: true });
+  // The summary lists the peaks by number; pointing at one highlights its marker on the chart.
+  const peakEntry = page.getByText('1 1 kHz 1', { exact: true });
+  await peakEntry.hover();
+  await expect(peakEntry).toHaveClass(/active/);
+  await takeScreenshot(page, 'analog-spectrum-peak.png', { fullPage: true });
+  await page.mouse.move(0, 0);
   // Dragging across the chart zooms to that span; the range is text and one click undoes it.
   await page.mouse.move(spectrumBox.x + spectrumBox.width * 0.3, spectrumBox.y + spectrumBox.height * 0.4);
   await page.mouse.down();

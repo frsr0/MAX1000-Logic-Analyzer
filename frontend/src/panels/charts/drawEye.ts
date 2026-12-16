@@ -1,13 +1,26 @@
 // Eye-density heatmap with axis labels. Pure: draws into a context whose
 // transform already maps one unit to one CSS pixel.
 import type { EyeDiagram } from '../../api/client';
-import { labelFontPx } from './common';
+import { drawLegend, labelFontPx } from './common';
 import { geometryOf, shownFraction, zoomedRange, zoomScale, type ChartGeometry, type ChartZoom } from './geometry';
 
 /** A unit-interval position with its sign, to two decimals (three when zoomed in far). */
 export function formatUI(value: number, digits = 2): string {
   const rounded = Number(Math.abs(value).toFixed(digits));
   return `${rounded === 0 ? '' : value < 0 ? '−' : '+'}${rounded} UI`;
+}
+
+/** Cell colour for a hit density from 0 (no hits) to 1 (the busiest cell). */
+const eyeColour = (level: number) => `hsl(${240 - level * 240} 80% ${18 + level * 58}%)`;
+
+/** Fewest (not counting empty cells) and most hits in one cell; 0 and 0 for an empty grid. */
+export function eyeHitRange(grid: number[][]): { min: number; max: number } {
+  let min = Infinity, max = 0;
+  for (const row of grid) for (const value of row) {
+    if (value > max) max = value;
+    if (value > 0 && value < min) min = value;
+  }
+  return { min: Number.isFinite(min) ? min : 0, max };
 }
 
 export function drawEye(ctx: CanvasRenderingContext2D, data: EyeDiagram, width: number, height: number, zoom?: ChartZoom): ChartGeometry {
@@ -23,8 +36,7 @@ export function drawEye(ctx: CanvasRenderingContext2D, data: EyeDiagram, width: 
   for (let y = 0; y < rows; y++) for (let col = 0; col < cols; col++) {
     const left = startPx + col * cellW;
     if (left + cellW <= 0 || left >= width) continue;
-    const level = data.grid[y][col] / max;
-    ctx.fillStyle = `hsl(${240 - level * 240} 80% ${18 + level * 58}%)`;
+    ctx.fillStyle = eyeColour(data.grid[y][col] / max);
     ctx.fillRect(left, y * height / rows, Math.ceil(cellW), Math.ceil(height / rows));
   }
 
@@ -72,6 +84,13 @@ export function drawEye(ctx: CanvasRenderingContext2D, data: EyeDiagram, width: 
   label(formatUI(x.lo + (x.hi - x.lo) / 2, digits), width / 2, height - pad, 'center');
   label(formatUI(x.lo + (x.hi - x.lo) * 3 / 4, digits), width * 3 / 4, height - pad, 'center');
   label(formatUI(x.hi, digits), width - pad, height - pad, 'right');
+  // Colour key in the top right corner, away from the eye opening in the middle.
+  const hits = eyeHitRange(data.grid);
+  const lowest = hits.min / (hits.max || 1);
+  if (hits.max > 0) {
+    drawLegend(ctx, width - pad, pad, font, (t) => eyeColour(lowest + (1 - lowest) * t),
+      String(Math.round(hits.min)), `${Math.round(hits.max)} hits`);
+  }
   const analog = data.kind === 'analog' && data.v_min !== undefined && data.v_max !== undefined;
   const y = analog ? { lo: data.v_min!, hi: data.v_max! } : { lo: 0, hi: 1 };
   return geometryOf({ left: 0, top: 0, width, height }, x, y, undefined, { x: fullX, y });

@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { drawEye } from './drawEye';
+import { LEGEND_STEPS } from './common';
+import { drawEye, eyeHitRange } from './drawEye';
 import type { EyeDiagram } from '../../api/client';
 
 function recorder() {
@@ -11,14 +12,16 @@ function recorder() {
   return { ctx, calls };
 }
 const eye = (extra: Partial<EyeDiagram> = {}): EyeDiagram => ({ channel: 'a0', baud: 9600, unit_samples: 5, traces: 3, grid: [[0, 2], [1, 0]], ...extra });
+/** fillRects of the colour key: its box and bar steps. */
+const LEGEND = LEGEND_STEPS + 1;
 const texts = (calls: [string, ...unknown[]][]) => calls.filter(([m]) => m === 'fillText').map(([, t]) => t);
 
 it('fills one cell per grid bin and labels the unit-interval axis', () => {
   const { ctx, calls } = recorder();
   drawEye(ctx, eye({ ui_width: 3 }), 800, 400);
-  expect(calls.filter(([m]) => m === 'fillRect')).toHaveLength(4);
+  expect(calls.filter(([m]) => m === 'fillRect')).toHaveLength(4 + LEGEND);
   expect(calls).toContainEqual(['fillRect', 400, 200, 400, 200]);
-  expect(texts(calls)).toEqual(['−1.5 UI', '−0.75 UI', '0 UI', '+0.75 UI', '+1.5 UI']);
+  expect(texts(calls)).toEqual(['−1.5 UI', '−0.75 UI', '0 UI', '+0.75 UI', '+1.5 UI', '1', '2 hits']);
 });
 
 it('defaults to a two-UI window and survives an empty grid', () => {
@@ -62,9 +65,29 @@ it('draws a zoomed eye: only the columns in view, labels for the shown span, mor
   const zoomed = recorder();
   const g = drawEye(zoomed.ctx, eye({ grid }), 800, 400, { x: { lo: 0, hi: 1 } });
   expect([g.x, g.full.x]).toEqual([{ lo: 0, hi: 1 }, { lo: -1, hi: 1 }]);
-  expect(zoomed.calls.filter(([m]) => m === 'fillRect')).toHaveLength(4); // columns 2 and 3, two rows
-  expect(texts(zoomed.calls)).toEqual(['0 UI', '+0.25 UI', '+0.5 UI', '+0.75 UI', '+1 UI']);
+  expect(zoomed.calls.filter(([m]) => m === 'fillRect')).toHaveLength(4 + LEGEND); // columns 2 and 3, two rows
+  expect(texts(zoomed.calls).slice(0, 5)).toEqual(['0 UI', '+0.25 UI', '+0.5 UI', '+0.75 UI', '+1 UI']);
   const narrow = recorder();
   drawEye(narrow.ctx, eye({ grid }), 800, 400, { x: { lo: 0.1, hi: 0.2 } });
-  expect(texts(narrow.calls)).toEqual(['+0.1 UI', '+0.125 UI', '+0.15 UI', '+0.175 UI', '+0.2 UI']);
+  expect(texts(narrow.calls).slice(0, 5)).toEqual(['+0.1 UI', '+0.125 UI', '+0.15 UI', '+0.175 UI', '+0.2 UI']);
+});
+
+it('finds the fewest and most hits in a cell, ignoring empty cells', () => {
+  expect(eyeHitRange([[0, 5], [412, 0], [1, 3]])).toEqual({ min: 1, max: 412 });
+  expect(eyeHitRange([[0, 0]])).toEqual({ min: 0, max: 0 });
+  expect(eyeHitRange([])).toEqual({ min: 0, max: 0 });
+});
+
+it('draws a colour key with the hit range in the top right corner, away from the middle of the eye, and none for an empty eye', () => {
+  const { ctx, calls } = recorder();
+  drawEye(ctx, eye({ grid: [[0, 40], [412, 0]] }), 800, 400);
+  expect(texts(calls).slice(-2)).toEqual(['40', '412 hits']);
+  const rects = calls.filter(([m]) => m === 'fillRect');
+  const box = rects[rects.length - LEGEND];
+  expect((box[1] as number) + (box[3] as number)).toBeLessThan(800);
+  expect(box[1] as number).toBeGreaterThan(800 * 0.7);
+  expect((box[2] as number) + (box[4] as number)).toBeLessThan(400 * 0.3);
+  const empty = recorder();
+  drawEye(empty.ctx, eye({ grid: [[0, 0]] }), 800, 400);
+  expect(empty.calls.filter(([m]) => m === 'fillRect')).toHaveLength(2);
 });

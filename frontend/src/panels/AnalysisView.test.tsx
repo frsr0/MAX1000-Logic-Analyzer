@@ -33,7 +33,7 @@ it('shows the title and summary as text and draws the chart at the wrapper size'
   expect(screen.getByText('3 folded traces')).toBeTruthy();
   const canvas = screen.getByLabelText('Eye: d0 chart') as HTMLCanvasElement;
   expect([canvas.width, canvas.height]).toEqual([1600, 800]);
-  expect(draw.mock.calls.filter(([m]) => m === 'fillRect')).toHaveLength(1);
+  expect(draw.mock.calls.filter(([m]) => m === 'fillRect')).toHaveLength(1 + 33); // the cell and the colour key
   expect(draw.mock.calls).toContainEqual(['setTransform', 2, 0, 0, 2, 0, 0]);
 });
 
@@ -288,4 +288,40 @@ it('ignores a drag on a chart without geometry', () => {
   dragOn(wrap, [100, 100], [300, 100]);
   expect(wheel(wrap, 100, 100, -100).defaultPrevented).toBe(false);
   expect(screen.queryByText(/^Zoom /)).toBeNull();
+});
+
+// Peak markers: the summary lists them by number, and pointing at either one highlights the pair.
+const twoPeaks = (): View => ({ ...spectrumView(kilo, [{ frequency_hz: 5000, magnitude: 1 }, { frequency_hz: 12_000, magnitude: 0.5 }]),
+  summary: ['Samples 1 to 2', 'Peaks: 1 5 kHz 1 · 2 12 kHz 0.5'] });
+it('lists the peaks as numbered entries in the summary and highlights the marker of the entry pointed at', () => {
+  render(<AnalysisView view={twoPeaks()} />);
+  expect(screen.getByText('Samples 1 to 2')).toBeTruthy();
+  const first = screen.getByText('1 5 kHz 1'), second = screen.getByText('2 12 kHz 0.5');
+  expect(first.className).toBe('analysis-view-peak');
+  draw.mockClear();
+  fireEvent.pointerEnter(second);
+  expect(second.className).toBe('analysis-view-peak active');
+  expect(first.className).toBe('analysis-view-peak');
+  expect(draw.mock.calls.filter(([m]) => m === 'arc')).toHaveLength(2); // the marker and its ring
+  fireEvent.pointerLeave(second);
+  expect(second.className).toBe('analysis-view-peak');
+});
+
+it('highlights the summary entry of the marker under the pointer, and clears it when the pointer leaves', () => {
+  render(<AnalysisView view={twoPeaks()} />);
+  const wrap = screen.getByLabelText('Spectrum: a0 chart').parentElement!;
+  const first = screen.getByText('1 5 kHz 1');
+  pointer('pointermove', wrap, plotX(5 / 48), 23); // Auto range: 4 x 12 kHz
+  expect(first.className).toBe('analysis-view-peak active');
+  pointer('pointermove', wrap, plotX(5 / 48), 120);
+  expect(first.className).toBe('analysis-view-peak');
+  pointer('pointermove', wrap, plotX(0.25), 187); // half the height
+  expect(screen.getByText('2 12 kHz 0.5').className).toBe('analysis-view-peak active');
+  pointer('pointerout', wrap, 0, 0);
+  expect(screen.getByText('2 12 kHz 0.5').className).toBe('analysis-view-peak');
+});
+
+it('shows a spectrum without peaks, and the peak line of one without markers in range, as plain text', () => {
+  render(<AnalysisView view={{ ...spectrumView(kilo), summary: ['Peaks: none'] }} />);
+  expect(screen.getByText('Peaks: none')).toBeTruthy();
 });

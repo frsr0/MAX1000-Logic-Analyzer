@@ -1,7 +1,7 @@
 // Canvas drawing for the analog analyses opened in the main view.
 import type { EnvelopeData, EventCorrelationData, SpectrogramData, SpectrumData, XYData } from '../../state/analysisViews';
-import { geometryOf, shownFraction, zoomedRange, zoomScale, type ChartGeometry, type ChartZoom } from './geometry';
-import { clearChart, drawFrame, formatHz, formatPlain, formatSeconds, formatVolts, niceTicks, plotArea, text, toTicks } from './common';
+import { drawPeakMarker, geometryOf, MAX_PEAK_MARKERS, shownFraction, zoomedRange, zoomScale, type ChartGeometry, type ChartZoom, type PeakMarker } from './geometry';
+import { clearChart, drawFrame, drawLegend, formatHz, formatPlain, formatSeconds, formatVolts, niceTicks, plotArea, text, toTicks } from './common';
 
 /** Frequency limits offered by the "Max frequency" control, below Nyquist. */
 const FREQUENCY_STEPS = [1e3, 2e3, 5e3, 1e4, 2e4, 5e4, 1e5, 2e5, 5e5, 1e6, 2e6, 5e6, 1e7, 2e7];
@@ -61,29 +61,21 @@ export function drawSpectrum(ctx: CanvasRenderingContext2D, data: SpectrumData, 
     text(ctx, `0 Hz (DC) ${formatPlain(magnitude[0])}, off scale`, plot.left + 6, plot.top + plot.height - 6,
       'left', 'bottom', '#8a96a8');
   }
-  ctx.strokeStyle = 'rgba(255,213,79,0.55)'; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
-  // Close peaks would print their labels on top of each other: stack them in
-  // up to three rows and leave out a label that fits nowhere (the summary
-  // above the chart lists every peak as text).
-  const rows: [number, number][][] = [[], [], []];
-  const right = plot.left + plot.width;
-  const peaks = (data.peaks ?? []).slice(0, 8).filter((p) => p.frequency_hz >= x.lo && p.frequency_hz <= x.hi)
-    .sort((a, b) => a.frequency_hz - b.frequency_hz);
-  for (const peak of peaks) {
+  // Each peak (the strongest eight) gets a dashed line and a numbered marker at its height; the
+  // numbers match the list in the summary above the chart, which has every peak as text.
+  const radius = plot.font * 0.7;
+  const markers: PeakMarker[] = [];
+  (data.peaks ?? []).slice(0, MAX_PEAK_MARKERS).forEach((peak, index) => {
+    if (peak.frequency_hz < x.lo || peak.frequency_hz > x.hi) return;
     const px = plot.left + ((peak.frequency_hz - x.lo) / (x.hi - x.lo)) * plot.width;
+    ctx.strokeStyle = 'rgba(255,213,79,0.55)'; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
     ctx.beginPath(); ctx.moveTo(px, plot.top); ctx.lineTo(px, plot.top + plot.height); ctx.stroke();
-    const label = formatHz(peak.frequency_hz);
-    const w = plot.font * 0.62 * label.length; // monospace estimate
-    const flip = px + 4 + w > right;
-    const span: [number, number] = flip ? [px - 4 - w, px - 4] : [px + 4, px + 4 + w];
-    const row = rows.findIndex((used) => used.every(([a, b]) => span[1] + 6 < a || span[0] > b + 6));
-    if (row < 0) continue;
-    rows[row].push(span);
-    text(ctx, label, flip ? px - 4 : px + 4, plot.top + 4 + row * plot.font * 1.35,
-      flip ? 'right' : 'left', 'top', '#ffd54f');
-  }
-  ctx.setLineDash([]);
-  return geometryOf(plot, x, { lo: 0, hi: maxMag }, undefined, { x: fullX, y: { lo: 0, hi: maxMag } });
+    ctx.setLineDash([]);
+    const py = Math.max(plot.top + radius, plot.top + plot.height - Math.min(1, peak.magnitude / maxMag) * plot.height);
+    markers.push({ n: index + 1, x: px, y: py, radius, font: plot.font });
+  });
+  for (const marker of markers) drawPeakMarker(ctx, marker, false);
+  return { ...geometryOf(plot, x, { lo: 0, hi: maxMag }, undefined, { x: fullX, y: { lo: 0, hi: maxMag } }), markers };
 }
 
 /**
@@ -106,7 +98,10 @@ export function autoMaxFrequencySpectrogram(data: SpectrogramData): number {
 }
 
 /** Colour range of the spectrogram, in dB below its strongest cell above 0 Hz. */
-const SPECTROGRAM_DB_RANGE = 60;
+export const SPECTROGRAM_DB_RANGE = 60;
+
+/** Cell colour for a level from 0 (weakest) to 1 (strongest). */
+const spectrogramColour = (level: number) => `hsl(${240 - level * 240} 80% ${20 + level * 55}%)`;
 
 export function drawSpectrogram(ctx: CanvasRenderingContext2D, data: SpectrogramData, width: number, height: number,
   maxFreq: number = nyquistOf(data), zoom?: ChartZoom): ChartGeometry {
@@ -138,12 +133,16 @@ export function drawSpectrogram(ctx: CanvasRenderingContext2D, data: Spectrogram
     if (from + cellW <= plot.left || from >= plot.left + plot.width) continue;
     for (let y = 0; y < Math.min(bins, rows[col].length); y++) {
       const db = 20 * Math.log10(Math.max(rows[col][y], 1e-12) / maxMag);
-      const level = Math.max(0, Math.min(1, 1 + db / SPECTROGRAM_DB_RANGE));
-      ctx.fillStyle = `hsl(${240 - level * 240} 80% ${20 + level * 55}%)`;
+      ctx.fillStyle = spectrogramColour(Math.max(0, Math.min(1, 1 + db / SPECTROGRAM_DB_RANGE)));
       ctx.fillRect(from, plot.top + plot.height - (y + 1) * cellH, Math.ceil(cellW), Math.ceil(cellH) + 1);
     }
   }
   ctx.restore();
+  // Colour key in the top right corner of the plot: 0 dB (strongest) to the bottom of the range.
+  if (rows.length) {
+    drawLegend(ctx, plot.left + plot.width - 4, plot.top + 4, plot.font,
+      (t) => spectrogramColour(1 - t), '0 dB', `−${SPECTROGRAM_DB_RANGE} dB`);
+  }
   return geometryOf(plot, x, { lo: 0, hi: maxFreq }, maxMag, { x: fullX, y: { lo: 0, hi: maxFreq } });
 }
 

@@ -4,7 +4,8 @@ import { useAnalysisViews, type AnalysisView as View } from '../state/analysisVi
 import { autoMaxFrequency, autoMaxFrequencySpectrogram, frequencyChoices, nyquistOf } from './charts/drawAnalog';
 import { drawView } from './charts/drawView';
 import { formatHz } from './charts/common';
-import { pixelToData, type ChartGeometry } from './charts/geometry';
+import { peakEntry, PEAKS_PREFIX } from './charts/analogViews';
+import { drawPeakMarker, pixelToData, type ChartGeometry } from './charts/geometry';
 import { readoutAt } from './charts/probe';
 import { useChartCanvas } from './charts/useChartCanvas';
 import { describeZoom, dragZoom, MIN_DRAG_PX, wheelZoom } from './charts/zoom';
@@ -22,11 +23,16 @@ export function AnalysisView({ view }: { view: View }) {
   // A drag in progress: where it started, and whether it has moved far enough to be a zoom.
   const dragRef = useRef<{ x: number; y: number; active: boolean } | null>(null);
   const [readout, setReadout] = useState('');
+  // The spectrum peak (marker number) being pointed at, in the chart or in the summary.
+  const peakRef = useRef<number | null>(null);
+  const [activePeak, setActivePeak] = useState<number | null>(null);
   const zoom = useAnalysisViews((state) => state.zooms[view.id]);
   const setZoom = useAnalysisViews((state) => state.setZoom);
   // An xy chart zooms a rectangle; the others zoom their horizontal axis.
   const both = view.kind === 'xy';
   const [range, setRange] = useState(AUTO);
+  // A spectrum's peaks are listed in the summary; pointing at one highlights its marker on the chart.
+  const peaks = view.kind === 'spectrum' && view.data.peaks?.length ? view.data.peaks : null;
   // Spectrum and spectrogram share the frequency-range control.
   const spectrum = view.kind === 'spectrum' || view.kind === 'spectrogram' ? view.data : null;
   const auto = view.kind === 'spectrum' ? autoMaxFrequency(view.data)
@@ -47,11 +53,11 @@ export function AnalysisView({ view }: { view: View }) {
     const geometry = geometryRef.current;
     const pointer = pointerRef.current;
     const text = geometry && pointer ? readoutAt(view, geometry, pointer.x, pointer.y) : null;
-    if (geometry && pointer) {
+    if (geometry) {
       const { left, top, width, height } = geometry.plot;
       ctx.setTransform(overlay.width / w, 0, 0, overlay.height / h, 0, 0);
       const drag = dragRef.current;
-      if (drag?.active) {
+      if (pointer && drag?.active) {
         // The span being selected: the plot's full height for a horizontal zoom.
         const x0 = Math.max(left, Math.min(drag.x, pointer.x)), x1 = Math.min(left + width, Math.max(drag.x, pointer.x));
         const y0 = both ? Math.max(top, Math.min(drag.y, pointer.y)) : top;
@@ -59,7 +65,9 @@ export function AnalysisView({ view }: { view: View }) {
         ctx.fillStyle = 'rgba(127,163,200,0.22)'; ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
         ctx.strokeStyle = 'rgba(127,163,200,0.9)'; ctx.lineWidth = 1; ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
       }
-      if (text !== null) {
+      const marker = geometry.markers?.find((m) => m.n === peakRef.current);
+      if (marker) drawPeakMarker(ctx, marker, true);
+      if (pointer && text !== null) {
         ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
         ctx.beginPath();
         ctx.moveTo(pointer.x, top); ctx.lineTo(pointer.x, top + height);
@@ -79,9 +87,14 @@ export function AnalysisView({ view }: { view: View }) {
     const rect = canvasRef.current!.getBoundingClientRect();
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
   }, []);
+  const pointAtPeak = (n: number | null) => {
+    peakRef.current = n;
+    setActivePeak(n);
+  };
   const track = (e: PointerEvent) => {
     const point = pointAt(e);
     pointerRef.current = point;
+    pointAtPeak(geometryRef.current?.markers?.find((m) => Math.hypot(m.x - point.x, m.y - point.y) <= m.radius + 3)?.n ?? null);
     const drag = dragRef.current;
     if (drag && !drag.active && (Math.abs(point.x - drag.x) >= MIN_DRAG_PX || (both && Math.abs(point.y - drag.y) >= MIN_DRAG_PX))) {
       drag.active = true;
@@ -112,8 +125,10 @@ export function AnalysisView({ view }: { view: View }) {
   const leave = (e: PointerEvent) => {
     if (e.pointerType === 'touch') return;
     pointerRef.current = null;
+    pointAtPeak(null);
     drawOverlay();
   };
+  const hoverPeak = (n: number | null) => { pointAtPeak(n); drawOverlay(); };
   // The wheel zooms around the pointer. Registered by hand: React's wheel listener is passive
   // and could not stop the page from scrolling.
   useEffect(() => {
@@ -139,7 +154,15 @@ export function AnalysisView({ view }: { view: View }) {
           {view.summary?.map((line, i) => (
             <span key={i}>
               {i > 0 && <span className="analysis-view-sep" aria-hidden="true"> · </span>}
-              <span>{line}</span>
+              {peaks && line.startsWith(PEAKS_PREFIX) ? (
+                <span>{PEAKS_PREFIX}{peaks.map((peak, n) => (
+                  <span key={n}>
+                    {n > 0 && <span className="analysis-view-sep" aria-hidden="true"> · </span>}
+                    <span className={`analysis-view-peak${activePeak === n + 1 ? ' active' : ''}`}
+                      onPointerEnter={() => hoverPeak(n + 1)} onPointerLeave={() => hoverPeak(null)}>{peakEntry(peak, n)}</span>
+                  </span>
+                ))}</span>
+              ) : <span>{line}</span>}
             </span>
           ))}
         </div>

@@ -13,6 +13,26 @@ export interface ChartGeometry {
   full: { x: Range; y: Range };
   /** Colour reference of a spectrogram: the magnitude drawn as 0 dB. */
   reference?: number;
+  /** Numbered markers of a spectrum's peaks, in pixels. */
+  markers?: PeakMarker[];
+}
+
+export interface PeakMarker { n: number; x: number; y: number; radius: number; font: number }
+
+/** Peaks beyond this many are listed in the summary but have no marker. */
+export const MAX_PEAK_MARKERS = 8;
+
+/** A numbered disc; `highlighted` adds a ring. Used by the chart and by its overlay. */
+export function drawPeakMarker(ctx: CanvasRenderingContext2D, marker: PeakMarker, highlighted: boolean): void {
+  ctx.beginPath(); ctx.arc(marker.x, marker.y, marker.radius, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffd54f'; ctx.fill();
+  if (highlighted) {
+    ctx.beginPath(); ctx.arc(marker.x, marker.y, marker.radius + 3, 0, Math.PI * 2);
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
+  }
+  ctx.font = `bold ${Math.round(marker.font * 0.85)}px monospace`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#10131a';
+  ctx.fillText(String(marker.n), marker.x, marker.y + 0.5);
 }
 
 /** A zoomed view: the x range to show, and for charts that zoom both ways the y range. */

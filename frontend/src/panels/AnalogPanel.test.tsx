@@ -100,9 +100,9 @@ it('computes spectra for the whole capture and a reversed selection', async () =
   await waitFor(() => expect(screen.getByLabelText('Analog channel')).toHaveProperty('value', 'a0'));
 
   fireEvent.click(screen.getByRole('button', { name: 'Compute spectrum' }));
-  expect(await screen.findByText('Peaks: 1.50 kHz')).toBeTruthy();
+  expect(await screen.findByText('Peaks: 1 1.5 kHz 2')).toBeTruthy();
   expect(spectrum).toHaveBeenNthCalledWith(1, 'mixed', 'a0', 0, -1);
-  expect(views().map((v) => [v.id, v.title, v.summary])).toEqual([['spectrum:a0', 'Spectrum: a0', ['Peaks: 1.50 kHz']]]);
+  expect(views().map((v) => [v.id, v.title, v.summary])).toEqual([['spectrum:a0', 'Spectrum: a0', ['Peaks: 1 1.5 kHz 2']]]);
   expect(useAnalysisViews.getState().active).toBe('spectrum:a0');
 
   waveformView.selectionStart = 9.2; waveformView.selectionEnd = 2.8;

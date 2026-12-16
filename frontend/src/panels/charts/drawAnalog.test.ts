@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { LEGEND_STEPS } from './common';
 import { autoMaxFrequency, autoMaxFrequencySpectrogram, drawEnvelope, drawEventCorrelation, drawSpectrogram, drawSpectrum, drawXY,
   frequencyChoices, nyquistOf } from './drawAnalog';
 
@@ -12,6 +13,8 @@ function recorder() {
 }
 const texts = (calls: [string, ...unknown[]][]) => calls.filter(([m]) => m === 'fillText').map(([, t]) => t);
 const count = (calls: [string, ...unknown[]][], method: string) => calls.filter(([m]) => m === method).length;
+/** fillRects of the spectrogram's colour key: its box and bar steps. */
+const LEGEND = LEGEND_STEPS + 1;
 const freqs = Array.from({ length: 101 }, (_, i) => i * 1000); // 0..100 kHz
 
 it('finds Nyquist and the fixed limits below it', () => {
@@ -42,42 +45,48 @@ it('draws the spectrum over the chosen frequency range with unit labels and peak
   expect(count(calls, 'lineTo')).toBeLessThan(freqs.length);
 });
 
-it('defaults the spectrum to its whole range, flips peak labels near the right edge, and handles no data', () => {
+it('defaults the spectrum to its whole range, numbers the peaks, and handles no data', () => {
   const a = recorder();
   drawSpectrum(a.ctx, { freqs, magnitude: freqs.map(() => 1), peaks: [{ frequency_hz: 99_000, magnitude: 1 }] }, 800, 400);
-  expect(texts(a.calls)).toContain('99 kHz');
-  expect(a.calls.filter(([m]) => m === 'fillText').length).toBeGreaterThan(0);
+  expect(texts(a.calls)).toContain('1');
   const b = recorder();
   drawSpectrum(b.ctx, { freqs: [], magnitude: [] }, 800, 400);
   expect(texts(b.calls)).toContain('magnitude');
 });
 
-it('scales past a DC spike and stacks or drops crowded peak labels', () => {
+it('marks each of up to eight peaks with its number at its height, in the order given, and reports the markers', () => {
   const { ctx, calls } = recorder();
-  // A 3.3 offset at 0 Hz and eight peaks packed into the first few kHz (the RS-485 capture).
   const magnitude = freqs.map((f) => (f === 0 ? 3.3 : f <= 8000 ? 0.2 : 0.01));
-  const peaks = [1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000].map((frequency_hz) => ({ frequency_hz, magnitude: 0.2 }));
-  drawSpectrum(ctx, { freqs, magnitude, peaks }, 800, 400, 100_000);
-  const labels = texts(calls);
-  expect(labels).toContain('0 Hz (DC) 3.3, off scale');
+  // strongest first, as the backend lists them; a ninth peak has no marker
+  const peaks = [3000, 1000, 2000, 4000, 5000, 6000, 7000, 8000, 9000].map((frequency_hz, i) => ({ frequency_hz, magnitude: 0.2 - i * 0.01 }));
+  const g = drawSpectrum(ctx, { freqs, magnitude, peaks }, 800, 400, 100_000);
+  expect(g.markers!.map((m) => m.n)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  expect(g.markers![0].x).toBeGreaterThan(g.markers![1].x - 1); // 3 kHz is marker 1, right of marker 2 at 1 kHz
+  expect(g.markers![0].y).toBeLessThan(g.markers![7].y); // a stronger peak sits higher
+  expect(count(calls, 'arc')).toBe(8);
+  expect(texts(calls)).toEqual(expect.arrayContaining(['1', '2', '3', '4', '5', '6', '7', '8']));
+  expect(texts(calls)).not.toContain('9');
+  expect(texts(calls)).toContain('0 Hz (DC) 3.3, off scale');
   // the y axis follows the 0.2 peaks, not the 3.3 DC bin
-  expect(labels).not.toContain('3');
-  const tops = calls.filter(([m, t]) => m === 'fillText' && typeof t === 'string' && /kHz$/.test(t)
-    && ['1 kHz', '2 kHz', '3 kHz', '4 kHz', '5 kHz', '6 kHz', '7 kHz', '8 kHz'].includes(t))
-    .map(([, , , y]) => y as number);
-  expect(new Set(tops).size).toBeGreaterThan(1); // more than one row used
-  expect(tops.length).toBeLessThan(8); // some labels left out rather than overlapping
+  expect(g.y).toEqual({ lo: 0, hi: 0.2 });
   // only a DC bin: falls back to it for the scale, and says nothing about "off scale"
   const only = recorder();
   drawSpectrum(only.ctx, { freqs: [0], magnitude: [2] }, 800, 400, 1000);
   expect(texts(only.calls).some((t) => String(t).includes('off scale'))).toBe(false);
 });
 
+it('keeps a peak marker inside the plot even when its magnitude is above the scale', () => {
+  const { ctx } = recorder();
+  const g = drawSpectrum(ctx, { freqs, magnitude: freqs.map(() => 1), peaks: [{ frequency_hz: 5000, magnitude: 50 }] }, 800, 400, 20_000);
+  expect(g.markers![0].y).toBe(g.plot.top + g.markers![0].radius);
+});
+
 it('draws a spectrogram with time and frequency axes', () => {
   const { ctx, calls } = recorder();
   drawSpectrogram(ctx, { freqs: [0, 2000], times: [0, 0.002], magnitude: [[0, 2], [1, 4]] }, 800, 400);
   expect(texts(calls)).toEqual(expect.arrayContaining(['0 s', '2 ms', '0 Hz', '2 kHz', 'time', 'frequency']));
-  expect(count(calls, 'fillRect')).toBe(1 + 4);
+  expect(count(calls, 'fillRect')).toBe(1 + 4 + LEGEND);
+  expect(texts(calls)).toEqual(expect.arrayContaining(['0 dB', '−60 dB']));
 });
 
 it('draws an empty spectrogram without cells', () => {
@@ -150,17 +159,17 @@ it('spectrogram draws only bins up to the limit, in dB, with 0 Hz left out of th
   const data = { freqs: [0, 1000, 2000, 3000], times: [0, 0.001], magnitude: [[100, 1, 0.001, 5], [100, 0.5, 0, 5]] };
   drawSpectrogram(ctx, data, 800, 400, 2000);
   expect(texts(calls)).toContain('2 kHz');
-  expect(count(calls, 'fillRect')).toBe(1 + 2 * 3); // background + 3 bins x 2 slices
+  expect(count(calls, 'fillRect')).toBe(1 + 2 * 3 + LEGEND); // background + 3 bins x 2 slices + colour key
   const fills = calls.filter(([m]) => m === 'fillRect').length;
-  expect(fills).toBe(7);
+  expect(fills).toBe(7 + LEGEND);
   // only a DC row: falls back to it for the scale
   const dc = recorder();
   drawSpectrogram(dc.ctx, { freqs: [0, 1000], times: [0], magnitude: [[3, 0]] }, 800, 400);
-  expect(count(dc.calls, 'fillRect')).toBe(1 + 2);
+  expect(count(dc.calls, 'fillRect')).toBe(1 + 2 + LEGEND);
   // all zero: still draws
   const zero = recorder();
   drawSpectrogram(zero.ctx, { freqs: [0, 1000], times: [0], magnitude: [[0, 0]] }, 800, 400);
-  expect(count(zero.calls, 'fillRect')).toBe(1 + 2);
+  expect(count(zero.calls, 'fillRect')).toBe(1 + 2 + LEGEND);
 });
 
 it('reports the mapping each analog chart used', () => {

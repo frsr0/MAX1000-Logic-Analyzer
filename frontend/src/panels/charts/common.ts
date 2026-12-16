@@ -90,3 +90,29 @@ export function drawFrame(ctx: CanvasRenderingContext2D, plot: Plot, xTicks: Tic
 
 export const toTicks = (values: number[], low: number, high: number, format: (v: number) => string): Tick[] =>
   values.map((v) => ({ frac: high > low ? (v - low) / (high - low) : 0, label: format(v) }));
+
+/** Number of coloured steps in a legend bar. */
+export const LEGEND_STEPS = 32;
+
+/**
+ * A small colour bar with a label at each end, in a dark box whose top right corner is at
+ * (`right`, `top`). `colourAt` takes 0 (left end) to 1 (right end). Returns the box.
+ */
+export function drawLegend(ctx: CanvasRenderingContext2D, right: number, top: number, font: number,
+  colourAt: (t: number) => string, leftLabel: string, rightLabel: string): { left: number; top: number; width: number; height: number } {
+  const small = Math.max(10, Math.round(font * 0.85));
+  const pad = 4;
+  const barW = Math.max(font * 7, (leftLabel.length + rightLabel.length) * small * 0.62 + 12);
+  const barH = Math.max(6, Math.round(font * 0.6));
+  const box = { left: right - barW - pad * 2, top, width: barW + pad * 2, height: pad * 2 + barH + 2 + small };
+  ctx.fillStyle = 'rgba(10,12,18,0.8)';
+  ctx.fillRect(box.left, box.top, box.width, box.height);
+  for (let i = 0; i < LEGEND_STEPS; i++) {
+    ctx.fillStyle = colourAt(i / (LEGEND_STEPS - 1));
+    ctx.fillRect(box.left + pad + (i * barW) / LEGEND_STEPS, box.top + pad, Math.ceil(barW / LEGEND_STEPS), barH);
+  }
+  ctx.font = `${small}px monospace`;
+  text(ctx, leftLabel, box.left + pad, box.top + pad + barH + 2, 'left', 'top', '#c4cfdd');
+  text(ctx, rightLabel, box.left + pad + barW, box.top + pad + barH + 2, 'right', 'top', '#c4cfdd');
+  return box;
+}

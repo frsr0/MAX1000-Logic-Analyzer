@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, type EyeDiagram, type EyeEdge, type EyeOptions } from '../api/client';
 import { useApp } from '../state/appStore';
 import { useAnalysisViews, type AnalysisView } from '../state/analysisViews';
+import { eyeHitRange } from './charts/drawEye';
 
 const COMMON_RATES = [9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600, 1000000];
 
@@ -42,6 +43,8 @@ type EyeView = Extract<AnalysisView, { kind: 'eye' }>;
 // Result lines, shown in the panel and in the main view as text.
 function eyeSummary(data: EyeDiagram): string[] {
   const lines = [`${data.traces.toLocaleString()} folded traces · ${data.unit_samples.toFixed(2)} samples/UI`];
+  const hits = eyeHitRange(data.grid);
+  if (hits.max > 0) lines.push(`hits ${Math.round(hits.min)}–${Math.round(hits.max)}`);
   if (data.kind === 'analog' && data.edge && data.hysteresis_pct !== undefined && data.holdoff_ui !== undefined) {
     lines.push(`Edge: ${data.edge} · Hysteresis ${data.hysteresis_pct}% · Holdoff ${data.holdoff_ui} UI`);
   }

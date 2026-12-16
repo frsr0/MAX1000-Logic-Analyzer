@@ -4,7 +4,7 @@ import { envelopeView, eventCorrelationView, spectrogramView, spectrumView, xyVi
 it('builds a spectrum view with peaks and the sample range as text', () => {
   const data = { freqs: [0, 1000], magnitude: [0, 1], peaks: [{ frequency_hz: 1500, magnitude: 2 }, { frequency_hz: 3000, magnitude: 1 }] };
   expect(spectrumView('s', 'a3', data, [10, 2000])).toEqual({ id: 'spectrum:a3', kind: 'spectrum', title: 'Spectrum: a3',
-    sessionId: 's', data, summary: ['Samples 10 to 2,000', 'Peaks: 1.50 kHz · 3.00 kHz'] });
+    sessionId: 's', data, summary: ['Samples 10 to 2,000', 'Peaks: 1 1.5 kHz 2 · 2 3 kHz 1'] });
   expect(spectrumView('s', 'a3', { freqs: [], magnitude: [] }, null).summary).toEqual([]);
   expect(spectrumView('s', 'a3', { freqs: [], magnitude: [], peaks: [] }, null).summary).toEqual([]);
 });
@@ -12,9 +12,9 @@ it('builds a spectrum view with peaks and the sample range as text', () => {
 it('summarises a spectrogram with and without frequency bins', () => {
   const full = spectrogramView('s', 'a0', { freqs: [0, 2000], times: [0, 1], magnitude: [[0, 2], [1, 4]] }, null);
   expect(full.id).toBe('spectrogram:a0');
-  expect(full.summary).toEqual(['2 time slices × 2 frequency bins, up to 2.0 kHz']);
+  expect(full.summary).toEqual(['2 time slices × 2 frequency bins, up to 2.0 kHz', 'Colour: 0 dB (strongest) to −60 dB']);
   expect(spectrogramView('s', 'a0', { freqs: [], times: [], magnitude: [] }, [1, 2]).summary)
-    .toEqual(['Samples 1 to 2', '0 time slices × 0 frequency bins']);
+    .toEqual(['Samples 1 to 2', '0 time slices × 0 frequency bins', 'Colour: 0 dB (strongest) to −60 dB']);
 });
 
 it('summarises an envelope, with or without points', () => {
