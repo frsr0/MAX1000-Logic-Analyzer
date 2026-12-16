@@ -208,7 +208,7 @@ it('imports JSON, CSV and VCD files and reports import failures', async () => {
   fireEvent.change(input, { target: { files: [] } });
 });
 
-it('deletes every session the listed search matches, after asking', async () => {
+it('deletes everything the list shows, after the count is typed in a dialog', async () => {
   const row = { id: 'a', name: 'HW validated', created_at: 0, num_samples: 1, sample_rate: 1000,
     duration_s: 1, decoder_count: 0, tags: [], device: 'MAX1000', mock: false, has_analog: false };
   vi.spyOn(api, 'sessions').mockResolvedValue({ sessions: [row], total: 1, offset: 0, limit: 100 } as never);
@@ -216,12 +216,28 @@ it('deletes every session the listed search matches, after asking', async () => 
   const toast = vi.fn();
   useApp.setState({ toast, refreshSessions: vi.fn() });
   render(<SessionsPage />);
-  // Nothing typed: there is no way to delete everything by accident.
-  expect(screen.queryByRole('button', { name: /Delete all/ })).toBeNull();
+  // The default filters narrow the list, so bulk actions are there, away from the search box.
+  const bulk = await screen.findByRole('region', { name: 'Bulk actions' });
+  expect(screen.getByLabelText('Search sessions').closest('div')!.querySelector('button')).toBeNull();
+  // With every filter off and nothing typed there is no way to delete everything by accident.
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Hide test runs' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Hide mock runs' }));
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Bulk actions' })).toBeNull());
+  expect(bulk.isConnected).toBe(false);
 
   fireEvent.change(screen.getByLabelText('Search sessions'), { target: { value: 'HW' } });
   fireEvent.click(await screen.findByRole('button', { name: 'Delete all 1 matching' }));
+  const dialog = screen.getByRole('dialog');
+  expect(dialog.getAttribute('aria-modal')).toBe('true');
+  expect(within(dialog).getByText('Search: "HW"')).toBeTruthy();
+  expect(within(dialog).getByText('Filters: none')).toBeTruthy();
+  const confirm = within(dialog).getByRole('button', { name: 'Delete 1 sessions' }) as HTMLButtonElement;
+  expect(confirm.disabled).toBe(true);
   expect(remove).not.toHaveBeenCalled();
+  // Escape cancels
+  fireEvent.keyDown(within(dialog).getByRole('textbox'), { key: 'Escape' });
+  expect(screen.queryByRole('dialog')).toBeNull();
+
   // Bulk delete does not say which sessions went: those with tabs that are now gone lose them.
   withTabs('gone', 'kept', 'flaky');
   vi.spyOn(api, 'session').mockImplementation(async (id: string) => {
@@ -229,15 +245,37 @@ it('deletes every session the listed search matches, after asking', async () => 
     if (id === 'flaky') throw new Error('offline');
     return {} as never;
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Delete all' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete all 1 matching' }));
+  fireEvent.change(screen.getByRole('textbox', { name: /Type 1/ }), { target: { value: '2' } });
+  expect((screen.getByRole('button', { name: 'Delete 1 sessions' }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(screen.getByRole('textbox', { name: /Type 1/ }), { target: { value: '1' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Delete 1 sessions' }));
   await waitFor(() => expect(toast).toHaveBeenCalledWith('success', 'Deleted 1 sessions'));
   expect(useAnalysisViews.getState().sessionsWithViews()).toEqual(['flaky', 'kept']);
-  expect(remove).toHaveBeenCalledWith('HW', 1, HIDDEN);
+  expect(remove).toHaveBeenCalledWith('HW', 1, {});
 
   remove.mockRejectedValueOnce(new Error('changed'));
   fireEvent.click(await screen.findByRole('button', { name: 'Delete all 1 matching' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Delete all' }));
+  fireEvent.change(screen.getByRole('textbox', { name: /Type 1/ }), { target: { value: 'Delete' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Delete 1 sessions' }));
   await waitFor(() => expect(toast).toHaveBeenCalledWith('error', 'changed'));
+});
+
+it('bulk delete sends the same filters as the list and says what they are', async () => {
+  const counts = { all: 5, mock: 1, tests: 1, modes: { analog: 3 } };
+  vi.mocked(api.sessions).mockResolvedValue({ ...listing([summary('a')], 3), counts });
+  const remove = vi.spyOn(api, 'deleteMatchingSessions').mockResolvedValue({ deleted: 3 });
+  useApp.setState({ toast: vi.fn(), refreshSessions: vi.fn() });
+  render(<SessionsPage />);
+  fireEvent.change(await screen.findByRole('combobox', { name: 'Filter by mode' }), { target: { value: 'analog' } });
+  await waitFor(() => expect(api.sessions).toHaveBeenLastCalledWith('', 0, 100, { ...HIDDEN, mode: 'analog' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete all 3 matching' }));
+  const dialog = screen.getByRole('dialog');
+  expect(within(dialog).getByText('Search: none')).toBeTruthy();
+  expect(within(dialog).getByText('Filters: hide test runs, hide mock runs, mode Analog — one channel (analog)')).toBeTruthy();
+  fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: '3' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Delete 3 sessions' }));
+  await waitFor(() => expect(remove).toHaveBeenCalledWith('', 3, { ...HIDDEN, mode: 'analog' }));
 });
 
 it('hides test and mock runs by default, remembers the choice and says what is hidden', async () => {

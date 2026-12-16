@@ -5,6 +5,7 @@ import type { SessionSummary } from '../api/types';
 import { modeLabel } from '../state/captureModes';
 import { useApp } from '../state/appStore';
 import { ConfirmButton } from '../components/ConfirmButton';
+import { TypedConfirmDialog } from '../components/TypedConfirmDialog';
 import { useAnalysisViews } from '../state/analysisViews';
 
 function formatRate(rate: number) {
@@ -79,8 +80,26 @@ export function SessionsPage() {
   };
   const hidden = counts ? Math.max(0, counts.all - total) : 0;
   const listedNow = JSON.stringify(listed) === JSON.stringify({ search, filters });
+  // What a bulk delete would remove: everything listed, once a search or a filter narrows it.
+  const [bulkAsk, setBulkAsk] = useState<{ count: number; details: string[] } | null>(null);
+  const filtered = listed.search.trim() !== '' || Object.keys(listed.filters).length > 0;
+
+  const askBulkDelete = () => {
+    const f = listed.filters;
+    const applied = [f.hide_tests && 'hide test runs', f.hide_mock && 'hide mock runs',
+      f.mode && `mode ${modeLabel(f.mode)} (${f.mode})`].filter(Boolean);
+    setBulkAsk({
+      count: total,
+      details: [
+        `${total.toLocaleString()} sessions will be deleted: every one in the list, on all pages.`,
+        listed.search.trim() ? `Search: "${listed.search}"` : 'Search: none',
+        `Filters: ${applied.length ? applied.join(', ') : 'none'}`,
+      ],
+    });
+  };
 
   const deleteMatching = async () => {
+    setBulkAsk(null);
     try {
       const { deleted } = await api.deleteMatchingSessions(listed.search, total, listed.filters);
       toast('success', `Deleted ${deleted.toLocaleString()} sessions`);
@@ -166,11 +185,6 @@ export function SessionsPage() {
             onChange={(e) => { setSearch(e.target.value); setPageNumber(0); }}
             placeholder="name, id, or tag" />
         </label>
-        {listedNow && listed.search.trim() && total > 0 && (
-          <ConfirmButton label={`Delete all ${total.toLocaleString()} matching`}
-            question={`Permanently delete ${total.toLocaleString()} sessions matching "${listed.search}"?`}
-            confirmLabel="Delete all" onConfirm={() => void deleteMatching()} />
-        )}
       </div>
 
       <div className="button-row wrap session-filters" style={{ marginBottom: 12 }}>
@@ -265,6 +279,19 @@ export function SessionsPage() {
         <span className="hint">Page {page + 1} of {Math.ceil(total / 100)}</span>
         <button className="slim" disabled={(page + 1) * 100 >= total} onClick={() => setPageNumber((p) => p + 1)}>Next</button>
       </div>}
+      {filtered && total > 0 && listedNow && (
+        <section className="bulk-actions" aria-label="Bulk actions">
+          <h3>Bulk actions</h3>
+          <p className="hint">Acts on all {total.toLocaleString()} listed sessions, not only this page.</p>
+          <button className="danger" onClick={askBulkDelete}>Delete all {total.toLocaleString()} matching</button>
+        </section>
+      )}
+      {bulkAsk && (
+        <TypedConfirmDialog title={`Delete ${bulkAsk.count.toLocaleString()} sessions?`}
+          details={bulkAsk.details} phrase={String(bulkAsk.count)}
+          confirmLabel={`Delete ${bulkAsk.count.toLocaleString()} sessions`}
+          onConfirm={() => void deleteMatching()} onCancel={() => setBulkAsk(null)} />
+      )}
       {compareWith && <div className="hint">Pick the second session to compare with...</div>}
       {compareResult && (
         <div className="compare-result">

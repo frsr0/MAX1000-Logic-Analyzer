@@ -1460,3 +1460,38 @@ for (const width of [375, 800]) {
     await expect(page.getByLabel('Waveform for MAX1000 hardware demo')).toBeVisible();
   });
 }
+
+for (const width of [1280, 375]) {
+  test(`mock sessions bulk delete asks for the count and deletes what is listed at ${width}px wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 375 ? 812 : 900 });
+    await page.evaluate(() => localStorage.setItem('msa_sessions_filters', '{}'));
+    await page.reload();
+    await page.getByRole('button', { name: 'Sessions', exact: true }).click();
+    await expect(page.getByText(/Showing 2 of 6 sessions/)).toBeVisible();
+    // The danger action sits below the list, not beside the search box.
+    const bulk = page.getByRole('region', { name: 'Bulk actions' });
+    await expect(bulk).toBeVisible();
+    await page.getByLabel('Search sessions').fill('demo');
+    await expect(page.getByText(/Showing 1 of 1 sessions/)).toBeVisible();
+    await bulk.getByRole('button', { name: 'Delete all 1 matching' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('Search: "demo"');
+    await expect(dialog).toContainText('Filters: hide test runs, hide mock runs');
+    await expect(dialog.getByRole('textbox')).toBeFocused();
+    await takeScreenshot(page, `sessions-bulk-delete-${width}.png`);
+    const confirm = dialog.getByRole('button', { name: 'Delete 1 sessions' });
+    await expect(confirm).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await bulk.getByRole('button', { name: 'Delete all 1 matching' }).click();
+    await dialog.getByRole('textbox').fill('1');
+    await confirm.click();
+    await expect(page.getByText('Deleted 1 sessions')).toBeVisible();
+    await expect(page.getByText(/Showing 0 of 0 sessions/)).toBeVisible();
+    // the hidden test and mock runs were not touched
+    await page.getByLabel('Search sessions').fill('');
+    await page.getByRole('button', { name: 'Show all' }).click();
+    await expect(page.getByText(/Showing 5 of 5 sessions/)).toBeVisible();
+  });
+}
