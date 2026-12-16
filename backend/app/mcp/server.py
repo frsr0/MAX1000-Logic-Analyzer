@@ -960,7 +960,8 @@ def app_ui(search: str = "") -> dict:
     Every button, field, drop-down, check box and clickable row of the page
     showing now (show_app_page changes page), each with an ``id`` for
     app_ui_act. ``search`` keeps those whose label or section contains it.
-    Use this for anything that exists only in the window, such as view
+    A folded section (such as "More options" on Capture setup) lists only its
+    summary until app_ui_act clicks it open. Use this for anything that exists only in the window, such as view
     settings; app_api covers the operations of the app.
     """
     return ui_bridge.ask({"action": "list", "search": search})

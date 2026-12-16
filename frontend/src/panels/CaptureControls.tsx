@@ -610,7 +610,9 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
               onClick={() => selectSource(opt.source)}
               title={opt.detail}
             >
-              <span className="mode-title">{opt.label}</span>
+              {/* The space keeps the accessible name (and app_ui's label)
+                  from running the title into the channels. */}
+              <span className="mode-title">{opt.label}</span>{' '}
               <span className="mode-channels mono">{opt.channels}</span>
             </button>
           ))}
