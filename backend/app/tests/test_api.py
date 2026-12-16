@@ -1023,3 +1023,85 @@ def test_delete_matching_removes_only_the_confirmed_search(client):
     assert store.get(made[0].id) is None and store.get(made[1].id) is None
     assert store.get(made[2].id) is not None
     store.delete(made[2].id)
+
+
+def _filter_fixture():
+    from app.capture.session import CaptureSettings, DeviceMetadata, Session, new_id
+    from app.state import store
+    tag = f"flt{new_id('x')[2:]}"
+    spec = [("real one", [tag], False, "single"),
+            ("mock one", [tag], True, "analog"),
+            ("Generator self-test (spi)", [tag], False, "single"),
+            ("tagged", [tag, " Self-Test "], False, "triggered"),
+            ("tagged2", [tag, "TEST"], True, "single"),
+            ("tagged3", [tag, "selftest"], False, "single"),
+            ("not a test", [tag, "testing"], False, "single")]
+    made = [Session(id=new_id("ses"), name=n, tags=t,
+                    device=DeviceMetadata(mock=m),
+                    settings=CaptureSettings(mode=mode))
+            for n, t, m, mode in spec]
+    for session in made:
+        store.save(session)
+    return tag, made, store
+
+
+def test_session_list_filters_and_counts(client):
+    tag, made, store = _filter_fixture()
+    try:
+        def listed(**params):
+            data = client.get("/api/sessions", params={"search": tag, **params}).json()
+            return data, sorted(s["name"] for s in data["sessions"])
+
+        data, names = listed()
+        assert len(names) == 7 and data["total"] == 7
+        assert data["counts"] == {"all": 7, "mock": 2, "tests": 4,
+                                  "modes": {"single": 5, "analog": 1, "triggered": 1}}
+        assert {s["mode"] for s in data["sessions"]} == {"single", "analog", "triggered"}
+
+        _, names = listed(hide_mock="true")
+        assert names == ["Generator self-test (spi)", "not a test", "real one",
+                         "tagged", "tagged3"]
+        data, names = listed(hide_tests="true")
+        assert names == ["mock one", "not a test", "real one"] and data["total"] == 3
+        # the counts describe the search, not the filtered list
+        assert data["counts"]["all"] == 7
+        _, names = listed(hide_tests="true", hide_mock="true")
+        assert names == ["not a test", "real one"]
+        _, names = listed(mode="analog")
+        assert names == ["mock one"]
+        _, names = listed(source="hardware")
+        assert "mock one" not in names and len(names) == 5
+        _, names = listed(source="mock")
+        assert names == ["mock one", "tagged2"]
+        assert client.get("/api/sessions", params={"source": "imported"}).status_code == 422
+        # paging applies after filtering
+        data, names = listed(hide_tests="true", limit=1, offset=1)
+        assert len(names) == 1 and data["total"] == 3
+    finally:
+        for session in made:
+            store.delete(session.id)
+
+
+def test_delete_matching_uses_the_listed_filters(client):
+    tag, made, store = _filter_fixture()
+    url = "/api/sessions/delete-matching"
+    try:
+        # no search and no filter: nothing to delete by
+        assert client.post(url, json={"expected": 1}).status_code == 422
+        stale = client.post(url, json={"search": tag, "expected": 7,
+                                       "hide_tests": True})
+        assert stale.status_code == 409 and "3 sessions match now" in stale.json()["detail"]
+        # a filter alone is enough, and only what the list shows goes
+        assert client.post(url, json={"search": tag, "expected": 3,
+                                      "hide_tests": True}).json() == {"deleted": 3}
+        remaining = sorted(s.name for s in made if store.get(s.id))
+        assert remaining == ["Generator self-test (spi)", "tagged", "tagged2", "tagged3"]
+        assert client.post(url, json={"search": tag, "expected": 1, "mode": "triggered",
+                                      "source": "hardware"}).json() == {"deleted": 1}
+        assert client.post(url, json={"search": tag, "expected": 1,
+                                      "source": "mock"}).json() == {"deleted": 1}
+        assert client.post(url, json={"search": tag, "expected": 2,
+                                      "hide_mock": True}).json() == {"deleted": 2}
+    finally:
+        for session in made:
+            store.delete(session.id)

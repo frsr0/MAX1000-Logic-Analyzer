@@ -14,6 +14,7 @@ const summary = (id: string, extra: Partial<SessionSummary> = {}): SessionSummar
   device: 'MAX1000', mock: false, has_analog: false, modified_at: 1_700_000_001,
   channel_count: 16, marker_count: 0, notes: '', ...extra,
 });
+const HIDDEN = { hide_tests: true, hide_mock: true };
 const listing = (sessions: SessionSummary[], total = sessions.length) => ({ sessions, total, offset: 0, limit: 100 });
 
 beforeEach(() => {
@@ -51,23 +52,24 @@ it('lists, searches and paginates sessions with hardware metadata', async () => 
   vi.mocked(api.sessions).mockResolvedValue(listing(sessions, 201));
   useApp.setState({ activeSession: { id: 'a' } as never });
   const { container } = render(<SessionsPage />);
-  await waitFor(() => expect(screen.getByText('201 matching sessions')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText(/Showing 201 of 201 sessions/)).toBeTruthy());
   expect(screen.getByText('2.0 MHz')).toBeTruthy();
   expect(screen.getByText('20.0 kHz')).toBeTruthy();
   expect(screen.getByText('2.50 s')).toBeTruthy();
   expect(screen.getByText('10.0 ms')).toBeTruthy();
   expect(screen.getByText('MAX1000 (mock) ∿')).toBeTruthy();
   expect((container.querySelector('tr.selected input') as HTMLInputElement).value).toBe('Session a');
+  expect(api.sessions).toHaveBeenCalledWith('', 0, 100, HIDDEN);
   expect(screen.getByText('Page 1 of 3')).toBeTruthy();
   expect((screen.getByRole('button', { name: 'Previous' }) as HTMLButtonElement).disabled).toBe(true);
 
   fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-  await waitFor(() => expect(api.sessions).toHaveBeenLastCalledWith('', 100));
+  await waitFor(() => expect(api.sessions).toHaveBeenLastCalledWith('', 100, 100, HIDDEN));
   expect(screen.getByText('Page 2 of 3')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
-  await waitFor(() => expect(api.sessions).toHaveBeenLastCalledWith('', 0));
+  await waitFor(() => expect(api.sessions).toHaveBeenLastCalledWith('', 0, 100, HIDDEN));
   fireEvent.change(screen.getByLabelText('Search sessions'), { target: { value: 'tagged' } });
-  await waitFor(() => expect(api.sessions).toHaveBeenLastCalledWith('tagged', 0));
+  await waitFor(() => expect(api.sessions).toHaveBeenLastCalledWith('tagged', 0, 100, HIDDEN));
 });
 
 it('opens, renames, tags, duplicates and conditionally deletes rows', async () => {
@@ -217,10 +219,56 @@ it('deletes every session the listed search matches, after asking', async () => 
   fireEvent.click(screen.getByRole('button', { name: 'Delete all' }));
   await waitFor(() => expect(toast).toHaveBeenCalledWith('success', 'Deleted 1 sessions'));
   expect(useAnalysisViews.getState().sessionsWithViews()).toEqual(['flaky', 'kept']);
-  expect(remove).toHaveBeenCalledWith('HW', 1);
+  expect(remove).toHaveBeenCalledWith('HW', 1, HIDDEN);
 
   remove.mockRejectedValueOnce(new Error('changed'));
   fireEvent.click(await screen.findByRole('button', { name: 'Delete all 1 matching' }));
   fireEvent.click(screen.getByRole('button', { name: 'Delete all' }));
   await waitFor(() => expect(toast).toHaveBeenCalledWith('error', 'changed'));
+});
+
+it('hides test and mock runs by default, remembers the choice and says what is hidden', async () => {
+  const counts = { all: 4322, mock: 900, tests: 3100,
+    modes: { single: 4000, analog: 300, analog_fast: 20, nope_mode: 2 } };
+  vi.mocked(api.sessions).mockResolvedValue({ ...listing([summary('a')], 342), counts });
+  render(<SessionsPage />);
+  expect(await screen.findByText(/Showing 342 of 4,322 sessions/)).toBeTruthy();
+  expect(screen.getByText(/3,980 hidden by filters/)).toBeTruthy();
+  expect((screen.getByRole('checkbox', { name: 'Hide test runs' }) as HTMLInputElement).checked).toBe(true);
+  expect((screen.getByRole('checkbox', { name: 'Hide mock runs' }) as HTMLInputElement).checked).toBe(true);
+  expect(screen.getByText('Hide test runs (3,100)')).toBeTruthy();
+  const select = screen.getByRole('combobox', { name: 'Filter by mode' }) as HTMLSelectElement;
+  const labels = Array.from(select.options).map((o) => o.text);
+  expect(labels).toContain('Digital capture (4,000)');
+  expect(labels).toContain('Analog — one channel — analog (300)');
+  expect(labels).toContain('Analog — one channel — analog_fast (20)');
+  expect(labels).toContain('nope_mode (2)');
+
+  fireEvent.change(select, { target: { value: 'analog' } });
+  await waitFor(() => expect(api.sessions).toHaveBeenLastCalledWith('', 0, 100, { ...HIDDEN, mode: 'analog' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Hide mock runs' }));
+  await waitFor(() => expect(api.sessions).toHaveBeenLastCalledWith('', 0, 100, { hide_tests: true, mode: 'analog' }));
+  expect(JSON.parse(localStorage.getItem('msa_sessions_filters')!)).toEqual({ hideTests: true, hideMock: false });
+
+  // a selected mode the search no longer finds stays selectable, with none in it
+  vi.mocked(api.sessions).mockResolvedValue({ ...listing([], 0), counts: { ...counts, modes: { single: 1 } } });
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Hide test runs' }));
+  await waitFor(() => expect(api.sessions).toHaveBeenLastCalledWith('', 0, 100, { mode: 'analog' }));
+  await waitFor(() => expect(Array.from(select.options).map((o) => o.text)).toContain('Analog — one channel (0)'));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Hide test runs' }));
+  await waitFor(() => expect(api.sessions).toHaveBeenLastCalledWith('', 0, 100, { hide_tests: true, mode: 'analog' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+  await waitFor(() => expect(api.sessions).toHaveBeenLastCalledWith('', 0, 100, {}));
+  expect(JSON.parse(localStorage.getItem('msa_sessions_filters')!)).toEqual({ hideTests: false, hideMock: false });
+  expect(select.value).toBe('');
+});
+
+it('starts from the saved toggles, and from the defaults when they are unreadable', async () => {
+  localStorage.setItem('msa_sessions_filters', JSON.stringify({ hideTests: false }));
+  const first = render(<SessionsPage />);
+  await waitFor(() => expect(api.sessions).toHaveBeenLastCalledWith('', 0, 100, { hide_mock: true }));
+  first.unmount();
+  localStorage.setItem('msa_sessions_filters', '{broken');
+  render(<SessionsPage />);
+  await waitFor(() => expect(api.sessions).toHaveBeenLastCalledWith('', 0, 100, HIDDEN));
 });

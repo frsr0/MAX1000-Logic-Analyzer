@@ -263,6 +263,8 @@ button.primary { background: linear-gradient(180deg, var(--primary-a), var(--pri
 button.danger { background: linear-gradient(180deg, #4e2530, #3d1c25); border-color: #8c4a58; }
 button.warning { background: linear-gradient(180deg, #4e3817, #3f2e12); border-color: #916a2d; }
 button.slim { padding: 4px 8px; border-radius: 8px; }
+button.link-button { background: none; border: none; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
+.session-filters { align-items: flex-end; flex-wrap: wrap; }
 /* In-page confirmation (ConfirmButton), used instead of window.confirm. */
 .confirm-inline { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .confirm-question { font-size: 0.9em; }

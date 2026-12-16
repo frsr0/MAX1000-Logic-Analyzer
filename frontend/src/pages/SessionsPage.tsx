@@ -1,6 +1,8 @@
 // Session library: open, rename, duplicate, delete, tag, compare, import.
 import { useEffect, useRef, useState } from 'react';
-import { api, ApiError } from '../api/client';
+import { api, ApiError, type SessionCounts, type SessionFilters } from '../api/client';
+import type { SessionSummary } from '../api/types';
+import { modeLabel } from '../state/captureModes';
 import { useApp } from '../state/appStore';
 import { ConfirmButton } from '../components/ConfirmButton';
 import { useAnalysisViews } from '../state/analysisViews';
@@ -9,38 +11,84 @@ function formatRate(rate: number) {
   return rate >= 1e6 ? `${(rate / 1e6).toFixed(1)} MHz` : `${(rate / 1e3).toFixed(1)} kHz`;
 }
 
+const FILTER_KEY = 'msa_sessions_filters';
+
+/** Test and mock runs are hidden until the user says otherwise. */
+function loadToggles(): { hideTests: boolean; hideMock: boolean } {
+  try {
+    const saved = JSON.parse(localStorage.getItem(FILTER_KEY) ?? '{}');
+    return { hideTests: saved.hideTests !== false, hideMock: saved.hideMock !== false };
+  } catch {
+    return { hideTests: true, hideMock: true };
+  }
+}
+
+function toFilters(toggles: { hideTests: boolean; hideMock: boolean }, mode: string): SessionFilters {
+  return {
+    ...(toggles.hideTests ? { hide_tests: true } : {}),
+    ...(toggles.hideMock ? { hide_mock: true } : {}),
+    ...(mode ? { mode } : {}),
+  };
+}
+
+/** Mode choices with how many sessions ran in each; modes that share a label keep their own name. */
+function modeOptions(counts: SessionCounts | null, selected: string) {
+  const modes = { ...(counts?.modes ?? {}) };
+  if (selected && !(selected in modes)) modes[selected] = 0;
+  const names = Object.keys(modes).sort();
+  const labels = names.map((m) => modeLabel(m));
+  return names.map((m, i) => ({
+    value: m,
+    text: `${labels.filter((l) => l === labels[i]).length > 1 ? `${labels[i]} — ${m}` : labels[i]} (${modes[m].toLocaleString()})`,
+  }));
+}
+
 export function SessionsPage() {
-  const { sessions, refreshSessions, openSession, setPage, toast, activeSession } = useApp();
+  const { refreshSessions, openSession, setPage, toast, activeSession } = useApp();
   const [compareWith, setCompareWith] = useState<string | null>(null);
   const [compareResult, setCompareResult] = useState<any>(null);
   const [alignmentOffset, setAlignmentOffset] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPageNumber] = useState(0);
   const [total, setTotal] = useState(0);
-  // The search that produced `total`: bulk delete acts on what is listed,
-  // not on what is still being typed.
-  const [listedSearch, setListedSearch] = useState('');
+  const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const [counts, setCounts] = useState<SessionCounts | null>(null);
+  const [toggles, setToggles] = useState(loadToggles);
+  const [mode, setMode] = useState('');
+  const filters = toFilters(toggles, mode);
+  // The search and filters that produced `total`: bulk delete acts on what
+  // is listed, not on what is still being typed or toggled.
+  const [listed, setListed] = useState<{ search: string; filters: SessionFilters }>({ search: '', filters: {} });
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const reload = () => api.sessions(search, page * 100).then((r) => {
+  const reload = () => api.sessions(search, page * 100, 100, filters).then((r) => {
     setTotal(r.total ?? r.sessions.length);
-    setListedSearch(search);
-    useApp.setState({ sessions: r.sessions });
+    setCounts(r.counts ?? null);
+    setListed({ search, filters });
+    setSessions(r.sessions);
   }).catch(() => {});
 
-  useEffect(() => { void reload(); }, [search, page]);
+  useEffect(() => { void reload(); }, [search, page, toggles, mode]);
+
+  const changeToggles = (next: { hideTests: boolean; hideMock: boolean }) => {
+    localStorage.setItem(FILTER_KEY, JSON.stringify(next));
+    setToggles(next);
+    setPageNumber(0);
+  };
+  const hidden = counts ? Math.max(0, counts.all - total) : 0;
+  const listedNow = JSON.stringify(listed) === JSON.stringify({ search, filters });
 
   const deleteMatching = async () => {
     try {
-      const { deleted } = await api.deleteMatchingSessions(listedSearch, total);
+      const { deleted } = await api.deleteMatchingSessions(listed.search, total, listed.filters);
       toast('success', `Deleted ${deleted.toLocaleString()} sessions`);
       setPageNumber(0);
     } catch (e: any) {
       toast('error', e.message);
     }
     await dropViewsOfMissingSessions();
-    await reload();
     await refreshSessions();
+    await reload();
   };
 
   // A bulk delete does not say which sessions it removed: ask about the ones that have analysis tabs.
@@ -115,13 +163,36 @@ export function SessionsPage() {
             onChange={(e) => { setSearch(e.target.value); setPageNumber(0); }}
             placeholder="name, id, or tag" />
         </label>
-        <span className="hint">{total.toLocaleString()} matching sessions</span>
-        {listedSearch.trim() && listedSearch === search && total > 0 && (
+        {listedNow && listed.search.trim() && total > 0 && (
           <ConfirmButton label={`Delete all ${total.toLocaleString()} matching`}
-            question={`Permanently delete ${total.toLocaleString()} sessions matching "${listedSearch}"?`}
+            question={`Permanently delete ${total.toLocaleString()} sessions matching "${listed.search}"?`}
             confirmLabel="Delete all" onConfirm={() => void deleteMatching()} />
         )}
       </div>
+
+      <div className="button-row wrap session-filters" style={{ marginBottom: 12 }}>
+        <label className="field checkbox"><input type="checkbox" aria-label="Hide test runs" checked={toggles.hideTests}
+          onChange={(e) => changeToggles({ ...toggles, hideTests: e.target.checked })} />
+          <span>Hide test runs{counts ? ` (${counts.tests.toLocaleString()})` : ''}</span></label>
+        <label className="field checkbox"><input type="checkbox" aria-label="Hide mock runs" checked={toggles.hideMock}
+          onChange={(e) => changeToggles({ ...toggles, hideMock: e.target.checked })} />
+          <span>Hide mock runs{counts ? ` (${counts.mock.toLocaleString()})` : ''}</span></label>
+        <label className="field compact">
+          <span>Mode</span>
+          <select aria-label="Filter by mode" value={mode}
+            onChange={(e) => { setMode(e.target.value); setPageNumber(0); }}>
+            <option value="">All modes</option>
+            {modeOptions(counts, mode).map((o) => <option key={o.value} value={o.value}>{o.text}</option>)}
+          </select>
+        </label>
+      </div>
+      <p className="hint">
+        Showing {total.toLocaleString()} of {(counts?.all ?? total).toLocaleString()} sessions
+        {hidden > 0 && <>
+          {' · '}{hidden.toLocaleString()} hidden by filters{' '}
+          <button className="link-button" onClick={() => { changeToggles({ hideTests: false, hideMock: false }); setMode(''); }}>Show all</button>
+        </>}
+      </p>
 
       <table className="data-table sessions-table">
         <thead>

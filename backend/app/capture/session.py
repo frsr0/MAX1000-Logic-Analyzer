@@ -260,6 +260,7 @@ class Session(BaseModel):
             "notes": self.notes[:200],
             "device": self.device.device_name,
             "mock": self.device.mock,
+            "mode": self.settings.mode,
         }
 
 

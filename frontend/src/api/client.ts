@@ -28,6 +28,20 @@ export interface EyeOptions {
   hysteresisPct?: number; edge?: EyeEdge; holdoffUi?: number;
 }
 
+/** The list filters the backend applies; a left-out one does not filter. */
+export interface SessionFilters { hide_mock?: boolean; hide_tests?: boolean; mode?: string; source?: 'hardware' | 'mock' }
+export interface SessionCounts { all: number; mock: number; tests: number; modes: Record<string, number> }
+export interface SessionListing {
+  sessions: SessionSummary[]; total: number; offset: number; limit: number;
+  /** Over the search alone, so the page can say what the filters hide. */
+  counts?: SessionCounts;
+}
+
+function filterQuery(filters: SessionFilters): string {
+  return Object.entries(filters).filter(([, v]) => v !== undefined && v !== false && v !== '')
+    .map(([k, v]) => `&${k}=${encodeURIComponent(String(v))}`).join('');
+}
+
 export function clientId(): string {
   let id = localStorage.getItem('msa_client_id');
   if (!id) {
@@ -121,14 +135,14 @@ export const api = {
   mockScenarios: () => get<{ scenarios: { id: string; name: string }[] }>('/api/capture/scenarios'),
 
   // sessions
-  sessions: (search = '', offset = 0, limit = 100) => get<{ sessions: SessionSummary[]; total: number; offset: number; limit: number }>(
-    `/api/sessions?search=${encodeURIComponent(search)}&offset=${offset}&limit=${limit}`),
+  sessions: (search = '', offset = 0, limit = 100, filters: SessionFilters = {}) => get<SessionListing>(
+    `/api/sessions?search=${encodeURIComponent(search)}&offset=${offset}&limit=${limit}${filterQuery(filters)}`),
   session: (id: string) => get<Session>(`/api/sessions/${id}`),
   patchSession: (id: string, body: Partial<{ name: string; notes: string; tags: string[]; channels: Partial<ChannelInfo>[] }>) =>
     patch<Session>(`/api/sessions/${id}`, body),
   deleteSession: (id: string) => del(`/api/sessions/${id}`),
-  deleteMatchingSessions: (search: string, expected: number) =>
-    post<{ deleted: number }>('/api/sessions/delete-matching', { search, expected }),
+  deleteMatchingSessions: (search: string, expected: number, filters: SessionFilters = {}) =>
+    post<{ deleted: number }>('/api/sessions/delete-matching', { search, expected, ...filters }),
   duplicateSession: (id: string) => post<SessionSummary>(`/api/sessions/${id}/duplicate`),
   compareSessions: (a: string, b: string, alignmentOffset?: number) =>
     post<any>(`/api/sessions/${a}/compare/${b}${alignmentOffset != null ? `?alignment_offset=${alignmentOffset}` : ''}`),

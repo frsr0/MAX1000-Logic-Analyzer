@@ -1346,7 +1346,7 @@ test.describe('mock fixture sessions', () => {
   test('session comparison shows alignment and first divergence on the mock fixture', async ({ page }) => {
     await page.getByRole('button', { name: 'Sessions', exact: true }).click();
     const rows = page.locator('.sessions-table tbody tr');
-    await expect(rows).toHaveCount(3);
+    await expect(rows).toHaveCount(6);   // the three fixtures and three self-test / mock / long-name runs
 
     await rows.nth(0).getByRole('button', { name: 'Cmp...' }).click();
     await rows.nth(1).getByRole('button', { name: 'Cmp!' }).click();
@@ -1410,3 +1410,27 @@ test.describe('mock fixture sessions', () => {
   await takeScreenshot(page, 'exports.png', { fullPage: true });
   });
   });
+
+test('mock sessions page hides test and mock runs by default and filters by mode', async ({ page }) => {
+  // An empty object means "no choice made yet": both toggles default to on.
+  await page.evaluate(() => localStorage.setItem('msa_sessions_filters', '{}'));
+  await page.reload();
+  await page.getByRole('button', { name: 'Sessions', exact: true }).click();
+  await expect(page.getByText(/Showing 2 of 6 sessions/)).toBeVisible();
+  await expect(page.getByText(/4 hidden by filters/)).toBeVisible();
+  await expect(page.locator('input[value="MAX1000 hardware demo"]')).toBeVisible();
+  await expect(page.locator('input[value="Generator self-test (spi)"]')).toHaveCount(0);
+  await expect(page.locator('input[value="MCP4725 triangle (mock scope)"]')).toHaveCount(0);
+  await expect(page.locator('.sessions-table tbody tr')).toHaveCount(2);
+  await takeScreenshot(page, 'sessions-filtered-desktop.png', { fullPage: true });
+
+  await page.getByRole('combobox', { name: 'Filter by mode' }).selectOption('mixed');
+  await expect(page.getByText(/Showing 1 of 6 sessions/)).toBeVisible();
+  await page.getByRole('button', { name: 'Show all' }).click();
+  await expect(page.getByText(/Showing 6 of 6 sessions/)).toBeVisible();
+  await expect(page.locator('input[value="Generator self-test (spi)"]')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('msa_sessions_filters')))
+    .toBe('{"hideTests":false,"hideMock":false}');
+  await page.setViewportSize({ width: 375, height: 812 });
+  await takeScreenshot(page, 'sessions-all-phone.png', { fullPage: true });
+});

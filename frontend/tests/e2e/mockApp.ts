@@ -199,6 +199,16 @@ function makeAccelSessionSummary(): Json {
   };
 }
 
+// What a long-lived store collects: self-tests and mock runs next to real captures.
+function makeNoiseSessionSummaries(): Json[] {
+  const base = makeSessionSummary();
+  return [
+    { ...base, id: 'session-selftest', name: 'Generator self-test (spi)', tags: ['self-test'], mode: 'single', mock: false, created_at: 1_725_300_000 },
+    { ...base, id: 'session-mockscope', name: 'MCP4725 triangle (mock scope)', tags: ['mcp4725'], mode: 'analog', mock: true, has_analog: true, created_at: 1_725_310_000 },
+    { ...base, id: 'session-long', name: 'Long name: PMOD loopback of the GP8600 pattern generator through the divider into AIN3, run 7', tags: ['gp8600', 'pmod', 'loopback', 'validated'], mode: 'mixed', created_at: 1_725_320_000 },
+  ];
+}
+
 function makeAccelSession(): Json {
   const channels = Array.from({ length: 16 }, (_, i) => ({
     id: `d${i}`,
@@ -830,7 +840,25 @@ function matches(method: string, req: Request, suffix: string) {
   return req.method() === method && new URL(req.url()).pathname === suffix;
 }
 
+const isTestRun = (x: any) => x.tags.some((t: string) => ['test', 'self-test', 'selftest'].includes(t.toLowerCase()))
+  || String(x.name).toLowerCase().startsWith('generator self-test');
+
 export async function installMockApp(page: Page, options: { mockDevice?: boolean; denyAcquire?: boolean } = {}) {
+  const deletedSessionIds: string[] = [];
+  // Same search and filter rules as backend/app/api/sessions.py.
+  const listedSessions = (q: URLSearchParams) => {
+    const all = [makeSessionSummary(), makeAnalogSessionSummary(), makeAccelSessionSummary(), ...makeNoiseSessionSummaries()]
+      .filter((x: any) => !deletedSessionIds.includes(x.id)).map((x: any) => ({ mode: 'single', ...x }));
+    const needle = (q.get('search') ?? '').trim().toLowerCase();
+    const found = all.filter((x: any) => !needle || x.name.toLowerCase().includes(needle) || x.id.includes(needle)
+      || x.tags.some((t: string) => t.toLowerCase().includes(needle)));
+    const shown = found.filter((x: any) => !(q.get('hide_mock') && x.mock) && !(q.get('hide_tests') && isTestRun(x))
+      && (!q.get('mode') || x.mode === q.get('mode')) && (!q.get('source') || (q.get('source') === 'mock') === x.mock));
+    const modes: Record<string, number> = {};
+    for (const x of found) modes[x.mode] = (modes[x.mode] ?? 0) + 1;
+    return { sessions: shown, total: shown.length, offset: 0, limit: 100,
+      counts: { all: found.length, mock: found.filter((x: any) => x.mock).length, tests: found.filter(isTestRun).length, modes } };
+  };
   const mockDevice = Boolean(options.mockDevice);
   const denyAcquire = Boolean(options.denyAcquire);
   let addedDecoder: Json | null = null;
@@ -897,6 +925,10 @@ export async function installMockApp(page: Page, options: { mockDevice?: boolean
     });
   };
   await page.addInitScript(() => {
+    // The fixture sessions are flagged mock: show them unless a test sets its own filters.
+    if (!localStorage.getItem('msa_sessions_filters')) {
+      localStorage.setItem('msa_sessions_filters', JSON.stringify({ hideTests: false, hideMock: false }));
+    }
     const sockets: MockWebSocket[] = [];
     // Controllable fixture: tests can push backend-originated WS messages
     // (e.g. capture_error) into the stub by url suffix, so the app's WS
@@ -972,10 +1004,20 @@ export async function installMockApp(page: Page, options: { mockDevice?: boolean
       { id: 'dig_frequency', name: 'Frequency', category: 'digital', unit: 'Hz', needs_decoder: false },
       { id: 'dig_edge_count', name: 'Edge count (any)', category: 'digital', unit: '', needs_decoder: false },
     ] }));
-    if (matches('GET', req, '/api/sessions')) return route.fulfill(okJson({
-      sessions: [makeSessionSummary(), makeAnalogSessionSummary(), makeAccelSessionSummary()],
-      total: 3, offset: 0, limit: 100,
-    }));
+    if (matches('GET', req, '/api/sessions')) {
+      const found = listedSessions(new URL(req.url()).searchParams);
+      return route.fulfill(okJson(found));
+    }
+    if (matches('POST', req, '/api/sessions/delete-matching')) {
+      const body = req.postDataJSON() ?? {};
+      const params = new URLSearchParams();
+      params.set('search', body.search ?? '');
+      for (const key of ['hide_mock', 'hide_tests', 'mode', 'source']) if (body[key]) params.set(key, String(body[key]));
+      const { sessions } = listedSessions(params);
+      if (sessions.length !== body.expected) return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ detail: `${sessions.length} sessions match now, not ${body.expected}.` }) });
+      deletedSessionIds.push(...sessions.map((x: any) => x.id));
+      return route.fulfill(okJson({ deleted: sessions.length }));
+    }
     if (req.method() === 'POST' && /\/api\/sessions\/[^/]+\/compare\/[^/]+$/.test(new URL(req.url()).pathname)) {
       return route.fulfill(okJson({
         a: { id: 'session-demo', name: 'MAX1000 demo capture' },

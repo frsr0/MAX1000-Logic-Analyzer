@@ -44,6 +44,7 @@ const cases: Case[] = [
   { name: 'validate settings', call: () => api.validateSettings(cfg), method: 'POST', url: '/api/capture/settings/validate', body: cfg },
   { name: 'mock scenarios', call: api.mockScenarios, method: 'GET', url: '/api/capture/scenarios' },
   { name: 'sessions', call: () => api.sessions('a & b', 20, 5), method: 'GET', url: '/api/sessions?search=a%20%26%20b&offset=20&limit=5' },
+  { name: 'sessions filtered', call: () => api.sessions('x', 0, 100, { hide_tests: true, hide_mock: false, mode: 'analog', source: 'hardware' }), method: 'GET', url: '/api/sessions?search=x&offset=0&limit=100&hide_tests=true&mode=analog&source=hardware' },
   { name: 'sessions defaults', call: () => api.sessions(), method: 'GET', url: '/api/sessions?search=&offset=0&limit=100' },
   { name: 'session', call: () => api.session('s'), method: 'GET', url: '/api/sessions/s' },
   { name: 'patch session', call: () => api.patchSession('s', { name: 'N' }), method: 'PATCH', url: '/api/sessions/s', body: { name: 'N' } },
@@ -247,5 +248,7 @@ it('sends the searched text and confirmed count when deleting in bulk', async ()
   await expect(api.deleteMatchingSessions('HW', 3)).resolves.toEqual({ deleted: 3 });
   expect(fetcher.mock.calls[0][0]).toBe('/api/sessions/delete-matching');
   expect((fetcher.mock.calls[0][1] as RequestInit).body).toBe('{"search":"HW","expected":3}');
+  await api.deleteMatchingSessions('', 2, { hide_tests: true });
+  expect((fetcher.mock.calls[1][1] as RequestInit).body).toBe('{"search":"","expected":2,"hide_tests":true}');
   vi.unstubAllGlobals();
 });

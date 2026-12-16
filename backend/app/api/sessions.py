@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import time
-from typing import Any, Dict, List, Optional
+from enum import Enum
+from typing import Annotated, Any, Dict, List, Optional
 
 import numpy as np
 import heapq
@@ -25,7 +26,21 @@ from .deps import (client_id_header, get_session_or_404, get_waveform_or_404,
 router = APIRouter(tags=["sessions"])
 
 
-def _matching(search: str) -> List[Session]:
+TEST_RUN_TAGS = frozenset({"test", "self-test", "selftest"})
+TEST_RUN_NAME_PREFIX = "generator self-test"
+
+
+def is_test_run(session: Session) -> bool:
+    """True for a session an automated check left behind rather than a capture
+    somebody wanted: it is tagged "test", "self-test" or "selftest" (any case),
+    or its name starts with "Generator self-test" (what the generator's
+    loopback self-test names its captures)."""
+    if any(tag.strip().casefold() in TEST_RUN_TAGS for tag in session.tags):
+        return True
+    return session.name.strip().casefold().startswith(TEST_RUN_NAME_PREFIX)
+
+
+def _search_matches(search: str) -> List[Session]:
     """Sessions whose name, id or tag contains ``search`` (all, if blank)."""
     sessions = store.list_sessions()
     needle = search.strip().casefold()
@@ -36,18 +51,68 @@ def _matching(search: str) -> List[Session]:
             or any(needle in tag.casefold() for tag in s.tags)]
 
 
+def _filtered(sessions: List[Session], hide_mock: bool = False,
+              hide_tests: bool = False, mode: Optional[str] = None,
+              source: Optional[str] = None) -> List[Session]:
+    """``sessions`` narrowed by the list filters (each one is optional)."""
+    if hide_mock:
+        sessions = [s for s in sessions if not s.device.mock]
+    if hide_tests:
+        sessions = [s for s in sessions if not is_test_run(s)]
+    if mode:
+        sessions = [s for s in sessions if s.settings.mode == mode]
+    if source == "hardware":
+        sessions = [s for s in sessions if not s.device.mock]
+    elif source == "mock":
+        sessions = [s for s in sessions if s.device.mock]
+    return sessions
+
+
+def _matching(search: str, hide_mock: bool = False, hide_tests: bool = False,
+              mode: Optional[str] = None,
+              source: Optional[str] = None) -> List[Session]:
+    """Sessions the list shows: the search, then the filters."""
+    return _filtered(_search_matches(search), hide_mock, hide_tests, mode, source)
+
+
+def _filter_counts(found: List[Session]) -> Dict[str, Any]:
+    """What the filter chips show, over everything the search matched:
+    ``all`` sessions, how many are ``mock`` and ``tests``, and how many ran
+    in each capture ``modes`` entry."""
+    modes: Dict[str, int] = {}
+    for s in found:
+        modes[s.settings.mode] = modes.get(s.settings.mode, 0) + 1
+    return {"all": len(found),
+            "mock": sum(1 for s in found if s.device.mock),
+            "tests": sum(1 for s in found if is_test_run(s)),
+            "modes": modes}
+
+
+class SessionSource(str, Enum):
+    hardware = "hardware"
+    mock = "mock"
+
+
 @router.get("/api/sessions")
 def list_sessions(
     search: str = Query("", max_length=200),
     offset: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
+    hide_mock: bool = False,
+    hide_tests: bool = False,
+    mode: Annotated[Optional[str], Query(max_length=40)] = None,
+    source: Optional[SessionSource] = None,
 ):
-    sessions = _matching(search)
+    found = _search_matches(search)
+    sessions = _filtered(found, hide_mock, hide_tests, mode,
+                         source.value if source else None)
     return {
         "sessions": [s.summary() for s in sessions[offset:offset + limit]],
         "total": len(sessions),
         "offset": offset,
         "limit": limit,
+        # over the search alone, so the page can say what the filters hide
+        "counts": _filter_counts(found),
     }
 
 
@@ -154,19 +219,27 @@ def delete_session(session_id: str,
 
 
 class DeleteMatching(BaseModel):
-    search: str = Field(min_length=1, max_length=200)
+    search: str = Field(default="", max_length=200)
     expected: int = Field(ge=1)
+    # the same filters as the list, so this deletes exactly what is listed
+    hide_mock: bool = False
+    hide_tests: bool = False
+    mode: Optional[str] = Field(default=None, max_length=40)
+    source: Optional[SessionSource] = None
 
 
 @router.post("/api/sessions/delete-matching")
 def delete_matching(req: DeleteMatching,
                     client_id: str = Depends(client_id_header)):
-    """Delete every session a search matches. A blank search never deletes,
-    and the count the user confirmed must still be the count that matches."""
+    """Delete every session the list shows for this search and these filters.
+    With neither a search nor a filter it never deletes, and the count the
+    user confirmed must still be the count that matches."""
     require_control(client_id)
-    if not req.search.strip():
-        raise HTTPException(422, "Type something to search for first")
-    matching = _matching(req.search)
+    source = req.source.value if req.source else None
+    if not (req.search.strip() or req.hide_mock or req.hide_tests
+            or req.mode or source):
+        raise HTTPException(422, "Type something to search for or pick a filter first")
+    matching = _matching(req.search, req.hide_mock, req.hide_tests, req.mode, source)
     if len(matching) != req.expected:
         raise HTTPException(
             409, f"{len(matching)} sessions match now, not {req.expected}. "

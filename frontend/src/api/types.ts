@@ -240,6 +240,8 @@ export interface SessionSummary {
   notes: string;
   device: string;
   mock: boolean;
+  /** Capture mode the session was taken in (absent from an older backend). */
+  mode?: string;
 }
 
 export interface Session {
