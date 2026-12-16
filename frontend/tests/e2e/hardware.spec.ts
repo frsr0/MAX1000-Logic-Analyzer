@@ -786,6 +786,26 @@ test('mock eye diagram folds a digital channel at a configured rate', async ({ p
   expect(rails, 'eye fixture should show stable high/low rails').toBeGreaterThan(center * 2);
   await expect(page.getByLabel('Eye diagram')).toBeVisible();
   await takeScreenshot(page, 'eye-diagram.png', { fullPage: true });
+
+  // Adjustable settings: folded until opened; analog-only ones follow the channel.
+  await page.getByText('Eye settings', { exact: true }).click();
+  await expect(page.getByLabel('Window (UI)')).toBeVisible();
+  await expect(page.getByLabel('Hysteresis (%)')).toHaveCount(0);
+  await page.getByLabel('Window (UI)').fill('3');
+  await expect(page.getByText('Settings changed — compute again')).toBeVisible();
+  await page.getByRole('combobox', { name: 'Channel', exact: true }).selectOption('a1');
+  await expect(page.getByLabel('Subtract (differential)')).toBeVisible();
+  await expect(page.getByLabel('Hysteresis (%)')).toBeVisible();
+  await expect(page.getByLabel('Trigger edge')).toBeVisible();
+  await expect(page.getByLabel('Holdoff (UI)')).toBeVisible();
+  const [request] = await Promise.all([
+    page.waitForRequest((req) => /\/eye\?/.test(req.url())),
+    page.getByRole('button', { name: 'Compute eye diagram' }).click(),
+  ]);
+  expect(new URL(request.url()).searchParams.get('ui_width')).toBe('3');
+  await takeScreenshot(page, 'eye-diagram-settings.png', { fullPage: true });
+  await page.getByRole('button', { name: 'Reset to defaults' }).click();
+  await expect(page.getByLabel('Window (UI)')).toHaveValue('2');
 });
 
 test('mock channel panel saves a visibility layout and exposes drag ordering', async ({ page }) => {
