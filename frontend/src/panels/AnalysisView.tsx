@@ -31,10 +31,16 @@ export function AnalysisView({ view }: { view: View }) {
   return (
     <section className="analysis-view" aria-label={view.title}>
       <div className="analysis-view-head">
-        <h3>{view.title}</h3>
-        {view.summary?.map((line, i) => <div key={i} className="hint">{line}</div>)}
+        <div className="analysis-view-summary hint">
+          {view.summary?.map((line, i) => (
+            <span key={i}>
+              {i > 0 && <span className="analysis-view-sep" aria-hidden="true"> · </span>}
+              <span>{line}</span>
+            </span>
+          ))}
+        </div>
         {spectrum && (
-          <label className="field analysis-view-control"><span>Max frequency</span>
+          <label className="analysis-view-control"><span>Max frequency</span>
             <select value={selected} onChange={(e) => setRange(e.target.value)}>
               <option value={AUTO}>Auto ({formatHz(auto)})</option>
               <option value={NYQUIST}>Nyquist ({formatHz(nyquistOf(spectrum))})</option>

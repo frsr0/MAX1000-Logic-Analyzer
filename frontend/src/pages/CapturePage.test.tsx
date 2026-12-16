@@ -312,7 +312,7 @@ it('switches between the waveform and analysis tabs, keeping the waveform mounte
 
   expect(screen.getByRole('tab', { name: 'Eye: d0' }).getAttribute('aria-selected')).toBe('true');
   expect(screen.getByRole('tab', { name: 'Waveform' }).getAttribute('aria-selected')).toBe('false');
-  expect(screen.getByRole('heading', { name: 'Eye: d0' })).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'Eye: d0' })).toBeTruthy();
   expect(screen.getByText('Eye: d0 summary')).toBeTruthy();
   // The very same element is still there, only hidden, and so are the packets.
   expect(screen.getByRole('button', { name: 'waveform canvas', hidden: true })).toBe(waveform);
@@ -322,7 +322,7 @@ it('switches between the waveform and analysis tabs, keeping the waveform mounte
   fireEvent.click(screen.getByRole('tab', { name: 'Waveform' }));
   expect(screen.getByRole('button', { name: 'waveform canvas' })).toBe(waveform);
   expect(waveform.closest('[hidden]')).toBeNull();
-  expect(screen.queryByRole('heading', { name: 'Eye: d0' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Eye: d0' })).toBeNull();
 
   fireEvent.click(screen.getByRole('tab', { name: 'Eye: d0' }));
   expect(waveform.closest('[hidden]')).toBeTruthy();

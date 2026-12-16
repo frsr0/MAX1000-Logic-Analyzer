@@ -778,7 +778,7 @@ test('mock eye diagram folds a digital channel at a configured rate', async ({ p
   const mainTabs = page.getByRole('tablist', { name: 'Main view' });
   await expect(mainTabs.getByRole('tab', { name: 'Eye: d0' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByLabel('Eye: d0 chart')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Eye: d0' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Eye: d0' })).toBeVisible();
   const eye = await page.evaluate(async () => {
     const response = await fetch('/api/sessions/session-analog/eye?channel=d0&baud=10000');
     return response.json() as Promise<{ baud: number; unit_samples: number; grid: number[][] }>;
@@ -791,9 +791,9 @@ test('mock eye diagram folds a digital channel at a configured rate', async ({ p
   expect(rails, 'eye fixture should show stable high/low rails').toBeGreaterThan(center * 2);
   await takeScreenshot(page, 'eye-diagram.png', { fullPage: true });
   const topbar = await page.locator('header.topbar').boundingBox();
-  console.log('CHROME topbar', topbar!.height);
   expect(topbar!.height, 'the top bar stays one slim line').toBeLessThanOrEqual(42);
-  console.log('CHROME eye-main-view', (await page.getByLabel('Eye: d0 chart').boundingBox())!.y);
+  const eyeTop = (await page.getByLabel('Eye: d0 chart').boundingBox())!.y;
+  expect(eyeTop, 'little chrome above the chart').toBeLessThanOrEqual(130);
   await takeScreenshot(page, 'eye-main-view.png', { fullPage: true });
   // The waveform stays alive behind its tab and comes back.
   await mainTabs.getByRole('tab', { name: 'Waveform' }).click();
@@ -846,7 +846,6 @@ test('mock analysis tabs stay usable on a phone', async ({ page }) => {
   expect(box!.x + box!.width).toBeLessThanOrEqual(375);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   expect(await tabs.evaluate((el) => getComputedStyle(el).overflowX)).toBe('auto');
-  console.log('CHROME phone-eye', box!.y);
   await takeScreenshot(page, 'phone-eye-main-view.png', { fullPage: true });
   await tabs.getByRole('tab', { name: 'Waveform' }).click();
   await expect(chart).toHaveCount(0);
@@ -1117,7 +1116,6 @@ test.describe('mock fixture sessions', () => {
   await expect(page.getByLabel('Max frequency')).toHaveValue('auto');
   await page.getByLabel('Max frequency').selectOption('nyquist');
   await expect(page.getByLabel('Max frequency')).toHaveValue('nyquist');
-  console.log('CHROME spectrum', (await page.getByLabel('Spectrum: a1 chart').boundingBox())!.y);
   await takeScreenshot(page, 'analog-spectrum.png', { fullPage: true });
   await mainTabs.getByRole('button', { name: 'Close Spectrum: a1' }).click();
   await expect(page.getByLabel('Spectrum: a1 chart')).toHaveCount(0);

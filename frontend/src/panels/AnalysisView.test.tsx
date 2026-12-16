@@ -27,12 +27,23 @@ afterEach(() => {
 
 it('shows the title and summary as text and draws the chart at the wrapper size', () => {
   render(<AnalysisView view={view()} />);
-  expect(screen.getByRole('heading', { name: 'Eye: d0' })).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'Eye: d0' })).toBeTruthy();
   expect(screen.getByText('3 folded traces')).toBeTruthy();
   const canvas = screen.getByLabelText('Eye: d0 chart') as HTMLCanvasElement;
   expect([canvas.width, canvas.height]).toEqual([1600, 800]);
   expect(draw.mock.calls.filter(([m]) => m === 'fillRect')).toHaveLength(1);
   expect(draw.mock.calls).toContainEqual(['setTransform', 2, 0, 0, 2, 0, 0]);
+});
+
+it('joins the summary lines on one row, each line intact, with a decorative separator', () => {
+  render(<AnalysisView view={view({ summary: ['Range: whole capture', '3 folded traces', 'Eye is open'] })} />);
+  expect(screen.getByText('Range: whole capture')).toBeTruthy();
+  expect(screen.getByText('3 folded traces')).toBeTruthy();
+  expect(screen.getByText('Eye is open')).toBeTruthy();
+  const seps = document.querySelectorAll('.analysis-view-sep');
+  expect(seps).toHaveLength(2);
+  seps.forEach((sep) => expect(sep.getAttribute('aria-hidden')).toBe('true'));
+  expect(screen.queryByRole('heading')).toBeNull();
 });
 
 it('works without a summary and with a device pixel ratio of zero', () => {
