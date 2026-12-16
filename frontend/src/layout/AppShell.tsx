@@ -1,5 +1,5 @@
 // App chrome: sidebar, top bar, status bar, toasts, global shortcuts.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { api, downloadExport } from '../api/client';
 import { Page, useApp } from '../state/appStore';
 import { AgentBanner } from './AgentBanner';
@@ -12,19 +12,20 @@ import { SessionsPage } from '../pages/SessionsPage';
 import { SettingsPage } from '../pages/SettingsPage';
 import { waveformView } from '../state/waveformStore';
 import { buildLabel, buildTitle } from '../state/buildLabel';
+import { CaptureIcon, DiagnosticsIcon, GeneratorIcon, HardwareIcon, LabIcon, SessionsIcon, SettingsIcon } from './navIcons';
 import { ConnectBoard, ControlHere, useHeldElsewhere } from './ConnectBoard';
 
-const NAV: { id: Page; icon: string; label: string }[] = [
-  { id: 'capture', icon: 'CAP', label: 'Capture' },
-  { id: 'sessions', icon: 'SES', label: 'Sessions' },
-  { id: 'device', icon: 'HW', label: 'Hardware' },
-  { id: 'generator', icon: 'GEN', label: 'Generator' },
-  { id: 'mil', icon: 'LAB', label: 'Hardware lab' },
-  { id: 'diagnostics', icon: 'DIA', label: 'Diagnostics' },
+const NAV: { id: Page; icon: () => ReactElement; label: string }[] = [
+  { id: 'capture', icon: CaptureIcon, label: 'Capture' },
+  { id: 'sessions', icon: SessionsIcon, label: 'Sessions' },
+  { id: 'device', icon: HardwareIcon, label: 'Hardware' },
+  { id: 'generator', icon: GeneratorIcon, label: 'Generator' },
+  { id: 'mil', icon: LabIcon, label: 'Hardware lab' },
+  { id: 'diagnostics', icon: DiagnosticsIcon, label: 'Diagnostics' },
 ];
 
 // Pinned to the bottom of the sidebar, apart from the instrument pages.
-const SETTINGS_NAV = { id: 'settings' as Page, icon: 'SET', label: 'Settings' };
+const SETTINGS_NAV = { id: 'settings' as Page, icon: SettingsIcon, label: 'Settings' };
 
 type Command = { label: string; action: () => void | Promise<void> };
 
@@ -152,14 +153,14 @@ export function AppShell() {
               if (n.id === 'mil' && page === 'mil') setMilApp(null);
               else setPage(n.id);
             }}>
-            <span className="nav-icon">{n.icon}</span>
+            <span className="nav-icon"><n.icon /></span>
             <span className="nav-label">{n.label}</span>
           </button>
         ))}
         <button className={`sidebar-settings ${page === 'settings' ? 'active' : ''}`}
           aria-label={SETTINGS_NAV.label} title={SETTINGS_NAV.label}
           onClick={() => setPage('settings')}>
-          <span className="nav-icon">{SETTINGS_NAV.icon}</span>
+          <span className="nav-icon"><SETTINGS_NAV.icon /></span>
           <span className="nav-label">{SETTINGS_NAV.label}</span>
         </button>
       </nav>
