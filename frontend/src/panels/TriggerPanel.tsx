@@ -10,7 +10,7 @@ const EXEC_BADGE: Record<string, { label: string; cls: string }> = {
   unavailable: { label: 'unavailable', cls: 'badge-na' },
 };
 
-const TRIGGER_LABELS: Record<string, string> = {
+export const TRIGGER_LABELS: Record<string, string> = {
   none: 'Immediately',
   pattern: 'Digital pattern',
   generic_pattern: 'Protocol pattern',

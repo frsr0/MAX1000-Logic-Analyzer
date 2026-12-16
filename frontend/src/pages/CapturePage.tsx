@@ -44,7 +44,7 @@ function sessionChannelsLabel(channels: { type: string; board_label?: string | n
 
 const TAB_GROUPS: { label: string; tabs: { id: Tab; label: string }[] }[] = [
   {
-    label: 'Configure',
+    label: 'Set up',
     tabs: [
       { id: 'capture', label: 'Capture setup' },
       { id: 'channels', label: 'Inputs' },
@@ -61,9 +61,9 @@ const TAB_GROUPS: { label: string; tabs: { id: Tab; label: string }[] }[] = [
       { id: 'eye', label: 'Eye diagram' },
       { id: 'markers', label: 'Markers' },
       { id: 'export', label: 'Export' },
+      { id: 'raw', label: 'Raw data' },
     ],
   },
-  { label: 'Advanced', tabs: [{ id: 'raw', label: 'Raw data' }] },
 ];
 
 export function CapturePage() {
@@ -111,8 +111,8 @@ export function CapturePage() {
               <button className="slim" onClick={() => setTableOpen(!tableOpen)}>
                 {tableOpen ? 'Hide packets' : 'Show packets'}
               </button>
-              <button className="slim" onClick={() => setPanelOpen(!panelOpen)}>
-                {panelOpen ? 'Collapse' : 'Expand'}
+              <button className="slim" aria-expanded={panelOpen} onClick={() => setPanelOpen(!panelOpen)}>
+                {panelOpen ? 'Hide setup' : 'Show setup'}
               </button>
             </div>
             <div className="loaded-session-context" aria-label="Loaded session metadata">
@@ -158,13 +158,14 @@ export function CapturePage() {
                 <div className="tab-group-buttons">
                   {group.tabs.map((t) => (
                     <button key={t.id} className={tab === t.id ? 'active' : ''}
+                      aria-pressed={tab === t.id}
                       onClick={() => setTab(t.id)}>{t.label}</button>
                   ))}
                 </div>
               </div>
             ))}
           </div>
-          {tab === 'capture' && <CaptureControls />}
+          {tab === 'capture' && <CaptureControls onEditTrigger={() => setTab('trigger')} />}
           {tab === 'channels' && <ChannelPanel />}
           {tab === 'trigger' && <TriggerPanel />}
           {tab === 'decoders' && <DecoderPanel />}

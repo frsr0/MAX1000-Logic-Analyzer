@@ -1,13 +1,16 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { CapturePage } from './CapturePage';
 import { useApp } from '../state/appStore';
 import { defaultCaptureSettings, type ChannelInfo } from '../api/types';
 import { session } from '../test/session';
 
 vi.mock('../panels/ChannelPanel', () => ({ ChannelPanel: () => <div>channel panel</div> }));
-vi.mock('../panels/TriggerPanel', () => ({ TriggerPanel: () => <div>trigger panel</div> }));
+vi.mock('../panels/TriggerPanel', () => ({
+  TriggerPanel: () => <div>trigger panel</div>,
+  TRIGGER_LABELS: { none: 'Immediately', uart_byte: 'UART byte' },
+}));
 vi.mock('../panels/DecoderPanel', () => ({ DecoderPanel: () => <div>decoder panel</div> }));
 vi.mock('../panels/MeasurementPanel', () => ({ MeasurementPanel: () => <div>measurement panel</div> }));
 vi.mock('../panels/AnalogPanel', () => ({ AnalogPanel: () => <div>analog panel</div> }));
@@ -79,11 +82,9 @@ it('keeps loaded analogue metadata separate from the next capture configuration'
   expect(screen.getByLabelText('Loaded session metadata').textContent).toContain(
     '500.0 kHz · ADC1/AIN3');
   expect(screen.getByLabelText('Next capture configuration').textContent).toContain(
-    'Settings for the next capture');
-  expect(screen.getByLabelText('Next capture configuration').textContent).toContain(
-    'Opening a saved session does not change these settings.');
+    'These settings are for the next capture. The loaded session keeps its own.');
   expect(screen.getByLabelText('Sample rate')).toHaveProperty('value', '200000000');
-  expect(view.container.querySelector('.mode-tile.active')?.textContent).toContain('Digital capture');
+  expect(view.container.querySelector('.source-row.active')?.textContent).toContain('Digital capture');
 });
 
 it('handles legacy session metadata without inventing a physical mapping', () => {
@@ -158,4 +159,36 @@ it('says which build of the app recorded a loaded session, when it is known', ()
   useApp.setState({ activeSession: session('legacy', { app_version: '', app_commit: undefined }) });
   render(<CapturePage />);
   expect(screen.getByLabelText('Loaded session metadata').textContent).not.toContain('Recorded by');
+});
+
+it('shows the next-capture hint only while a session is loaded', () => {
+  useApp.setState({
+    status: { device_connected: true, device_kind: 'hardware', capture_state: 'idle' } as never,
+    controlMode: true,
+  });
+  const view = render(<CapturePage />);
+  expect(screen.queryByLabelText('Next capture configuration')).toBeNull();
+  view.unmount();
+
+  useApp.setState({ activeSession: session('loaded') });
+  render(<CapturePage />);
+  expect(screen.getByLabelText('Next capture configuration')).toBeTruthy();
+});
+
+it('shows the trigger line and switches the side panel to the Trigger tab on Edit', () => {
+  useApp.setState({
+    activeSession: session('loaded'),
+    status: { device_connected: true, device_kind: 'hardware', capture_state: 'idle' } as never,
+    controlMode: true,
+    captureSettings: {
+      ...defaultCaptureSettings(),
+      trigger: { ...defaultCaptureSettings().trigger, type: 'uart_byte' },
+    },
+  });
+  render(<CapturePage />);
+  expect(screen.getByText('UART byte')).toBeTruthy();
+  expect(screen.queryByText('trigger panel')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Edit trigger' }));
+  expect(screen.getByText('trigger panel')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Trigger' }).getAttribute('aria-pressed')).toBe('true');
 });

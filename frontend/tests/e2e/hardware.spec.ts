@@ -384,22 +384,22 @@ test('hardware-aligned device page', async ({ page }) => {
 
 test('capture controls reflect MAX1000 modes', async ({ page }) => {
   await page.locator('.sidebar button[title="Capture"]').click();
-  await expect(page.getByText('Capture source')).toBeVisible();
-  await expect(page.getByText('Advanced transfer options')).toBeVisible();
-  await expect(page.locator('.mode-tile', { hasText: 'Digital capture' }).first()).toBeVisible();
-  await expect(page.locator('.mode-tile', { hasText: 'Digital + analog' }).first()).toBeVisible();
-  await expect(page.locator('.mode-tile', { hasText: 'High-speed few channels' }).first()).toBeVisible();
-  await expect(page.locator('.mode-tile', { hasText: 'Analog — one channel' }).first()).toBeVisible();
-  await expect(page.locator('.mode-tile', { hasText: 'Analog — four channels' }).first()).toBeVisible();
+  await expect(page.getByText('Source', { exact: true })).toBeVisible();
+  await expect(page.getByText('More options')).toBeVisible();
+  await expect(page.locator('.source-row', { hasText: 'Digital capture' }).first()).toBeVisible();
+  await expect(page.locator('.source-row', { hasText: 'Digital + analog' }).first()).toBeVisible();
+  await expect(page.locator('.source-row', { hasText: 'High-speed few channels' }).first()).toBeVisible();
+  await expect(page.locator('.source-row', { hasText: 'Analog — one channel' }).first()).toBeVisible();
+  await expect(page.locator('.source-row', { hasText: 'Analog — four channels' }).first()).toBeVisible();
   await expect(page.getByRole('option', { name: '200 MHz' })).toBeAttached();
 
-  await page.locator('.mode-tile', { hasText: 'Digital capture' }).click();
-  await page.getByText('Advanced transfer options').click();
+  await page.locator('.source-row', { hasText: 'Digital capture' }).click();
+  await page.getByText('More options').click();
   await page.getByRole('button', { name: 'Delta + RLE', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Delta + RLE', exact: true })).toHaveClass(/active/);
   await takeScreenshot(page, 'capture-compression-delta-rle.png', { fullPage: true });
 
-  await page.getByRole('button', { name: 'Continuous view' }).click();
+  await page.getByRole('button', { name: 'Live', exact: true }).click();
   await expect(page.getByRole('option', { name: '1.25 MHz' })).toBeAttached();
   await expect(page.getByRole('option', { name: '2 MHz' })).toHaveCount(0);
   await expect(page.getByText('Live view always reads back uncompressed')).toBeVisible();
@@ -407,25 +407,25 @@ test('capture controls reflect MAX1000 modes', async ({ page }) => {
   await expect(page.getByText('Live keeps every sample: 16 channels up to 1.25 MHz; 8, 4, 2 or 1 packed channels up to 2.5, 5, 10 or 20 MHz.')).toBeVisible();
   await takeScreenshot(page, 'capture-live-1-25mhz-lossless.png', { fullPage: true });
 
-  await page.locator('.mode-tile', { hasText: 'Analog — one channel' }).click();
+  await page.locator('.source-row', { hasText: 'Analog — one channel' }).click();
   await expect(page.getByText('High-speed analog captures one analog input (AIN3) at the best ADC rate.')).toBeVisible();
   await expect(page.getByRole('option', { name: '992.08 kHz' })).toBeAttached();
   await expect(page.getByText('Analog and mixed captures transfer without compression.')).toBeVisible();
   await takeScreenshot(page, 'capture-analog-fast.png', { fullPage: true });
 
-  await page.locator('.mode-tile', { hasText: 'Analog — four channels' }).click();
+  await page.locator('.source-row', { hasText: 'Analog — four channels' }).click();
   await expect(page.getByText('Maximum analog captures the physical MAX1000 analog profile: AIN3, AIN1, AIN4, and AIN6.')).toBeVisible();
   await expect(page.getByRole('option', { name: '248.02 kHz' })).toBeAttached();
 
-  await page.locator('.mode-tile', { hasText: 'Digital + analog' }).click();
+  await page.locator('.source-row', { hasText: 'Digital + analog' }).click();
   await expect(page.getByText('Mixed mode captures 16 digital bits plus ADC1/AIN3 and ADC2/AIN1, sampled together at a shared scan frame rate.')).toBeVisible();
   await expect(page.getByText('Analog and mixed captures transfer without compression.')).toBeVisible();
-  // Still in Continuous view: a mixed frame is three words, so Live stops at
+  // Still in Live: a mixed frame is three words, so Live stops at
   // 248.02 kHz and the full 496.04 kHz scan is single-shot only.
   await expect(page.getByRole('option', { name: '248.02 kHz', exact: true })).toBeAttached();
   await expect(page.getByRole('option', { name: '496.04 kHz', exact: true })).toHaveCount(0);
 
-  await page.locator('.mode-tile', { hasText: 'High-speed few channels' }).click();
+  await page.locator('.source-row', { hasText: 'High-speed few channels' }).click();
   await expect(page.getByText('High-speed packed capture runs continuously (packed narrow hardware path).')).toBeVisible();
   await page.getByLabel('Packed channels').selectOption('0:4');
   await expect(page.getByRole('option', { name: '5 MHz', exact: true })).toBeAttached();
@@ -533,9 +533,9 @@ test('compression sweep shows raw and delta_rle throughput differences', async (
   }> = [];
 
   await page.locator('.sidebar button[title="Capture"]').click();
-  await page.locator('.mode-tile', { hasText: 'Digital capture' }).click();
+  await page.locator('.source-row', { hasText: 'Digital capture' }).click();
   await page.getByLabel('Capture length').selectOption(String(sampleCount));
-  await page.getByText('Advanced transfer options').click();
+  await page.getByText('More options').click();
   const compressionGroup = page.locator('.panel-body .seg-toggle[aria-label="Digital readback compression"]');
 
   for (const rate of sweepRates) {
@@ -950,8 +950,8 @@ test('live hardware sessions show waveform screenshots across digital and analog
   await takeExpandedPageScreenshot(page, 'live-device-page.png');
 
   await page.locator('.sidebar button[title="Capture"]').click();
-  await expect(page.getByText('Capture source')).toBeVisible();
-  await expect(page.getByText('Advanced transfer options')).toBeVisible();
+  await expect(page.getByText('Source', { exact: true })).toBeVisible();
+  await expect(page.getByText('More options')).toBeVisible();
   await takeScreenshot(page, 'live-capture-controls.png', { fullPage: true });
 
   // The generator loopback session is created by the 'signal generator
@@ -1029,7 +1029,7 @@ test.describe('mock fixture sessions', () => {
     await expect(page.getByLabel('Loaded session metadata')).toContainText('125.0 kHz');
     await expect(page.getByLabel('Loaded session metadata')).toContainText('ADC1/AIN3');
     await expect(page.getByLabel('Loaded session metadata')).toContainText('ADC2/AIN1');
-    await expect(page.getByLabel('Next capture configuration')).toContainText('Next capture');
+    await expect(page.getByLabel('Next capture configuration')).toContainText('These settings are for the next capture');
     await expect(page.getByLabel('Sample rate')).toHaveValue('1000000');
 
     await takeScreenshot(page, 'analog-session-waveform.png', { fullPage: true });

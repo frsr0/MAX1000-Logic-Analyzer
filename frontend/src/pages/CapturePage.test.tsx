@@ -2,7 +2,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-vi.mock('../panels/CaptureControls', () => ({ CaptureControls: () => <div>capture controls</div> }));
+vi.mock('../panels/CaptureControls', () => ({
+  CaptureControls: ({ onEditTrigger }: { onEditTrigger?: () => void }) => (
+    <div>capture controls<button onClick={onEditTrigger}>Edit trigger</button></div>
+  ),
+}));
 vi.mock('../panels/ChannelPanel', () => ({ ChannelPanel: () => <div>channel panel</div> }));
 vi.mock('../panels/TriggerPanel', () => ({ TriggerPanel: () => <div>trigger panel</div> }));
 vi.mock('../panels/DecoderPanel', () => ({ DecoderPanel: () => <div>decoder panel</div> }));
@@ -57,9 +61,10 @@ it('groups the capture workflow and makes disconnected setup actionable', () => 
   useApp.setState({ status: { device_connected: false } as never });
   const { rerender } = render(<CapturePage />);
 
-  expect(screen.getByText('Configure')).toBeTruthy();
+  expect(screen.getByText('Set up')).toBeTruthy();
   expect(screen.getByText('Analyze')).toBeTruthy();
-  expect(screen.getByText('Advanced')).toBeTruthy();
+  expect(screen.queryByText('Advanced')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Raw data' })).toBeTruthy();
   expect(screen.getByRole('heading', { name: 'Connect your MAX1000' })).toBeTruthy();
   // Connecting happens here; no trip to another page.
   expect(screen.getByRole('button', { name: 'Connect MAX1000' })).toBeTruthy();
@@ -164,11 +169,25 @@ it('renders a loaded capture and exercises every side-panel tab', () => {
   expect(screen.queryByText('decoder table')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Show packets' }));
   expect(screen.getByText('decoder table')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Collapse' }));
+  const toggle = screen.getByRole('button', { name: 'Hide setup' });
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  fireEvent.click(toggle);
   expect(screen.queryByText('capture controls')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Show setup' }).getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(screen.getByRole('button', { name: 'Show setup' }));
+  expect(screen.getByText('capture controls')).toBeTruthy();
 });
 
-it('expands a narrow non-mock capture and formats a sub-MHz sample rate', () => {
+it('opens the Trigger tab from the capture setup Edit trigger button', () => {
+  useApp.setState({ activeSession: session('fast') });
+  render(<CapturePage />);
+  expect(screen.queryByText('trigger panel')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Edit trigger' }));
+  expect(screen.getByText('trigger panel')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Trigger' }).getAttribute('aria-pressed')).toBe('true');
+});
+
+it('shows setup on a narrow non-mock capture and formats a sub-MHz sample rate', () => {
   setWidth(800);
   useApp.setState({ activeSession: session('slow', {
     sample_rate: 25_000,
@@ -178,7 +197,7 @@ it('expands a narrow non-mock capture and formats a sub-MHz sample rate', () => 
 
   expect(screen.getByText(/0 samples @ 25.0 kHz/)).toBeTruthy();
   expect(screen.queryByText(/MOCK/)).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Expand' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Show setup' }));
   expect(screen.getByText('capture controls')).toBeTruthy();
 });
 

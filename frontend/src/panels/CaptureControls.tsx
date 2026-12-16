@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
+import { TRIGGER_LABELS } from './TriggerPanel';
 import { useApp } from '../state/appStore';
 import {
   ANALOG_MODES, ANALOG_ONLY_MODES, LIVE_MODES, MODES, SOURCE_LABELS,
@@ -276,8 +277,8 @@ function hardwareSummary(mode: CaptureMode, packedStream = false) {
   }
 }
 
-export function CaptureControls() {
-  const { status, captureSettings, setCaptureSettings, toast, controlMode, capabilities } = useApp();
+export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void } = {}) {
+  const { status, captureSettings, setCaptureSettings, toast, controlMode, capabilities, activeSession } = useApp();
   const packedStream = Boolean(capabilities?.image_features?.packed_analog_stream);
   const fastAdc = Boolean(capabilities?.image_features?.fast_adc);
   const imageFeatures = capabilities?.image_features ?? {};
@@ -323,8 +324,8 @@ export function CaptureControls() {
     && captureSettings.mode !== 'mixed'
     && captureSettings.mode !== 'mixed_continuous';
   // Live readback is always uncompressed (RLE throughput depends on the
-  // signal and would drop samples), whatever codec One capture has selected.
-  // The stored choice is kept so switching back to One capture restores it.
+  // signal and would drop samples), whatever codec Single has selected.
+  // The stored choice is kept so switching back to Single restores it.
   const effectiveSettings = useMemo(
     () => (rollingMode && captureSettings.readback_compression !== 'raw'
       ? { ...captureSettings, readback_compression: 'raw' as const }
@@ -543,18 +544,23 @@ export function CaptureControls() {
   };
 
   const duration = captureSettings.num_samples / captureSettings.sample_rate;
+  const durationLabel = duration >= 1 ? `${duration.toFixed(2)} s` : `${(duration * 1e3).toFixed(2)} ms`;
+  const captureBlocked = !connected || !controlMode || hasErrors;
+  const firstError = findings.find((f) => f.level === 'error');
+  const blockedReason = !connected
+    ? 'Connect a board to capture.'
+    : !controlMode
+      ? 'Read-only mode is on. Turn on control mode in Settings to capture.'
+      : firstError?.message ?? null;
+  const analogCoverage = captureSettings.mode === 'analog_continuous'
+    || captureSettings.mode === 'mixed_continuous'
+    || captureSettings.mode === 'analog_pair_continuous'
+    || (captureSettings.mode === 'analog_all_continuous' && packedStream);
+  const triggerType = captureSettings.trigger.type;
+  const triggerLabel = TRIGGER_LABELS[triggerType] ?? triggerType;
 
   return (
     <div className="panel-body">
-      <div className="next-capture-context" aria-label="Next capture configuration">
-        <span className="context-label">Next capture</span>
-        <strong>Settings for the next capture</strong>
-        <span>Opening a saved session does not change these settings.</span>
-      </div>
-      <div className="hardware-note">
-        <strong>{activeModeLabel}</strong>
-        <span>{hardwareSummary(captureSettings.mode as CaptureMode, packedStream)}</span>
-      </div>
       {capturing && rollingMode && captureHealth && (
         <div className={`finding ${healthAlert ? 'warning' : 'info'}`} role="status">
           <strong>Live capture health</strong><br />
@@ -570,32 +576,6 @@ export function CaptureControls() {
           )}
         </div>
       )}
-      {rollingMode && !analogMode && (
-        <div className="finding info">
-          <strong>Live sample coverage</strong><br />
-          Live keeps every sample: 16 channels up to 1.25 MHz; 8, 4, 2 or 1 packed channels
-          up to 2.5, 5, 10 or 20 MHz.
-          Use One capture for faster rates.
-        </div>
-      )}
-      {captureSettings.mode === 'analog_all_continuous' && !packedStream && (
-        <div className="finding warning">
-          <strong>Live view has gaps</strong><br />
-          Four-channel analog live repeats short captures and misses the time
-          between them. Use One capture for an uninterrupted record.
-        </div>
-      )}
-      {(captureSettings.mode === 'analog_continuous' || captureSettings.mode === 'mixed_continuous'
-        || captureSettings.mode === 'analog_pair_continuous'
-        || (captureSettings.mode === 'analog_all_continuous' && packedStream)) && (
-        <div className="finding info">
-          <strong>Live sample coverage</strong><br />
-          Live keeps every ADC frame at the measured frame rate
-          ({formatRate(captureSettings.sample_rate)}
-          {captureSettings.mode === 'analog_all_continuous' ? ' per lane' : ''}
-          {captureSettings.mode === 'analog_pair_continuous' ? ' per channel' : ''}).
-        </div>
-      )}
       {accelerometerRunning && rollingMode && !analogMode ? (
         <div className="finding info" role="status">
           Accelerometer tracking is active — Capture will open a live LIS3DH
@@ -608,26 +588,29 @@ export function CaptureControls() {
           capture engine, so the accelerometer can keep streaming.
         </div>
       )}
-
-      <label className="field">
-        <span>Capture name</span>
-        <input value={name} placeholder="(auto)" onChange={(e) => setName(e.target.value)} />
-      </label>
+      {status?.capture_state === 'error' && status.last_error && (
+        <div className="finding error" role="alert">{status.last_error}</div>
+      )}
+      {activeSession && (
+        <div className="hint" aria-label="Next capture configuration">
+          These settings are for the next capture. The loaded session keeps its own.
+        </div>
+      )}
 
       <div className="field">
-        <span>Capture source</span>
-        <div className="mode-grid">
+        <span>Source</span>
+        <div className="source-list">
           {SOURCES.filter((opt) => !opt.needs || imageFeatures[opt.needs]
             || opt.source === currentSource).map((opt) => (
             <button
               key={opt.source}
               type="button"
-              className={`mode-tile ${currentSource === opt.source ? 'active' : ''}`}
+              className={`source-row ${currentSource === opt.source ? 'active' : ''}`}
+              aria-pressed={currentSource === opt.source}
               onClick={() => selectSource(opt.source)}
               title={opt.detail}
             >
               <span className="mode-title">{opt.label}</span>
-              <span className="mode-detail">{opt.detail}</span>
               <span className="mode-channels mono">{opt.channels}</span>
             </button>
           ))}
@@ -635,24 +618,25 @@ export function CaptureControls() {
       </div>
 
       <div className="field">
-        <span>Capture timing</span>
         <div className="seg-toggle" role="group" aria-label="Acquisition">
           <button
             type="button"
             className={`seg ${currentAcq === 'single' ? 'active' : ''}`}
+            aria-pressed={currentAcq === 'single'}
             onClick={() => selectAcquisition('single')}
             disabled={currentSourceLiveOnly}
-            title="Capture a fixed number of samples once, then read back"
+            title="Single: capture a fixed number of samples once, then read back"
           >
-            One capture
+            Single
           </button>
           <button
             type="button"
             className={`seg ${currentAcq === 'live' ? 'active' : ''}`}
+            aria-pressed={currentAcq === 'live'}
             onClick={() => selectAcquisition('live')}
-            title="Continuously capture into the SDRAM ring for a live rolling view"
+            title="Live: continuously capture into the SDRAM ring for a rolling view"
           >
-            Continuous view
+            Live
           </button>
         </div>
         {currentSourceLiveOnly && (
@@ -706,75 +690,142 @@ export function CaptureControls() {
         </div>
       )}
 
-      <label className="field">
-        <span>Sample rate</span>
-        <select value={captureSettings.sample_rate}
-          onChange={(e) => {
-            const sample_rate = Number(e.target.value);
-            const patch: Partial<typeof captureSettings> = { sample_rate };
-            if (rollingMode) {
-              const seconds = nearestWindowSecondsForDuration(
-                activeWindowSeconds,
-                sample_rate,
-                captureSettings.mode as CaptureMode,
-                lanes,
-              );
-              patch.num_samples = samplesForWindow(sample_rate, seconds);
-            }
-            setCaptureSettings(patch);
-          }}>
-          {rateOptions.map((rate) => (
-            <option key={rate} value={rate}>{formatRate(rate)}</option>
-          ))}
-          {!rateOptions.includes(captureSettings.sample_rate) && (
-            <option value={captureSettings.sample_rate}>{formatRate(captureSettings.sample_rate)}</option>
-          )}
-        </select>
-      </label>
-
-      {rollingMode ? (
+      <div className="field-pair">
         <label className="field">
-          <span>Window duration</span>
-          <select value={nearestWindowSeconds(
-            captureSettings.num_samples,
-            captureSettings.sample_rate,
-            captureSettings.mode as CaptureMode,
-            lanes,
-          )}
-            onChange={(e) => setCaptureSettings({
-              num_samples: samplesForWindow(captureSettings.sample_rate, Number(e.target.value)),
-            })}>
-            {windowOptions.map((seconds) => (
-              <option key={seconds} value={seconds}>
-                {formatWindow(seconds)} ({samplesForWindow(captureSettings.sample_rate, seconds).toLocaleString()} samples)
-              </option>
+          <span>Sample rate</span>
+          <select value={captureSettings.sample_rate}
+            onChange={(e) => {
+              const sample_rate = Number(e.target.value);
+              const patch: Partial<typeof captureSettings> = { sample_rate };
+              if (rollingMode) {
+                const seconds = nearestWindowSecondsForDuration(
+                  activeWindowSeconds,
+                  sample_rate,
+                  captureSettings.mode as CaptureMode,
+                  lanes,
+                );
+                patch.num_samples = samplesForWindow(sample_rate, seconds);
+              }
+              setCaptureSettings(patch);
+            }}>
+            {rateOptions.map((rate) => (
+              <option key={rate} value={rate}>{formatRate(rate)}</option>
             ))}
-            {!windowOptions.includes(activeWindowSeconds) && (
-              <option value={activeWindowSeconds}>
-                {formatWindow(activeWindowSeconds)} ({captureSettings.num_samples.toLocaleString()} samples)
-              </option>
+            {!rateOptions.includes(captureSettings.sample_rate) && (
+              <option value={captureSettings.sample_rate}>{formatRate(captureSettings.sample_rate)}</option>
             )}
           </select>
         </label>
-      ) : (
+
+        {rollingMode ? (
+          <label className="field">
+            <span>Window duration</span>
+            <select value={nearestWindowSeconds(
+              captureSettings.num_samples,
+              captureSettings.sample_rate,
+              captureSettings.mode as CaptureMode,
+              lanes,
+            )}
+              onChange={(e) => setCaptureSettings({
+                num_samples: samplesForWindow(captureSettings.sample_rate, Number(e.target.value)),
+              })}>
+              {windowOptions.map((seconds) => (
+                <option key={seconds} value={seconds}>
+                  {formatWindow(seconds)} ({samplesForWindow(captureSettings.sample_rate, seconds).toLocaleString()} samples)
+                </option>
+              ))}
+              {!windowOptions.includes(activeWindowSeconds) && (
+                <option value={activeWindowSeconds}>
+                  {formatWindow(activeWindowSeconds)} ({captureSettings.num_samples.toLocaleString()} samples)
+                </option>
+              )}
+            </select>
+          </label>
+        ) : (
+          <label className="field">
+            <span>Capture length</span>
+            <select value={captureSettings.num_samples}
+              onChange={(e) => setCaptureSettings({ num_samples: Number(e.target.value) })}>
+              {depthOptions.map((depth) => <option key={depth} value={depth}>{depth.toLocaleString()}</option>)}
+            </select>
+          </label>
+        )}
+      </div>
+
+      <div className="mode-note">
+        <strong>{activeModeLabel}</strong>{' '}
+        <span>{hardwareSummary(captureSettings.mode as CaptureMode, packedStream)}</span>
+        {rollingMode && !analogMode && (
+          <>
+            {' '}
+            <span>
+              Live keeps every sample: 16 channels up to 1.25 MHz; 8, 4, 2 or 1 packed channels
+              up to 2.5, 5, 10 or 20 MHz. Use Single for faster rates.
+            </span>
+          </>
+        )}
+        {analogCoverage && (
+          <>
+            {' '}
+            <span>
+              Live keeps every ADC frame at {formatRate(captureSettings.sample_rate)}
+              {captureSettings.mode === 'analog_all_continuous' ? ' per lane' : ''}
+              {captureSettings.mode === 'analog_pair_continuous' ? ' per channel' : ''}.
+            </span>
+          </>
+        )}
+      </div>
+      {captureSettings.mode === 'analog_all_continuous' && !packedStream && (
+        <div className="finding warning">
+          <strong>Live view has gaps</strong><br />
+          Four-channel analog live repeats short captures and misses the time
+          between them. Use Single for an uninterrupted record.
+        </div>
+      )}
+
+      <div className="trigger-line">
+        <span>Trigger: <strong>{triggerLabel}</strong></span>
+        {onEditTrigger && (
+          <button type="button" className="slim" aria-label="Edit trigger" onClick={onEditTrigger}>Edit</button>
+        )}
+      </div>
+
+      {findings.map((f, i) => (
+        <div key={i} className={`finding ${f.level}`}>{f.message}</div>
+      ))}
+
+      {isMock && (
         <label className="field">
-          <span>Capture length</span>
-          <select value={captureSettings.num_samples}
-            onChange={(e) => setCaptureSettings({ num_samples: Number(e.target.value) })}>
-            {depthOptions.map((depth) => <option key={depth} value={depth}>{depth.toLocaleString()}</option>)}
+          <span>Mock scenario</span>
+          <select value={captureSettings.mock_scenario ?? 'demo_mixed'}
+            onChange={(e) => setCaptureSettings({ mock_scenario: e.target.value })}>
+            {scenarios.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
       )}
 
       <details className="advanced-options">
-        <summary>Advanced transfer options</summary>
+        <summary>More options</summary>
         <div className="advanced-options-body">
+          <label className="field">
+            <span>Capture name</span>
+            <input value={name} placeholder="(auto)" onChange={(e) => setName(e.target.value)} />
+          </label>
+          {(captureSettings.mode === 'single' || captureSettings.mode === 'analog'
+            || captureSettings.mode === 'analog_fast' || captureSettings.mode === 'analog_all'
+            || captureSettings.mode === 'analog_pair' || captureSettings.mode === 'mixed') && (
+            <label className="field">
+              <span>Repeat N</span>
+              <input type="number" min={1} max={100} value={captureSettings.repeat_count}
+                onChange={(e) => setCaptureSettings({ repeat_count: Math.max(1, Number(e.target.value)) })} />
+            </label>
+          )}
           <div className="field">
             <span>Transfer optimization</span>
             {rollingMode && digitalCompressionMode ? (
               <span className="mode-detail">
                 Live view always reads back uncompressed so every sample keeps up
-                with the link. RLE and Delta are available for One capture.
+                with the link. RLE and Delta are available for Single.
               </span>
             ) : digitalCompressionMode ? (
               <div className="seg-toggle" role="group" aria-label="Digital readback compression">
@@ -811,52 +862,25 @@ export function CaptureControls() {
         </div>
       </details>
 
-      <div className="capture-summary">
-        <span>{activeModeLabel}</span>
-        <span>{formatRate(captureSettings.sample_rate)}</span>
-        <span>{duration >= 1 ? `${duration.toFixed(2)} s` : `${(duration * 1e3).toFixed(2)} ms`}</span>
-        <span>{analogOnlyMode ? 'analog only' : analogMode ? 'digital + analog' : 'digital only'}</span>
-      </div>
-
-      {(captureSettings.mode === 'single' || captureSettings.mode === 'analog'
-        || captureSettings.mode === 'analog_fast' || captureSettings.mode === 'analog_all'
-        || captureSettings.mode === 'analog_pair' || captureSettings.mode === 'mixed') && (
-        <label className="field">
-          <span>Repeat N</span>
-          <input type="number" min={1} max={100} value={captureSettings.repeat_count}
-            onChange={(e) => setCaptureSettings({ repeat_count: Math.max(1, Number(e.target.value)) })} />
-        </label>
-      )}
-
-      {isMock && (
-        <label className="field">
-          <span>Mock scenario</span>
-          <select value={captureSettings.mock_scenario ?? 'demo_mixed'}
-            onChange={(e) => setCaptureSettings({ mock_scenario: e.target.value })}>
-            {scenarios.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
-        </label>
-      )}
-
-      {status?.capture_state === 'error' && status.last_error && (
-        <div className="finding error" role="alert">{status.last_error}</div>
-      )}
-
-      {findings.map((f, i) => (
-        <div key={i} className={`finding ${f.level}`}>{f.message}</div>
-      ))}
-
-      <div className="button-row sticky-actions">
-        {!capturing && !status?.run_active ? (
-          <button className="primary big" disabled={!connected || !controlMode || hasErrors} onClick={start}>
-            Capture
-          </button>
-        ) : (
-          <button className="danger big" onClick={stop}>Stop</button>
+      <div className="capture-footer sticky-actions">
+        <div className="capture-oneline">
+          {activeModeLabel} · {formatRate(captureSettings.sample_rate)} · {durationLabel} · {analogOnlyMode ? 'analog only' : analogMode ? 'digital + analog' : 'digital only'}
+        </div>
+        {!capturing && !status?.run_active && blockedReason && (
+          <div className="finding error compact" role="status">{blockedReason}</div>
         )}
-        <button disabled={!connected || !controlMode || hasErrors} onClick={queue}>
-          Run in background
-        </button>
+        <div className="button-row">
+          {!capturing && !status?.run_active ? (
+            <button className="primary big" disabled={captureBlocked} onClick={start}>
+              Capture
+            </button>
+          ) : (
+            <button className="danger big" onClick={stop}>Stop</button>
+          )}
+          <button disabled={captureBlocked} onClick={queue}>
+            Run in background
+          </button>
+        </div>
       </div>
       {job && <div className={`finding ${job.state === 'done' ? 'success' : job.state === 'error' ? 'error' : 'info'}`}>
         <strong>Headless job {job.state}</strong>

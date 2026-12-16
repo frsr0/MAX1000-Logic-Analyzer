@@ -204,6 +204,7 @@ test('hardware capture controls say the capture starts at the trigger', async ({
 
 test('hardware queue captures a real MAX1000 session', async ({ page }) => {
   await page.locator('.sidebar button[title="Capture"]').click();
+  await page.getByText('More options').click();
   await page.getByLabel('Capture name').fill('HW Playwright queued capture');
   await page.getByRole('button', { name: 'Run in background' }).click();
   await expect(page.getByText(/Headless job done/)).toBeVisible({ timeout: 45_000 });
@@ -272,15 +273,15 @@ test('hardware capture controls screenshot matrix covers every advertised rate',
   const rateSelect = page.getByLabel('Sample rate');
   const slug = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const screenshotRates = async (mode: string, acquisition: 'single' | 'live' = 'single') => {
-    await page.locator('.mode-tile', { hasText: mode }).click();
+    await page.locator('.source-row', { hasText: mode }).click();
     // Set the acquisition every time: a source tile keeps the previous one,
     // and Live and One capture offer different rates for some sources.
     if (acquisition === 'live') {
-      await page.getByRole('button', { name: 'Continuous view' }).click();
-    } else if (await page.getByRole('button', { name: 'One capture' }).isEnabled()) {
-      await page.getByRole('button', { name: 'One capture' }).click();
+      await page.getByRole('button', { name: 'Live', exact: true }).click();
+    } else if (await page.getByRole('button', { name: 'Single', exact: true }).isEnabled()) {
+      await page.getByRole('button', { name: 'Single', exact: true }).click();
     }
-    await expect(page.locator('.side-panel')).toContainText('Capture source');
+    await expect(page.locator('.side-panel')).toContainText('Source');
     const options = await rateSelect.locator('option').evaluateAll((items) => items.map((item) => ({
       value: (item as HTMLOptionElement).value,
       label: item.textContent?.trim() ?? '',
@@ -448,11 +449,11 @@ test('hardware capture matrix validates every advertised mode and rate before ev
   });
 
   for (const item of matrix) {
-    await page.locator('.mode-tile', { hasText: item.mode }).click();
+    await page.locator('.source-row', { hasText: item.mode }).click();
     if (item.acquisition === 'live') {
-      await page.getByRole('button', { name: 'Continuous view' }).click();
+      await page.getByRole('button', { name: 'Live', exact: true }).click();
     } else {
-      await page.getByRole('button', { name: 'One capture' }).click();
+      await page.getByRole('button', { name: 'Single', exact: true }).click();
     }
     if (item.packed) {
       await page.getByLabel('Packed channels').selectOption(item.packed.value);

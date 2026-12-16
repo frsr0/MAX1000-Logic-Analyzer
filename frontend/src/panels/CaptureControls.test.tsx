@@ -30,31 +30,31 @@ it('maps every hardware source across single and live acquisition', () => {
   render(<CaptureControls />);
   expect(screen.getByText(/full 16-channel probe pool/)).toBeTruthy();
 
-  fireEvent.click(screen.getByRole('button', { name: 'Continuous view' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Live' }));
   expect(useApp.getState().captureSettings).toMatchObject({ mode: 'rolling', auto_rearm: true, sample_rate: 1.25e6 });
   expect(screen.getByText(/SDRAM ring/)).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'One capture' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Single' }));
   expect(useApp.getState().captureSettings.mode).toBe('single');
 
   fireEvent.click(screen.getByRole('button', { name: /High-speed few channels/ }));
   expect(useApp.getState().captureSettings).toMatchObject({ mode: 'digital_narrow', enabled_digital: [0], sample_rate: 20e6 });
   expect(screen.getByText(/High-speed packed capture runs continuously/)).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'One capture' }).hasAttribute('disabled')).toBe(true);
+  expect(screen.getByRole('button', { name: 'Single' }).hasAttribute('disabled')).toBe(true);
 
   fireEvent.click(screen.getByRole('button', { name: /Digital \+ analog/ }));
   expect(useApp.getState().captureSettings.mode).toBe('mixed_continuous');
   expect(screen.getByText(/16 digital bits plus ADC1\/AIN3 and ADC2\/AIN1/)).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'One capture' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Single' }));
   expect(useApp.getState().captureSettings).toMatchObject({ mode: 'mixed', analog_enabled: true, readback_compression: 'raw' });
 
   fireEvent.click(screen.getByRole('button', { name: /Analog — one channel/ }));
   expect(useApp.getState().captureSettings).toMatchObject({ mode: 'analog_fast', enabled_digital: [] });
-  fireEvent.click(screen.getByRole('button', { name: 'Continuous view' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Live' }));
   expect(useApp.getState().captureSettings.mode).toBe('analog_continuous');
 
   fireEvent.click(screen.getByRole('button', { name: /Analog — four channels/ }));
   expect(useApp.getState().captureSettings.mode).toBe('analog_all_continuous');
-  fireEvent.click(screen.getByRole('button', { name: 'One capture' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Single' }));
   expect(useApp.getState().captureSettings.mode).toBe('analog_all');
   expect(screen.getByText(/physical MAX1000 analog profile/)).toBeTruthy();
 });
@@ -62,7 +62,7 @@ it('maps every hardware source across single and live acquisition', () => {
 it('offers RLE, then delta RLE, then uncompressed digital readback', () => {
   useApp.setState({ captureSettings: settings({ mode: 'single', readback_compression: 'rle' }) });
   render(<CaptureControls />);
-  fireEvent.click(screen.getByText('Advanced transfer options'));
+  fireEvent.click(screen.getByText('More options'));
   const buttons = within(screen.getByRole('group', { name: 'Digital readback compression' }))
     .getAllByRole('button');
   expect(buttons.map((button) => button.textContent)).toEqual(['RLE', 'Delta + RLE', 'Uncompressed']);
@@ -76,7 +76,7 @@ it('updates rates, live windows, depth, compression, packing, repeat and name', 
   useApp.setState({ captureSettings: settings({ mode: 'rolling', sample_rate: 10e3,
     num_samples: 1, auto_rearm: true, readback_compression: 'delta_rle' }) });
   render(<CaptureControls />);
-  fireEvent.click(screen.getByText('Advanced transfer options'));
+  fireEvent.click(screen.getByText('More options'));
   expect(screen.getByRole('option', { name: /^5 s / })).toBeTruthy();
   expect(screen.getByRole('option', { name: /100 us/ })).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Sample rate'), { target: { value: '100000' } });
@@ -88,8 +88,8 @@ it('updates rates, live windows, depth, compression, packing, repeat and name', 
   fireEvent.change(screen.getByLabelText('Capture name'), { target: { value: 'bench run' } });
 
   fireEvent.click(screen.getByRole('button', { name: /Digital capture/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'One capture' }));
-  // One capture keeps the codec choice that Live view ignored.
+  fireEvent.click(screen.getByRole('button', { name: 'Single' }));
+  // Single keeps the codec choice that Live ignored.
   expect(useApp.getState().captureSettings.readback_compression).toBe('delta_rle');
   fireEvent.click(screen.getByRole('button', { name: 'Uncompressed' }));
   expect(useApp.getState().captureSettings.readback_compression).toBe('raw');
@@ -113,13 +113,13 @@ it('loads mock scenarios, validates settings, and blocks invalid/read-only captu
   ] } as never);
   useApp.setState({ status: status({ device_kind: 'mock' }) as never });
   render(<CaptureControls />);
-  fireEvent.click(screen.getByText('Advanced transfer options'));
+  fireEvent.click(screen.getByText('More options'));
   await act(async () => { await Promise.resolve(); });
   expect(screen.getByRole('option', { name: 'UART demo' })).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Mock scenario'), { target: { value: 'uart' } });
   await act(async () => { await vi.advanceTimersByTimeAsync(300); });
   expect(screen.getByText('slow readback')).toBeTruthy();
-  expect(screen.getByText('unsupported rate')).toBeTruthy();
+  expect(screen.getAllByText('unsupported rate')).toHaveLength(2);
   expect(screen.getByRole('button', { name: 'Capture' }).hasAttribute('disabled')).toBe(true);
   expect(screen.getByRole('button', { name: 'Run in background' }).hasAttribute('disabled')).toBe(true);
 
@@ -334,8 +334,7 @@ it('shows live dropped samples, gaps and observed share without alarming at zero
   expect(screen.getByText(/Truncated captures: 0/)).toBeTruthy();
   expect(screen.getByText(/Flagged gaps: 2/)).toBeTruthy();
   expect(screen.getByText(/10.0% of real time/)).toBeTruthy();
-  expect(screen.getByText('Live sample coverage')).toBeTruthy();
-  expect(screen.getByText(/Live keeps every sample: 16 channels up to 1.25 MHz; 8, 4, 2 or 1 packed channels up to 2\.5, 5, 10 or 20 MHz/)).toBeTruthy();
+    expect(screen.getByText(/Live keeps every sample: 16 channels up to 1.25 MHz; 8, 4, 2 or 1 packed channels up to 2\.5, 5, 10 or 20 MHz/)).toBeTruthy();
   expect(screen.queryByText(/host receives about/)).toBeNull();
   expect(screen.getByRole('status').className).toContain('finding warning');
 
@@ -379,7 +378,7 @@ it('shows live dropped samples, gaps and observed share without alarming at zero
   });
   rerender(<CaptureControls />);
   expect(screen.queryByText('Live capture health')).toBeNull();
-  expect(screen.queryByText('Live sample coverage')).toBeNull();
+  expect(screen.queryByText(/Live keeps every sample/)).toBeNull();
 
   useApp.setState({
     captureSettings: settings({ mode: 'rolling', auto_rearm: true }),
@@ -425,7 +424,7 @@ it('normalizes every invalid hardware-setting dimension and clears findings on d
     findings: [{ level: 'error', message: 'connected error' }] } as never);
   const { rerender } = render(<CaptureControls />);
   await act(async () => { await vi.advanceTimersByTimeAsync(300); });
-  expect(screen.getByText('connected error')).toBeTruthy();
+  expect(screen.getAllByText('connected error').length).toBeGreaterThan(0);
   act(() => useApp.setState({ status: status({ device_connected: false }) as never }));
   expect(screen.queryByText('connected error')).toBeNull();
 
@@ -511,7 +510,7 @@ it('hides the codec choice in live modes and sends uncompressed readback', async
   useApp.setState({ captureSettings: settings({
     mode: 'rolling', auto_rearm: true, sample_rate: 1e6, readback_compression: 'delta_rle' }) });
   const { rerender } = render(<CaptureControls />);
-  fireEvent.click(screen.getByText('Advanced transfer options'));
+  fireEvent.click(screen.getByText('More options'));
   expect(screen.queryByRole('group', { name: 'Digital readback compression' })).toBeNull();
   expect(screen.getByText(/Live view always reads back uncompressed/)).toBeTruthy();
 
@@ -523,7 +522,7 @@ it('hides the codec choice in live modes and sends uncompressed readback', async
     expect.objectContaining({ readback_compression: 'raw' }), 'Queued capture'));
   await waitFor(() => expect(api.validateSettings).toHaveBeenCalledWith(
     expect.objectContaining({ mode: 'rolling', readback_compression: 'raw' })));
-  // the stored One capture choice is untouched
+  // the stored Single choice is untouched
   expect(useApp.getState().captureSettings.readback_compression).toBe('delta_rle');
 
   // already-raw live settings are sent as they are
@@ -535,7 +534,7 @@ it('hides the codec choice in live modes and sends uncompressed readback', async
   await waitFor(() => expect(start).toHaveBeenLastCalledWith(
     expect.objectContaining({ mode: 'digital_narrow', readback_compression: 'raw' }), ''));
 
-  // One capture sends the chosen codec
+  // Single sends the chosen codec
   useApp.setState({ captureSettings: settings({ mode: 'single', readback_compression: 'rle' }) });
   rerender(<CaptureControls />);
   fireEvent.click(screen.getByRole('button', { name: 'Capture' }));
@@ -546,12 +545,12 @@ it('hides the codec choice in live modes and sends uncompressed readback', async
 it('explains what Live keeps per source', () => {
   useApp.setState({ captureSettings: settings({ mode: 'rolling', auto_rearm: true, sample_rate: 1e6 }) });
   const { rerender } = render(<CaptureControls />);
-  expect(screen.getByText(/Live keeps every sample: 16 channels up to 1.25 MHz; 8, 4, 2 or 1 packed channels up to 2\.5, 5, 10 or 20 MHz\. Use One capture for faster rates\./)).toBeTruthy();
+  expect(screen.getByText(/Live keeps every sample: 16 channels up to 1.25 MHz; 8, 4, 2 or 1 packed channels up to 2\.5, 5, 10 or 20 MHz\. Use Single for faster rates\./)).toBeTruthy();
 
   useApp.setState({ captureSettings: settings({
     mode: 'analog_continuous', analog_enabled: true, enabled_digital: [], auto_rearm: true }) });
   rerender(<CaptureControls />);
-  expect(screen.getByText(/Live keeps every ADC frame at the measured frame rate/).textContent)
+  expect(screen.getByText(/Live keeps every ADC frame at/).textContent)
     .toContain('99.4 kHz');
   expect(screen.queryByText(/16 channels up to 1.25 MHz/)).toBeNull();
   expect(screen.getByText(/one analog input \(AIN3\)/)).toBeTruthy();
@@ -559,7 +558,7 @@ it('explains what Live keeps per source', () => {
   useApp.setState({ captureSettings: settings({
     mode: 'mixed_continuous', analog_enabled: true, auto_rearm: true }) });
   rerender(<CaptureControls />);
-  expect(screen.getByText(/Live keeps every ADC frame at the measured frame rate/).textContent)
+  expect(screen.getByText(/Live keeps every ADC frame at/).textContent)
     .toContain('49.7 kHz');
 
   useApp.setState({ captureSettings: settings({
@@ -578,7 +577,7 @@ it('explains what Live keeps per source', () => {
 
   useApp.setState({ captureSettings: settings({ mode: 'single' }) });
   rerender(<CaptureControls />);
-  expect(screen.queryByText('Live sample coverage')).toBeNull();
+  expect(screen.queryByText(/Live keeps every sample/)).toBeNull();
 });
 
 it('describes the narrow live ceiling in the mode summary', () => {
@@ -664,7 +663,7 @@ it('shows four-channel analog Live as gap-free on an image that streams it', () 
   render(<CaptureControls />);
   expect(screen.queryByText('Live view has gaps')).toBeNull();
   expect(screen.getByText(/streams all four lanes without gaps/)).toBeTruthy();
-  expect(screen.getByText(/Live keeps every ADC frame at the measured frame rate/).textContent)
+  expect(screen.getByText(/Live keeps every ADC frame at/).textContent)
     .toContain('24.85 kHz per lane');
   expect(rateLabels()).toEqual(['24.85 kHz']);
 });
@@ -706,7 +705,7 @@ it('defaults analog sources to their fastest rate on a fast-ADC image', () => {
   fireEvent.click(screen.getByRole('button', { name: /Analog — one channel/ }));
   expect(useApp.getState().captureSettings.sample_rate).toBe(992_080);
   fireEvent.click(screen.getByRole('button', { name: /Digital \+ analog/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'One capture' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Single' }));
   expect(useApp.getState().captureSettings).toMatchObject({ mode: 'mixed', sample_rate: 496_040 });
 });
 
@@ -725,10 +724,10 @@ it('offers two-channel analog only on an image with the pair sweep', () => {
   expect(screen.getByText(/converts the two chosen inputs alternately/)).toBeTruthy();
   expect(screen.getByLabelText('Repeat N')).toBeTruthy();
 
-  fireEvent.click(screen.getByRole('button', { name: 'Continuous view' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Live' }));
   expect(useApp.getState().captureSettings).toMatchObject({
     mode: 'analog_pair_continuous', auto_rearm: true });
-  expect(screen.getByText(/Live keeps every ADC frame at the measured frame rate/).textContent)
+  expect(screen.getByText(/Live keeps every ADC frame at/).textContent)
     .toContain('496.04 kHz per channel');
 });
 
@@ -765,4 +764,67 @@ it('treats a mode it does not know as plain digital capture instead of crashing'
   useApp.setState({ captureSettings: settings({ mode: 'from-another-tool' as never }) });
   render(<CaptureControls />);
   expect(screen.getByRole('button', { name: /^Digital capture|16 inputs/ }).className).toContain('active');
+});
+
+it('says why Capture is blocked: disconnected, read-only, or the first error finding', async () => {
+  vi.useFakeTimers();
+  useApp.setState({ status: status({ device_connected: false }) as never });
+  const { rerender } = render(<CaptureControls />);
+  expect(screen.getByRole('status').textContent).toBe('Connect a board to capture.');
+  expect(screen.getByRole('button', { name: 'Capture' }).hasAttribute('disabled')).toBe(true);
+
+  useApp.setState({ status: status() as never, controlMode: false });
+  rerender(<CaptureControls />);
+  expect(screen.getByRole('status').textContent)
+    .toBe('Read-only mode is on. Turn on control mode in Settings to capture.');
+
+  vi.mocked(api.validateSettings).mockResolvedValue({ valid: false, findings: [
+    { level: 'warning', message: 'just a warning' }, { level: 'error', message: 'first bad' },
+    { level: 'error', message: 'second bad' },
+  ] } as never);
+  useApp.setState({ controlMode: true });
+  rerender(<CaptureControls />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+  expect(screen.getByRole('status').textContent).toBe('first bad');
+});
+
+it('shows no blocked-reason line when Capture is enabled', () => {
+  render(<CaptureControls />);
+  expect(screen.queryByRole('status')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Capture' }).hasAttribute('disabled')).toBe(false);
+  expect(screen.getByText(/^Digital capture · .* MHz · .* · digital only$/)).toBeTruthy();
+});
+
+it('keeps the capture name inside More options and shows source rows as pressed', () => {
+  render(<CaptureControls />);
+  const details = screen.getByText('More options').closest('details')!;
+  expect(details.hasAttribute('open')).toBe(false);
+  expect(within(details).getByLabelText('Capture name')).toBeTruthy();
+  const rows = screen.getAllByRole('button', { name: /D0-D15/ });
+  expect(rows[0].getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByRole('button', { name: /High-speed few channels/ }).getAttribute('aria-pressed'))
+    .toBe('false');
+  expect(screen.getByRole('button', { name: /High-speed few channels/ }).getAttribute('title'))
+    .toContain('packed for faster');
+});
+
+it('shows the trigger label and calls onEditTrigger', () => {
+  const onEdit = vi.fn();
+  render(<CaptureControls onEditTrigger={onEdit} />);
+  expect(screen.getByText('Immediately')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Edit trigger' }));
+  expect(onEdit).toHaveBeenCalledOnce();
+});
+
+it('hides the Edit trigger button without a handler', () => {
+  render(<CaptureControls />);
+  expect(screen.queryByRole('button', { name: 'Edit trigger' })).toBeNull();
+});
+
+it('falls back to the raw trigger type when it has no label', () => {
+  useApp.setState({ captureSettings: settings({
+    trigger: { ...defaultCaptureSettings().trigger, type: 'future_trigger' as never },
+  }) });
+  render(<CaptureControls />);
+  expect(screen.getByText('future_trigger')).toBeTruthy();
 });
