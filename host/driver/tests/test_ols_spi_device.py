@@ -884,6 +884,22 @@ class TestOLSDeviceSPI:
         device_spi.pkt.transaction.assert_called_once_with(
             CMD_GEN_STOP, timeout=0.5)
 
+    def test_i2c_read_after_finish_live_gen_writes_its_own_read_fields(
+            self, device_spi):
+        """finish_live_gen leaves rd_len=1/dev_r=0 in REG_GEN_DATA; the next
+        I2C read must set rd_len/dev_r itself rather than inherit them."""
+        device_spi.pkt = MagicMock()
+        device_spi.set_live_gen(pack_symbols([3] * 16), symbol_rate=115200)
+        device_spi._wait_gen_idle = MagicMock(return_value=True)
+        device_spi.finish_live_gen()
+        assert device_spi.pkt.write_register.call_args_list[-1] == \
+            call(REG_GEN_DATA, 0x100)
+        device_spi.pkt.reset_mock()
+        device_spi.i2c_read_setup(0x19, 0x28, read_len=6, speed=100000)
+        dev_r = (0x19 << 1) | 1
+        assert call(REG_GEN_DATA, 1 | (6 << 8) | (dev_r << 16)) in \
+            device_spi.pkt.write_register.call_args_list
+
     def test_a_held_pattern_survives_reset_and_capture_setup(self, device_spi):
         device_spi.pkt = MagicMock()
         device_spi.set_live_gen(pack_symbols([3] * 16), symbol_rate=115200,

@@ -2194,6 +2194,7 @@ class OLSDeviceSPI:
         self.spi.flush()
         done = self._wait_gen_idle(timeout)
         self.pkt.transaction(CMD_GEN_STOP, timeout=0.5)
+        # Resets the I2C rd_len/dev_r fields to 1/0; see finish_live_gen.
         self.pkt.write_register(REG_GEN_DATA, 1 << 8)
         return done
 
@@ -2228,6 +2229,11 @@ class OLSDeviceSPI:
         self.spi.flush()
         done = self._wait_gen_idle(timeout)
         self.pkt.transaction(CMD_GEN_STOP, timeout=0.5)
+        # Bits 15:8 / 23:16 of REG_GEN_DATA are gen_i2c_rd_len / gen_i2c_dev_r,
+        # so these finish writes reset them to 1 / 0. That is safe: every path
+        # that starts an I2C read (i2c_read_setup, capture_with_gen,
+        # i2c_capture_with_gen, i2c_rolling_capture) writes its own rd_len and
+        # dev_r first, and _kick_live_gen already writes (1<<8)|flags itself.
         self.pkt.write_register(REG_GEN_DATA, 1 << 8)
         return done
 
