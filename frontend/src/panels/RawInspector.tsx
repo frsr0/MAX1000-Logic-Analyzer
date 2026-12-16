@@ -63,7 +63,7 @@ export function RawInspector() {
 
   return (
     <div className="panel-body">
-      <div className="button-row">
+      <div className="button-row wrap raw-controls">
         <button aria-label="Previous 64 samples" onClick={() => load(start - count)}>⟨</button>
         <input type="number" value={startText} className="mono" aria-label="Start sample"
           onChange={(e) => setStartText(e.target.value)}
@@ -73,6 +73,10 @@ export function RawInspector() {
         <button onClick={() => load(waveformView.cursorA ?? 0)}>Go to cursor A</button>
         <button onClick={() => load(Math.floor(waveformView.start))}>Go to view</button>
       </div>
+      {!rows.length && (
+        <div className="hint">{activeSession.channels.some((c) => c.type === 'digital')
+          ? 'No samples in this range.' : 'No digital channels in this capture: Raw data shows the 16 digital inputs.'}</div>
+      )}
       <div className="table-scroll" style={{ maxHeight: 320 }}>
         <table className="data-table mono">
           <thead><tr>

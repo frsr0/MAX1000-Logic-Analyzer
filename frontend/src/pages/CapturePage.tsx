@@ -86,6 +86,9 @@ function tabInfo(id: Tab, session: Session | null, bookmarkCount: number):
     case 'eye':
       return { count: 0, emptyReason: session.channels.some((c) => c.type === 'digital' || c.type === 'derived')
         ? undefined : 'No digital channels in this capture' };
+    case 'raw':
+      return { count: 0, emptyReason: session.channels.some((c) => c.type === 'digital')
+        ? undefined : 'No digital channels in this capture' };
     case 'dashboard':
       return { count: 0, emptyReason: session.decoders.length
         ? undefined : 'No decoders yet: add one on the Decoders tab' };

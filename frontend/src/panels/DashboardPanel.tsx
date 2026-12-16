@@ -5,7 +5,7 @@ import { useApp } from '../state/appStore';
 import { waveformView } from '../state/waveformStore';
 
 const ACRONYMS: Record<string, string> = {
-  uart: 'UART', spi: 'SPI', i2c: 'I²C', can: 'CAN', lin: 'LIN', usb: 'USB', swd: 'SWD', jtag: 'JTAG',
+  uart: 'UART', rs485: 'RS-485', spi: 'SPI', i2c: 'I²C', can: 'CAN', lin: 'LIN', usb: 'USB', swd: 'SWD', jtag: 'JTAG',
 };
 
 /** `uart_byte` -> "UART byte", `decoder_error` -> "Decoder error". */

@@ -155,3 +155,22 @@ it('shows an empty state, then rows with scope labels, a compact error and a nam
   await waitFor(() => expect(remove).toHaveBeenCalledWith('s', 'f'));
   expect(screen.getByRole('button', { name: 'Remove Setup/hold on d0, d1' })).toBeTruthy();
 });
+
+it('picks a channel that suits the type, and says so when the capture has none', () => {
+  const add = vi.spyOn(api, 'addMeasurement').mockResolvedValue({} as never);
+  useApp.setState({ activeSession: session('s', { channels: [ch('a0', 'analog')] }), measurementTypes: types });
+  render(<MeasurementPanel />);
+  // Frequency needs a digital channel; this capture has only an analog one.
+  expect(screen.getByText('This capture has no digital channel for this measurement.')).toBeTruthy();
+  expect((screen.getByRole('button', { name: 'Add measurement' }) as HTMLButtonElement).disabled).toBe(true);
+  // An analog type uses the analog channel instead of the remembered d0.
+  fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'analog_mean' } });
+  expect((screen.getByLabelText('Channel') as HTMLSelectElement).value).toBe('a0');
+  fireEvent.click(screen.getByRole('button', { name: 'Add measurement' }));
+  expect(add).toHaveBeenCalledWith('s', expect.objectContaining({ channels: ['a0'] }));
+  cleanup();
+  useApp.setState({ activeSession: session('s', { channels: [ch('d0', 'digital')] }), measurementTypes: types });
+  render(<MeasurementPanel />);
+  fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'analog_mean' } });
+  expect(screen.getByText('This capture has no analog channel for this measurement.')).toBeTruthy();
+});

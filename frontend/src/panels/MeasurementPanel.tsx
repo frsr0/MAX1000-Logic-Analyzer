@@ -75,6 +75,12 @@ export function MeasurementPanel() {
     mt?.category === 'analog' ? c.type === 'analog'
       : mt?.category === 'protocol' ? true
       : c.type === 'digital' || c.type === 'derived');
+  // The remembered channel may not exist in this capture or suit this type.
+  const noChannel = mt?.category !== 'protocol' && channelOptions.length === 0;
+  const pick = (id: string, fallback = 0) => channelOptions.some((c) => c.id === id)
+    ? id : channelOptions[Math.min(fallback, channelOptions.length - 1)]?.id ?? id;
+  const chA = pick(channel);
+  const chB = pick(channelB, 1);
 
   const selection = waveformView.selectionStart !== null && waveformView.selectionEnd !== null
     ? [Math.floor(Math.min(waveformView.selectionStart, waveformView.selectionEnd)),
@@ -85,7 +91,7 @@ export function MeasurementPanel() {
     try {
       await api.addMeasurement(activeSession.id, {
         type: typeId,
-        channels: mt?.category === 'protocol' ? [] : [channel, ...(typeId === 'dig_setup_hold' || typeId === 'dig_channel_skew' ? [channelB] : [])],
+        channels: mt?.category === 'protocol' ? [] : [chA, ...(typeId === 'dig_setup_hold' || typeId === 'dig_channel_skew' ? [chB] : [])],
         scope,
         region: scope === 'region' ? selection ?? undefined : undefined,
       });
@@ -118,7 +124,7 @@ export function MeasurementPanel() {
         {mt?.category !== 'protocol' && (
           <label className="field">
             <span>Channel</span>
-            <select value={channel} onChange={(e) => setChannel(e.target.value)}>
+            <select value={chA} onChange={(e) => setChannel(e.target.value)}>
               {channelOptions.map((c) => <option key={c.id} value={c.id}>{c.id} ({c.name})</option>)}
             </select>
           </label>
@@ -126,7 +132,7 @@ export function MeasurementPanel() {
         {needsPair && (
           <label className="field">
             <span>Reference channel</span>
-            <select value={channelB} onChange={(e) => setChannelB(e.target.value)}>
+            <select value={chB} onChange={(e) => setChannelB(e.target.value)}>
               {channelOptions.map((c) => <option key={c.id} value={c.id}>{c.id} ({c.name})</option>)}
             </select>
           </label>
@@ -140,7 +146,10 @@ export function MeasurementPanel() {
           </select>
         </label>
       </div>
-      <button className="primary" onClick={add}>Add measurement</button>
+      {noChannel && (
+        <div className="hint">This capture has no {mt?.category === 'analog' ? 'analog' : 'digital'} channel for this measurement.</div>
+      )}
+      <button className="primary" disabled={noChannel} onClick={add}>Add measurement</button>
 
       <div className="measure-list-head">
         <h4>{count} measurement{count === 1 ? '' : 's'}</h4>

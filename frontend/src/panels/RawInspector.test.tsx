@@ -121,3 +121,14 @@ it('names its controls, loads the start sample on Enter or blur only, and marks 
   expect(fetcher).toHaveBeenCalledTimes(3);
   waveformView.cursorA = null;
 });
+
+it('says why the table is empty: no digital channels, or nothing in this range', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ digital_packed: [] })));
+  useApp.setState({ activeSession: session('s', { channels: [{ id: 'a0', type: 'analog' }] as never[] }) });
+  render(<RawInspector />);
+  expect(await screen.findByText(/No digital channels in this capture/)).toBeTruthy();
+  cleanup();
+  useApp.setState({ activeSession: session('s', { channels: [{ id: 'd0', type: 'digital' }] as never[] }) });
+  render(<RawInspector />);
+  expect(await screen.findByText('No samples in this range.')).toBeTruthy();
+});

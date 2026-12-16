@@ -1139,3 +1139,11 @@ input[type="checkbox"] { accent-color: var(--accent); }
 @media (max-width: 600px) {
   .marker-go { flex-wrap: wrap; }
 }
+
+/* App-test fixes: analog channel rows put pin + V/div on a second line so the
+   name keeps its width; Raw data controls wrap instead of overflowing. */
+.channel-panel .channel-row.analog { flex-wrap: wrap; row-gap: 3px; }
+.channel-row.analog .ch-break { order: 1; flex-basis: 100%; height: 0; }
+.channel-row.analog .ch-pin, .channel-row.analog select { order: 2; }
+.channel-row.analog .ch-pin { flex: 1 1 auto; margin-left: 58px; text-align: left; }
+.raw-controls input[type="number"] { width: 96px; flex: 0 0 auto; }

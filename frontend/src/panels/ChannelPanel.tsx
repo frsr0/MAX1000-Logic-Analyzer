@@ -130,7 +130,7 @@ export function ChannelPanel() {
     return (
       <div key={ch.id} draggable onDragStart={() => setDragIndex(idx)}
         onDragOver={(e) => e.preventDefault()} onDrop={() => dropChannel(idx)}
-        className={`channel-row ${ch.enabled ? '' : 'disabled'} ${dragIndex === idx ? 'dragging' : ''}`}>
+        className={`channel-row ${ch.type === 'analog' ? 'analog' : ''} ${ch.enabled ? '' : 'disabled'} ${dragIndex === idx ? 'dragging' : ''}`}>
         <span className="ch-handle" aria-hidden="true" title="Drag to reorder">⋮⋮</span>
         <input type="checkbox" checked={ch.enabled} aria-label={`Show ${ch.id}`} title="show/hide"
           onChange={(e) => patchChannels([{ id: ch.id, enabled: e.target.checked }])} />
@@ -139,6 +139,7 @@ export function ChannelPanel() {
         <input className="ch-name" defaultValue={ch.name} key={`${ch.id}:${ch.name}`} aria-label={`Name of ${ch.id}`}
           onBlur={(e) => e.target.value !== ch.name
             && patchChannels([{ id: ch.id, name: e.target.value }])} />
+        {ch.type === 'analog' && <span className="ch-break" aria-hidden="true" />}
         {pin && <span className="ch-pin hint mono" title={pin}>{pin}</span>}
         {ch.type === 'analog' && (
           <select value={ch.volts_per_div} aria-label={`Volts per division for ${ch.id}`}
