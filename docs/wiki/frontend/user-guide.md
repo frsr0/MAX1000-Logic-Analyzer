@@ -72,6 +72,14 @@ Press **Capture** to create a session. The waveform viewer supports:
   exports, and raw
   inspection through the remaining side-panel tabs.
 
+Eye diagrams, spectra, spectrograms, envelopes, XY plots and event correlation
+open as tabs above the waveform (the **Main view** strip) so the chart gets the
+whole main area. Click **Waveform** to go back, the **×** on a tab to close it,
+or **Show … in main view** in the panel to bring a closed one back. The spectrum
+tab has a **Max frequency** setting (Auto zooms in on the strongest peaks). Tabs
+go away when you open another capture. On a phone the setup panel closes when a
+result opens, and the tab strip scrolls sideways.
+
 The large waveform stays in the viewer store rather than React component state,
 so the UI can inspect deep captures without copying the full sample buffer
 through the component tree.

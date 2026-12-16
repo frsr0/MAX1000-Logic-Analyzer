@@ -795,6 +795,8 @@ test('mock eye diagram folds a digital channel at a configured rate', async ({ p
   await mainTabs.getByRole('tab', { name: 'Waveform' }).click();
   await expect(page.getByLabel('Eye: d0 chart')).toHaveCount(0);
   await expect(page.locator('.waveform-canvas')).toBeVisible();
+  // While hidden its wrapper has no size; on return it must redraw at full size, not stay collapsed.
+  await expect.poll(() => page.locator('.waveform-canvas').evaluate((c: HTMLCanvasElement) => c.width)).toBeGreaterThan(300);
   await mainTabs.getByRole('tab', { name: 'Eye: d0' }).click();
   await expect(page.getByLabel('Eye: d0 chart')).toBeVisible();
 
@@ -818,6 +820,32 @@ test('mock eye diagram folds a digital channel at a configured rate', async ({ p
   await takeScreenshot(page, 'eye-diagram-settings.png', { fullPage: true });
   await page.getByRole('button', { name: 'Reset to defaults' }).click();
   await expect(page.getByLabel('Window (UI)')).toHaveValue('2');
+});
+
+test('mock analysis tabs stay usable on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.reload();
+  await page.getByRole('button', { name: 'Sessions', exact: true }).click();
+  const row = page.locator('tr').filter({ has: page.locator('input[value="MAX1000 mixed analog sweep"]') }).first();
+  await row.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Show setup' }).click();
+  await page.getByRole('button', { name: 'Eye diagram', exact: true }).click();
+  await page.getByRole('button', { name: 'Compute eye diagram' }).click();
+  // The setup panel covers the screen on a phone; it closes itself to show the result.
+  const tabs = page.getByRole('tablist', { name: 'Main view' });
+  await expect(tabs.getByRole('tab', { name: /^Eye: / })).toHaveAttribute('aria-selected', 'true');
+  const chart = page.getByLabel(/^Eye: .* chart$/);
+  await expect(chart).toBeVisible();
+  // The chart fits the screen width; the strip scrolls on its own instead of widening the page.
+  const box = await chart.boundingBox();
+  expect(box!.width).toBeGreaterThan(250);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(375);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  expect(await tabs.evaluate((el) => getComputedStyle(el).overflowX)).toBe('auto');
+  await takeScreenshot(page, 'phone-eye-main-view.png', { fullPage: true });
+  await tabs.getByRole('tab', { name: 'Waveform' }).click();
+  await expect(chart).toHaveCount(0);
+  await expect(page.locator('.waveform-canvas')).toBeVisible();
 });
 
 test('mock channel panel saves a visibility layout and exposes drag ordering', async ({ page }) => {

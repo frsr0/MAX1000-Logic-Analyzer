@@ -110,10 +110,14 @@ export function CapturePage() {
   const [panelOpen, setPanelOpen] = useState(window.innerWidth > 900);
   const [tableOpen, setTableOpen] = useState(true);
   const previousLastSessionId = useRef(status?.last_session_id);
-  const { views, active: activeView, setActive, close: closeView, clear: clearViews } = useAnalysisViews();
+  const { views, active: activeView, shownCount, setActive, close: closeView, clear: clearViews } = useAnalysisViews();
   const shownView = views.find((v) => v.id === activeView);
   // Analyses belong to the session they were computed from.
   useEffect(() => { clearViews(); }, [activeSession?.id]);
+  // On a phone the setup panel covers the main area: a result that just opened there should be seen.
+  useEffect(() => {
+    if (shownCount > 0 && window.innerWidth <= 900) setPanelOpen(false);
+  }, [shownCount]);
 
   useEffect(() => {
     const last = status?.last_session_id;

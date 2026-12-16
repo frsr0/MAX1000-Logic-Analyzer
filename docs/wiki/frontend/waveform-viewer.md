@@ -81,7 +81,12 @@ The Eye diagram tab folds a digital channel, or an analog channel's voltage
 (with optional differential subtract and threshold), into unit intervals. Analog
 results show the voltage range, the threshold line, and eye height and width.
 
-![Eye diagram](../../../frontend/test-results/screenshots/eye-diagram.png)
+The chart opens full size as a tab in the **Main view** strip above the waveform.
+The `WaveformCanvas` stays mounted (hidden) while an analysis tab is selected, so
+zoom, rows and selection are kept; its `ResizeObserver` redraws it when the tab is
+shown again.
+
+![Eye diagram](../../../frontend/test-results/screenshots/eye-main-view.png)
 
 ![Markers panel](../../../frontend/test-results/screenshots/markers-panel.png)
 

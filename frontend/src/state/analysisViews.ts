@@ -38,6 +38,8 @@ interface AnalysisViewsState {
   views: AnalysisView[];
   /** 'waveform' or the id of a view. */
   active: string;
+  /** Counts show() calls, so a recompute that replaces the active view can still be noticed. */
+  shownCount: number;
   show: (view: AnalysisView) => void;
   close: (id: string) => void;
   setActive: (id: string) => void;
@@ -48,7 +50,9 @@ interface AnalysisViewsState {
 export const useAnalysisViews = create<AnalysisViewsState>((set) => ({
   views: [],
   active: WAVEFORM_TAB,
+  shownCount: 0,
   show: (view) => set((state) => ({
+    shownCount: state.shownCount + 1,
     views: state.views.some((v) => v.id === view.id)
       ? state.views.map((v) => (v.id === view.id ? view : v))
       : [...state.views, view],

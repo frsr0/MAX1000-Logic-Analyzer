@@ -12,6 +12,7 @@ it('starts on the waveform with no views', () => {
 });
 
 it('adds a view and activates it, and replaces a view with the same id in place', () => {
+  const before = state().shownCount;
   state().show(eye('eye:a'));
   state().show(eye('eye:b'));
   expect(state().views.map((v) => v.id)).toEqual(['eye:a', 'eye:b']);
@@ -19,6 +20,8 @@ it('adds a view and activates it, and replaces a view with the same id in place'
   expect(state().views.map((v) => v.id)).toEqual(['eye:a', 'eye:b']);
   expect(state().views[0].summary).toEqual(['again']);
   expect(state().active).toBe('eye:a');
+  // every show() is counted, even one that replaces the active view
+  expect(state().shownCount - before).toBe(3);
 });
 
 it('closing the active tab selects its left neighbour, or the waveform', () => {

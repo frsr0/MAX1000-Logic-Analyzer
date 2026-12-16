@@ -35,6 +35,14 @@ Change notifications use `subscribe(listener)`/internal `notify()`. The canvas
 reads TypedArray views directly. Window requests are debounced; live requests
 are coalesced and overview updates are throttled.
 
+## `useAnalysisViews` (Zustand)
+
+`state/analysisViews.ts` holds the analysis tabs shown in the Capture page's main
+area: `views` (`id`, `kind`, `title`, `sessionId`, `data`, `summary` text lines),
+`active` (`'waveform'` or a view id), and `show` / `close` / `setActive` /
+`clearForSession` / `clear`. The Capture page clears it when the active session
+changes.
+
 ## Why Split
 
 - A full digital session is one packed `uint16` per sample (about 8 MiB at

@@ -112,6 +112,18 @@ it('reads a pressed button, and says when a click removed it', async () => {
   expect((await act('Start live view')).result.gone).toBe(true);
 });
 
+it('reads whether a tab is selected', async () => {
+  document.body.innerHTML = '<div role="tablist"><button role="tab" aria-selected="true">Waveform</button>'
+    + '<button role="tab" aria-selected="false">Eye: d0</button><button aria-label="Close Eye: d0">x</button></div>';
+  expect((await controls()).map((c) => [c.label, c.checked])).toEqual([
+    ['Waveform', true], ['Eye: d0', false], ['Close Eye: d0', undefined]]);
+  document.querySelectorAll('button')[1].onclick = () => {
+    document.querySelectorAll('button')[0].setAttribute('aria-selected', 'false');
+    document.querySelectorAll('button')[1].setAttribute('aria-selected', 'true');
+  };
+  expect((await act('Eye: d0')).result.checked).toBe(true);
+});
+
 it('says why it could not', async () => {
   expect((await send({ action: 'act', control: 'c999' })).error).toContain('No control c999');
   expect((await act('Stop loop')).error).toBe('"Stop loop" is disabled');

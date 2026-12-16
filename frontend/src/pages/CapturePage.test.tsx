@@ -30,6 +30,7 @@ import { useApp } from '../state/appStore';
 import { waveformView } from '../state/waveformStore';
 import { useAnalysisViews, type AnalysisView } from '../state/analysisViews';
 import { session } from '../test/session';
+import { handleUiCommand, type UiControl } from '../api/uiControl';
 
 function setWidth(width: number) {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
@@ -342,4 +343,47 @@ it('drops the analysis tabs when another session becomes active', () => {
   act(() => { useApp.setState({ activeSession: session('other') }); });
   expect(screen.getAllByRole('tab')).toHaveLength(1);
   expect(useAnalysisViews.getState().active).toBe('waveform');
+});
+
+it('closes the setup panel on a phone when an analysis opens, and leaves it open on a wide screen', () => {
+  setWidth(400);
+  useApp.setState({ activeSession: session('v') });
+  render(<CapturePage />);
+  fireEvent.click(screen.getByRole('button', { name: 'Show setup' }));
+  expect(screen.getByText('capture controls')).toBeTruthy();
+  act(() => { useAnalysisViews.getState().show(eyeView('eye:a')); });
+  expect(screen.queryByText('capture controls')).toBeNull();
+  // recomputing the same view closes it again
+  fireEvent.click(screen.getByRole('button', { name: 'Show setup' }));
+  act(() => { useAnalysisViews.getState().show(eyeView('eye:a')); });
+  expect(screen.queryByText('capture controls')).toBeNull();
+  cleanup();
+  useAnalysisViews.getState().clear();
+  setWidth(1200);
+  render(<CapturePage />);
+  act(() => { useAnalysisViews.getState().show(eyeView('eye:a')); });
+  expect(screen.getByText('capture controls')).toBeTruthy();
+});
+
+it('lists the main-view tabs and close buttons for an MCP agent, with the summary reachable as text', async () => {
+  const replies: { result?: any }[] = [];
+  vi.spyOn(api, 'uiClaim').mockResolvedValue({ yours: true });
+  vi.spyOn(api, 'uiReply').mockImplementation(async (_id, body) => { replies.push(body); return { ok: true }; });
+  useApp.setState({ activeSession: session('v') });
+  render(<CapturePage />);
+  act(() => {
+    useAnalysisViews.getState().show(eyeView('eye:a'));
+    useAnalysisViews.getState().show(eyeView('eye:b'));
+  });
+  await handleUiCommand({ id: 'l1', action: 'list' });
+  const { controls, text } = replies[0].result as { controls: UiControl[]; text: string };
+  const mine = controls.filter((c) => /^(Waveform|Eye: |Close Eye: )/.test(c.label));
+  expect(mine.map((c) => [c.label, c.checked])).toEqual([
+    ['Waveform', false], ['Eye: a', false], ['Close Eye: a', undefined], ['Eye: b', true], ['Close Eye: b', undefined]]);
+  expect(new Set(controls.map((c) => c.label)).size).toBe(controls.length);
+  expect(text).toContain('Eye: b summary');
+  // The selected tab can be switched by name.
+  const waveformTab = mine[0];
+  await handleUiCommand({ id: 'a1', action: 'act', control: waveformTab.id });
+  expect(screen.getByRole('tab', { name: 'Waveform' }).getAttribute('aria-selected')).toBe('true');
 });

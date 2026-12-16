@@ -92,7 +92,8 @@ function describe(el: HTMLElement): UiControl {
   if (tag === 'select') {
     control.options = [...(el as HTMLSelectElement).options].map((option) => clean(option.text));
   }
-  const pressed = el.getAttribute('aria-pressed');
+  // Toggle buttons say "pressed"; tabs say "selected".
+  const pressed = el.getAttribute('aria-pressed') ?? el.getAttribute('aria-selected');
   if (pressed) control.checked = pressed === 'true';
   if (field.disabled) control.disabled = true;
   return control;
