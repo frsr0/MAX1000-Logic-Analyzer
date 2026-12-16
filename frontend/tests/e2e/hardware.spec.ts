@@ -794,7 +794,13 @@ test('mock eye diagram folds a digital channel at a configured rate', async ({ p
   expect(topbar!.height, 'the top bar stays one slim line').toBeLessThanOrEqual(42);
   const eyeTop = (await page.getByLabel('Eye: d0 chart').boundingBox())!.y;
   expect(eyeTop, 'little chrome above the chart').toBeLessThanOrEqual(130);
+  // Hovering the chart reads out the point under the pointer as text.
+  const eyeBox = (await page.getByLabel('Eye: d0 chart').boundingBox())!;
+  await page.mouse.move(eyeBox.x + eyeBox.width * 0.5, eyeBox.y + eyeBox.height * 0.4);
+  await expect(page.getByLabel('Cursor readout')).toHaveText(/UI .*hits$/);
   await takeScreenshot(page, 'eye-main-view.png', { fullPage: true });
+  await page.mouse.move(0, 0);
+  await expect(page.getByLabel('Cursor readout')).toHaveText(/^\s*$/);
   // The waveform stays alive behind its tab and comes back.
   await mainTabs.getByRole('tab', { name: 'Waveform' }).click();
   await expect(page.getByLabel('Eye: d0 chart')).toHaveCount(0);
@@ -846,6 +852,8 @@ test('mock analysis tabs stay usable on a phone', async ({ page }) => {
   expect(box!.x + box!.width).toBeLessThanOrEqual(375);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   expect(await tabs.evaluate((el) => getComputedStyle(el).overflowX)).toBe('auto');
+  await page.mouse.click(box!.x + box!.width * 0.5, box!.y + box!.height * 0.4);
+  await expect(page.getByLabel('Cursor readout')).toHaveText(/UI .*hits$/);
   await takeScreenshot(page, 'phone-eye-main-view.png', { fullPage: true });
   await tabs.getByRole('tab', { name: 'Waveform' }).click();
   await expect(chart).toHaveCount(0);
@@ -1127,6 +1135,9 @@ test.describe('mock fixture sessions', () => {
   await expect(page.getByLabel('Max frequency')).toHaveValue('auto');
   await page.getByLabel('Max frequency').selectOption('nyquist');
   await expect(page.getByLabel('Max frequency')).toHaveValue('nyquist');
+  const spectrumBox = (await page.getByLabel('Spectrum: a1 chart').boundingBox())!;
+  await page.mouse.move(spectrumBox.x + spectrumBox.width * 0.3, spectrumBox.y + spectrumBox.height * 0.4);
+  await expect(page.getByLabel('Cursor readout')).toHaveText(/^f .* (Hz|kHz|MHz) · /);
   await takeScreenshot(page, 'analog-spectrum.png', { fullPage: true });
   await mainTabs.getByRole('button', { name: 'Close Spectrum: a1' }).click();
   await expect(page.getByLabel('Spectrum: a1 chart')).toHaveCount(0);

@@ -47,3 +47,10 @@ it('skips voltage labels when an analog response has no range', () => {
   drawEye(ctx, eye({ kind: 'analog' }), 800, 400);
   expect(texts(calls).some((t) => String(t).endsWith(' V'))).toBe(false);
 });
+
+it('reports the whole canvas as its plot, in UI and volts', () => {
+  const digital = drawEye(recorder().ctx, eye({ ui_width: 3 }), 800, 400);
+  expect([digital.plot, digital.x, digital.y]).toEqual([{ left: 0, top: 0, width: 800, height: 400 }, { lo: -1.5, hi: 1.5 }, { lo: 0, hi: 1 }]);
+  expect(drawEye(recorder().ctx, eye({ kind: 'analog', v_min: -1, v_max: 4 }), 800, 400).y).toEqual({ lo: -1, hi: 4 });
+  expect(drawEye(recorder().ctx, eye({ kind: 'analog' }), 800, 400).y).toEqual({ lo: 0, hi: 1 });
+});

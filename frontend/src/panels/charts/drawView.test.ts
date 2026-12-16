@@ -22,3 +22,9 @@ it('dispatches each view kind to its own drawing', () => {
   expect(texts({ ...base, id: 'x', kind: 'xy', data: { x: new Float32Array([0, 1]), y: new Float32Array([0, 1]), xName: 'a', yName: 'b' } })).toContain('a (X)');
   expect(texts({ ...base, id: 'c', kind: 'event-correlation', data: { pairs: [], analogName: 'a', digitalName: 'd' } })).toContain('lag (samples)');
 });
+
+it('returns the geometry of every kind but event correlation', () => {
+  const ctx = new Proxy({} as Record<string, unknown>, { get: (o, k) => o[k as string] ?? (() => undefined), set: () => true }) as unknown as CanvasRenderingContext2D;
+  expect(drawView(ctx, { ...base, id: 'p', kind: 'spectrum', data: { freqs: [0, 100], magnitude: [0, 1] } }, 800, 400)?.x).toEqual({ lo: 0, hi: 100 });
+  expect(drawView(ctx, { ...base, id: 'c', kind: 'event-correlation', data: { pairs: [], analogName: 'a', digitalName: 'd' } }, 800, 400)).toBeUndefined();
+});

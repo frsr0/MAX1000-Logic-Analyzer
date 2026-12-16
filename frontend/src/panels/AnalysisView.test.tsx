@@ -130,3 +130,43 @@ it('offers the Max frequency control for a spectrogram too, with Auto from where
   expect(select.value).toBe('auto');
   expect(select.options[0].textContent).toBe('Auto (6 kHz)');
 });
+
+// Pointer events: jsdom has no PointerEvent, so mouse events named like them stand in.
+const pointer = (type: string, target: Element, x: number, y: number, pointerType = 'mouse') => {
+  const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y });
+  Object.defineProperty(event, 'pointerType', { value: pointerType });
+  act(() => { target.dispatchEvent(event); });
+};
+const readout = () => screen.getByLabelText('Cursor readout');
+
+it('shows a readout under the pointer, draws a crosshair on the overlay, and clears both on leave', () => {
+  render(<AnalysisView view={spectrumView(kilo, [{ frequency_hz: 5000, magnitude: 1 }])} />);
+  const wrap = screen.getByLabelText('Spectrum: a0 chart').parentElement!;
+  expect(readout().textContent).toBe('\u00a0');
+  expect(readout().getAttribute('aria-live')).toBe('off');
+  // 800 x 400 chart, font 12: plot left 62, top 12, width 702, height 352; x range 0..20 kHz
+  draw.mockClear();
+  pointer('pointermove', wrap, 62 + 702 * 0.5, 100);
+  expect(readout().textContent).toBe('f 10 kHz · 1');
+  expect(draw.mock.calls.filter(([m]) => m === 'moveTo')).toHaveLength(2);
+  expect(draw.mock.calls.some(([m]) => m === 'fillRect')).toBe(false); // the chart itself is not redrawn
+  pointer('pointermove', wrap, 5, 100);
+  expect(readout().textContent).toBe('\u00a0');
+  pointer('pointerdown', wrap, 62 + 702 * 0.25, 100);
+  expect(readout().textContent).toBe('f 5 kHz · 1');
+  pointer('pointerout', wrap, 0, 0);
+  expect(readout().textContent).toBe('\u00a0');
+});
+
+it('keeps the readout of a tap after the finger lifts, and has no readout for event correlation', () => {
+  render(<AnalysisView view={spectrumView(kilo)} />);
+  const wrap = screen.getByLabelText('Spectrum: a0 chart').parentElement!;
+  pointer('pointerdown', wrap, 62 + 702 * 0.5, 100, 'touch');
+  pointer('pointerout', wrap, 0, 0, 'touch');
+  expect(readout().textContent).toBe('f 50 kHz · 1');
+  cleanup();
+  render(<AnalysisView view={{ id: 'c', kind: 'event-correlation', title: 'Corr', sessionId: 's',
+    data: { pairs: [], analogName: 'a', digitalName: 'd' } }} />);
+  pointer('pointermove', screen.getByLabelText('Corr chart').parentElement!, 100, 100);
+  expect(readout().textContent).toBe('\u00a0');
+});

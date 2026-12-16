@@ -162,3 +162,19 @@ it('spectrogram draws only bins up to the limit, in dB, with 0 Hz left out of th
   drawSpectrogram(zero.ctx, { freqs: [0, 1000], times: [0], magnitude: [[0, 0]] }, 800, 400);
   expect(count(zero.calls, 'fillRect')).toBe(1 + 2);
 });
+
+it('reports the mapping each analog chart used', () => {
+  const spectrum = recorder();
+  const g1 = drawSpectrum(spectrum.ctx, { freqs, magnitude: freqs.map((f) => (f === 5000 ? 2 : 0.1)) }, 800, 400, 20_000);
+  expect([g1.x, g1.y]).toEqual([{ lo: 0, hi: 20_000 }, { lo: 0, hi: 2 }]);
+  expect(g1.plot.width).toBeGreaterThan(0);
+  const spectrogram = recorder();
+  const g2 = drawSpectrogram(spectrogram.ctx, { freqs, times: [0, 0.5, 1], magnitude: [[0, 4], [0, 2], [0, 1]] }, 800, 400, 1000);
+  expect([g2.x, g2.y, g2.reference]).toEqual([{ lo: 0, hi: 1 }, { lo: 0, hi: 1000 }, 4]);
+  const envelope = recorder();
+  const g3 = drawEnvelope(envelope.ctx, { min: [1, 2], max: [3, 4], duration_s: 0.5 }, 800, 400);
+  expect([g3.x, g3.y]).toEqual([{ lo: 0, hi: 0.5 }, { lo: 1, hi: 4 }]);
+  const xy = recorder();
+  const g4 = drawXY(xy.ctx, { x: new Float32Array([0, 2]), y: new Float32Array([1, 3]), xName: 'a', yName: 'b' }, 800, 400);
+  expect([g4.x, g4.y]).toEqual([{ lo: 0, hi: 2 }, { lo: 1, hi: 3 }]);
+});

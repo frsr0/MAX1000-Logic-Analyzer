@@ -1,5 +1,6 @@
 // Canvas drawing for the analog analyses opened in the main view.
 import type { EnvelopeData, EventCorrelationData, SpectrogramData, SpectrumData, XYData } from '../../state/analysisViews';
+import { geometryOf, type ChartGeometry } from './geometry';
 import { clearChart, drawFrame, formatHz, formatPlain, formatSeconds, formatVolts, niceTicks, plotArea, text, toTicks } from './common';
 
 /** Frequency limits offered by the "Max frequency" control, below Nyquist. */
@@ -26,7 +27,7 @@ export function autoMaxFrequency(data: SpectrumData): number {
 }
 
 export function drawSpectrum(ctx: CanvasRenderingContext2D, data: SpectrumData, width: number, height: number,
-  maxFreq: number = nyquistOf(data)): void {
+  maxFreq: number = nyquistOf(data)): ChartGeometry {
   clearChart(ctx, width, height);
   const { freqs, magnitude } = data;
   const plot = plotArea(width, height);
@@ -80,6 +81,7 @@ export function drawSpectrum(ctx: CanvasRenderingContext2D, data: SpectrumData, 
       flip ? 'right' : 'left', 'top', '#ffd54f');
   }
   ctx.setLineDash([]);
+  return geometryOf(plot, { lo: 0, hi: maxFreq }, { lo: 0, hi: maxMag });
 }
 
 /**
@@ -105,7 +107,7 @@ export function autoMaxFrequencySpectrogram(data: SpectrogramData): number {
 const SPECTROGRAM_DB_RANGE = 60;
 
 export function drawSpectrogram(ctx: CanvasRenderingContext2D, data: SpectrogramData, width: number, height: number,
-  maxFreq: number = nyquistOf(data)): void {
+  maxFreq: number = nyquistOf(data)): ChartGeometry {
   clearChart(ctx, width, height);
   const plot = plotArea(width, height);
   const rows = data.magnitude;
@@ -132,9 +134,10 @@ export function drawSpectrogram(ctx: CanvasRenderingContext2D, data: Spectrogram
       ctx.fillRect(plot.left + x * cellW, plot.top + plot.height - (y + 1) * cellH, Math.ceil(cellW), Math.ceil(cellH) + 1);
     }
   }
+  return geometryOf(plot, { lo: 0, hi: tEnd }, { lo: 0, hi: maxFreq }, maxMag);
 }
 
-export function drawEnvelope(ctx: CanvasRenderingContext2D, data: EnvelopeData, width: number, height: number): void {
+export function drawEnvelope(ctx: CanvasRenderingContext2D, data: EnvelopeData, width: number, height: number): ChartGeometry {
   clearChart(ctx, width, height);
   const plot = plotArea(width, height);
   // Reduce instead of spreading: a large envelope would overflow the
@@ -156,9 +159,10 @@ export function drawEnvelope(ctx: CanvasRenderingContext2D, data: EnvelopeData, 
   data.max.forEach((v, i) => { if (i) ctx.lineTo(xOf(i, data.max.length), yOf(v)); else ctx.moveTo(xOf(i, data.max.length), yOf(v)); });
   for (let i = data.min.length - 1; i >= 0; i--) ctx.lineTo(xOf(i, data.min.length), yOf(data.min[i]));
   ctx.closePath(); ctx.fill(); ctx.stroke();
+  return geometryOf(plot, { lo: 0, hi: data.duration_s }, { lo, hi });
 }
 
-export function drawXY(ctx: CanvasRenderingContext2D, data: XYData, width: number, height: number): void {
+export function drawXY(ctx: CanvasRenderingContext2D, data: XYData, width: number, height: number): ChartGeometry {
   clearChart(ctx, width, height);
   const plot = plotArea(width, height);
   const { x, y } = data;
@@ -183,6 +187,7 @@ export function drawXY(ctx: CanvasRenderingContext2D, data: XYData, width: numbe
     if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
   }
   ctx.stroke();
+  return geometryOf(plot, { lo: xlo, hi: xhi }, { lo: ylo, hi: yhi });
 }
 
 export function drawEventCorrelation(ctx: CanvasRenderingContext2D, data: EventCorrelationData, width: number, height: number): void {

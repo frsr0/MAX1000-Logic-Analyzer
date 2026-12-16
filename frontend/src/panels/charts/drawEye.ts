@@ -2,10 +2,11 @@
 // transform already maps one unit to one CSS pixel.
 import type { EyeDiagram } from '../../api/client';
 import { labelFontPx } from './common';
+import { geometryOf, type ChartGeometry } from './geometry';
 
 const uiLabel = (value: number) => `${Number(value.toFixed(2))} UI`;
 
-export function drawEye(ctx: CanvasRenderingContext2D, data: EyeDiagram, width: number, height: number): void {
+export function drawEye(ctx: CanvasRenderingContext2D, data: EyeDiagram, width: number, height: number): ChartGeometry {
   const rows = data.grid.length;
   const cols = data.grid[0]?.length ?? 0;
   let max = 1e-9;
@@ -60,4 +61,7 @@ export function drawEye(ctx: CanvasRenderingContext2D, data: EyeDiagram, width: 
   label('0 UI', width / 2, height - pad, 'center');
   label(`+${uiLabel(half / 2)}`, width * 3 / 4, height - pad, 'center');
   label(`+${uiLabel(half)}`, width - pad, height - pad, 'right');
+  const analog = data.kind === 'analog' && data.v_min !== undefined && data.v_max !== undefined;
+  return geometryOf({ left: 0, top: 0, width, height }, { lo: -half, hi: half },
+    analog ? { lo: data.v_min!, hi: data.v_max! } : { lo: 0, hi: 1 });
 }
