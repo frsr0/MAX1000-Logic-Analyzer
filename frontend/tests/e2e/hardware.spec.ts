@@ -698,10 +698,11 @@ test('mock trigger builder previews pattern qualifiers', async ({ page }) => {
   await page.locator('.sidebar button[title="Capture"]').click();
   await page.getByRole('button', { name: 'Trigger', exact: true }).click();
   await page.getByLabel('Start capture when').selectOption('pattern');
+  await page.getByText('Edit pattern as text', { exact: true }).click();
   await page.getByLabel('Bit pattern (1, 0, or x per channel)').fill('1x01');
   await expect(page.getByLabel('Trigger preview')).toBeVisible();
   await expect(page.getByLabel('Trigger preview')).toContainText('1x01');
-  await expect(page.getByLabel('Trigger preview')).toContainText("don't care");
+  await expect(page.getByLabel('Trigger preview')).toContainText('D1=x');
   await takeScreenshot(page, 'trigger-builder.png', { fullPage: true });
 });
 
@@ -791,6 +792,7 @@ test('mock channel panel saves a visibility layout and exposes drag ordering', a
   await page.locator('.sidebar button[title="Capture"]').click();
   await page.getByRole('button', { name: 'Inputs', exact: true }).click();
   await expect(page.locator('.channel-row[draggable="true"]').first()).toBeVisible();
+  await page.getByText('Saved layouts', { exact: true }).click();
   await page.getByLabel('Channel layout name').fill('smoke');
   await page.getByRole('button', { name: 'Save layout' }).click();
   await expect(page.getByText("Channel layout 'smoke' saved")).toBeVisible();
@@ -1107,7 +1109,7 @@ test.describe('mock fixture sessions', () => {
 
   test('mock measurement panel renders a fixture result and recomputes it', async ({ page }) => {
     await page.getByRole('button', { name: 'Measure' }).click();
-    const measurementRow = page.locator('.side-panel .data-table tbody tr').first();
+    const measurementRow = page.locator('.side-panel .measure-row').first();
     await expect(measurementRow).toContainText('Frequency');
     await expect(measurementRow).toContainText('115.2000 kHz');
   await page.getByRole('button', { name: /Recompute all/ }).click();

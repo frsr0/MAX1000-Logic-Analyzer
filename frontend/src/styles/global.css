@@ -1084,3 +1084,32 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .theme-swatch i { flex: 1; border-radius: 5px; display: block; }
 .theme-name { font-weight: 600; }
 .theme-kind { font-size: 10px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.08em; }
+
+/* Side panels: Inputs / Trigger / Measure layouts (one-line channel rows, grouped lists, trigger steps, measurement cards). */
+.channel-panel .channel-row { flex-wrap: nowrap; gap: 5px; }
+.channel-row .ch-handle { color: var(--text-dim); cursor: grab; font-size: 11px; letter-spacing: -2px; user-select: none; flex: 0 0 auto; }
+.channel-row input[type="checkbox"], .channel-row input[type="color"] { flex: 0 0 auto; }
+.channel-row input[type="color"] { width: 26px; padding: 0; }
+.channel-row .ch-name { flex: 1 1 60px; min-width: 40px; }
+.channel-row .ch-pin { flex: 0 1 84px; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-size: 10px; }
+.channel-row select { flex: 0 0 auto; max-width: 90px; }
+.channel-row .ch-btn { flex: 0 0 auto; padding: 2px 6px; min-width: 24px; font-size: 11px; line-height: 1.4; }
+.channel-show-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ch-filter { padding: 3px 9px; font-size: 11px; }
+.channel-group { display: flex; flex-direction: column; gap: 4px; }
+.channel-group-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.channel-group-head h4 { margin: 4px 0; }
+.panel-step { margin: 8px 0 0; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-dim); }
+.pattern-toggles { display: flex; flex-direction: column; gap: 4px; }
+.pattern-toggle-row { display: grid; grid-template-columns: 38px 1fr; gap: 8px; align-items: center; }
+.pattern-toggle-row .seg-toggle { grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.pattern-toggle-row .seg { padding: 4px 6px; }
+.measure-list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
+.measure-list-head h4 { margin: 0; }
+.measure-list { display: flex; flex-direction: column; gap: 6px; }
+.measure-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 8px; align-items: center; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: rgba(255, 255, 255, 0.02); }
+.measure-name { font-weight: 600; font-size: 12px; overflow-wrap: anywhere; }
+.measure-value { font-family: var(--mono, monospace); font-size: 16px; white-space: nowrap; text-align: right; }
+.measure-sub { grid-column: 1 / 2; font-size: 11px; color: var(--text-dim); }
+.measure-row .finding { grid-column: 1 / -1; margin: 0; }
+.measure-row .measure-remove { grid-row: 1; grid-column: 3; padding: 1px 6px; font-size: 11px; }

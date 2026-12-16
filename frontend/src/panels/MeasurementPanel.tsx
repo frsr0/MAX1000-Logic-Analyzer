@@ -23,6 +23,12 @@ function fmtValue(result: Record<string, any> | null | undefined): string {
   return `${s} ${unit}`.trim();
 }
 
+const SCOPE_LABELS: Record<string, string> = {
+  capture: 'Whole capture',
+  cursors: 'Between cursors',
+  region: 'Selected region',
+};
+
 export function MeasurementPanel() {
   const { activeSession, refreshActiveSession, measurementTypes, toast } = useApp();
   const [typeId, setTypeId] = useState('dig_frequency');
@@ -92,37 +98,11 @@ export function MeasurementPanel() {
   for (const t of measurementTypes) {
     (grouped[t.category] = grouped[t.category] ?? []).push(t);
   }
+  const needsPair = ['dig_setup_hold', 'dig_channel_skew'].includes(typeId);
+  const count = activeSession.measurements.length;
 
   return (
     <div className="panel-body">
-      <table className="data-table">
-        <thead>
-          <tr><th>measurement</th><th>ch</th><th>scope</th><th>value</th><th></th></tr>
-        </thead>
-        <tbody>
-          {activeSession.measurements.map((m) => (
-            <tr key={m.id}>
-              <td>{measurementTypes.find((t) => t.id === m.type)?.name ?? m.type}</td>
-              <td>{m.channels.join(',') || '—'}</td>
-              <td>{m.scope}</td>
-              <td className="mono">{m.error ? <span className="err">{m.error}</span> : fmtValue(m.result)}</td>
-              <td><button onClick={async () => {
-                await api.deleteMeasurement(activeSession.id, m.id);
-                await refreshActiveSession();
-              }}>✕</button></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <button onClick={async () => {
-        const a = waveformView.cursorA;
-        const b = waveformView.cursorB;
-        await api.measurementResults(activeSession.id,
-          a ?? undefined, b ?? undefined);
-        await refreshActiveSession();
-      }}>↻ Recompute all</button>
-
-      <h4>Add measurement</h4>
       <label className="field">
         <span>Type</span>
         <select value={typeId} onChange={(e) => setTypeId(e.target.value)}>
@@ -133,31 +113,64 @@ export function MeasurementPanel() {
           ))}
         </select>
       </label>
-      {mt?.category !== 'protocol' && (
+      <div className="field-pair">
+        {mt?.category !== 'protocol' && (
+          <label className="field">
+            <span>Channel</span>
+            <select value={channel} onChange={(e) => setChannel(e.target.value)}>
+              {channelOptions.map((c) => <option key={c.id} value={c.id}>{c.id} ({c.name})</option>)}
+            </select>
+          </label>
+        )}
+        {needsPair && (
+          <label className="field">
+            <span>Reference channel</span>
+            <select value={channelB} onChange={(e) => setChannelB(e.target.value)}>
+              {channelOptions.map((c) => <option key={c.id} value={c.id}>{c.id} ({c.name})</option>)}
+            </select>
+          </label>
+        )}
         <label className="field">
-          <span>Channel</span>
-          <select value={channel} onChange={(e) => setChannel(e.target.value)}>
-            {channelOptions.map((c) => <option key={c.id} value={c.id}>{c.id} ({c.name})</option>)}
+          <span>Scope</span>
+          <select value={scope} onChange={(e) => setScope(e.target.value as any)}>
+            <option value="capture">Whole capture</option>
+            <option value="cursors">Between cursors A/B</option>
+            <option value="region" disabled={!selection}>Selected region{selection ? '' : ' (none)'}</option>
           </select>
         </label>
-      )}
-      {['dig_setup_hold', 'dig_channel_skew'].includes(typeId) && (
-        <label className="field">
-          <span>Reference channel</span>
-          <select value={channelB} onChange={(e) => setChannelB(e.target.value)}>
-            {channelOptions.map((c) => <option key={c.id} value={c.id}>{c.id} ({c.name})</option>)}
-          </select>
-        </label>
-      )}
-      <label className="field">
-        <span>Scope</span>
-        <select value={scope} onChange={(e) => setScope(e.target.value as any)}>
-          <option value="capture">Whole capture</option>
-          <option value="cursors">Between cursors A/B</option>
-          <option value="region" disabled={!selection}>Selected region{selection ? '' : ' (none)'}</option>
-        </select>
-      </label>
-      <button className="primary" onClick={add}>Add</button>
+      </div>
+      <button className="primary" onClick={add}>Add measurement</button>
+
+      <div className="measure-list-head">
+        <h4>{count} measurement{count === 1 ? '' : 's'}</h4>
+        <button onClick={async () => {
+          const a = waveformView.cursorA;
+          const b = waveformView.cursorB;
+          await api.measurementResults(activeSession.id,
+            a ?? undefined, b ?? undefined);
+          await refreshActiveSession();
+        }}>↻ Recompute all</button>
+      </div>
+      {count === 0 && <div className="hint">No measurements yet. Add one above.</div>}
+      <div className="measure-list">
+        {activeSession.measurements.map((m) => {
+          const name = measurementTypes.find((t) => t.id === m.type)?.name ?? m.type;
+          const where = m.channels.join(', ') || '—';
+          return (
+            <div key={m.id} className="measure-row">
+              <span className="measure-name">{name}</span>
+              <span className="measure-value">{m.error ? '' : fmtValue(m.result)}</span>
+              <button className="measure-remove" aria-label={`Remove ${name} on ${where}`}
+                onClick={async () => {
+                  await api.deleteMeasurement(activeSession.id, m.id);
+                  await refreshActiveSession();
+                }}>✕</button>
+              <span className="measure-sub">{where} · {SCOPE_LABELS[m.scope] ?? m.scope}</span>
+              {m.error && <div className="finding error compact">{m.error}</div>}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

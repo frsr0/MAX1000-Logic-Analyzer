@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { api } from '../api/client';
 import { MeasurementPanel } from './MeasurementPanel';
 import { useApp } from '../state/appStore';
 import { waveformView } from '../state/waveformStore';
@@ -48,7 +49,7 @@ it('renders all result formats and deletes and recomputes through the API', asyn
   vi.stubGlobal('fetch', fetcher);
   useApp.setState({ activeSession: current, measurementTypes: types });
   render(<MeasurementPanel />);
-  expect(screen.getAllByText('—').length).toBeGreaterThan(1);
+  expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(1);
   for (const value of ['bad input', 'quiet', 'n/a', 'locked', '2.000 ms', '2.0000 MHz', '2.0000 kHz', '2.00 Hz', '1,234 V', '1.2346']) {
     expect(screen.getByText(value)).toBeTruthy();
   }
@@ -59,7 +60,7 @@ it('renders all result formats and deletes and recomputes through the API', asyn
   waveformView.cursorA = 2; waveformView.cursorB = 9;
   fireEvent.click(screen.getByRole('button', { name: '↻ Recompute all' }));
   await waitFor(() => expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/measurements/results?cursor_a=2&cursor_b=9'))).toBe(true));
-  fireEvent.click(screen.getAllByRole('button', { name: '✕' })[0]);
+  fireEvent.click(screen.getAllByRole('button', { name: /^Remove / })[0]);
   await waitFor(() => expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/measurements/error'))).toBe(true));
 });
 
@@ -78,18 +79,18 @@ it('adds digital pairs, analogue, protocol and selected-region measurements with
   fireEvent.change(screen.getAllByRole('combobox')[1], { target: { value: 'd1' } });
   fireEvent.change(screen.getAllByRole('combobox')[2], { target: { value: 'd0' } });
   fireEvent.change(screen.getAllByRole('combobox')[3], { target: { value: 'region' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add measurement' }));
   await waitFor(() => expect(requests).toHaveLength(1));
   expect(requests[0]).toEqual({ type: 'dig_setup_hold', channels: ['d1', 'd0'], scope: 'region', region: [2, 9] });
   fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'analog_mean' } });
   expect(screen.getByText('a0 (a0)')).toBeTruthy();
   fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'protocol_count' } });
   expect(screen.queryByText('a0 (a0)')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add measurement' }));
   await waitFor(() => expect(requests).toHaveLength(2));
   expect(requests[1]).toEqual({ type: 'protocol_count', channels: [], scope: 'region', region: [2, 9] });
   waveformView.selectionStart = waveformView.selectionEnd = null; rerender(<MeasurementPanel />);
-  fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add measurement' }));
   await waitFor(() => expect(requests).toHaveLength(3));
   expect(requests[2]).toEqual({ type: 'protocol_count', channels: [], scope: 'region' });
 });
@@ -105,7 +106,7 @@ it('reports add failures and debounces cursor-scoped recomputation', async () =>
   const refreshActiveSession = vi.fn().mockResolvedValue(undefined);
   useApp.setState({ activeSession: current, measurementTypes: types, refreshActiveSession });
   render(<MeasurementPanel />);
-  fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add measurement' }));
   await waitFor(() => expect(useApp.getState().toasts.some((toast) => toast.message === 'unsupported')).toBe(true));
   waveformView.cursorA = null; waveformView.cursorB = 2; waveformView.notify();
   waveformView.cursorA = 1; waveformView.notify(); waveformView.notify();
@@ -118,4 +119,39 @@ it('reports add failures and debounces cursor-scoped recomputation', async () =>
   waveformView.cursorA = 3; waveformView.notify();
   await vi.advanceTimersByTimeAsync(400);
   expect(refreshActiveSession).toHaveBeenCalledOnce();
+});
+
+it('shows an empty state, then rows with scope labels, a compact error and a named remove button', async () => {
+  const current = session('s', { channels: [ch('d0', 'digital')], measurements: [] });
+  useApp.setState({ activeSession: current, measurementTypes: types });
+  const { unmount } = render(<MeasurementPanel />);
+  expect(screen.getByText('No measurements yet. Add one above.')).toBeTruthy();
+  expect(screen.getByText('0 measurements')).toBeTruthy();
+  const add = screen.getByRole('button', { name: 'Add measurement' });
+  const list = screen.getByText('0 measurements');
+  expect(add.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  unmount();
+
+  const withRows = session('s', { channels: [ch('d0', 'digital')], measurements: [
+    { id: 'f', type: 'dig_frequency', channels: ['d0'], scope: 'capture', settings: {}, result: { value: 115200, unit: 'Hz' } },
+    { id: 'c', type: 'dig_frequency', channels: ['d0'], scope: 'cursors', settings: {}, result: { value: 2, unit: 'Hz' } },
+    { id: 'r', type: 'dig_setup_hold', channels: ['d0', 'd1'], scope: 'region', settings: {}, error: 'no edges' },
+    { id: 'o', type: 'dig_channel_skew', channels: ['d0'], scope: 'weird', settings: {}, result: { value: 1, unit: 'V' } },
+  ] as never[] });
+  useApp.setState({ activeSession: withRows });
+  const remove = vi.spyOn(api, 'deleteMeasurement').mockResolvedValue(undefined as never);
+  useApp.setState({ refreshActiveSession: vi.fn().mockResolvedValue(undefined) });
+  render(<MeasurementPanel />);
+  expect(screen.getByText('4 measurements')).toBeTruthy();
+  expect(screen.getByText('d0 · Whole capture')).toBeTruthy();
+  expect(screen.getByText('d0 · Between cursors')).toBeTruthy();
+  expect(screen.getByText('d0, d1 · Selected region')).toBeTruthy();
+  expect(screen.getByText('d0 · weird')).toBeTruthy();
+  const value = screen.getByText('115.2000 kHz');
+  expect(value.className).toContain('measure-value');
+  expect(screen.getByText('no edges').closest('.finding')!.className).toContain('error');
+  expect(screen.getAllByRole('button', { name: 'Remove Frequency on d0' })).toHaveLength(2);
+  fireEvent.click(screen.getAllByRole('button', { name: 'Remove Frequency on d0' })[0]);
+  await waitFor(() => expect(remove).toHaveBeenCalledWith('s', 'f'));
+  expect(screen.getByRole('button', { name: 'Remove Setup/hold on d0, d1' })).toBeTruthy();
 });

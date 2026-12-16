@@ -1,5 +1,6 @@
 // Channel management: show/hide, rename, colour, reorder, solo, bus grouping,
-// derived (filtered/threshold) channels.
+// derived (filtered/threshold) channels. Rows are grouped by type; the order
+// array stays global.
 import { useState } from 'react';
 import { api } from '../api/client';
 import type { ChannelInfo } from '../api/types';
@@ -33,10 +34,16 @@ export function ChannelPanel() {
     }
   };
 
-  const move = (idx: number, dir: -1 | 1) => {
+  // Reordering is global (the order array is the whole channel list), but a
+  // move button swaps a channel with its neighbour inside the same group.
+  const neighbour = (idx: number, dir: -1 | 1): number => {
+    for (let j = idx + dir; j >= 0 && j < channels.length; j += dir) {
+      if (channels[j].type === channels[idx].type) return j;
+    }
+    return -1;
+  };
+  const swap = (idx: number, j: number) => {
     const order = [...channels];
-    const j = idx + dir;
-    if (j < 0 || j >= order.length) return;
     [order[idx], order[j]] = [order[j], order[idx]];
     patchChannels(order.map((c) => ({ id: c.id })));
   };
@@ -46,6 +53,8 @@ export function ChannelPanel() {
   };
 
   const allOn = () => patchChannels(channels.map((c) => ({ id: c.id, enabled: true })));
+  const setGroupEnabled = (type: ChannelInfo['type'], enabled: boolean) =>
+    patchChannels(channels.filter((c) => c.type === type).map((c) => ({ id: c.id, enabled })));
   const setGroupVisible = (type: ChannelInfo['type'] | 'all') =>
     patchChannels(channels.map((c) => ({ id: c.id, enabled: type === 'all' || c.type === type })));
   const saveLayout = () => {
@@ -87,114 +96,166 @@ export function ChannelPanel() {
     }
   };
 
+  const createBus = async () => {
+    if (busMembers.length < 2) {
+      toast('warning', 'Pick 2 or more members (bit 0 first)');
+      return;
+    }
+    try {
+      await api.addBus(activeSession.id, busName, busMembers);
+      await refreshActiveSession();
+      waveformView.notify();
+      toast('success', `Bus ${busName} added`);
+    } catch (e: any) {
+      toast('error', e.message);
+    }
+  };
+
   const digitalIds = channels.filter((c) => c.type === 'digital').map((c) => c.id);
   const analogIds = channels.filter((c) => c.type === 'analog').map((c) => c.id);
 
+  const GROUPS: { type: ChannelInfo['type']; title: string; noun: string }[] = [
+    { type: 'digital', title: 'Digital', noun: 'digital' },
+    { type: 'analog', title: 'Analog', noun: 'analog' },
+    { type: 'derived', title: 'Filtered', noun: 'filtered' },
+    { type: 'bus', title: 'Bus', noun: 'bus' },
+    { type: 'decoder', title: 'Decoder', noun: 'decoder' },
+  ];
+
+  const renderRow = (ch: ChannelInfo, idx: number) => {
+    const up = neighbour(idx, -1);
+    const down = neighbour(idx, 1);
+    const pin = [ch.header, ch.fpga_pin].filter(Boolean).join(' · ');
+    return (
+      <div key={ch.id} draggable onDragStart={() => setDragIndex(idx)}
+        onDragOver={(e) => e.preventDefault()} onDrop={() => dropChannel(idx)}
+        className={`channel-row ${ch.enabled ? '' : 'disabled'} ${dragIndex === idx ? 'dragging' : ''}`}>
+        <span className="ch-handle" aria-hidden="true" title="Drag to reorder">⋮⋮</span>
+        <input type="checkbox" checked={ch.enabled} aria-label={`Show ${ch.id}`} title="show/hide"
+          onChange={(e) => patchChannels([{ id: ch.id, enabled: e.target.checked }])} />
+        <input type="color" value={ch.color ?? PALETTE[idx % PALETTE.length]} aria-label={`Colour of ${ch.id}`}
+          onChange={(e) => patchChannels([{ id: ch.id, color: e.target.value }])} />
+        <input className="ch-name" defaultValue={ch.name} key={`${ch.id}:${ch.name}`} aria-label={`Name of ${ch.id}`}
+          onBlur={(e) => e.target.value !== ch.name
+            && patchChannels([{ id: ch.id, name: e.target.value }])} />
+        {pin && <span className="ch-pin hint mono" title={pin}>{pin}</span>}
+        {ch.type === 'analog' && (
+          <select value={ch.volts_per_div} aria-label={`Volts per division for ${ch.id}`}
+            onChange={(e) => patchChannels([{ id: ch.id, volts_per_div: Number(e.target.value) }])}>
+            {[0.1, 0.2, 0.5, 1, 2].map((v) => <option key={v} value={v}>{v} V/div</option>)}
+          </select>
+        )}
+        <button className="ch-btn" aria-label={`Solo ${ch.id}`} title={`Show only ${ch.id}`}
+          onClick={() => solo(ch.id)}>S</button>
+        <button className="ch-btn" aria-label={`Move ${ch.id} up`} title={`Move ${ch.id} up`}
+          disabled={up < 0} onClick={() => swap(idx, up)}>▲</button>
+        <button className="ch-btn" aria-label={`Move ${ch.id} down`} title={`Move ${ch.id} down`}
+          disabled={down < 0} onClick={() => swap(idx, down)}>▼</button>
+      </div>
+    );
+  };
+
   return (
-    <div className="panel-body">
-      <div className="button-row">
-        <button onClick={allOn}>Show all</button>
-        <button onClick={() => setGroupVisible('digital')}>Digital only</button>
-        <button onClick={() => setGroupVisible('analog')}>Analog only</button>
-      </div>
-      <div className="button-row channel-layout-tools">
-        <input value={layoutName} aria-label="Channel layout name" placeholder="layout name"
-          onChange={(e) => setLayoutName(e.target.value)} />
-        <button onClick={saveLayout}>Save layout</button>
-        <button onClick={loadLayout}>Load layout</button>
-      </div>
-      <div className="channel-list">
-        {channels.map((ch, idx) => (
-          <div key={ch.id} draggable onDragStart={() => setDragIndex(idx)}
-            onDragOver={(e) => e.preventDefault()} onDrop={() => dropChannel(idx)}
-            className={`channel-row ${ch.enabled ? '' : 'disabled'} ${dragIndex === idx ? 'dragging' : ''}`}>
-            <input type="checkbox" checked={ch.enabled} title="show/hide"
-              onChange={(e) => patchChannels([{ id: ch.id, enabled: e.target.checked }])} />
-            <input type="color" value={ch.color ?? PALETTE[idx % PALETTE.length]}
-              onChange={(e) => patchChannels([{ id: ch.id, color: e.target.value }])} />
-            <input className="ch-name" defaultValue={ch.name} key={`${ch.id}:${ch.name}`}
-              onBlur={(e) => e.target.value !== ch.name
-                && patchChannels([{ id: ch.id, name: e.target.value }])} />
-            <span className="ch-type">{ch.type === 'analog' ? '~' : ch.type === 'derived' ? 'f' : '|'}</span>
-            <button title="solo" onClick={() => solo(ch.id)}>S</button>
-            <button title="move up" onClick={() => move(idx, -1)}>^</button>
-            <button title="move down" onClick={() => move(idx, 1)}>v</button>
-            {ch.type === 'analog' && (
-              <select value={ch.volts_per_div} title="volts/div"
-                onChange={(e) => patchChannels([{ id: ch.id, volts_per_div: Number(e.target.value) }])}>
-                {[0.1, 0.2, 0.5, 1, 2].map((v) => <option key={v} value={v}>{v} V/div</option>)}
-              </select>
-            )}
-            {(ch.header || ch.fpga_pin) && (
-              <span className="hint mono">
-                {[ch.header, ch.fpga_pin].filter(Boolean).join(' · ')}
-              </span>
-            )}
-          </div>
-        ))}
-      </div>
-
-      <h4>Derived channel (software filter / threshold)</h4>
-      <div className="hint">Filters never modify raw data - they create new channels.</div>
-      <label className="field">
-        <span>Source</span>
-        <select value={deriveSource} onChange={(e) => setDeriveSource(e.target.value)}>
-          {digitalIds.map((id) => <option key={id} value={id}>{id}</option>)}
-          {analogIds.map((id) => <option key={id} value={id}>{id} (analog)</option>)}
-        </select>
-      </label>
-      <label className="field">
-        <span>Filter</span>
-        <select value={deriveKind} onChange={(e) => setDeriveKind(e.target.value)}>
-          <option value="majority3">3-sample majority</option>
-          <option value="debounce">Debounce (hold N)</option>
-          <option value="min_pulse">Min pulse width</option>
-          <option value="glitch_suppress">Glitch suppression</option>
-          {analogIds.includes(deriveSource) && <option value="threshold">Analog threshold</option>}
-          {analogIds.includes(deriveSource) && <option value="moving_average">Analog moving average</option>}
-          {analogIds.includes(deriveSource) && <option value="median">Analog median</option>}
-          {analogIds.includes(deriveSource) && <option value="lowpass">Analog low-pass</option>}
-          {analogIds.includes(deriveSource) && <option value="highpass">Analog high-pass</option>}
-        </select>
-      </label>
-      {deriveKind !== 'majority3' && (
-        <label className="field">
-          <span>{deriveKind === 'threshold' ? 'Level (V)' : ['lowpass', 'highpass'].includes(deriveKind) ? 'Cutoff (Hz)' : 'Samples'}</span>
-          <input type="number" step={deriveKind === 'threshold' ? 0.05 : 1}
-            value={deriveParam} onChange={(e) => setDeriveParam(Number(e.target.value))} />
-        </label>
-      )}
-      <button className="primary" onClick={addDerived}>Add derived channel</button>
-
-      <h4>Bus grouping</h4>
-      <label className="field">
-        <span>Name</span>
-        <input value={busName} onChange={(e) => setBusName(e.target.value)} />
-      </label>
-      <div className="bus-members">
-        {digitalIds.map((id) => (
-          <label key={id} className="chip">
-            <input type="checkbox" checked={busMembers.includes(id)}
-              onChange={(e) => setBusMembers(e.target.checked
-                ? [...busMembers, id] : busMembers.filter((m) => m !== id))} />
-            {id}
+    <div className="panel-body channel-panel">
+      <details className="advanced-options">
+        <summary>Add filtered channel</summary>
+        <div className="advanced-options-body">
+          <div className="hint">Filters never modify raw data - they create new channels.</div>
+          <label className="field">
+            <span>Source</span>
+            <select value={deriveSource} onChange={(e) => setDeriveSource(e.target.value)}>
+              {digitalIds.map((id) => <option key={id} value={id}>{id}</option>)}
+              {analogIds.map((id) => <option key={id} value={id}>{id} (analog)</option>)}
+            </select>
           </label>
-        ))}
+          <label className="field">
+            <span>Filter</span>
+            <select value={deriveKind} onChange={(e) => setDeriveKind(e.target.value)}>
+              <option value="majority3">3-sample majority</option>
+              <option value="debounce">Debounce (hold N)</option>
+              <option value="min_pulse">Min pulse width</option>
+              <option value="glitch_suppress">Glitch suppression</option>
+              {analogIds.includes(deriveSource) && <option value="threshold">Analog threshold</option>}
+              {analogIds.includes(deriveSource) && <option value="moving_average">Analog moving average</option>}
+              {analogIds.includes(deriveSource) && <option value="median">Analog median</option>}
+              {analogIds.includes(deriveSource) && <option value="lowpass">Analog low-pass</option>}
+              {analogIds.includes(deriveSource) && <option value="highpass">Analog high-pass</option>}
+            </select>
+          </label>
+          {deriveKind !== 'majority3' && (
+            <label className="field">
+              <span>{deriveKind === 'threshold' ? 'Level (V)' : ['lowpass', 'highpass'].includes(deriveKind) ? 'Cutoff (Hz)' : 'Samples'}</span>
+              <input type="number" step={deriveKind === 'threshold' ? 0.05 : 1}
+                value={deriveParam} onChange={(e) => setDeriveParam(Number(e.target.value))} />
+            </label>
+          )}
+          <button className="primary" onClick={addDerived}>Add filtered channel</button>
+        </div>
+      </details>
+
+      <details className="advanced-options">
+        <summary>Group channels as a bus</summary>
+        <div className="advanced-options-body">
+          <label className="field">
+            <span>Bus name</span>
+            <input value={busName} onChange={(e) => setBusName(e.target.value)} />
+          </label>
+          <div className="field">
+            <span>Members (bit 0 first)</span>
+            <div className="bus-members">
+              {digitalIds.map((id) => (
+                <label key={id} className="chip">
+                  <input type="checkbox" checked={busMembers.includes(id)}
+                    onChange={(e) => setBusMembers(e.target.checked
+                      ? [...busMembers, id] : busMembers.filter((m) => m !== id))} />
+                  {id}
+                </label>
+              ))}
+            </div>
+          </div>
+          <button onClick={createBus}>Create bus</button>
+        </div>
+      </details>
+
+      <details className="advanced-options">
+        <summary>Saved layouts</summary>
+        <div className="advanced-options-body">
+          <label className="field">
+            <span>Layout name</span>
+            <input value={layoutName} aria-label="Channel layout name" placeholder="layout name"
+              onChange={(e) => setLayoutName(e.target.value)} />
+          </label>
+          <div className="button-row">
+            <button onClick={saveLayout}>Save layout</button>
+            <button onClick={loadLayout}>Load layout</button>
+          </div>
+        </div>
+      </details>
+
+      <div className="channel-show-row" role="group" aria-label="Show channels">
+        <span className="hint">Show:</span>
+        <button className="ch-filter" aria-label="Show all" onClick={allOn}>All</button>
+        <button className="ch-filter" onClick={() => setGroupVisible('digital')}>Digital only</button>
+        <button className="ch-filter" onClick={() => setGroupVisible('analog')}>Analog only</button>
       </div>
-      <button onClick={async () => {
-        if (busMembers.length < 2) {
-          toast('warning', 'Pick 2 or more members (bit 0 first)');
-          return;
-        }
-        try {
-          await api.addBus(activeSession.id, busName, busMembers);
-          await refreshActiveSession();
-          waveformView.notify();
-          toast('success', `Bus ${busName} added`);
-        } catch (e: any) {
-          toast('error', e.message);
-        }
-      }}>Create bus</button>
+
+      {GROUPS.map((g) => {
+        const members = channels.map((c, idx) => ({ c, idx })).filter(({ c }) => c.type === g.type);
+        if (members.length === 0) return null;
+        const allVisible = members.every(({ c }) => c.enabled);
+        return (
+          <section key={g.type} className="channel-group" aria-label={`${g.title} channels`}>
+            <div className="channel-group-head">
+              <h4>{g.title} <span className="hint">({members.length})</span></h4>
+              <button className="ch-filter" aria-label={`${allVisible ? 'Hide' : 'Show'} all ${g.noun} channels`}
+                onClick={() => setGroupEnabled(g.type, !allVisible)}>{allVisible ? 'Hide all' : 'Show all'}</button>
+            </div>
+            <div className="channel-list">
+              {members.map(({ c, idx }) => renderRow(c, idx))}
+            </div>
+          </section>
+        );
+      })}
     </div>
   );
 }

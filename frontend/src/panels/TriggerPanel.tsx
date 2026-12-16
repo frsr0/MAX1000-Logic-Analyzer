@@ -46,11 +46,26 @@ export function TriggerPanel() {
   const needsSequence = trig.type === 'sequence';
   const needsTimingQualifier = !['none', 'sequence', 'timeout'].includes(trig.type);
   const occurrence = Math.max(1, trig.occurrence ?? 1);
-  const previewSteps = trig.type === 'sequence'
-    ? (trig.sequence_steps ?? []).map((step) => step.type)
-    : trig.type === 'pattern'
-      ? String(trig.pattern ?? '').split('').map((bit) => bit === 'x' ? "don't care" : bit === '1' ? 'high' : 'low')
-      : [trig.type.replace(/_/g, ' ')];
+  // Backend mapping (software_trigger.py / hardware_support.py): character i of
+  // the pattern applies to the i-th selected channel; with no channels selected
+  // it applies to channel i.
+  const patternChars = needsPattern ? String(trig.pattern ?? '').trim().toLowerCase().split('').filter(Boolean) : [];
+  const patternLabel = (i: number): string =>
+    trig.channels.length === 0 ? `D${i}` : i < trig.channels.length ? `D${trig.channels[i]}` : '?';
+  const patternState = (bit: string) => bit === 'x' ? 'x' : bit === '1' ? '1' : '0';
+  const patternMismatch = needsPattern && patternChars.length > 0 && trig.channels.length > 0
+    && patternChars.length !== trig.channels.length;
+  const setPatternBit = (i: number, value: string) => {
+    const bits = String(trig.pattern ?? '').trim().toLowerCase().split('');
+    while (bits.length <= i) bits.push('x');
+    bits[i] = value;
+    setTrig({ pattern: bits.join('') });
+  };
+  const previewSteps: { state: string; text: string }[] = trig.type === 'sequence'
+    ? (trig.sequence_steps ?? []).map((step) => ({ state: '', text: step.type }))
+    : needsPattern
+      ? patternChars.map((bit, i) => ({ state: patternState(bit), text: `${patternLabel(i)}=${patternState(bit)}` }))
+      : [{ state: '', text: trig.type.replace(/_/g, ' ') }];
   const searchExisting = async (occurrence: number) => {
     try {
       const query = { ...trig, occurrence };
@@ -95,14 +110,26 @@ export function TriggerPanel() {
         <div className="trigger-preview" aria-label="Trigger preview">
           <span className="trigger-preview-title">Preview</span>
           <div className="trigger-preview-track">
-            {previewSteps.slice(0, 16).map((step: string, index: number) => (
-              <span key={`${step}-${index}`} className={`trigger-preview-step ${step === 'high' ? 'high' : step === 'low' ? 'low' : ''}`}>
-                {step === 'high' ? '1' : step === 'low' ? '0' : step === "don't care" ? 'x' : '•'}
+            {previewSteps.slice(0, 16).map((step, index: number) => (
+              <span key={`${step.text}-${index}`} title={step.text}
+                className={`trigger-preview-step ${step.state === '1' ? 'high' : step.state === '0' ? 'low' : ''}`}>
+                {step.state || '•'}
               </span>
             ))}
           </div>
-          <span className="hint">{previewSteps.length > 16 ? `${previewSteps.length} steps; first 16 shown` : previewSteps.join(' → ')}</span>
+          <span className="hint">{previewSteps.length > 16
+            ? `${previewSteps.length} steps; first 16 shown`
+            : previewSteps.map((step) => step.text).join(needsPattern ? ' · ' : ' → ')}</span>
         </div>
+      )}
+      {patternMismatch && (
+        <div className="finding warning compact">
+          The pattern has {patternChars.length} bit{patternChars.length === 1 ? '' : 's'} but {trig.channels.length} channel{trig.channels.length === 1 ? ' is' : 's are'} selected.
+          Bits pair with the selected channels in order (D{trig.channels.join(', D')}).
+        </div>
+      )}
+      {trig.type !== 'none' && (
+        <h4 className="panel-step">What to match</h4>
       )}
       {needsChannels && (
         <div className="field">
@@ -110,25 +137,57 @@ export function TriggerPanel() {
           <div className="bus-members">
             {Array.from({ length: capabilities?.digital_channels ?? 16 }, (_, i) => (
               <label key={i} className="chip">
-                <input type="checkbox" checked={trig.channels.includes(i)}
+                <input type="checkbox" checked={trig.channels.includes(i)} aria-label={`Trigger on D${i}`}
                   disabled={trig.type === 'generic_pattern' && !trig.channels.includes(i) && trig.channels.length >= (capabilities?.digital_channels ?? 16)}
                   onChange={(e) => setTrig({
                     channels: e.target.checked
                       ? [...trig.channels, i].sort((a, b) => a - b)
                       : trig.channels.filter((c) => c !== i),
                   })} />
-                {i}{trig.type === 'generic_pattern' && i === 0 ? ' (all channels refined in software)' : ''}
+                D{i}
               </label>
             ))}
           </div>
+          {trig.type === 'generic_pattern' && (
+            <div className="hint">All selected lines are refined in software.</div>
+          )}
         </div>
       )}
       {needsPattern && (
-          <label className="field">
-            <span>Bit pattern (1, 0, or x per channel)</span>
-          <input value={trig.pattern ?? ''} placeholder="1x0x"
-            onChange={(e) => setTrig({ pattern: e.target.value })} />
-        </label>
+        <div className="field">
+          <span>Pattern bits (1, 0 or x per selected channel)</span>
+          {trig.channels.length > 0 ? (
+            <div className="pattern-toggles">
+              {trig.channels.map((ch, i) => {
+                const bit = patternState(patternChars[i] ?? 'x');
+                return (
+                  <div key={ch} className="pattern-toggle-row">
+                    <span className="mono">D{ch}</span>
+                    <div className="seg-toggle" role="group" aria-label={`Pattern bit for D${ch}`}>
+                      {([['1', 'high'], ['0', 'low'], ['x', "don't care"]] as const).map(([v, word]) => (
+                        <button key={v} type="button" className={`seg ${bit === v ? 'active' : ''}`}
+                          aria-pressed={bit === v} aria-label={`D${ch} ${word}`}
+                          onClick={() => setPatternBit(i, v)}>{v}</button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="hint">No input channels selected: bit n applies to channel Dn. Select channels above to set each one.</div>
+          )}
+          <details className="advanced-options">
+            <summary>Edit pattern as text</summary>
+            <div className="advanced-options-body">
+              <label className="field">
+                <span>Bit pattern (1, 0, or x per channel)</span>
+                <input value={trig.pattern ?? ''} placeholder="1x0x"
+                  onChange={(e) => setTrig({ pattern: e.target.value })} />
+              </label>
+            </div>
+          </details>
+        </div>
       )}
       {needsValue && (
           <label className="field">
@@ -189,6 +248,28 @@ export function TriggerPanel() {
             onChange={(e) => setTrig({ occurrence: Math.max(1, Number(e.target.value)) })} />
         </label>
       )}
+      {capabilities && !capabilities.supports_pre_trigger && trig.type !== 'none' && (
+        <div className="hint">The capture starts at the trigger.</div>
+      )}
+      {capabilities?.supports_pre_trigger && trig.type !== 'none' && (
+        <>
+          <label className="field">
+            <span>Trigger position: {trig.position_pct.toFixed(0)} %</span>
+            <input type="range" min={0} max={90} value={trig.position_pct}
+              onChange={(e) => {
+                const pct = Number(e.target.value);
+                setTrig({
+                  position_pct: pct,
+                  pre_trigger_samples: Math.floor(captureSettings.num_samples * pct / 100),
+                });
+              }} />
+          </label>
+          <div className="hint">
+            pre-trigger {trig.pre_trigger_samples.toLocaleString()} samples /
+            post-trigger {(captureSettings.num_samples - trig.pre_trigger_samples).toLocaleString()}
+          </div>
+        </>
+      )}
       {needsTimingQualifier && <details className="advanced-options">
         <summary>Timing and repeat rules</summary>
         <div className="advanced-options-body">
@@ -244,33 +325,14 @@ export function TriggerPanel() {
         </details>
       )}
       {activeSession && exec === 'post_capture' && (
-        <div className="button-row">
+        <>
+        <h4 className="panel-step">Test on loaded capture</h4>
+        <div className="button-row wrap">
           <button onClick={() => searchExisting(Math.max(1, occurrence - 1))}
             disabled={occurrence <= 1}>Previous match</button>
           <button onClick={() => searchExisting(occurrence)}>Search existing capture</button>
           <button onClick={() => searchExisting(occurrence + 1)}>Next match</button>
         </div>
-      )}
-      {capabilities && !capabilities.supports_pre_trigger && trig.type !== 'none' && (
-        <div className="hint">The capture starts at the trigger.</div>
-      )}
-      {capabilities?.supports_pre_trigger && trig.type !== 'none' && (
-        <>
-          <label className="field">
-            <span>Trigger position: {trig.position_pct.toFixed(0)} %</span>
-            <input type="range" min={0} max={90} value={trig.position_pct}
-              onChange={(e) => {
-                const pct = Number(e.target.value);
-                setTrig({
-                  position_pct: pct,
-                  pre_trigger_samples: Math.floor(captureSettings.num_samples * pct / 100),
-                });
-              }} />
-          </label>
-          <div className="hint">
-            pre-trigger {trig.pre_trigger_samples.toLocaleString()} samples /
-            post-trigger {(captureSettings.num_samples - trig.pre_trigger_samples).toLocaleString()}
-          </div>
         </>
       )}
     </div>

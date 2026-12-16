@@ -173,3 +173,81 @@ it('falls back to a readable label for a trigger added by a newer backend', () =
   render(<TriggerPanel />);
   expect(screen.getByRole('option', { name: 'new backend trigger' })).toBeTruthy();
 });
+
+it('labels the pattern preview with channel names, in the order the backend pairs bits with channels', () => {
+  setTrigger({ type: 'pattern', channels: [0, 2, 3], pattern: '1x0', execution: 'hardware' });
+  const { rerender } = render(<TriggerPanel />);
+  expect(screen.getByLabelText('Trigger preview').textContent).toContain('D0=1 · D2=x · D3=0');
+  expect(screen.queryByText(/channels? (is|are) selected/)).toBeNull();
+  // no channels selected: bit n applies to channel n (backend fallback)
+  setTrigger({ type: 'pattern', channels: [], pattern: '10', execution: 'hardware' }); rerender(<TriggerPanel />);
+  expect(screen.getByLabelText('Trigger preview').textContent).toContain('D0=1 · D1=0');
+  expect(screen.queryByText(/are selected|is selected/)).toBeNull();
+  expect(screen.getByText(/No input channels selected/)).toBeTruthy();
+});
+
+it('warns when the pattern length and the selected channel count differ', () => {
+  setTrigger({ type: 'pattern', channels: [1], pattern: '10x', execution: 'hardware' });
+  const { rerender } = render(<TriggerPanel />);
+  expect(screen.getByText(/The pattern has 3 bits but 1 channel is selected/).closest('.finding')!.className).toContain('warning');
+  expect(screen.getByLabelText('Trigger preview').textContent).toContain('D1=1 · ?=0 · ?=x');
+  setTrigger({ type: 'pattern', channels: [0, 1], pattern: '1', execution: 'hardware' }); rerender(<TriggerPanel />);
+  expect(screen.getByText(/The pattern has 1 bit but 2 channels are selected/)).toBeTruthy();
+});
+
+it('edits the pattern with per-channel 1/0/x toggles that write the same pattern string', () => {
+  setTrigger({ type: 'pattern', channels: [1, 3], pattern: '1', execution: 'hardware' });
+  const { rerender } = render(<TriggerPanel />);
+  const high = screen.getByRole('button', { name: 'D1 high' });
+  expect(high.getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByRole('button', { name: "D3 don't care" }).getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: 'D3 low' }));
+  expect(useApp.getState().captureSettings.trigger.pattern).toBe('10');
+  fireEvent.click(screen.getByRole('button', { name: 'D1 low' }));
+  expect(useApp.getState().captureSettings.trigger.pattern).toBe('00');
+  fireEvent.click(screen.getByRole('button', { name: "D3 don't care" }));
+  expect(useApp.getState().captureSettings.trigger.pattern).toBe('0x');
+  // a bit past the end of a short pattern pads with don't-care
+  setTrigger({ type: 'pattern', channels: [1, 3], pattern: '', execution: 'hardware' }); rerender(<TriggerPanel />);
+  fireEvent.click(screen.getByRole('button', { name: 'D3 high' }));
+  expect(useApp.getState().captureSettings.trigger.pattern).toBe('x1');
+  setTrigger({ type: 'pattern', channels: [2], pattern: undefined, execution: 'hardware' }); rerender(<TriggerPanel />);
+  fireEvent.click(screen.getByRole('button', { name: 'D2 low' }));
+  expect(useApp.getState().captureSettings.trigger.pattern).toBe('0');
+  // the text box remains available, folded
+  expect(screen.getByText('Edit pattern as text', { selector: 'summary' }).closest('details')!.hasAttribute('open')).toBe(false);
+});
+
+it('labels channel chips D0..Dn and says once that protocol lines are refined in software', () => {
+  setTrigger({ type: 'generic_pattern', channels: [0], execution: 'post_capture' });
+  render(<TriggerPanel />);
+  expect(screen.getByRole('checkbox', { name: 'Trigger on D0' })).toBeTruthy();
+  expect(screen.getByRole('checkbox', { name: 'Trigger on D3' })).toBeTruthy();
+  expect(screen.getByText('D0')).toBeTruthy();
+  expect(screen.queryByText(/all channels refined/)).toBeNull();
+  expect(screen.getAllByText('All selected lines are refined in software.')).toHaveLength(1);
+});
+
+it('orders the steps: type, what to match, position, timing, sequence, then test on capture', () => {
+  useApp.setState({ activeSession: session('s') });
+  setTrigger({ type: 'uart_byte', channels: [0], execution: 'post_capture' });
+  render(<TriggerPanel />);
+  const order = [
+    screen.getByRole('combobox', { name: 'Start capture when' }),
+    screen.getByText('What to match'),
+    screen.getByRole('slider'),
+    screen.getByText('Timing and repeat rules'),
+    screen.getByText('Test on loaded capture'),
+    screen.getByRole('button', { name: 'Search existing capture' }),
+  ];
+  for (let i = 1; i < order.length; i++) {
+    expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  }
+});
+
+it('puts the sequence details after the position slider', () => {
+  setTrigger({ type: 'sequence', sequence_steps: [], execution: 'post_capture' });
+  render(<TriggerPanel />);
+  const slider = screen.getByRole('slider');
+  expect(slider.compareDocumentPosition(screen.getByText('Sequence details')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
