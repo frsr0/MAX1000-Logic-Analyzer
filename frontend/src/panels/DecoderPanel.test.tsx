@@ -170,27 +170,27 @@ it('manages existing decoders, selection runs, presets, polling and errors', asy
   const decoders = [decoder('run', { name: 'Serial', status: 'running', quality_score: .87,
     region: [2, 9], error: 'framing' }), decoder('done', { channels: {}, quality_score: null })];
   const refreshActiveSession = vi.fn().mockResolvedValue(undefined); const toast = vi.fn();
-  useApp.setState({ activeSession: session('s', { channels: [channel('d0', 'digital')], decoders }),
+  useApp.setState({ activeSession: session('s', { channels: [channel('d0', 'digital')], decoders }), decoderTypes: [uart],
     refreshActiveSession, toast });
   const annotations = vi.spyOn(waveformView, 'requestAnnotations').mockResolvedValue();
   render(<DecoderPanel />);
   expect(screen.getByText('Serial')).toBeTruthy(); expect(screen.getByText(/quality 87%/)).toBeTruthy();
   waveformView.notify();
-  expect(screen.getByText(/region 2–9/)).toBeTruthy(); expect(screen.getByText('framing')).toBeTruthy();
+  expect(screen.getByText(/samples 2–9/)).toBeTruthy(); expect(screen.getByText('framing')).toBeTruthy();
   const cards = screen.getAllByText(/events/).map((node) => node.closest('.decoder-card') as HTMLElement);
-  fireEvent.click(within(cards[0]).getByTitle('enable/disable'));
+  fireEvent.click(within(cards[0]).getByRole('checkbox', { name: 'Enable Serial' }));
   await waitFor(() => expect(api.patchDecoder).toHaveBeenCalledWith('s', 'run', { enabled: false }));
-  fireEvent.click(within(cards[0]).getByRole('button', { name: 'Run' }));
+  fireEvent.click(within(cards[0]).getByRole('button', { name: 'Run decoder Serial' }));
   await waitFor(() => expect(api.runDecoder).toHaveBeenCalledWith('s', 'run', undefined));
-  fireEvent.click(within(cards[0]).getByRole('button', { name: 'Run on selection' }));
+  fireEvent.click(within(cards[0]).getByRole('button', { name: 'Run decoder Serial on selection' }));
   await waitFor(() => expect(api.runDecoder).toHaveBeenCalledWith('s', 'run', [5, 21]));
   await waitFor(() => expect(setInterval).toHaveBeenCalled());
-  fireEvent.click(within(cards[0]).getByRole('button', { name: 'Cancel' }));
+  fireEvent.click(within(cards[0]).getByRole('button', { name: 'Cancel decoder Serial' }));
   expect(api.cancelDecoder).toHaveBeenCalledWith('s', 'run');
-  fireEvent.click(within(cards[0]).getByRole('button', { name: 'Preset' }));
+  fireEvent.click(within(cards[0]).getByRole('button', { name: 'Save as preset: Serial' }));
   expect(JSON.parse(localStorage.getItem('msa_decoder_presets')!)[0]).toMatchObject({ decoder_id: 'uart' });
   expect(toast).toHaveBeenCalledWith('success', 'Preset saved (Settings page)');
-  fireEvent.click(within(cards[0]).getByRole('button', { name: '✕' }));
+  fireEvent.click(within(cards[0]).getByRole('button', { name: 'Remove decoder Serial' }));
   await waitFor(() => expect(api.deleteDecoder).toHaveBeenCalledWith('s', 'run'));
   expect(annotations).toHaveBeenCalledWith(0);
 
@@ -206,7 +206,7 @@ it('manages existing decoders, selection runs, presets, polling and errors', asy
   useApp.setState({ activeSession: session('s', { channels: [channel('d0', 'digital')], decoders }) });
   await waitFor(() => expect(screen.getAllByText(/events/)).toHaveLength(2));
   const freshCard = screen.getAllByText(/events/)[1].closest('.decoder-card') as HTMLElement;
-  fireEvent.click(within(freshCard).getByRole('button', { name: 'Run' }));
+  fireEvent.click(within(freshCard).getByRole('button', { name: 'Run decoder UART' }));
   await waitFor(() => expect(toast).toHaveBeenCalledWith('error', 'run failed'));
 });
 
@@ -259,7 +259,7 @@ it('cancels add and ignores a preset request after its decoder disappears', () =
   const { rerender } = render(<DecoderPanel />);
   useApp.setState({ activeSession: session('s', { decoders: [] }) }); rerender(<DecoderPanel />);
   fireEvent.click(screen.getByRole('button', { name: '+ Add decoder' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel adding decoder' }));
   expect(screen.getByRole('button', { name: '+ Add decoder' })).toBeTruthy();
 });
 
@@ -268,7 +268,7 @@ it('handles disappearing decoder/catalog entries and an enum catalog with no opt
   const toast = vi.fn(); useApp.setState({ activeSession: active, decoderTypes: [uart, custom],
     refreshActiveSession: vi.fn(), toast });
   render(<DecoderPanel />);
-  const preset = screen.getByRole('button', { name: 'Preset' });
+  const preset = screen.getByRole('button', { name: 'Save as preset: UART' });
   active.decoders.splice(0);
   fireEvent.click(preset);
   expect(localStorage.getItem('msa_decoder_presets')).toBeNull();
@@ -287,4 +287,27 @@ it('handles disappearing decoder/catalog entries and an enum catalog with no opt
   fireEvent.change(screen.getByRole('combobox', { name: 'Decoder' }), { target: { value: 'missing' } });
   fireEvent.click(screen.getByRole('button', { name: 'Add & run' }));
   expect(api.addDecoder).toHaveBeenCalledTimes(1);
+});
+
+it('falls back to the decoder type name and labels each card control with it', () => {
+  useApp.setState({ activeSession: session('s', { channels: [channel('d0', 'digital')],
+    decoders: [decoder('u', { channels: { rx: 'd0', tx: 'd1' }, region: [4, 9] })] }), decoderTypes: [uart] });
+  render(<DecoderPanel />);
+  expect(screen.getByText('UART')).toBeTruthy();          // not the raw id "uart"
+  expect(screen.getByRole('checkbox', { name: 'Enable UART' })).toBeTruthy();
+  expect(screen.getByText('rx = d0 · tx = d1 · samples 4–9')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Save as preset: UART' }));
+  expect(screen.getByRole('button', { name: 'Remove decoder UART' }).className).toContain('danger');
+  expect(screen.getByRole('button', { name: 'Run decoder UART' }).className).toContain('primary');
+  fireEvent.click(screen.getByRole('button', { name: '+ Add decoder' }));
+  expect(screen.getByRole('heading', { name: 'Add decoder' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel adding decoder' }));
+  expect(screen.queryByRole('heading', { name: 'Add decoder' })).toBeNull();
+});
+
+it('falls back to the raw decoder id when the catalog does not know the type', () => {
+  useApp.setState({ activeSession: session('s', { decoders: [decoder('x', { decoder_id: 'mystery' })] }),
+    decoderTypes: [] });
+  render(<DecoderPanel />);
+  expect(screen.getByText('mystery')).toBeTruthy();
 });

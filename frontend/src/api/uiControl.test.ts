@@ -62,6 +62,12 @@ it('works without a main element and prefers the text as drawn', async () => {
   delete (document.body as any).innerText;
 });
 
+it('leaves aria-hidden badges and glyphs out of a name', async () => {
+  document.body.innerHTML = '<button>Decoders<span aria-hidden="true">2</span></button>'
+    + '<label><span aria-hidden="true">*</span>Baud<input type="number" value="9600"></label>';
+  expect((await controls()).map((c) => c.label)).toEqual(['Decoders', 'Baud']);
+});
+
 it('falls back to the tag of a control with no name at all', async () => {
   document.body.innerHTML = '<select><option>a</option></select>';
   expect((await controls())[0].label).toBe('select');

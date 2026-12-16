@@ -1,3 +1,4 @@
+import { NoSession } from './NoSession';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { useApp } from '../state/appStore';
@@ -61,7 +62,7 @@ export function DashboardPanel() {
       .catch(() => { if (current === suspectsRequest.current) setSuspects([]); });
   }, [sessionId, activeChannel, decoderKey, refresh]);
 
-  if (!activeSession) return <div className="panel-body hint">No session open.</div>;
+  if (!activeSession) return <NoSession />;
   if (!data) return <div className="panel-body hint">Loading protocol dashboard…</div>;
   const byType = Object.entries(data.by_type as Record<string, number>);
   const max = Math.max(1, ...byType.map(([, count]) => Number(count)));

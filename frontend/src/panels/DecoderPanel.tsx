@@ -1,5 +1,6 @@
 // Decoder management: add instance (type → channel roles → settings),
 // run / cancel / region decode, status, presets.
+import { NoSession } from './NoSession';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import type { WaveformPayload } from '../api/binary';
@@ -25,7 +26,7 @@ export function DecoderPanel() {
     if (pollTimer.current) clearInterval(pollTimer.current);
   }, []);
 
-  if (!activeSession) return <div className="panel-body hint">No session open.</div>;
+  if (!activeSession) return <NoSession />;
 
   const suggestions = suggestProtocols(activeSession, waveformView.payload);
 
@@ -123,23 +124,26 @@ export function DecoderPanel() {
           )}
         </div>
       ))}
-      {activeSession.decoders.map((d) => (
+      {activeSession.decoders.map((d) => {
+        const name = decoderName(d, decoderTypes);
+        return (
         <div key={d.id} className="decoder-card">
           <div className="decoder-head">
-            <input type="checkbox" checked={d.enabled} title="enable/disable"
+            <input type="checkbox" checked={d.enabled} aria-label={`Enable ${name}`}
+              title={`Show ${name} annotations on the waveform`}
               onChange={async (e) => {
                 await api.patchDecoder(activeSession.id, d.id, { enabled: e.target.checked });
                 await refreshActiveSession();
                 waveformView.requestAnnotations(0);
               }} />
-            <strong>{d.name || d.decoder_id}</strong>
+            <strong>{name}</strong>
             <span className={`status status-${d.status}`}>{d.status}</span>
             <span className="hint">{d.event_count} events{d.quality_score != null
               ? ` · quality ${(d.quality_score * 100).toFixed(0)}%` : ''}</span>
           </div>
-          <div className="hint">
-            {Object.entries(d.channels).map(([r, c]) => `${r}=${c}`).join('  ')}
-            {d.region ? `  region ${d.region[0]}–${d.region[1]}` : ''}
+          <div className="hint decoder-mapping">
+            {Object.entries(d.channels).map(([r, c]) => `${r} = ${c}`).join(' · ')}
+            {d.region ? ` · samples ${d.region[0]}–${d.region[1]}` : ''}
           </div>
           {d.error && <div className="finding error">{d.error}</div>}
           {wrongBaudLikely(d) && (
@@ -149,25 +153,35 @@ export function DecoderPanel() {
             </div>
           )}
           <div className="button-row">
-            <button onClick={() => run(d.id)}>Run</button>
-            {selection && <button onClick={() => run(d.id, selection)}>Run on selection</button>}
-            {d.status === 'running' && (
-              <button onClick={() => api.cancelDecoder(activeSession.id, d.id)}>Cancel</button>
+            <button className="primary" aria-label={`Run decoder ${name}`}
+              onClick={() => run(d.id)}>Run</button>
+            {selection && (
+              <button aria-label={`Run decoder ${name} on selection`}
+                onClick={() => run(d.id, selection)}>Run on selection</button>
             )}
-            <button onClick={() => savePreset(d.id)}>Preset</button>
-            <button className="danger" onClick={async () => {
-              await api.deleteDecoder(activeSession.id, d.id);
-              await refreshActiveSession();
-              waveformView.requestAnnotations(0);
-            }}>✕</button>
+            {d.status === 'running' && (
+              <button aria-label={`Cancel decoder ${name}`}
+                onClick={() => api.cancelDecoder(activeSession.id, d.id)}>Cancel</button>
+            )}
+            <button aria-label={`Save as preset: ${name}`}
+              title="Save this decoder's channels and settings as a preset (listed on the Settings page)"
+              onClick={() => savePreset(d.id)}>Save as preset</button>
+            <button className="danger" aria-label={`Remove decoder ${name}`}
+              onClick={async () => {
+                await api.deleteDecoder(activeSession.id, d.id);
+                await refreshActiveSession();
+                waveformView.requestAnnotations(0);
+              }}>Remove</button>
           </div>
         </div>
-      ))}
+        );
+      })}
 
       {!adding ? (
         <button className="primary" onClick={() => setAdding(true)}>+ Add decoder</button>
       ) : (
         <div className="decoder-card">
+          <h4 className="decoder-add-title">Add decoder</h4>
           <label className="field">
             <span>Decoder</span>
             <select value={typeId} onChange={(e) => { setTypeId(e.target.value); setChannels({}); setSettings({}); }}>
@@ -218,12 +232,17 @@ export function DecoderPanel() {
           <div className="button-row">
             <button className="primary" onClick={() => add()}>Add & run</button>
             {selection && <button onClick={() => add(selection)}>Add & run on selection</button>}
-            <button onClick={() => setAdding(false)}>Cancel</button>
+            <button aria-label="Cancel adding decoder" onClick={() => setAdding(false)}>Cancel</button>
           </div>
         </div>
       )}
     </div>
   );
+}
+
+/** Display name: the instance's own name, else its decoder type's name. */
+function decoderName(inst: DecoderInstance, types: DecoderDescription[]): string {
+  return inst.name || types.find((t) => t.id === inst.decoder_id)?.name || inst.decoder_id;
 }
 
 /** A finished UART decode that mostly failed, with a fixed baud rate. */

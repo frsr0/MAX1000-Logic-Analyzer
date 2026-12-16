@@ -1,6 +1,7 @@
 // Analog-only views: FFT spectrum of one channel, and XY scope plot of two
 // channels against each other. Reuses the existing /spectrum endpoint and the
 // waveform worker's window fetch (already used by the main canvas renderer).
+import { NoSession } from './NoSession';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { useApp } from '../state/appStore';
@@ -278,7 +279,7 @@ export function AnalogPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, spectrumData, xyData, spectrogramData, envelopeData, eventCorrelationData]);
 
-  if (!activeSession) return <div className="panel-body hint">No session open.</div>;
+  if (!activeSession) return <NoSession />;
   if (!analogChannels.length) {
     return <div className="panel-body hint">No analog channels in this capture.</div>;
   }

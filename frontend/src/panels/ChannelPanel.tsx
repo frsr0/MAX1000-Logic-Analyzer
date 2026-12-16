@@ -1,6 +1,7 @@
 // Channel management: show/hide, rename, colour, reorder, solo, bus grouping,
 // derived (filtered/threshold) channels. Rows are grouped by type; the order
 // array stays global.
+import { NoSession } from './NoSession';
 import { useState } from 'react';
 import { api } from '../api/client';
 import type { ChannelInfo } from '../api/types';
@@ -20,7 +21,7 @@ export function ChannelPanel() {
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [layoutName, setLayoutName] = useState('default');
 
-  if (!activeSession) return <div className="panel-body hint">No session open.</div>;
+  if (!activeSession) return <NoSession />;
   const channels = activeSession.channels;
 
   const patchChannels = async (updates: Partial<ChannelInfo>[]) => {

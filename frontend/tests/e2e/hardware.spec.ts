@@ -745,11 +745,11 @@ test('mock raw inspector loads packed samples and supports paging', async ({ pag
   expect(Number.isInteger(start0) && start0 >= 0).toBeTruthy();
   await expect(firstRow.locator('td').nth(1)).toHaveText(
     `0x${((start0 * 3) & 0xffff).toString(16).toUpperCase().padStart(4, '0')}`);
-  // ⟩ pages forward by the 64-row window: the first row's sample address
+  // Next 64 samples pages forward by the 64-row window: the first row's sample address
   // must advance to start + count and show the value at the new absolute
   // sample, proving the window actually moved (the old fixture ignored
   // start/end and kept re-showing page 1).
-  await page.getByRole('button', { name: '⟩', exact: true }).last().click();
+  await page.getByRole('button', { name: 'Next 64 samples', exact: true }).click();
   await expect(firstRow.locator('td').nth(0)).toHaveText(String(start0 + 64));
   await expect(firstRow.locator('td').nth(1)).toHaveText(
     `0x${(((start0 + 64) * 3) & 0xffff).toString(16).toUpperCase().padStart(4, '0')}`);
@@ -760,8 +760,8 @@ test('mock marker panel adds a named bookmark from waveform hover', async ({ pag
   await page.locator('.sidebar button[title="Capture"]').click();
   await page.locator('canvas.waveform-canvas').hover({ position: { x: 420, y: 80 } });
   await page.getByRole('button', { name: 'Markers' }).click();
-  await page.getByPlaceholder('marker label').fill('bus-start');
-  await page.getByRole('button', { name: '@ hover' }).click();
+  await page.getByLabel('Marker label').fill('bus-start');
+  await page.getByRole('button', { name: 'Add at last hover point' }).click();
   await expect(page.getByText('bus-start', { exact: true })).toBeVisible();
   await takeScreenshot(page, 'markers-panel.png', { fullPage: true });
 });

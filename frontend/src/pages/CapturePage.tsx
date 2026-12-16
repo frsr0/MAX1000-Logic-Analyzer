@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../state/appStore';
 import { api } from '../api/client';
+import type { Session } from '../api/types';
 import { waveformView } from '../state/waveformStore';
 import { ConnectBoard } from '../layout/ConnectBoard';
 import { modeLabel } from '../state/captureModes';
@@ -66,9 +67,41 @@ const TAB_GROUPS: { label: string; tabs: { id: Tab; label: string }[] }[] = [
   },
 ];
 
+/** Count badge + dimming state for one tab, from the open session. */
+function tabInfo(id: Tab, session: Session | null, bookmarkCount: number):
+  { count: number; emptyReason?: string } {
+  if (!session) return { count: 0 };
+  switch (id) {
+    case 'decoders':
+      return { count: session.decoders.length };
+    case 'measure':
+      return { count: session.measurements.length };
+    case 'markers':
+      return { count: bookmarkCount };
+    case 'export':
+      return { count: session.exports.length };
+    case 'analog':
+      return { count: 0, emptyReason: session.channels.some((c) => c.type === 'analog')
+        ? undefined : 'No analog channels in this capture' };
+    case 'eye':
+      return { count: 0, emptyReason: session.channels.some((c) => c.type === 'digital' || c.type === 'derived')
+        ? undefined : 'No digital channels in this capture' };
+    case 'dashboard':
+      return { count: 0, emptyReason: session.decoders.length
+        ? undefined : 'No decoders yet: add one on the Decoders tab' };
+    default:
+      return { count: 0 };
+  }
+}
+
 export function CapturePage() {
   const { activeSession, sessions, openSession, status, controlMode, setPage } = useApp();
   const [tab, setTab] = useState<Tab>('capture');
+  const [, setWaveformVersion] = useState(0);
+  // Bookmarks live in waveformView (outside React); re-render when they change.
+  useEffect(() => waveformView.subscribe(() => setWaveformVersion((v) => v + 1)), []);
+  const bookmarkCount = waveformView.markers
+    .filter((m) => m.kind !== 'cursor_a' && m.kind !== 'cursor_b').length;
   const [panelOpen, setPanelOpen] = useState(window.innerWidth > 900);
   const [tableOpen, setTableOpen] = useState(true);
   const previousLastSessionId = useRef(status?.last_session_id);
@@ -156,11 +189,20 @@ export function CapturePage() {
               <div key={group.label} className="tab-group">
                 <span className="tab-group-label">{group.label}</span>
                 <div className="tab-group-buttons">
-                  {group.tabs.map((t) => (
-                    <button key={t.id} className={tab === t.id ? 'active' : ''}
-                      aria-pressed={tab === t.id}
-                      onClick={() => setTab(t.id)}>{t.label}</button>
-                  ))}
+                  {group.tabs.map((t) => {
+                    const info = tabInfo(t.id, activeSession, bookmarkCount);
+                    const title = info.emptyReason
+                      ?? (info.count > 0 ? `${t.label}: ${info.count}` : undefined);
+                    return (
+                      <button key={t.id}
+                        className={`${tab === t.id ? 'active' : ''}${info.emptyReason ? ' tab-empty' : ''}`.trim()}
+                        aria-pressed={tab === t.id} title={title}
+                        onClick={() => setTab(t.id)}>
+                        {t.label}
+                        {info.count > 0 && <span className="tab-badge" aria-hidden="true">{info.count}</span>}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             ))}

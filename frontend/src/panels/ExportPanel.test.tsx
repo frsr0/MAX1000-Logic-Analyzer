@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ExportPanel } from './ExportPanel';
 import { useApp } from '../state/appStore';
 import { waveformView } from '../state/waveformStore';
@@ -32,8 +32,8 @@ it('exports every supported artifact with exact region and decoder bodies', asyn
     exports: Array.from({ length: 14 }, (_, index) => ({ id: String(index), format: 'csv', filename: `f${index}`, timestamp: index })),
   }) });
   render(<ExportPanel />);
-  const names = ['Raw samples CSV', 'Selection CSV', 'JSON session', 'VCD (digital)',
-    'PulseView-compatible VCD', 'NumPy NPZ', 'HTML report', 'PDF report', 'Decoded CSV: UART RX', 'Decoded CSV: spi'];
+  const names = ['Raw samples CSV', 'Selection CSV', 'JSON session', 'NumPy NPZ', 'VCD (digital)',
+    'PulseView-compatible VCD', 'HTML report', 'PDF report', 'Decoded CSV: UART RX', 'Decoded CSV: spi'];
   for (const name of names) fireEvent.click(screen.getByRole('button', { name }));
   await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(names.length));
   const requests = fetcher.mock.calls.map(([url, init]) => [url, JSON.parse(String(init?.body))]);
@@ -41,8 +41,9 @@ it('exports every supported artifact with exact region and decoder bodies', asyn
     ['/api/sessions/s/export/csv', { start: 0, end: -1 }],
     ['/api/sessions/s/export/csv', { start: 2, end: 10 }],
     ['/api/sessions/s/export/json', { include_raw: true }],
+    ['/api/sessions/s/export/npz', {}],
     ['/api/sessions/s/export/vcd', {}], ['/api/sessions/s/export/pulseview', {}],
-    ['/api/sessions/s/export/npz', {}], ['/api/sessions/s/export/report', {}],
+    ['/api/sessions/s/export/report', {}],
     ['/api/sessions/s/export/pdf', {}], ['/api/sessions/s/export/csv', { decoder_instance: 'done' }],
     ['/api/sessions/s/export/csv', { decoder_instance: 'done-spi' }],
   ]);
@@ -61,7 +62,7 @@ it('reports failed downloads and handles absent, empty and valid waveform screen
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { clicks.push(this.download); });
   useApp.setState({ activeSession: session('s', { name: 'Capture #1', exports: [] }) });
   const { rerender } = render(<ExportPanel />);
-  expect(screen.queryByRole('button', { name: 'Selection CSV' })).toBeNull();
+  expect((screen.getByRole('button', { name: 'Selection CSV' }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Raw samples CSV' }));
   await waitFor(() => expect(useApp.getState().toasts.some((toast) => toast.message === 'Export failed: denied')).toBe(true));
   fireEvent.click(screen.getByRole('button', { name: 'PNG screenshot' }));
@@ -76,4 +77,36 @@ it('reports failed downloads and handles absent, empty and valid waveform screen
   expect(clicks).toEqual(['Capture_1.png']);
   expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:png');
   canvas.remove();
+});
+
+it('groups exports under headings, enables Selection CSV live, and shows an empty history', () => {
+  useApp.setState({ activeSession: session('s', { exports: [], decoders: [] }) });
+  render(<ExportPanel />);
+  expect(screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent))
+    .toEqual(['Data', 'For other tools', 'Reports', 'Export history']);   // no Decoded heading without decoders
+  expect(screen.getByText('No exports yet.')).toBeTruthy();
+  expect(screen.queryByRole('table')).toBeNull();
+  const selection = screen.getByRole('button', { name: 'Selection CSV' }) as HTMLButtonElement;
+  expect(selection.disabled).toBe(true);
+  expect(selection.title).toBe('Select a range on the waveform first');
+  act(() => { waveformView.selectionStart = 3; waveformView.selectionEnd = 8; waveformView.notify(); });
+  expect(selection.disabled).toBe(false);
+  expect(screen.queryByText(/Select a range on the waveform first to export/)).toBeNull();
+});
+
+it('adds a Decoded heading once a decoder is done', () => {
+  useApp.setState({ activeSession: session('s', {
+    decoders: [{ id: 'd', decoder_id: 'uart', name: 'UART RX', status: 'done' }] as never[] }) });
+  render(<ExportPanel />);
+  expect(screen.getByRole('heading', { name: 'Decoded' })).toBeTruthy();
+});
+
+it('names a decoded CSV by the decoder type when the instance has no name', () => {
+  useApp.setState({
+    decoderTypes: [{ id: 'spi', name: 'SPI' }] as never[],
+    activeSession: session('s', {
+      decoders: [{ id: 'd', decoder_id: 'spi', name: '', status: 'done' }] as never[] }),
+  });
+  render(<ExportPanel />);
+  expect(screen.getByRole('button', { name: 'Decoded CSV: SPI' })).toBeTruthy();
 });

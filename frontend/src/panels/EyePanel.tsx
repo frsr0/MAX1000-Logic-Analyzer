@@ -1,3 +1,4 @@
+import { NoSession } from './NoSession';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { useApp } from '../state/appStore';
@@ -72,7 +73,7 @@ export function EyePanel() {
     return () => ro.disconnect();
   }, [data]);
 
-  if (!activeSession) return <div className="panel-body hint">No session open.</div>;
+  if (!activeSession) return <NoSession />;
   if (!channels.length) return <div className="panel-body hint">No digital channels in this capture.</div>;
 
   const run = async () => {

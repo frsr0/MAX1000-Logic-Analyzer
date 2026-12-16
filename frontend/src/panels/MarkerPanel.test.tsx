@@ -51,26 +51,28 @@ it('creates, edits, orders, navigates and deletes bookmarks through the server A
   waveformView.cursorA = 25.6;
   waveformView.hoverSample = 75.4;
   render(<MarkerPanel />);
-  expect(screen.getAllByRole('row')[1].textContent).toContain('bookmark50');
-  fireEvent.click(screen.getByRole('button', { name: 'next marker ⟩' }));
+  expect(document.querySelector('.marker-row')!.textContent).toContain('bookmark');
+  expect(document.querySelector('.marker-row')!.textContent).toContain('#50');
+  fireEvent.click(screen.getByRole('button', { name: 'Next marker' }));
   expect([waveformView.start, waveformView.end]).toEqual([250, 350]);
-  fireEvent.click(screen.getByRole('button', { name: '⟨ prev marker' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Previous marker' }));
   expect([waveformView.start, waveformView.end]).toEqual([0, 100]);
   fireEvent.change(screen.getByPlaceholderText('marker label'), { target: { value: 'edge' } });
-  fireEvent.click(screen.getByRole('button', { name: '@ cursor A' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add at cursor A' }));
   await waitFor(() => expect(screen.getByText('edge')).toBeTruthy());
   expect(markers[markers.length - 1]).toMatchObject({ sample: 26, label: 'edge' });
   expect(screen.getByPlaceholderText('marker label').getAttribute('value')).toBe('');
-  fireEvent.click(screen.getByRole('button', { name: '@ hover' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add at last hover point' }));
   await waitFor(() => expect(screen.getByText('M5')).toBeTruthy());
   const note = screen.getByDisplayValue('existing');
   fireEvent.click(note);
   fireEvent.change(note, { target: { value: 'updated' } });
+  expect(markers.find((item) => item.id === 'early')?.note).toBe('existing');
+  fireEvent.blur(note);
   await waitFor(() => expect(markers.find((item) => item.id === 'early')?.note).toBe('updated'));
-  fireEvent.click(screen.getByText('late'));
+  fireEvent.click(screen.getByRole('button', { name: 'Go to marker late' }));
   expect([waveformView.start, waveformView.end]).toEqual([250, 350]);
-  const lateRow = screen.getByText('late').closest('tr')!;
-  fireEvent.click(lateRow.querySelector('button')!);
+  fireEvent.click(screen.getByRole('button', { name: 'Remove marker late' }));
   await waitFor(() => expect(screen.queryByText('late')).toBeNull());
 });
 
@@ -80,13 +82,56 @@ it('warns when no placement exists and reports API errors without losing bookmar
   waveformView.cursorA = null;
   waveformView.hoverSample = null;
   render(<MarkerPanel />);
-  fireEvent.click(screen.getByRole('button', { name: '@ cursor A' }));
+  expect((screen.getByRole('button', { name: 'Add at cursor A' }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Add at last hover point' }));
   expect(useApp.getState().toasts[useApp.getState().toasts.length - 1]).toMatchObject({ level: 'warning', message: 'Place cursor A or hover the waveform first' });
-  waveformView.cursorA = 5;
-  fireEvent.click(screen.getByRole('button', { name: '@ cursor A' }));
+  act(() => { waveformView.cursorA = 5; waveformView.notify(); });
+  expect((screen.getByRole('button', { name: 'Add at cursor A' }) as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Add at cursor A' }));
   await waitFor(() => expect(useApp.getState().toasts[useApp.getState().toasts.length - 1]).toMatchObject({ level: 'error', message: 'control denied' }));
   expect(screen.getByText(/No markers yet/)).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'next marker ⟩' }));
-  fireEvent.click(screen.getByRole('button', { name: '⟨ prev marker' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Next marker' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Previous marker' }));
   expect([waveformView.start, waveformView.end]).toEqual([100, 200]);
+});
+
+it('saves a note on blur or Enter only when it changed, never per keystroke', async () => {
+  const patches: string[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === 'PATCH') patches.push(JSON.parse(String(init.body)).note);
+    return Response.json({});
+  }));
+  useApp.setState({ activeSession: session('s') });
+  waveformView.markers = [{ id: 'a', sample: 5, label: 'M1', note: 'old', kind: 'bookmark' }];
+  render(<MarkerPanel />);
+  const note = screen.getByRole('textbox', { name: 'Note for M1' });
+  fireEvent.keyDown(note, { key: 'n' });
+  fireEvent.change(note, { target: { value: 'n' } });
+  fireEvent.change(note, { target: { value: 'ne' } });
+  fireEvent.change(note, { target: { value: 'new' } });
+  expect((note as HTMLInputElement).value).toBe('new');
+  expect(patches).toEqual([]);
+  fireEvent.blur(note);
+  await waitFor(() => expect(patches).toEqual(['new']));
+  await act(async () => {});                              // let the save settle
+  fireEvent.blur(note);                                   // unchanged now
+  fireEvent.change(note, { target: { value: 'again' } });
+  fireEvent.keyDown(note, { key: 'Enter' });
+  await waitFor(() => expect(patches).toEqual(['new', 'again']));
+  expect(screen.getByRole('button', { name: 'Remove marker M1' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Go to marker M1' })).toBeTruthy();
+});
+
+it('reports failed note saves and deletions as errors and keeps the marker', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ detail: 'denied' }, { status: 409 })));
+  useApp.setState({ activeSession: session('s') });
+  waveformView.markers = [{ id: 'a', sample: 5, label: 'M1', note: '', kind: 'bookmark' }];
+  render(<MarkerPanel />);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Note for M1' }), { target: { value: 'x' } });
+  fireEvent.blur(screen.getByRole('textbox', { name: 'Note for M1' }));
+  await waitFor(() => expect(useApp.getState().toasts.some((t) => t.level === 'error' && t.message === 'denied')).toBe(true));
+  useApp.setState({ toasts: [] });
+  fireEvent.click(screen.getByRole('button', { name: 'Remove marker M1' }));
+  await waitFor(() => expect(useApp.getState().toasts.some((t) => t.level === 'error')).toBe(true));
+  expect(screen.getByRole('button', { name: 'Go to marker M1' })).toBeTruthy();
 });

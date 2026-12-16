@@ -1113,3 +1113,29 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .measure-sub { grid-column: 1 / 2; font-size: 11px; color: var(--text-dim); }
 .measure-row .finding { grid-column: 1 / -1; margin: 0; }
 .measure-row .measure-remove { grid-row: 1; grid-column: 3; padding: 1px 6px; font-size: 11px; }
+
+/* Side panels: tab badges/dimming, shared empty state, decoder/marker/export/raw layouts. */
+.tab-bar button .tab-badge { display: inline-block; min-width: 14px; margin-left: 4px; padding: 0 4px; border-radius: 999px; background: rgba(var(--accent-rgb), 0.22); color: var(--accent); font-size: 10px; line-height: 14px; text-align: center; }
+.tab-bar button.tab-empty:not(.active) { opacity: 0.5; }
+.no-session { text-align: center; padding-top: 24px; }
+.no-session-title { margin: 0 0 4px; font-weight: 600; color: var(--text-dim); }
+.no-session .button-row { justify-content: center; margin-top: 8px; }
+.decoder-add-title { margin: 0 0 6px; }
+.decoder-head .status { flex: 0 0 auto; }
+.decoder-head .hint { margin-left: auto; text-align: right; }
+.decoder-mapping { overflow-wrap: anywhere; }
+.marker-list { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.marker-row { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: rgba(255, 255, 255, 0.02); }
+.marker-line { display: flex; align-items: center; gap: 6px; }
+.marker-go { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 8px; padding: 2px 4px; border: 0; background: transparent; text-align: left; cursor: pointer; }
+.marker-go:hover { background: rgba(var(--accent-rgb), 0.08); }
+.marker-go .marker-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.marker-remove { flex: 0 0 auto; padding: 1px 6px; font-size: 11px; }
+.marker-note { width: 100%; box-sizing: border-box; }
+.export-group-title { margin: 10px 0 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-dim); }
+.export-group-title:first-child { margin-top: 0; }
+.raw-nib { display: inline-block; min-width: 7ch; }
+.data-table tr.raw-cursor-row { background: rgba(var(--accent-rgb), 0.18); outline: 1px solid var(--accent); }
+@media (max-width: 600px) {
+  .marker-go { flex-wrap: wrap; }
+}

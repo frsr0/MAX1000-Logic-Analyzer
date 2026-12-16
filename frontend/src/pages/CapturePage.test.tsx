@@ -221,3 +221,53 @@ it('closes the setup panel on a phone when a new capture arrives', () => {
   act(() => { useApp.setState({ status: { device_connected: true, last_session_id: 'b', capture_state: 'done' } as never }); });
   expect(screen.queryByText('capture controls')).toBeNull();
 });
+
+it('badges tabs with counts, keeps their names, and dims tabs with nothing to show', () => {
+  const ch = (id: string, type: string) => ({ id, name: id, type }) as never;
+  useApp.setState({ activeSession: session('s', {
+    channels: [ch('d0', 'digital')],
+    decoders: [{ id: 'a' }, { id: 'b' }] as never[],
+    measurements: [{ id: 'm' }] as never[],
+    exports: [{ id: 'e', format: 'csv', filename: 'x', timestamp: 0 }],
+  }) });
+  waveformView.markers = [
+    { id: 'c', sample: 1, label: '', note: '', kind: 'cursor_a' },
+    { id: 'k', sample: 2, label: 'k', note: '', kind: 'bookmark' },
+  ];
+  render(<CapturePage />);
+  // Names are exactly the tab label: the badge is aria-hidden.
+  const decoders = screen.getByRole('button', { name: 'Decoders' });
+  expect(decoders.title).toBe('Decoders: 2');
+  expect(decoders.querySelector('.tab-badge')!.getAttribute('aria-hidden')).toBe('true');
+  expect(screen.getByRole('button', { name: 'Measure' }).title).toBe('Measure: 1');
+  expect(screen.getByRole('button', { name: 'Markers' }).title).toBe('Markers: 1');
+  expect(screen.getByRole('button', { name: 'Export' }).title).toBe('Export: 1');
+  expect(screen.getByRole('button', { name: 'Inputs' }).querySelector('.tab-badge')).toBeNull();
+  // Nothing analog here; digital + decoders exist.
+  const analog = screen.getByRole('button', { name: 'Analog' }) as HTMLButtonElement;
+  expect(analog.className).toContain('tab-empty');
+  expect(analog.title).toBe('No analog channels in this capture');
+  expect(analog.disabled).toBe(false);
+  expect(screen.getByRole('button', { name: 'Eye diagram' }).className).not.toContain('tab-empty');
+  expect(screen.getByRole('button', { name: 'Dashboard' }).className).not.toContain('tab-empty');
+  // A bookmark added later updates the badge through the waveform subscription.
+  act(() => {
+    waveformView.markers = [...waveformView.markers,
+      { id: 'k2', sample: 3, label: 'k2', note: '', kind: 'bookmark' }];
+    waveformView.notify();
+  });
+  expect(screen.getByRole('button', { name: 'Markers' }).title).toBe('Markers: 2');
+  waveformView.markers = [];
+});
+
+it('dims Eye diagram without digital channels and Dashboard without decoders', () => {
+  useApp.setState({ activeSession: session('s', {
+    channels: [{ id: 'a0', name: 'a0', type: 'analog' }] as never[],
+  }) });
+  render(<CapturePage />);
+  expect(screen.getByRole('button', { name: 'Eye diagram' }).className).toContain('tab-empty');
+  expect(screen.getByRole('button', { name: 'Dashboard' }).className).toContain('tab-empty');
+  expect(screen.getByRole('button', { name: 'Analog' }).className).not.toContain('tab-empty');
+  fireEvent.click(screen.getByRole('button', { name: 'Dashboard' }));
+  expect(screen.getByText('dashboard panel')).toBeTruthy();
+});

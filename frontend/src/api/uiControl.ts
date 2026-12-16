@@ -50,17 +50,23 @@ function elements(): HTMLElement[] {
     (el) => shown(el) && !SKIPPED_TYPES.includes((el as HTMLInputElement).type));
 }
 
+// Text of a node as a screen reader names it: parts marked aria-hidden (count
+// badges, decorative glyphs) are left out, so a tab reads "Decoders", not "Decoders2".
+function namedText(node: HTMLElement, drop = ''): string {
+  const copy = node.cloneNode(true) as HTMLElement;
+  copy.querySelectorAll(`[aria-hidden="true"]${drop ? `, ${drop}` : ''}`).forEach((n) => n.remove());
+  return clean(copy.textContent);
+}
+
 function labelOf(el: HTMLElement): string {
   const aria = el.getAttribute('aria-label');
   if (aria) return aria;
   const wrap = el.tagName === 'BUTTON' ? undefined : (el as HTMLInputElement).labels?.[0];
   if (wrap) {
-    const copy = wrap.cloneNode(true) as HTMLElement;
-    copy.querySelectorAll('select, input, textarea').forEach((node) => node.remove());
-    const text = clean(copy.textContent);
+    const text = namedText(wrap, 'select, input, textarea');
     if (text) return text;
   }
-  const own = el.tagName === 'SELECT' ? '' : clean(el.textContent);
+  const own = el.tagName === 'SELECT' ? '' : namedText(el);
   return own || el.getAttribute('title') || el.getAttribute('placeholder')
     || el.getAttribute('name') || el.tagName.toLowerCase();
 }

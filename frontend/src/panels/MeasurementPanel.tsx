@@ -1,5 +1,6 @@
 // Measurements: add typed measurements over capture/cursors/selection,
 // live recompute when cursors move.
+import { NoSession } from './NoSession';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { useApp } from '../state/appStore';
@@ -67,7 +68,7 @@ export function MeasurementPanel() {
     if (recomputeTimer.current) clearTimeout(recomputeTimer.current);
   }, []);
 
-  if (!activeSession) return <div className="panel-body hint">No session open.</div>;
+  if (!activeSession) return <NoSession />;
 
   const mt = measurementTypes.find((t) => t.id === typeId);
   const channelOptions = activeSession.channels.filter((c) =>
