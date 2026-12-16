@@ -3067,7 +3067,7 @@ class OLSDeviceSPI:
         # sweep and the packer together. Before the generator is re-kicked,
         # which the abort would stop.
         if flags & MODE_PACKED_MSO and manage_debug_source:
-            self.pkt.transaction(CMD_ABORT_CAPTURE, timeout=0.5)
+            self._abort_capture()
         # A caller that owns an active generator (for example the repeating
         # accelerometer I2C path) must keep it running while this method arms
         # the ring.  set_debug_ch0(False) sends CMD_GEN_STOP, which otherwise
@@ -3077,8 +3077,9 @@ class OLSDeviceSPI:
             # set_debug_ch0(False) stops the generator; a live generator the
             # user armed (set_live_gen) must keep running while the ring
             # fills, exactly as capture() re-kicks it after its reset.
+            # A held pattern is never restarted (_rekick_live_gen honours it).
             if self._live_gen:
-                self._kick_live_gen()
+                self._rekick_live_gen()
         self.spi.flush()
         # CMD_GEN_CAPTURE is the atomic arm+generator-start path.  It avoids a
         # separate CMD_GEN_START handshake when the target image does not expose
@@ -3091,7 +3092,7 @@ class OLSDeviceSPI:
             status = self.pkt.arm_capture()
         if status < 0:
             try:
-                self.pkt.transaction(CMD_ABORT_CAPTURE, timeout=0.5)
+                self._abort_capture()
                 self.spi.flush()
                 time.sleep(0.005)
             except Exception:
@@ -3582,8 +3583,7 @@ class OLSDeviceSPI:
                                 self._ring_trace(
                                     "raw stream ACK missing; aborting and "
                                     "re-arming once")
-                                self.pkt.transaction(
-                                    CMD_ABORT_CAPTURE, timeout=0.5)
+                                self._abort_capture()
                                 self.spi.flush()
                                 if generator_capture:
                                     response = self.pkt.transaction(
@@ -3811,7 +3811,7 @@ class OLSDeviceSPI:
                         f"pending_samples={pending_samples} next={next_sample}")
         finally:
             try:
-                self.pkt.transaction(CMD_ABORT_CAPTURE, timeout=0.5)
+                self._abort_capture()
             except Exception:
                 pass
 

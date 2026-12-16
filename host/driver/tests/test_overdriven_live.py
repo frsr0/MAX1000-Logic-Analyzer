@@ -11,6 +11,7 @@ from unittest.mock import MagicMock
 import pytest
 
 import driver.spi_protocol as protocol
+from driver.ols_spi_device import MODE_PACKED_MSO
 from driver.ols_spi_device import OLSDeviceSPI
 from driver.spi_protocol import (SPIDevice, SYNC_RSP, ST_CAPTURE_IDLE, ST_OK,
                                  crc16)
@@ -109,6 +110,30 @@ def test_live_generator_is_restarted_after_the_stream_arms_the_ring():
     dev2.read_capture_range = MagicMock(return_value=b"")
     list(dev2.stream_ring_capture(1_000_000, 4, _Stop(3)))
     dev2._kick_live_gen.assert_not_called()
+
+
+def _aborts_and_loads(hold):
+    from driver.spi_protocol import CMD_ABORT_CAPTURE
+    dev = _device({"producer_index": 8, "oldest_index": 0, "overrun_count": 0})
+    dev._live_gen = {"packed": b"\x55", "div": 3, "flags": 0, "tx_pin": 0,
+                     "scl_pin": 25, "hold": hold}
+    dev._raw_flags |= MODE_PACKED_MSO
+    dev.pkt.arm_capture.side_effect = [-1, ST_OK]   # forces the retry abort
+    dev._kick_live_gen = MagicMock(return_value=True)
+    dev.read_capture_range = MagicMock(return_value=b"")
+    list(dev.stream_ring_capture(1_000_000, 4, _Stop(3)))
+    aborts = [c for c in dev.pkt.transaction.call_args_list
+              if c.args and c.args[0] == CMD_ABORT_CAPTURE]
+    return len(aborts), dev._kick_live_gen.call_count
+
+
+def test_stream_ring_capture_leaves_a_held_pattern_alone():
+    assert _aborts_and_loads(hold=True) == (0, 0)
+
+
+def test_stream_ring_capture_still_aborts_and_rekicks_a_free_pattern():
+    # packed-MSO abort, arm-retry abort, and the final teardown abort
+    assert _aborts_and_loads(hold=False) == (3, 1)
 
 
 def test_kick_live_gen_empties_the_generator_fifo_first():
