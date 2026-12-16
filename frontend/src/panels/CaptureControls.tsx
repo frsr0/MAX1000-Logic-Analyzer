@@ -552,6 +552,9 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
     : !controlMode
       ? 'Read-only mode is on. Turn on control mode in Settings to capture.'
       : firstError?.message ?? null;
+  const footerReasonShown = !capturing && !status?.run_active && !!blockedReason;
+  // The footer already shows the first blocking error; list only the rest.
+  const listedFindings = findings.filter((f) => !(footerReasonShown && f === firstError && blockedReason === f.message));
   const analogCoverage = captureSettings.mode === 'analog_continuous'
     || captureSettings.mode === 'mixed_continuous'
     || captureSettings.mode === 'analog_pair_continuous'
@@ -792,7 +795,7 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
         )}
       </div>
 
-      {findings.map((f, i) => (
+      {listedFindings.map((f, i) => (
         <div key={i} className={`finding ${f.level}`}>{f.message}</div>
       ))}
 
@@ -868,7 +871,7 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
         <div className="capture-oneline">
           {activeModeLabel} · {formatRate(captureSettings.sample_rate)} · {durationLabel} · {analogOnlyMode ? 'analog only' : analogMode ? 'digital + analog' : 'digital only'}
         </div>
-        {!capturing && !status?.run_active && blockedReason && (
+        {footerReasonShown && (
           <div className="finding error compact" role="status">{blockedReason}</div>
         )}
         <div className="button-row">

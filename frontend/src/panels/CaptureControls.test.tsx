@@ -119,7 +119,9 @@ it('loads mock scenarios, validates settings, and blocks invalid/read-only captu
   fireEvent.change(screen.getByLabelText('Mock scenario'), { target: { value: 'uart' } });
   await act(async () => { await vi.advanceTimersByTimeAsync(300); });
   expect(screen.getByText('slow readback')).toBeTruthy();
-  expect(screen.getAllByText('unsupported rate')).toHaveLength(2);
+  // The footer says why Capture is off; the list does not repeat it.
+  expect(screen.getAllByText('unsupported rate')).toHaveLength(1);
+  expect(screen.getByRole('status').textContent).toBe('unsupported rate');
   expect(screen.getByRole('button', { name: 'Capture' }).hasAttribute('disabled')).toBe(true);
   expect(screen.getByRole('button', { name: 'Run in background' }).hasAttribute('disabled')).toBe(true);
 
@@ -416,6 +418,28 @@ it('does not apply validation findings from superseded settings', async () => {
   await act(async () => resolveOld({ valid: false, findings: [{ level: 'error', message: 'stale finding' }] }));
   expect(screen.queryByText('stale finding')).toBeNull();
   expect(screen.getByText('current finding')).toBeTruthy();
+});
+
+it('lists a blocking error itself while a capture runs and the footer line is hidden', async () => {
+  vi.useFakeTimers();
+  vi.mocked(api.validateSettings).mockResolvedValue({ valid: false,
+    findings: [{ level: 'error', message: 'bad rate' }, { level: 'error', message: 'bad length' }] } as never);
+  useApp.setState({ status: status({ capture_state: 'capturing' }) as never });
+  render(<CaptureControls />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+  expect(screen.getAllByText('bad rate')).toHaveLength(1);
+  expect(screen.getAllByText('bad length')).toHaveLength(1);
+});
+
+it('lists the other findings but not the one the footer shows', async () => {
+  vi.useFakeTimers();
+  vi.mocked(api.validateSettings).mockResolvedValue({ valid: false,
+    findings: [{ level: 'error', message: 'bad rate' }, { level: 'error', message: 'bad length' }] } as never);
+  render(<CaptureControls />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+  expect(screen.getAllByText('bad rate')).toHaveLength(1);
+  expect(screen.getByRole('status').textContent).toBe('bad rate');
+  expect(screen.getAllByText('bad length')).toHaveLength(1);
 });
 
 it('normalizes every invalid hardware-setting dimension and clears findings on disconnect', async () => {
