@@ -182,6 +182,30 @@ times in a row (rle readback 5.06-5.33 MS/s against raw 1.18 MS/s; no live case
 stalled in 396), the hardware validation suite 431/431 (8 jumper checks
 skipped), and the 75-testbench GHDL regression.
 
+## 2026-12-16 build (seed 2, generation 12) - built, not yet flashed
+
+Two generation-11 review fixes. In `Bit_Engine`, the finish-at-end-of-pass
+clear now goes through the single net FIFO-count update: a TX write landing on
+exactly the clear cycle is dropped (as in a `Clear`) instead of leaving
+count = 1 with both pointers at 0 and replaying stale RAM on the next Start.
+`REG_GEN_DATA` readback now returns the Finish flag (bit 5). `CMD_GET_METADATA`
+byte 11 is `0x0C`. New bench `tb_bit_engine_finish_edge` (clear-cycle write,
+which failed before the fix; full 256-byte FIFO finish); 85/85 benches pass.
+The SOF SHA-256 is
+`083CF786EAF7DC43CE1AAD94907F82102C88648E3A4F5F5F19F26799EF3B8345` and the POF
+SHA-256 is
+`2F9292372A17602027D4117F6E123BB951656BEA66D64DB24C9BAF4894D8AD14`. All 66
+timing checks pass; slow 85 °C post-fit setup slack is `sdram_core_clk`
++0.068 ns, `fast_clk` +0.085 ns and `sys_clk` +0.353 ns. It uses 7,692 of
+8,064 logic elements (95%). Seeds 2, 8 and 7 of 9 swept closed. The Programmer
+checksum is printed by `flash_and_verify.ps1` when the image is flashed; it has
+not been recorded because the board has not been programmed.
+
+```powershell
+cd hdl\proj
+.\compile.ps1 -Seed 2
+```
+
 ## 2026-12-14 build (seed 4, generation 11)
 
 A repeating `Bit_Engine` pattern can now be stopped at the end of its current
