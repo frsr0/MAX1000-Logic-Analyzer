@@ -119,7 +119,13 @@ async function mcpCall(name: string, args: Record<string, unknown>) {
 
 test.beforeEach(async ({ page }) => {
   fs.mkdirSync(shots, { recursive: true });
-  await page.addInitScript((id) => localStorage.setItem('msa_client_id', id), clientId);
+  await page.addInitScript((id) => {
+    localStorage.setItem('msa_client_id', id);
+    // The live suites open their own "HW validated ..." sessions by name: list every session.
+    if (!localStorage.getItem('msa_sessions_filters')) {
+      localStorage.setItem('msa_sessions_filters', JSON.stringify({ hideTests: false, hideMock: false }));
+    }
+  }, clientId);
   await page.goto('/');
   await connect(page, 'hardware');
 });

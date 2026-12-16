@@ -150,7 +150,13 @@ test.beforeEach(async ({ page }) => {
     if (runHardwareMatrix) throw new Error(reason);
     test.skip(true, `${reason}; skipping hardware suite`);
   }
-  await page.addInitScript((id) => localStorage.setItem('msa_client_id', id), clientId);
+  await page.addInitScript((id) => {
+    localStorage.setItem('msa_client_id', id);
+    // The live suites open their own "HW validated ..." sessions by name: list every session.
+    if (!localStorage.getItem('msa_sessions_filters')) {
+      localStorage.setItem('msa_sessions_filters', JSON.stringify({ hideTests: false, hideMock: false }));
+    }
+  }, clientId);
   await page.goto('/');
   await page.evaluate(async () => {
     const headers = { 'Content-Type': 'application/json', 'X-Client-Id': localStorage.getItem('msa_client_id') ?? '' };

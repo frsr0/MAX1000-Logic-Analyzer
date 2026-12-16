@@ -841,7 +841,7 @@ function matches(method: string, req: Request, suffix: string) {
 }
 
 const isTestRun = (x: any) => x.tags.some((t: string) => ['test', 'self-test', 'selftest'].includes(t.toLowerCase()))
-  || String(x.name).toLowerCase().startsWith('generator self-test');
+  || ['generator self-test', 'hw validated '].some((p) => String(x.name).trim().toLowerCase().startsWith(p));
 
 export async function installMockApp(page: Page, options: { mockDevice?: boolean; denyAcquire?: boolean; noBoard?: boolean } = {}) {
   const deletedSessionIds: string[] = [];

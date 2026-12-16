@@ -27,17 +27,19 @@ router = APIRouter(tags=["sessions"])
 
 
 TEST_RUN_TAGS = frozenset({"test", "self-test", "selftest"})
-TEST_RUN_NAME_PREFIX = "generator self-test"
+# Names automated runs give their captures: the generator loopback self-test,
+# and the hardware end-to-end matrix (frontend/tests/e2e, "HW validated <mode> ...").
+TEST_RUN_NAME_PREFIXES = ("generator self-test", "hw validated ")
 
 
 def is_test_run(session: Session) -> bool:
     """True for a session an automated check left behind rather than a capture
     somebody wanted: it is tagged "test", "self-test" or "selftest" (any case),
-    or its name starts with "Generator self-test" (what the generator's
-    loopback self-test names its captures)."""
+    or its name starts with "Generator self-test" (the generator's loopback
+    self-test) or "HW validated " (the hardware end-to-end test matrix)."""
     if any(tag.strip().casefold() in TEST_RUN_TAGS for tag in session.tags):
         return True
-    return session.name.strip().casefold().startswith(TEST_RUN_NAME_PREFIX)
+    return session.name.strip().casefold().startswith(TEST_RUN_NAME_PREFIXES)
 
 
 def _search_matches(search: str) -> List[Session]:

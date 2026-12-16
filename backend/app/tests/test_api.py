@@ -1109,3 +1109,13 @@ def test_delete_matching_uses_the_listed_filters(client):
     finally:
         for session in made:
             store.delete(session.id)
+
+
+def test_hardware_matrix_runs_count_as_test_runs():
+    from app.api.sessions import is_test_run
+    from app.capture.session import Session
+    assert is_test_run(Session(id="ses_a", name="HW validated Digital capture single 1000000"))
+    assert is_test_run(Session(id="ses_b", name="  hw validated Analog — one channel live 992080"))
+    # only the prefix the test matrix writes, not any name mentioning it
+    assert not is_test_run(Session(id="ses_c", name="HW validatedness study"))
+    assert not is_test_run(Session(id="ses_d", name="Board HW validated by hand"))

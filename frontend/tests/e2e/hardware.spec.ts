@@ -314,6 +314,12 @@ test.beforeEach(async ({ page }) => {
     await page.goto('/');
     return;
   }
+  // The live suite opens its own "HW validated ..." sessions by name: list every session.
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('msa_sessions_filters')) {
+      localStorage.setItem('msa_sessions_filters', JSON.stringify({ hideTests: false, hideMock: false }));
+    }
+  });
   const mockMode = await effectiveMock(page);
   if (mockMode) {
     await installMockApp(page, { mockDevice: false });
