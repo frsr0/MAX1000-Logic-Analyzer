@@ -202,7 +202,7 @@ it('plots XY data for whole/cursor ranges and rejects missing or empty arrays', 
   fireEvent.click(screen.getByRole('button', { name: 'XY scope' }));
 
   fireEvent.click(screen.getByRole('button', { name: 'Plot XY' }));
-  await waitFor(() => expect(worker.fetchWindow).toHaveBeenNthCalledWith(1, 'mixed', 0, 100, 2000, ['a0', 'a1']));
+  await waitFor(() => expect(worker.fetchWindow).toHaveBeenNthCalledWith(1, 'mixed', 0, 100, 8192, ['a0', 'a1']));
   await waitFor(() => expect(views().map((v) => [v.id, v.title]))
     .toEqual([['xy:a0-a1', 'XY: a0 vs a1']]));
 
@@ -213,10 +213,24 @@ it('plots XY data for whole/cursor ranges and rejects missing or empty arrays', 
     fireEvent.click(screen.getByRole('button', { name: 'Plot XY' }));
     await waitFor(() => expect(worker.fetchWindow).toHaveBeenCalledTimes(call));
   }
-  expect(worker.fetchWindow).toHaveBeenNthCalledWith(2, 'mixed', 10, 70, 2000, ['a0', 'a1']);
+  expect(worker.fetchWindow).toHaveBeenNthCalledWith(2, 'mixed', 10, 70, 8192, ['a0', 'a1']);
   // Repeated analysis failures share one user-facing message and are
   // intentionally deduplicated by the toast store.
   expect(useApp.getState().toasts.filter((toast) => toast.message.includes('No analog samples'))).toHaveLength(1);
+
+  // A long window comes back as min/max pairs: each bucket's midpoint is plotted;
+  // a channel with only one half of the pair has nothing to plot.
+  worker.fetchWindow
+    .mockResolvedValueOnce(payload([
+      ['analog_min:a0', new Float32Array([0, 2])], ['analog_max:a0', new Float32Array([2, 4])],
+      ['analog_min:a1', new Float32Array([-1, 1])], ['analog_max:a1', new Float32Array([1, 3, 5])]]))
+    .mockResolvedValueOnce(payload([['analog_min:a0', new Float32Array([1])], ['analog:a1', new Float32Array([1])]]));
+  fireEvent.click(screen.getByRole('button', { name: 'Plot XY' }));
+  await waitFor(() => expect(worker.fetchWindow).toHaveBeenCalledTimes(7));
+  await waitFor(() => expect(Array.from((views()[0].data as { x: Float32Array }).x)).toEqual([1, 3]));
+  expect(Array.from((views()[0].data as { y: Float32Array }).y)).toEqual([0, 2]);
+  fireEvent.click(screen.getByRole('button', { name: 'Plot XY' }));
+  await waitFor(() => expect(worker.fetchWindow).toHaveBeenCalledTimes(8));
 
   fireEvent.change(screen.getByLabelText('Y channel'), { target: { value: 'a0' } });
   expect(screen.getByText('Pick two different channels for an XY plot.')).toBeTruthy();

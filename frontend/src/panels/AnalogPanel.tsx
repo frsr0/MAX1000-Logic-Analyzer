@@ -30,6 +30,9 @@ function currentSelection(): [number, number] | null {
   return null;
 }
 
+/** Points requested for an XY plot (the backend's raw-sample limit). */
+const XY_POINTS = 8192;
+
 export function AnalogPanel() {
   const { activeSession, toast } = useApp();
   const [mode, setMode] = useState<Mode>('spectrum');
@@ -114,9 +117,21 @@ export function AnalogPanel() {
     await runAnalysis(async () => {
       const start = sel?.[0] ?? 0;
       const end = sel?.[1] ?? activeSession!.num_samples;
-      const p = await clientRef.current!.fetchWindow(activeSession!.id, start, end, 2000, [chA, chB]);
-      const x = p.arrays.get(`analog:${chA}`) as Float32Array | undefined;
-      const y = p.arrays.get(`analog:${chB}`) as Float32Array | undefined;
+      const p = await clientRef.current!.fetchWindow(activeSession!.id, start, end, XY_POINTS, [chA, chB]);
+      // A window longer than the point budget comes back as per-bucket min/max
+      // pairs instead of samples: plot each bucket's midpoint then.
+      const samples = (ch: string) => {
+        const raw = p.arrays.get(`analog:${ch}`) as Float32Array | undefined;
+        if (raw?.length) return raw;
+        const lo = p.arrays.get(`analog_min:${ch}`) as Float32Array | undefined;
+        const hi = p.arrays.get(`analog_max:${ch}`) as Float32Array | undefined;
+        if (!lo || !hi) return raw;
+        const mid = new Float32Array(Math.min(lo.length, hi.length));
+        for (let i = 0; i < mid.length; i++) mid[i] = (lo[i] + hi[i]) / 2;
+        return mid;
+      };
+      const x = samples(chA);
+      const y = samples(chB);
       if (!x || !y || !x.length || !y.length) {
         throw new Error('No analog samples for the selected channels/range');
       }
