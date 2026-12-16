@@ -18,8 +18,12 @@ export const PEAKS_PREFIX = 'Peaks: ';
 /** One peak as text: its marker number, frequency and magnitude, e.g. "1 388 Hz 0.42". */
 export const peakEntry = (peak: { frequency_hz: number; magnitude: number }, index: number) =>
   `${index + 1} ${formatHz(peak.frequency_hz)} ${formatPlain(peak.magnitude)}`;
-const rangeLine = (range: Range) =>
-  range ? [`Samples ${range[0].toLocaleString()} to ${range[1].toLocaleString()}`] : [];
+/** Start of the summary line that gives a view's sample range. */
+export const SAMPLES_PREFIX = 'Samples ';
+/** A sample range as text, e.g. "Samples 1,000 to 5,000". */
+export const samplesText = (range: [number, number]) =>
+  `${SAMPLES_PREFIX}${range[0].toLocaleString()} to ${range[1].toLocaleString()}`;
+const rangeLine = (range: Range) => (range ? [samplesText(range)] : []);
 
 export function spectrumView(session: ViewSession, channel: string, data: SpectrumData, range: Range): AnalysisView {
   const summary = [...rangeLine(range)];

@@ -8,7 +8,7 @@ import { waveformView } from '../state/waveformStore';
 import { autoMaxFrequency, autoMaxFrequencySpectrogram, frequencyChoices, nyquistOf } from './charts/drawAnalog';
 import { drawView } from './charts/drawView';
 import { formatHz, formatSecondsRange } from './charts/common';
-import { peakEntry, PEAKS_PREFIX } from './charts/analogViews';
+import { peakEntry, PEAKS_PREFIX, SAMPLES_PREFIX, samplesText } from './charts/analogViews';
 import { drawPeakMarker, pixelToData, type ChartGeometry } from './charts/geometry';
 import { readoutAt } from './charts/probe';
 import { useChartCanvas } from './charts/useChartCanvas';
@@ -189,11 +189,12 @@ export function AnalysisView({ view }: { view: View }) {
   return (
     <section className="analysis-view" aria-label={view.title}>
       <div className="analysis-view-head">
-        <span className="analysis-view-range hint">
+        <span className="analysis-view-range hint" title={view.range ? samplesText(view.range) : undefined}>
           {view.range ? formatSecondsRange(view.range[0] / view.sampleRate, view.range[1] / view.sampleRate) : 'Whole capture'}
         </span>
         <div className="analysis-view-summary hint">
-          {view.summary?.map((line, i) => (
+          {/* The range is in the head already; the panel keeps the sample line. */}
+          {view.summary?.filter((line) => !line.startsWith(SAMPLES_PREFIX)).map((line, i) => (
             <span key={i}>
               {i > 0 && <span className="analysis-view-sep" aria-hidden="true"> · </span>}
               {peaks && line.startsWith(PEAKS_PREFIX) ? (

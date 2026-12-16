@@ -302,7 +302,8 @@ const twoPeaks = (): View => ({ ...spectrumView(kilo, [{ frequency_hz: 5000, mag
   summary: ['Samples 1 to 2', 'Peaks: 1 5 kHz 1 · 2 12 kHz 0.5'] });
 it('lists the peaks as numbered entries in the summary and highlights the marker of the entry pointed at', () => {
   render(<AnalysisView view={twoPeaks()} />);
-  expect(screen.getByText('Samples 1 to 2')).toBeTruthy();
+  // The head shows the time range once; the sample numbers are in its tooltip, not a summary line.
+  expect(screen.queryByText('Samples 1 to 2')).toBeNull();
   const first = screen.getByText('1 5 kHz 1'), second = screen.getByText('2 12 kHz 0.5');
   expect(first.className).toBe('analysis-view-peak');
   draw.mockClear();
@@ -353,6 +354,9 @@ it('says which samples the analysis used, in time', () => {
   unmount();
   render(<AnalysisView view={ranged([12400, 18750])} />);
   expect(screen.getByText('12.4–18.75 ms')).toBeTruthy();
+  // The sample numbers sit in the tooltip, not a second line.
+  expect(screen.getByText('12.4–18.75 ms').getAttribute('title')).toBe('Samples 12,400 to 18,750');
+  expect(screen.getByText('12.4–18.75 ms').closest('.analysis-view-head')!.textContent).not.toContain('Samples');
 });
 
 it('offers recomputing for the current selection only while the waveform marks a different range', () => {
