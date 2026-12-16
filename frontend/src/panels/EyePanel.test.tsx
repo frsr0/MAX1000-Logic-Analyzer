@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { EyePanel } from './EyePanel';
 import { useApp } from '../state/appStore';
 import { session } from '../test/session';
@@ -47,7 +47,7 @@ it('requests the selected line and draws a normalized eye-density grid', async (
   // The canvas is drawn in an effect after the result text renders.
   const canvas = screen.getByLabelText('Eye diagram') as HTMLCanvasElement;
   await waitFor(() => expect(draw.mock.calls).toContainEqual(['moveTo', 240, 0]));
-  expect([canvas.width, canvas.height, canvas.style.width]).toEqual([960, 560, '480px']);
+  expect([canvas.width, canvas.height, canvas.style.width]).toEqual([960, 560, '']);
   expect(draw.mock.calls.filter(([method]) => method === 'fillRect')).toHaveLength(4);
 });
 
@@ -103,4 +103,47 @@ it('ignores compute without a selected channel and suppresses stale errors', asy
   fail(new Error('old failure'));
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(useApp.getState().toasts.some((toast) => toast.message === 'old failure')).toBe(false);
+});
+
+it('offers common rates and pre-fills baud and rx channel from a UART decoder', async () => {
+  const uart = (id: string, baud: unknown, rx?: string) => ({ id, decoder_id: 'uart', name: id, enabled: true,
+    channels: (rx ? { rx } : {}) as Record<string, string>, settings: { baud }, status: 'done' as const, event_count: 1, warning_count: 0 });
+  useApp.setState({ activeSession: session('u', { channels: [digital('d0'), digital('d1')],
+    decoders: [{ ...uart('bad', 'x'), decoder_id: 'uart' }, uart('good', 9600, 'd1')] }) });
+  render(<EyePanel />);
+  await waitFor(() => expect(screen.getByLabelText('Digital channel')).toHaveProperty('value', 'd1'));
+  expect(screen.getByLabelText('Bit/clock rate (baud)')).toHaveProperty('value', '9600');
+  expect(document.querySelectorAll('#eye-common-rates option')).toHaveLength(9);
+  expect(screen.queryByRole('button', { name: /Use UART decoder rate/ })).toBeNull();
+  fireEvent.change(screen.getByLabelText('Bit/clock rate (baud)'), { target: { value: '115200' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Use UART decoder rate (9600)' }));
+  expect(screen.getByLabelText('Bit/clock rate (baud)')).toHaveProperty('value', '9600');
+});
+
+it('falls back to the first channel when the UART rx line is not a digital channel', async () => {
+  useApp.setState({ activeSession: session('u2', { channels: [digital('d0')],
+    decoders: [{ id: 'x', decoder_id: 'uart', name: 'x', enabled: true, channels: { rx: 'nope' },
+      settings: { baud: 19200 }, status: 'done', event_count: 0, warning_count: 0 }] }) });
+  render(<EyePanel />);
+  await waitFor(() => expect(screen.getByLabelText('Digital channel')).toHaveProperty('value', 'd0'));
+  expect(screen.getByLabelText('Bit/clock rate (baud)')).toHaveProperty('value', '19200');
+});
+
+it('redraws at the canvas content width when the panel is resized', async () => {
+  let resize!: ResizeObserverCallback;
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: ResizeObserverCallback) { resize = callback; }
+    observe() {}
+    disconnect() {}
+  });
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ grid: [[1]], traces: 1, unit_samples: 2 })));
+  useApp.setState({ activeSession: session('r', { channels: [digital('d0')] }) });
+  render(<EyePanel />);
+  await waitFor(() => expect(screen.getByLabelText('Digital channel')).toHaveProperty('value', 'd0'));
+  fireEvent.click(screen.getByRole('button', { name: 'Compute eye diagram' }));
+  const canvas = await screen.findByLabelText('Eye diagram') as HTMLCanvasElement;
+  await waitFor(() => expect(canvas.width).toBe(960));
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 300 });
+  act(() => resize([], {} as ResizeObserver));
+  expect(canvas.width).toBe(600);
 });

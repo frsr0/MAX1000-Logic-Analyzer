@@ -6,6 +6,7 @@ import { api } from '../api/client';
 import { useApp } from '../state/appStore';
 import { waveformView } from '../state/waveformStore';
 import { WaveformClient } from '../workers/waveformClient';
+import { canvasContentWidth } from './canvasSize';
 
 type Mode = 'spectrum' | 'xy' | 'spectrogram' | 'correlation' | 'envelope' | 'threshold' | 'event-correlation';
 
@@ -29,7 +30,8 @@ export function AnalogPanel() {
   const [chA, setChA] = useState('');
   const [chB, setChB] = useState('');
   const [digitalCh, setDigitalCh] = useState('');
-  const [scopeAll, setScopeAll] = useState(true);
+  const [rangeMode, setRangeMode] = useState<'whole' | 'selection'>('whole');
+  const [, setViewVersion] = useState(0);
   const [busy, setBusy] = useState(false);
   const [spectrumData, setSpectrumData] = useState<{ freqs: number[]; magnitude: number[]; peaks?: { frequency_hz: number; magnitude: number }[] } | null>(null);
   const [xyData, setXyData] = useState<{ x: Float32Array; y: Float32Array } | null>(null);
@@ -46,6 +48,15 @@ export function AnalogPanel() {
     clientRef.current = new WaveformClient();
     return () => clientRef.current?.dispose();
   }, []);
+
+  // Cursors/selection live outside React; re-render so the Range toggle
+  // enables as soon as a range exists.
+  useEffect(() => waveformView.subscribe(() => setViewVersion((v) => v + 1)), []);
+  const available = currentSelection();
+  // A range chosen earlier and then cleared falls back to the whole capture,
+  // and the toggle says so instead of pressing a disabled button.
+  const effectiveRange = available ? rangeMode : 'whole';
+  const rangeUsed = effectiveRange === 'selection' ? available : null;
 
   useEffect(() => {
     requestId.current++;
@@ -81,7 +92,7 @@ export function AnalogPanel() {
 
   const runSpectrum = async () => {
     if (!chA) return;
-    const sel = scopeAll ? null : currentSelection();
+    const sel = rangeUsed;
     await runAnalysis(
       () => api.spectrum(activeSession!.id, chA, sel?.[0] ?? 0, sel?.[1] ?? -1),
       setSpectrumData,
@@ -90,7 +101,7 @@ export function AnalogPanel() {
 
   const runXY = async () => {
     if (!chA || !chB) return;
-    const sel = scopeAll ? null : currentSelection();
+    const sel = rangeUsed;
     await runAnalysis(async () => {
       const start = sel?.[0] ?? 0;
       const end = sel?.[1] ?? activeSession!.num_samples;
@@ -106,7 +117,7 @@ export function AnalogPanel() {
 
   const runSpectrogram = async () => {
     if (!chA) return;
-    const sel = scopeAll ? null : currentSelection();
+    const sel = rangeUsed;
     await runAnalysis(
       () => api.spectrogram(activeSession!.id, chA, sel?.[0] ?? 0, sel?.[1] ?? -1),
       setSpectrogramData,
@@ -115,7 +126,7 @@ export function AnalogPanel() {
 
   const runCorrelation = async () => {
     if (!chA || !chB) return;
-    const sel = scopeAll ? null : currentSelection();
+    const sel = rangeUsed;
     await runAnalysis(
       () => api.correlation(activeSession!.id, chA, chB, sel?.[0] ?? 0, sel?.[1] ?? -1),
       setCorrelationData,
@@ -147,17 +158,16 @@ export function AnalogPanel() {
     if (!canvas) return;
     const el = canvas;
     const ro = new ResizeObserver(() => draw());
-    if (el.parentElement) ro.observe(el.parentElement);
+    ro.observe(el);
     draw();
     return () => ro.disconnect();
 
     function draw() {
     const dpr = window.devicePixelRatio || 1;
-    const w = el.parentElement?.clientWidth ?? 480;
+    const w = canvasContentWidth(el);
     const h = 260;
     el.width = w * dpr;
     el.height = h * dpr;
-    el.style.width = `${w}px`;
     el.style.height = `${h}px`;
     const ctx = el.getContext('2d')!;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -200,10 +210,6 @@ export function AnalogPanel() {
       const lastFreq = spectrogramData.freqs.length
         ? spectrogramData.freqs[spectrogramData.freqs.length - 1] : 0;
       ctx.fillText(`${(lastFreq / 1e3).toFixed(1)} kHz`, 4, 12);
-    } else if (mode === 'correlation' && correlationData) {
-      ctx.fillStyle = '#d5dbe3'; ctx.font = '14px monospace';
-      ctx.fillText(`delay: ${correlationData.delay_s == null ? 'n/a' : `${(correlationData.delay_s * 1e6).toFixed(3)} µs`}`, 12, 80);
-      ctx.fillText(`correlation: ${(correlationData.correlation ?? 0).toFixed(5)}`, 12, 110);
     } else if (mode === 'envelope' && envelopeData) {
       // Reduce instead of spreading: a large envelope would overflow the
       // argument list and throw RangeError.
@@ -225,11 +231,6 @@ export function AnalogPanel() {
         ctx.lineTo(x, y);
       }
       ctx.closePath(); ctx.fill();
-    } else if (mode === 'threshold' && thresholdData) {
-      ctx.fillStyle = '#d5dbe3'; ctx.font = '12px monospace';
-      thresholdData.forEach((row, i) => ctx.fillText(
-        `${row.level.toPrecision(4)} V  ${row.frequency_hz.toFixed(2)} Hz`,
-        12, 18 + i * Math.min(16, (h - 20) / Math.max(1, thresholdData.length))));
     } else if (mode === 'xy' && xyData) {
       const { x, y } = xyData;
       let xlo = Infinity, xhi = -Infinity, ylo = Infinity, yhi = -Infinity;
@@ -260,8 +261,6 @@ export function AnalogPanel() {
         if (Number.isFinite(v) && v > maxAbs) maxAbs = v;
       }
       ctx.fillStyle = '#d5dbe3'; ctx.font = '13px monospace';
-      ctx.fillText(`paired edges: ${pairs.length}`, 12, 60);
-      ctx.fillText(`threshold: ${Number(eventCorrelationData.threshold).toPrecision(5)}`, 12, 84);
       ctx.strokeStyle = '#7fa3c8'; ctx.beginPath();
       pairs.slice(0, 500).forEach((pair: any, i: number) => {
         const x = (i / Math.max(1, Math.min(499, pairs.length - 1))) * (w - 20) + 10;
@@ -277,33 +276,63 @@ export function AnalogPanel() {
     }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, spectrumData, xyData, spectrogramData, correlationData, envelopeData, thresholdData, eventCorrelationData]);
+  }, [mode, spectrumData, xyData, spectrogramData, envelopeData, eventCorrelationData]);
 
   if (!activeSession) return <div className="panel-body hint">No session open.</div>;
   if (!analogChannels.length) {
     return <div className="panel-body hint">No analog channels in this capture.</div>;
   }
 
+  const modeButton = (value: Mode, label: string) => (
+    <button key={value} type="button" className={`seg${mode === value ? ' active' : ''}`}
+      aria-pressed={mode === value} onClick={() => setMode(value)}>{label}</button>
+  );
+  const usesRange = mode === 'spectrum' || mode === 'spectrogram' || mode === 'xy' || mode === 'correlation';
+  const twoChannel = mode === 'xy' || mode === 'correlation';
+  let envelopeStats: [number, number] | null = null;
+  if (envelopeData && envelopeData.min.length && envelopeData.max.length) {
+    let lo = Infinity, hi = -Infinity;
+    for (const v of envelopeData.min) if (v < lo) lo = v;
+    for (const v of envelopeData.max) if (v > hi) hi = v;
+    envelopeStats = [lo, hi];
+  }
+  const eventPairs: unknown[] = eventCorrelationData?.pairs ?? [];
+
   return (
-    <div className="panel-body">
-      <div className="button-row">
-        <button className={mode === 'spectrum' ? 'active' : ''} onClick={() => setMode('spectrum')}>Spectrum</button>
-        <button className={mode === 'xy' ? 'active' : ''} onClick={() => setMode('xy')}>XY scope</button>
-        <button className={mode === 'spectrogram' ? 'active' : ''} onClick={() => setMode('spectrogram')}>Spectrogram</button>
-        <button className={mode === 'correlation' ? 'active' : ''} onClick={() => setMode('correlation')}>Correlation</button>
-        <button className={mode === 'envelope' ? 'active' : ''} onClick={() => setMode('envelope')}>Envelope</button>
-        <button className={mode === 'threshold' ? 'active' : ''} onClick={() => setMode('threshold')}>Threshold sweep</button>
-        <button className={mode === 'event-correlation' ? 'active' : ''} onClick={() => setMode('event-correlation')}>Event correlation</button>
+    <div className="panel-body analog-panel">
+      <div className="analog-modes">
+        <div className="analog-mode-group" role="group" aria-label="One channel">
+          <div className="analog-group-label">One channel</div>
+          <div className="analog-mode-grid">
+            {modeButton('spectrum', 'Spectrum')}
+            {modeButton('spectrogram', 'Spectrogram')}
+            {modeButton('envelope', 'Envelope')}
+            {modeButton('threshold', 'Threshold sweep')}
+          </div>
+        </div>
+        <div className="analog-mode-group" role="group" aria-label="Two channels">
+          <div className="analog-group-label">Two channels</div>
+          <div className="analog-mode-grid">
+            {modeButton('xy', 'XY scope')}
+            {modeButton('correlation', 'Correlation')}
+          </div>
+        </div>
+        <div className="analog-mode-group" role="group" aria-label="Analog + digital">
+          <div className="analog-group-label">Analog + digital</div>
+          <div className="analog-mode-grid">
+            {modeButton('event-correlation', 'Event correlation')}
+          </div>
+        </div>
       </div>
 
       <label className="field">
-        <span>{mode === 'spectrum' || mode === 'spectrogram' || mode === 'envelope' || mode === 'threshold' || mode === 'event-correlation' ? 'Analog channel' : 'X channel'}</span>
+        <span>{twoChannel ? 'X channel' : 'Analog channel'}</span>
         <select value={chA} onChange={(e) => setChA(e.target.value)}>
           {analogChannels.map((c) => <option key={c.id} value={c.id}>{c.id} ({c.name})</option>)}
         </select>
       </label>
 
-      {(mode === 'xy' || mode === 'correlation') && (
+      {twoChannel && (
         <label className="field">
           <span>Y channel</span>
           <select value={chB} onChange={(e) => setChB(e.target.value)}>
@@ -320,24 +349,77 @@ export function AnalogPanel() {
         </label>
       )}
 
-      <label className="field checkbox">
-        <input type="checkbox" checked={scopeAll} onChange={(e) => setScopeAll(e.target.checked)} />
-        <span>Whole capture (uncheck to use cursor/selection range)</span>
-      </label>
+      {usesRange ? (
+        <div className="field">
+          <span>Range</span>
+          <div className="seg-toggle" role="group" aria-label="Range">
+            <button type="button" className={`seg${effectiveRange === 'whole' ? ' active' : ''}`}
+              aria-pressed={effectiveRange === 'whole'} onClick={() => setRangeMode('whole')}>Whole capture</button>
+            <button type="button" className={`seg${effectiveRange === 'selection' ? ' active' : ''}`}
+              aria-pressed={effectiveRange === 'selection'} disabled={!available}
+              title={available ? undefined : 'Select a range or place cursors A and B on the waveform first'}
+              onClick={() => setRangeMode('selection')}>Cursors or selection</button>
+          </div>
+          {rangeUsed && <div className="hint">Using samples {rangeUsed[0].toLocaleString()} to {rangeUsed[1].toLocaleString()}.</div>}
+          {!available && <div className="hint">Select a range or place cursors A and B to analyse part of the capture.</div>}
+        </div>
+      ) : <div className="hint">Uses the whole capture.</div>}
 
-      <button className="primary" disabled={busy || ((mode === 'xy' || mode === 'correlation') && chA === chB) || (mode === 'event-correlation' && (!chA || !digitalCh))}
+      <button className="primary" disabled={busy || (twoChannel && chA === chB) || (mode === 'event-correlation' && (!chA || !digitalCh))}
         onClick={mode === 'spectrum' ? runSpectrum : mode === 'xy' ? runXY : mode === 'spectrogram' ? runSpectrogram : mode === 'correlation' ? runCorrelation : mode === 'envelope' ? runEnvelope : mode === 'threshold' ? runThresholdSweep : runEventCorrelation}>
         {busy ? 'Working…' : mode === 'spectrum' ? 'Compute spectrum' : mode === 'xy' ? 'Plot XY' : mode === 'spectrogram' ? 'Compute spectrogram' : mode === 'correlation' ? 'Correlate channels' : mode === 'envelope' ? 'Compute envelope' : mode === 'threshold' ? 'Sweep thresholds' : 'Correlate events'}
       </button>
-      {mode === 'event-correlation' && <div className="hint">Compute event correlation</div>}
       {mode === 'spectrum' && spectrumData?.peaks?.length ? (
         <div className="hint">Peaks: {spectrumData.peaks.map((p) => `${(p.frequency_hz / 1e3).toFixed(2)} kHz`).join(' · ')}</div>
       ) : null}
-      {mode === 'xy' && chA === chB && (
-        <div className="hint">Pick two different channels for an XY plot.</div>
+      {twoChannel && chA === chB && (
+        <div className="hint">{mode === 'xy' ? 'Pick two different channels for an XY plot.' : 'Pick two different channels to correlate.'}</div>
+      )}
+      {mode === 'spectrogram' && spectrogramData && (
+        <div className="hint">{spectrogramData.magnitude.length} time slices × {spectrogramData.freqs.length} frequency bins
+          {spectrogramData.freqs.length ? `, up to ${(spectrogramData.freqs[spectrogramData.freqs.length - 1] / 1e3).toFixed(1)} kHz` : ''}</div>
+      )}
+      {mode === 'envelope' && envelopeData && (
+        <div className="hint">{envelopeData.max.length} envelope points{envelopeStats ? `, ${envelopeStats[0].toPrecision(4)} V to ${envelopeStats[1].toPrecision(4)} V` : ''}</div>
+      )}
+      {mode === 'xy' && xyData && (
+        <div className="hint">{xyData.x.length.toLocaleString()} XY points plotted</div>
       )}
 
-      <canvas ref={canvasRef} className="analog-canvas" />
+      {mode === 'correlation' && correlationData && (
+        <table className="data-table kv analog-stats" aria-label="Correlation result">
+          <tbody>
+            <tr><th scope="row">Delay</th><td className="mono">{correlationData.delay_s == null ? 'n/a' : `${(correlationData.delay_s * 1e6).toFixed(3)} µs`}</td></tr>
+            <tr><th scope="row">Correlation coefficient</th><td className="mono">{(correlationData.correlation ?? 0).toFixed(5)}</td></tr>
+          </tbody>
+        </table>
+      )}
+      {mode === 'threshold' && thresholdData && (thresholdData.length ? (
+        <div className="analog-table-scroll">
+          <table className="data-table" aria-label="Threshold sweep results">
+            <thead><tr><th>Level (V)</th><th>Rising edges</th><th>Frequency (Hz)</th></tr></thead>
+            <tbody>
+              {thresholdData.map((row) => (
+                <tr key={row.level}>
+                  <td className="mono">{row.level.toPrecision(4)}</td>
+                  <td className="mono">{row.rising_edges}</td>
+                  <td className="mono">{row.frequency_hz.toFixed(2)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : <div className="hint">No threshold crossings found.</div>)}
+      {mode === 'event-correlation' && eventCorrelationData && (
+        <table className="data-table kv analog-stats" aria-label="Event correlation result">
+          <tbody>
+            <tr><th scope="row">Paired edges</th><td className="mono">{eventPairs.length}</td></tr>
+            <tr><th scope="row">Threshold</th><td className="mono">{Number(eventCorrelationData.threshold).toPrecision(5)}</td></tr>
+          </tbody>
+        </table>
+      )}
+
+      {mode !== 'correlation' && mode !== 'threshold' && <canvas ref={canvasRef} className="analog-canvas" aria-label="Analysis plot" />}
     </div>
   );
 }
