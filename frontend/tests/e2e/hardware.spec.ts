@@ -348,6 +348,15 @@ test.afterEach(async ({ page }) => {
         'X-Client-Id': clientId,
       },
     }).catch(() => {});
+    // A MAX6675 run resumes on the next backend start (auto-resume) and keeps
+    // driving its CS pins, so a test that fails mid-run must not leave one.
+    await fetch('/api/mil/max6675/stop', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Client-Id': clientId,
+      },
+    }).catch(() => {});
     // A listening MIL emulator takes over every digital Live request on this
     // backend (served as a synthetic session at 16x its baud), so a suite run
     // after this one would silently test the emulator instead of the board.
@@ -964,7 +973,12 @@ test('hardware lab launchpad opens apps, keeps them mounted and returns with App
   await page.locator('button.mil-tile[data-app-id="max6675"]').click();
   await expect(page.getByRole('heading', { name: 'MAX6675 thermocouple datalogger' })).toBeVisible();
   await page.getByRole('button', { name: 'Start logging' }).click();
-  await expect(page.locator('[data-testid="max6675-line-1"]')).toHaveAttribute('d', /.+/, { timeout: 15_000 });
+  // The first reading arrives: a plotted temperature with a MAX6675 wired, or a
+  // "No sensor" fault on a bench without one. Plotting itself is the mock test's job.
+  const line = page.locator('[data-testid="max6675-line-1"]');
+  const noSensor = page.getByText('No sensor / bad frame').first();
+  await expect.poll(async () => Boolean(await line.getAttribute('d')) || await noSensor.isVisible(),
+    { timeout: 15_000 }).toBe(true);
   await takeScreenshot(page, 'mil-app-open.png', { fullPage: true });
   // The logger keeps running while the app is closed: its tile says so.
   await page.getByRole('button', { name: 'Apps', exact: true }).click();
