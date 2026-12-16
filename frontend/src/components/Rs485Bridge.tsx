@@ -3,6 +3,7 @@ import { api } from '../api/client';
 import type { Rs485BridgeStatus, Rs485Config } from '../api/types';
 import { useApp } from '../state/appStore';
 import { uartFormat } from './rs485Scope';
+import { plural } from '../format/plural';
 
 const PORT_KEY = 'msa_rs485_bridge_port';
 
@@ -92,9 +93,9 @@ export function Rs485Bridge({ config, onRunning }: {
       {status && (running || status.error || status.tx_bytes + status.rx_bytes > 0) && (
         <p className="hint" role="status">
           {running ? `Bridging ${status.port} at ${status.baud} baud` : 'Bridge stopped'}
-          {status.mock ? ' (simulated, no bus)' : ''} · sent {status.tx_bytes} bytes · received {status.rx_bytes} bytes
-          {status.rx_errors > 0 && ` · ${status.rx_errors} framing errors`}
-          {status.dropped > 0 && ` · ${status.dropped} bytes dropped because nothing is reading the other end`}
+          {status.mock ? ' (simulated, no bus)' : ''} · sent {plural(status.tx_bytes, 'byte')} · received {plural(status.rx_bytes, 'byte')}
+          {status.rx_errors > 0 && ` · ${plural(status.rx_errors, 'framing error')}`}
+          {status.dropped > 0 && ` · ${plural(status.dropped, 'byte')} dropped because nothing is reading the other end`}
           {status.last_rx_hex && ` · last received ${status.last_rx_hex.toUpperCase()}`}
           {status.error && ` · ${status.error}`}
         </p>

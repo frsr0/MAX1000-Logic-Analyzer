@@ -7,6 +7,7 @@ import type { DecoderEvent } from '../api/types';
 import { useApp } from '../state/appStore';
 import { waveformView } from '../state/waveformStore';
 import { fmtTime } from '../waveform/renderer';
+import { plural } from '../format/plural';
 
 const PAGE = 100;
 
@@ -123,7 +124,7 @@ export function DecoderTable() {
           <option value="warning">warnings</option>
           <option value="error">errors</option>
         </select>
-        <span className="hint">{total.toLocaleString()} packets</span>
+        <span className="hint">{plural(total, 'packet')}</span>
         <button disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>⟨</button>
         <span className="hint">{offset + 1}–{Math.min(offset + PAGE, total)}</span>
         <button disabled={offset + PAGE >= total} onClick={() => setOffset(offset + PAGE)}>⟩</button>

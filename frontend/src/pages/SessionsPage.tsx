@@ -7,6 +7,7 @@ import { useApp } from '../state/appStore';
 import { ConfirmButton } from '../components/ConfirmButton';
 import { TypedConfirmDialog } from '../components/TypedConfirmDialog';
 import { useAnalysisViews } from '../state/analysisViews';
+import { plural } from '../format/plural';
 
 function formatRate(rate: number) {
   return rate >= 1e6 ? `${(rate / 1e6).toFixed(1)} MHz` : `${(rate / 1e3).toFixed(1)} kHz`;
@@ -92,7 +93,7 @@ export function SessionsPage() {
     setBulkAsk({
       count: total,
       details: [
-        `${total.toLocaleString()} sessions will be deleted: every one in the list, on all pages.`,
+        `${plural(total, 'session')} will be deleted: every one in the list, on all pages.`,
         listed.search.trim() ? `Search: "${listed.search}"` : 'Search: none',
         `Filters: ${applied.length ? applied.join(', ') : 'none'}`,
       ],
@@ -103,7 +104,7 @@ export function SessionsPage() {
     setBulkAsk(null);
     try {
       const { deleted } = await api.deleteMatchingSessions(listed.search, total, listed.filters);
-      toast('success', `Deleted ${deleted.toLocaleString()} sessions`);
+      toast('success', `Deleted ${plural(deleted, 'session')}`);
       setPageNumber(0);
     } catch (e: any) {
       toast('error', e.message);
@@ -205,7 +206,7 @@ export function SessionsPage() {
         </label>
       </div>
       <p className="hint">
-        Showing {total.toLocaleString()} of {(counts?.all ?? total).toLocaleString()} sessions
+        Showing {total.toLocaleString()} of {plural(counts?.all ?? total, 'session')}
         {hidden > 0 && <>
           {' · '}{hidden.toLocaleString()} hidden by filters{' '}
           <button className="link-button" onClick={() => { changeToggles({ hideTests: false, hideMock: false }); setMode(''); }}>Show all</button>
@@ -283,14 +284,14 @@ export function SessionsPage() {
       {filtered && total > 0 && listedNow && (
         <section className="bulk-actions" aria-label="Bulk actions">
           <h3>Bulk actions</h3>
-          <p className="hint">Acts on all {total.toLocaleString()} listed sessions, not only this page.</p>
-          <button className="danger" onClick={askBulkDelete}>Delete all {total.toLocaleString()} matching</button>
+          <p className="hint">Acts on {total === 1 ? `the ${plural(total, 'listed session')}` : `all ${plural(total, 'listed session')}`}{total === 1 ? '.' : ', not only this page.'}</p>
+          <button className="danger" onClick={askBulkDelete}>{total === 1 ? 'Delete the 1 matching session' : `Delete all ${total.toLocaleString()} matching`}</button>
         </section>
       )}
       {bulkAsk && (
-        <TypedConfirmDialog title={`Delete ${bulkAsk.count.toLocaleString()} sessions?`}
+        <TypedConfirmDialog title={`Delete ${plural(bulkAsk.count, 'session')}?`}
           details={bulkAsk.details} phrase={String(bulkAsk.count)}
-          confirmLabel={`Delete ${bulkAsk.count.toLocaleString()} sessions`}
+          confirmLabel={`Delete ${plural(bulkAsk.count, 'session')}`}
           onConfirm={() => void deleteMatching()} onCancel={() => setBulkAsk(null)} />
       )}
       {compareWith && <div className="hint">Pick the second session to compare with...</div>}

@@ -5,6 +5,7 @@ import { useApp } from '../state/appStore';
 import { numberFrom, numberText, uartFormat } from './rs485Scope';
 import { SHOW_KINDS, formatWords } from './rs485Show';
 import type { ShowKind } from './rs485Show';
+import { plural } from '../format/plural';
 
 const KEPT = 5000;           // what the backend holds
 const IDLE_POLL_MS = 3000;   // to notice a monitor started over MCP
@@ -168,7 +169,7 @@ export const Rs485Monitor = memo(function Rs485Monitor({ config, show = DEFAULT_
       {status && (running || status.error || frames.length > 0) && (
         <p className="hint" role="status">
           {running ? `Monitoring at ${status.baud} baud` : 'Monitor stopped'}
-          {status.mock ? ' (simulated, no bus)' : ''} · {status.frames_total} frames
+          {status.mock ? ' (simulated, no bus)' : ''} · {plural(status.frames_total, 'frame')}
           {status.gaps > 0 && ` · ${status.gaps} gaps in the stream, some bytes may be lost`}
           {status.error && ` · ${status.error}`}
         </p>

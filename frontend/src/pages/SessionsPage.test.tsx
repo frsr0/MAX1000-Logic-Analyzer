@@ -233,12 +233,12 @@ it('deletes everything the list shows, after the count is typed in a dialog', as
   expect(bulk.isConnected).toBe(false);
 
   fireEvent.change(screen.getByLabelText('Search sessions'), { target: { value: 'HW' } });
-  fireEvent.click(await screen.findByRole('button', { name: 'Delete all 1 matching' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete the 1 matching session' }));
   const dialog = screen.getByRole('dialog');
   expect(dialog.getAttribute('aria-modal')).toBe('true');
   expect(within(dialog).getByText('Search: "HW"')).toBeTruthy();
   expect(within(dialog).getByText('Filters: none')).toBeTruthy();
-  const confirm = within(dialog).getByRole('button', { name: 'Delete 1 sessions' }) as HTMLButtonElement;
+  const confirm = within(dialog).getByRole('button', { name: 'Delete 1 session' }) as HTMLButtonElement;
   expect(confirm.disabled).toBe(true);
   expect(remove).not.toHaveBeenCalled();
   // Escape cancels
@@ -252,19 +252,19 @@ it('deletes everything the list shows, after the count is typed in a dialog', as
     if (id === 'flaky') throw new Error('offline');
     return {} as never;
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Delete all 1 matching' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete the 1 matching session' }));
   fireEvent.change(screen.getByRole('textbox', { name: /Type 1/ }), { target: { value: '2' } });
-  expect((screen.getByRole('button', { name: 'Delete 1 sessions' }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button', { name: 'Delete 1 session' }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.change(screen.getByRole('textbox', { name: /Type 1/ }), { target: { value: '1' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Delete 1 sessions' }));
-  await waitFor(() => expect(toast).toHaveBeenCalledWith('success', 'Deleted 1 sessions'));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete 1 session' }));
+  await waitFor(() => expect(toast).toHaveBeenCalledWith('success', 'Deleted 1 session'));
   expect(useAnalysisViews.getState().sessionsWithViews()).toEqual(['flaky', 'kept']);
   expect(remove).toHaveBeenCalledWith('HW', 1, {});
 
   remove.mockRejectedValueOnce(new Error('changed'));
-  fireEvent.click(await screen.findByRole('button', { name: 'Delete all 1 matching' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete the 1 matching session' }));
   fireEvent.change(screen.getByRole('textbox', { name: /Type 1/ }), { target: { value: 'Delete' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Delete 1 sessions' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete 1 session' }));
   await waitFor(() => expect(toast).toHaveBeenCalledWith('error', 'changed'));
 });
 

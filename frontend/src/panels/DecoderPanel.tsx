@@ -7,6 +7,7 @@ import type { WaveformPayload } from '../api/binary';
 import type { DecoderInstance, DecoderDescription } from '../api/types';
 import { useApp } from '../state/appStore';
 import { waveformView } from '../state/waveformStore';
+import { plural } from '../format/plural';
 
 export function DecoderPanel() {
   const { activeSession, refreshActiveSession, decoderTypes, toast } = useApp();
@@ -138,7 +139,7 @@ export function DecoderPanel() {
               }} />
             <strong>{name}</strong>
             <span className={`status status-${d.status}`}>{d.status}</span>
-            <span className="hint">{d.event_count} events{d.quality_score != null
+            <span className="hint">{plural(d.event_count, 'event')}{d.quality_score != null
               ? ` · quality ${(d.quality_score * 100).toFixed(0)}%` : ''}</span>
           </div>
           <div className="hint decoder-mapping">
@@ -459,7 +460,7 @@ function findUartLine(channels: { id: string; name: string }[], samples: ArrayLi
     if (bit === null) continue;
     const stats = lineStats(samples, bit);
     if (stats.transitions >= 4 && stats.startsHigh && stats.endsHigh && stats.highRatio >= 0.5 && stats.highRatio < 0.95) {
-      return { channel, evidence: `${stats.transitions} edges with idle-high framing` };
+      return { channel, evidence: `${plural(stats.transitions, 'edge')} with idle-high framing` };
     }
   }
   return null;

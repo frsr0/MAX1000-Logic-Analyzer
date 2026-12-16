@@ -1475,22 +1475,22 @@ for (const width of [1280, 375]) {
     await page.getByLabel('Search sessions').fill('demo');
     // The danger action sits below the list, not beside the search box.
     await expect(bulk).toBeVisible();
-    await expect(page.getByText(/Showing 1 of 1 sessions/)).toBeVisible();
-    await bulk.getByRole('button', { name: 'Delete all 1 matching' }).click();
+    await expect(page.getByText(/Showing 1 of 1 session\b/)).toBeVisible();
+    await bulk.getByRole('button', { name: 'Delete the 1 matching session' }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText('Search: "demo"');
     await expect(dialog).toContainText('Filters: hide test runs, hide mock runs');
     await expect(dialog.getByRole('textbox')).toBeFocused();
     await takeScreenshot(page, `sessions-bulk-delete-${width}.png`);
-    const confirm = dialog.getByRole('button', { name: 'Delete 1 sessions' });
+    const confirm = dialog.getByRole('button', { name: 'Delete 1 session' });
     await expect(confirm).toBeDisabled();
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    await bulk.getByRole('button', { name: 'Delete all 1 matching' }).click();
+    await bulk.getByRole('button', { name: 'Delete the 1 matching session' }).click();
     await dialog.getByRole('textbox').fill('1');
     await confirm.click();
-    await expect(page.getByText('Deleted 1 sessions')).toBeVisible();
+    await expect(page.getByText('Deleted 1 session')).toBeVisible();
     await expect(page.getByText(/Showing 0 of 0 sessions/)).toBeVisible();
     // the hidden test and mock runs were not touched
     await page.getByLabel('Search sessions').fill('');

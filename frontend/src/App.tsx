@@ -12,6 +12,7 @@ import { PAGES, useApp, type Page } from './state/appStore';
 import { waveformView } from './state/waveformStore';
 import { throttle } from './state/throttle';
 import { applyAppearance, systemScheme } from './state/themes';
+import { plural } from './format/plural';
 
 // Refreshes that a Live stream would otherwise trigger once per chunk run at
 // most this often (see state/throttle.ts).
@@ -235,7 +236,7 @@ export default function App() {
         waveformView.requestAnnotations(0);
         if (msg.data.error) toast('error', `Decoder failed: ${msg.data.error}`);
         else if (!msg.data.cancelled) {
-          toast('success', `Decoder finished: ${msg.data.event_count} events`);
+          toast('success', `Decoder finished: ${plural(msg.data.event_count, 'event')}`);
         }
       }
     });

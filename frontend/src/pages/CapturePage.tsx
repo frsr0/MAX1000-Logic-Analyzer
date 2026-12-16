@@ -23,6 +23,7 @@ import { TriggerPanel } from '../panels/TriggerPanel';
 import { DashboardPanel } from '../panels/DashboardPanel';
 import { EyePanel } from '../panels/EyePanel';
 import { WaveformCanvas } from '../waveform/WaveformCanvas';
+import { plural } from '../format/plural';
 
 type Tab = 'capture' | 'channels' | 'trigger' | 'decoders' | 'measure'
   | 'markers' | 'export' | 'raw' | 'analog' | 'dashboard' | 'eye';
@@ -142,7 +143,7 @@ export function CapturePage() {
   const deviceName = activeSession?.device.device_name ?? 'No capture loaded';
   const connected = Boolean(status?.device_connected);
   const summary = activeSession
-    ? `${activeSession.num_samples.toLocaleString()} samples @ ${sessionRateLabel(activeSession.sample_rate)}${activeSession.device.mock ? ' · MOCK' : ''} · ${modeLabel(activeSession.settings.mode)}`
+    ? `${plural(activeSession.num_samples, 'sample')} @ ${sessionRateLabel(activeSession.sample_rate)}${activeSession.device.mock ? ' · MOCK' : ''} · ${modeLabel(activeSession.settings.mode)}`
     : '';
 
   return (

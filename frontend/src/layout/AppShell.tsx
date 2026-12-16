@@ -14,6 +14,7 @@ import { waveformView } from '../state/waveformStore';
 import { buildLabel, buildTitle } from '../state/buildLabel';
 import { CaptureIcon, DiagnosticsIcon, GeneratorIcon, HardwareIcon, LabIcon, SessionsIcon, SettingsIcon } from './navIcons';
 import { ConnectBoard, ControlHere, useHeldElsewhere } from './ConnectBoard';
+import { plural } from '../format/plural';
 
 const NAV: { id: Page; icon: () => ReactElement; label: string }[] = [
   { id: 'capture', icon: CaptureIcon, label: 'Capture' },
@@ -215,9 +216,9 @@ export function AppShell() {
           <span className={`ws-dot ${wsConnected ? 'on' : 'off'}`} />
           <span>{wsConnected ? 'backend connected' : 'reconnecting...'}</span>
           <span>·</span>
-          <span>{status?.session_count ?? 0} sessions</span>
+          <span>{plural(status?.session_count ?? 0, 'session')}</span>
           <span>·</span>
-          <span>{status?.ws_clients ?? 0} clients</span>
+          <span>{plural(status?.ws_clients ?? 0, 'client')}</span>
           {status?.last_error && (
             <>
               <span>·</span>

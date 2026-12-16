@@ -55,7 +55,7 @@ describe('Rs485Bridge', () => {
     expect(start).toHaveBeenCalledWith(expect.objectContaining({ port: 'COM7', echo: true, ro_pin: 15 }));
     expect(window.localStorage.getItem('msa_rs485_bridge_port')).toBe('COM7');
     await act(async () => { await vi.advanceTimersByTimeAsync(1100); });
-    expect(screen.getByRole('status').textContent).toMatch(/COM7.*simulated.*framing errors.*dropped.*AB.*slow reader/);
+    expect(screen.getByRole('status').textContent).toMatch(/COM7.*simulated.*framing error.*dropped.*AB.*slow reader/);
     vi.mocked(api.milRs485Bridge).mockResolvedValue({ ...bridge, tx_bytes: 3 });
     await click('Stop bridge');
     expect(stop).toHaveBeenCalled();

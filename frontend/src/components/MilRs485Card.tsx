@@ -15,6 +15,7 @@ import {
   DEFAULT_CONFIG, MAX_BAUD, MIN_BAUD, SCOPE, clampView, configProblem, firstByteView, hexWords, range, textToHex, toHex, tracePath, xAt, numberFrom, numberText, requestConfig, restoreConfig,
 } from './rs485Scope';
 import type { ScopeView } from './rs485Scope';
+import { plural } from '../format/plural';
 
 const CONFIG_KEY = 'msa_rs485_config';
 const REPEAT_PAUSE_MS = 250;
@@ -566,7 +567,7 @@ export function MilRs485Card() {
           <div className={`finding ${result.passed === false || errors ? 'warning' : 'info'}`}>
             <strong>{result.mock ? 'SIMULATED' : 'HARDWARE'}
               {result.passed === null ? '' : result.passed ? ' PASS' : ' FAIL'}</strong>
-            {' · '}{good.length} bytes · {errors} with errors · {result.baud} baud
+            {' · '}{plural(good.length, 'byte')} · {errors} with errors · {result.baud} baud
             {' · '}{(result.sample_rate / 1000).toFixed(0)} kS/s · {result.polarity}
             {result.passed === false && <div>The bytes sent ({toHex(hexWords(result.sent_hex ?? '', result.data_bits ?? 8) ?? [], result.data_bits)}) were not read back on A/B.</div>}
           </div>

@@ -6,6 +6,7 @@ import { useApp } from '../state/appStore';
 import { useMilAppBadge } from '../mil/useMilAppBadge';
 import { waveformView } from '../state/waveformStore';
 import { hasUsableGravity, orientationFor, type Orientation } from './accelerometerPose';
+import { plural } from '../format/plural';
 
 const POLL_INTERVAL_MS = 100;
 // The sensor stream can be several thousand samples per second. Decode and
@@ -73,7 +74,7 @@ function latency(value: number | undefined): string {
 
 function backlog(value: number | undefined): string {
   if (!Number.isFinite(value) || value === undefined) return '—';
-  return `${value.toLocaleString()} samples`;
+  return plural(value, 'sample');
 }
 
 function frontendRenderLatency(timing: Record<string, any> | null | undefined): string {
