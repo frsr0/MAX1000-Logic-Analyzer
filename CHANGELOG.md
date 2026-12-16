@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-12-16 - Review fixes: a lost status reply is not "finished"
+
+- Stopping a GP8600 loop could report the pass finished, then cut it, when a
+  status reply was lost: a missing or short reply read as "generator idle".
+  The host now waits for a real idle reply, and reports the stop as cut off
+  when none arrives in time.
+- A ring capture (live view) no longer aborts the capture or restarts the
+  generator while a pattern is held, matching every other capture path.
+- The desktop app can always quit: the stop-outputs request it sends first
+  now gives up after 6 s however the backend stalls.
+- RS-485 monitor: Send sends once per press, at most 16 messages wait to go
+  out, and CSV export stops a spreadsheet reading bus text as a formula. The
+  MCP bus bridge refuses bytes beyond its 64 KiB send buffer and a `/dev` port
+  path with `..`, and opens a POSIX port exclusively.
+- GP8600 live view: an empty trace is a clean hardware error, not a 500.
+
+Not changed: the `Bit_Engine` VHDL items from the same review (a one-cycle
+`tx_count` window, no readback of flag bit 5) wait for a later image.
+
 ## 2026-12-14 - MCP reaches every operation and the window's controls
 
 `app_api` lists every REST operation with its parameters and `app_request`
