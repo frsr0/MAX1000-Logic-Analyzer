@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { autoMaxFrequency, drawEnvelope, drawEventCorrelation, drawSpectrogram, drawSpectrum, drawXY,
+import { autoMaxFrequency, autoMaxFrequencySpectrogram, drawEnvelope, drawEventCorrelation, drawSpectrogram, drawSpectrum, drawXY,
   frequencyChoices, nyquistOf } from './drawAnalog';
 
 function recorder() {
@@ -130,4 +130,35 @@ it('draws the lag of each edge pair around a zero line and ignores bad lags when
   // only the first 500 pairs are drawn and labelled
   expect(texts(many.calls)).toContain('500');
   expect(texts(many.calls)).not.toContain('600');
+});
+
+it('spectrogram Auto range ends where 99% of the energy above 0 Hz does, within Nyquist/100 and Nyquist', () => {
+  const magnitude = [0, 1].map(() => freqs.map((f) => (f === 0 ? 50 : f <= 4000 ? 1 : 0)));
+  expect(autoMaxFrequencySpectrogram({ freqs, times: [0, 1], magnitude })).toBe(6000);
+  // only DC: the whole range
+  expect(autoMaxFrequencySpectrogram({ freqs, times: [0], magnitude: [freqs.map((f) => (f === 0 ? 1 : 0))] })).toBe(100_000);
+  // energy at the very bottom: never below Nyquist/100
+  expect(autoMaxFrequencySpectrogram({ freqs, times: [0], magnitude: [freqs.map((f) => (f === 1000 ? 1 : 0))] })).toBe(1500);
+  const low = Array.from({ length: 1001 }, (_, i) => i * 100); // 0..100 kHz in 100 Hz bins
+  expect(autoMaxFrequencySpectrogram({ freqs: low, times: [0], magnitude: [low.map((f) => (f === 100 ? 1 : 0))] })).toBe(1000);
+  // a missing cell counts as zero
+  expect(autoMaxFrequencySpectrogram({ freqs: [0, 1000], times: [0], magnitude: [[1]] })).toBe(1000);
+});
+
+it('spectrogram draws only bins up to the limit, in dB, with 0 Hz left out of the colour scale', () => {
+  const { ctx, calls } = recorder();
+  const data = { freqs: [0, 1000, 2000, 3000], times: [0, 0.001], magnitude: [[100, 1, 0.001, 5], [100, 0.5, 0, 5]] };
+  drawSpectrogram(ctx, data, 800, 400, 2000);
+  expect(texts(calls)).toContain('2 kHz');
+  expect(count(calls, 'fillRect')).toBe(1 + 2 * 3); // background + 3 bins x 2 slices
+  const fills = calls.filter(([m]) => m === 'fillRect').length;
+  expect(fills).toBe(7);
+  // only a DC row: falls back to it for the scale
+  const dc = recorder();
+  drawSpectrogram(dc.ctx, { freqs: [0, 1000], times: [0], magnitude: [[3, 0]] }, 800, 400);
+  expect(count(dc.calls, 'fillRect')).toBe(1 + 2);
+  // all zero: still draws
+  const zero = recorder();
+  drawSpectrogram(zero.ctx, { freqs: [0, 1000], times: [0], magnitude: [[0, 0]] }, 800, 400);
+  expect(count(zero.calls, 'fillRect')).toBe(1 + 2);
 });

@@ -82,23 +82,52 @@ export function drawSpectrum(ctx: CanvasRenderingContext2D, data: SpectrumData, 
   ctx.setLineDash([]);
 }
 
-export function drawSpectrogram(ctx: CanvasRenderingContext2D, data: SpectrogramData, width: number, height: number): void {
+/**
+ * Auto range for a spectrogram, which has no peak list: the frequency below
+ * which 99% of the energy above 0 Hz lies, plus half again. Same limits as
+ * the spectrum's Auto.
+ */
+export function autoMaxFrequencySpectrogram(data: SpectrogramData): number {
+  const nyquist = nyquistOf(data);
+  const energy = data.freqs.map((f, y) => (f > 0 ? data.magnitude.reduce((sum, row) => sum + (row[y] ?? 0) ** 2, 0) : 0));
+  const total = energy.reduce((a, b) => a + b, 0);
+  if (total <= 0) return nyquist;
+  let running = 0;
+  let edge = nyquist;
+  for (let y = 0; y < energy.length; y++) {
+    running += energy[y];
+    if (running >= total * 0.99) { edge = data.freqs[y]; break; }
+  }
+  return Math.min(nyquist, Math.max(nyquist / 100, edge * 1.5));
+}
+
+/** Colour range of the spectrogram, in dB below its strongest cell above 0 Hz. */
+const SPECTROGRAM_DB_RANGE = 60;
+
+export function drawSpectrogram(ctx: CanvasRenderingContext2D, data: SpectrogramData, width: number, height: number,
+  maxFreq: number = nyquistOf(data)): void {
   clearChart(ctx, width, height);
   const plot = plotArea(width, height);
   const rows = data.magnitude;
-  const top = nyquistOf(data);
   const tEnd = data.times.length ? data.times[data.times.length - 1] : 0;
   drawFrame(ctx, plot,
     toTicks(niceTicks(0, tEnd), 0, tEnd, formatSeconds),
-    toTicks(niceTicks(0, top), 0, top, formatHz),
+    toTicks(niceTicks(0, maxFreq), 0, maxFreq, formatHz),
     'time', 'frequency');
-  let maxMag = 1e-9;
-  for (const row of rows) for (const value of row) maxMag = Math.max(maxMag, value);
+  // Bins up to the chosen limit; the colour scale leaves out 0 Hz (a DC offset
+  // would otherwise be the only bright row) and is in dB, so weak bytes show.
+  let bins = 0;
+  while (bins < data.freqs.length && data.freqs[bins] <= maxFreq) bins++;
+  let maxMag = 0;
+  for (const row of rows) for (let y = 0; y < bins; y++) if (data.freqs[y] > 0) maxMag = Math.max(maxMag, row[y]);
+  if (maxMag <= 0) for (const row of rows) for (const value of row) maxMag = Math.max(maxMag, value);
+  maxMag = Math.max(maxMag, 1e-12);
   const cellW = plot.width / Math.max(1, rows.length);
-  const cellH = plot.height / Math.max(1, data.freqs.length);
+  const cellH = plot.height / Math.max(1, bins);
   for (let x = 0; x < rows.length; x++) {
-    for (let y = 0; y < rows[x].length; y++) {
-      const level = Math.min(1, rows[x][y] / maxMag);
+    for (let y = 0; y < Math.min(bins, rows[x].length); y++) {
+      const db = 20 * Math.log10(Math.max(rows[x][y], 1e-12) / maxMag);
+      const level = Math.max(0, Math.min(1, 1 + db / SPECTROGRAM_DB_RANGE));
       ctx.fillStyle = `hsl(${240 - level * 240} 80% ${20 + level * 55}%)`;
       ctx.fillRect(plot.left + x * cellW, plot.top + plot.height - (y + 1) * cellH, Math.ceil(cellW), Math.ceil(cellH) + 1);
     }

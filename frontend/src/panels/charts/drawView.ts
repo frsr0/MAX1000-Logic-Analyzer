@@ -10,7 +10,7 @@ export function drawView(ctx: CanvasRenderingContext2D, view: AnalysisView, widt
   switch (view.kind) {
     case 'eye': return drawEye(ctx, view.data, width, height);
     case 'spectrum': return drawSpectrum(ctx, view.data, width, height, options.maxFrequency);
-    case 'spectrogram': return drawSpectrogram(ctx, view.data, width, height);
+    case 'spectrogram': return drawSpectrogram(ctx, view.data, width, height, options.maxFrequency);
     case 'envelope': return drawEnvelope(ctx, view.data, width, height);
     case 'xy': return drawXY(ctx, view.data, width, height);
     case 'event-correlation': return drawEventCorrelation(ctx, view.data, width, height);

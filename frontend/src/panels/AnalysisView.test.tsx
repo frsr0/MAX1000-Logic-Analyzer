@@ -108,3 +108,14 @@ it('falls back to Auto when the chosen limit does not fit a different spectrum',
   rerender(<AnalysisView view={spectrumView([0, 500, 1000])} />);
   expect((screen.getByLabelText('Max frequency') as HTMLSelectElement).value).toBe('auto');
 });
+
+it('offers the Max frequency control for a spectrogram too, with Auto from where its energy ends', () => {
+  const freqs = Array.from({ length: 101 }, (_, i) => i * 1000); // 0..100 kHz
+  // energy at 0 Hz (ignored) and up to 4 kHz, so Auto is 4 kHz x 1.5 = 6 kHz
+  const magnitude = [0, 1].map(() => freqs.map((f) => (f === 0 ? 50 : f <= 4000 ? 1 : 0)));
+  render(<AnalysisView view={{ id: 'spectrogram:a3', kind: 'spectrogram', title: 'Spectrogram: a3', sessionId: 's',
+    data: { freqs, times: [0, 0.01], magnitude } } as View} />);
+  const select = screen.getByLabelText('Max frequency') as HTMLSelectElement;
+  expect(select.value).toBe('auto');
+  expect(select.options[0].textContent).toBe('Auto (6 kHz)');
+});
