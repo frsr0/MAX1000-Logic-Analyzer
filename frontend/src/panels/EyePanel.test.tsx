@@ -233,3 +233,83 @@ it('ignores an RS-485 decoder whose lanes are not analog channels or without a n
   await waitFor(() => expect(screen.getByLabelText('Channel')).toHaveProperty('value', 'd0'));
   expect(screen.getByLabelText('Bit/clock rate (baud)')).toHaveProperty('value', '115200');
 });
+
+const setField = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const compute = () => fireEvent.click(screen.getByRole('button', { name: 'Compute eye diagram' }));
+
+it('passes adjusted eye settings in the request, clamped to the backend ranges', async () => {
+  const fetcher = vi.fn(async () => Response.json(analogEye({ ui_width: 3, edge: 'rising', hysteresis_pct: 5, holdoff_ui: 1 })));
+  vi.stubGlobal('fetch', fetcher);
+  useApp.setState({ activeSession: session('es', { channels: [digital('a0', 'analog')] }) });
+  render(<EyePanel />);
+  await waitFor(() => expect(screen.getByLabelText('Channel')).toHaveProperty('value', 'a0'));
+  expect(screen.getByText('Eye settings').tagName).toBe('SUMMARY');
+  setField('Window (UI)', '3'); setField('Horizontal bins', '999'); setField('Vertical bins', '1');
+  setField('Max traces', '12.4'); setField('Hysteresis (%)', '5'); setField('Trigger edge', 'rising');
+  setField('Holdoff (UI)', '9');
+  compute();
+  await waitFor(() => expect(fetcher).toHaveBeenCalledWith(
+    '/api/sessions/es/eye?channel=a0&baud=115200&ui_width=3&bins_x=512&bins_y=8&max_traces=12&hysteresis_pct=5&edge=rising&holdoff_ui=3',
+    expect.anything()));
+  expect(await screen.findByText('Edge: rising · Hysteresis 5% · Holdoff 1 UI')).toBeTruthy();
+  // blank or invalid numbers fall back to the defaults instead of sending NaN
+  setField('Window (UI)', ''); setField('Horizontal bins', ''); setField('Vertical bins', 'abc');
+  setField('Max traces', ''); setField('Hysteresis (%)', ''); setField('Holdoff (UI)', '');
+  setField('Trigger edge', 'both');
+  compute();
+  await waitFor(() => expect(fetcher).toHaveBeenLastCalledWith('/api/sessions/es/eye?channel=a0&baud=115200', expect.anything()));
+});
+
+it('resets eye settings to defaults', async () => {
+  vi.stubGlobal('fetch', vi.fn());
+  useApp.setState({ activeSession: session('rs', { channels: [digital('a0', 'analog')] }) });
+  render(<EyePanel />);
+  await waitFor(() => expect(screen.getByLabelText('Channel')).toHaveProperty('value', 'a0'));
+  setField('Window (UI)', '3'); setField('Trigger edge', 'falling'); setField('Holdoff (UI)', '1.5');
+  fireEvent.click(screen.getByRole('button', { name: 'Reset to defaults' }));
+  expect(screen.getByLabelText('Window (UI)')).toHaveProperty('value', '2');
+  expect(screen.getByLabelText('Trigger edge')).toHaveProperty('value', 'both');
+  expect(screen.getByLabelText('Holdoff (UI)')).toHaveProperty('value', '0.5');
+  expect(screen.getByLabelText('Hysteresis (%)')).toHaveProperty('value', '10');
+  expect(screen.getByLabelText('Horizontal bins')).toHaveProperty('value', '160');
+  expect(screen.getByLabelText('Vertical bins')).toHaveProperty('value', '64');
+  expect(screen.getByLabelText('Max traces')).toHaveProperty('value', '10000');
+});
+
+it('hints to compute again once a setting changes after a result', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(analogEye())));
+  useApp.setState({ activeSession: session('hint', { channels: [digital('a0', 'analog')] }) });
+  render(<EyePanel />);
+  await waitFor(() => expect(screen.getByLabelText('Channel')).toHaveProperty('value', 'a0'));
+  expect(screen.queryByText('Settings changed — compute again')).toBeNull();
+  compute();
+  await screen.findByText('500 folded traces · 51.60 samples/UI');
+  expect(screen.queryByText('Settings changed — compute again')).toBeNull();
+  expect(screen.queryByText(/Hysteresis \d/)).toBeNull(); // mock response has no echoed settings
+  setField('Max traces', '100');
+  expect(screen.getByText('Settings changed — compute again')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Reset to defaults' }));
+  expect(screen.queryByText('Settings changed — compute again')).toBeNull();
+});
+
+it('labels the eye x axis from the response window width', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(analogEye({ ui_width: 3 }))));
+  useApp.setState({ activeSession: session('ax', { channels: [digital('a0', 'analog')] }) });
+  render(<EyePanel />);
+  await waitFor(() => expect(screen.getByLabelText('Channel')).toHaveProperty('value', 'a0'));
+  compute();
+  await waitFor(() => expect(draw.mock.calls).toContainEqual(['fillText', '−1.5 UI', 4, 275]));
+  expect(draw.mock.calls).toContainEqual(['fillText', '0 UI', 230, 275]);
+  expect(draw.mock.calls.some(([m, t]) => m === 'fillText' && t === '+1.5 UI')).toBe(true);
+});
+
+it('hides analog-only eye settings for digital channels', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ grid: [[1]], traces: 1, unit_samples: 2, kind: 'digital' })));
+  useApp.setState({ activeSession: session('dg', { channels: [digital('d0'), digital('a0', 'analog')] }) });
+  render(<EyePanel />);
+  await waitFor(() => expect(screen.getByLabelText('Channel')).toHaveProperty('value', 'd0'));
+  for (const label of ['Hysteresis (%)', 'Trigger edge', 'Holdoff (UI)']) expect(screen.queryByLabelText(label)).toBeNull();
+  for (const label of ['Window (UI)', 'Horizontal bins', 'Vertical bins', 'Max traces']) expect(screen.getByLabelText(label)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Channel'), { target: { value: 'a0' } });
+  expect(screen.getByLabelText('Trigger edge')).toBeTruthy();
+});

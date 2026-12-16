@@ -67,7 +67,9 @@ Press **Capture** to create a session. The waveform viewer supports:
 - decoder configuration and packet annotations through **Decoders**;
 - measurements, analogue analysis, eye diagrams (digital or analog; pick an
   analog channel, optionally subtract a second one for a differential pair such
-  as RS-485 A/B), markers, exports, and raw
+  as RS-485 A/B; the folded **Eye settings** section adjusts window width, bins,
+  max traces and, for analog, hysteresis, trigger edge and holdoff), markers,
+  exports, and raw
   inspection through the remaining side-panel tabs.
 
 The large waveform stays in the viewer store rather than React component state,

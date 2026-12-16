@@ -2,6 +2,7 @@
 derived channels, spectrum."""
 from __future__ import annotations
 
+import math
 from typing import List, Optional
 
 import numpy as np
@@ -292,25 +293,38 @@ def analog_digital_event_correlation(session_id: str, analog_channel: str,
 def digital_eye_diagram(session_id: str, channel: str, baud: float,
                         ui_width: float = 2.0, bins_x: int = 160,
                         bins_y: int = 64, subtract: Optional[str] = None,
-                        threshold: Optional[float] = None):
+                        threshold: Optional[float] = None,
+                        hysteresis_pct: float = 10.0, edge: str = "both",
+                        holdoff_ui: float = 0.5, max_traces: int = 10_000):
     """Fold a channel into a normalized-unit-interval eye diagram.
 
+    Shared parameters (clamped): ``ui_width`` 1..4 UI (window length),
+    ``bins_x`` 16..512, ``bins_y`` 8..128, ``max_traces`` 1..50000, ``edge``
+    ``both|rising|falling`` (400 otherwise).  Every trace window is aligned so
+    the bit centre (0.5 UI after the triggering edge) is the window's centre,
+    i.e. the window starts ``ui_width/2 - 0.5`` UI before the edge, for any
+    ``ui_width``.
+
     Digital/derived channel: the 0/1 bits are folded on a fixed grid that
-    starts at the first rising edge and steps one unit interval (UI) at a time
-    (``kind: "digital"``, edge timing only).
+    starts at the first edge of the chosen direction (``rising`` for ``both``)
+    and steps one unit interval (UI) at a time (``kind: "digital"``, edge
+    timing only).  ``hysteresis_pct`` and ``holdoff_ui`` do not apply.
 
     Analog channel (``kind: "analog"``): the voltage is folded.  ``subtract``
     names a second analog channel subtracted sample by sample (differential,
     e.g. RS-485 A-B).  ``threshold`` is the crossing level (default: midpoint
     of the 1st..99th percentile range of the signal).  One trace is triggered
-    on every threshold crossing, either direction, with hysteresis of 10% of
-    that range each side (so a line idling on the threshold does not trigger),
-    skipping crossings closer than 0.5 UI to the previous one used (async serial re-synchronises on every
-    start bit, so a fixed grid would smear).  Each trace is ``ui_width`` UI long
-    and starts 0.5 UI before its crossing, sampled at fractional positions with
-    linear interpolation; consecutive points are joined by vertical runs so
-    edges are drawn.  The y axis spans the robust range plus a 5% margin
-    (``v_min``..``v_max``; row 0 is the top).
+    on every threshold crossing in the ``edge`` direction(s), with hysteresis
+    of ``hysteresis_pct`` percent (0..45, default 10) of that range each side
+    (so a line idling on the threshold does not trigger; 0 gives plain
+    crossings, a sample exactly on the level counting as neither side),
+    skipping crossings closer than ``holdoff_ui`` UI (0..ui_width, default 0.5)
+    to the previous one used (async serial re-synchronises on every start
+    bit, so a fixed grid would smear).  Each trace is ``ui_width`` UI long,
+    sampled at fractional positions with linear interpolation; consecutive
+    points are joined by vertical runs so edges are drawn.  The y axis spans
+    the robust range plus a 5% margin (``v_min``..``v_max``; row 0 is the top).
+    The effective (clamped) settings are echoed in the response.
 
     Metrics come from the hit grid, ignoring counts.  The eye is closed (both
     metrics None) when the three rows around the threshold are hit in the
@@ -333,9 +347,14 @@ def digital_eye_diagram(session_id: str, channel: str, baud: float,
     unit_samples = wf.sample_rate / float(baud)
     if unit_samples < 2:
         raise HTTPException(400, "capture sample rate is too low for an eye diagram at this baud")
+    if edge not in ("both", "rising", "falling"):
+        raise HTTPException(400, "edge must be both, rising or falling")
     bins_x = max(16, min(512, int(bins_x)))
     bins_y = max(8, min(128, int(bins_y)))
-    width = max(1.0, min(4.0, float(ui_width)))
+    width = _clamp_float(ui_width, 1.0, 4.0, 2.0)
+    max_traces = max(1, min(50_000, int(max_traces)))
+    echo = {"ui_width": width, "bins_x": bins_x, "bins_y": bins_y,
+            "max_traces": max_traces}
     if is_analog:
         signal = np.asarray(wf.analog[channel], dtype=np.float64)
         if subtract is not None:
@@ -350,18 +369,25 @@ def digital_eye_diagram(session_id: str, channel: str, baud: float,
             other = np.asarray(wf.analog[subtract], dtype=np.float64)
             length = min(len(signal), len(other))
             signal = signal[:length] - other[:length]
-        result = _analog_eye(signal, unit_samples, width, bins_x, bins_y, threshold)
+        hysteresis = _clamp_float(hysteresis_pct, 0.0, 45.0, 10.0)
+        holdoff = _clamp_float(holdoff_ui, 0.0, width, 0.5)
+        result = _analog_eye(signal, unit_samples, width, bins_x, bins_y, threshold,
+                             hysteresis, edge, holdoff, max_traces)
         return {"channel": channel, "baud": float(baud),
                 "unit_samples": float(unit_samples), "kind": "analog",
-                "subtract": subtract, **result}
-    starts = find_edges(bits.astype(np.uint8), "rising")
+                "subtract": subtract, "hysteresis_pct": hysteresis, "edge": edge,
+                "holdoff_ui": holdoff, **echo, **result}
+    starts = find_edges(bits.astype(np.uint8), "falling" if edge == "falling" else "rising")
     origin = int(starts[0]) if len(starts) else 0
     span = unit_samples * width
+    lead = (width / 2.0 - 0.5) * unit_samples  # bit centre = window centre
     grid = np.zeros((bins_y, bins_x), dtype=np.float64)
     trace_count = 0
-    max_traces = 10_000
-    for trace in range(max_traces):
-        base = origin + trace * unit_samples
+    trace = 0
+    while trace_count < max_traces:
+        base = origin + trace * unit_samples - lead
+        trace += 1
+        if base < 0: continue
         if base + span >= len(bits): break
         sample_positions = np.linspace(base, base + span, bins_x, endpoint=False)
         values = bits[np.clip(sample_positions.astype(int), 0, len(bits) - 1)]
@@ -373,13 +399,21 @@ def digital_eye_diagram(session_id: str, channel: str, baud: float,
         grid /= float(trace_count)
     return {"channel": channel, "baud": float(baud),
             "unit_samples": float(unit_samples), "traces": trace_count,
-            "grid": grid.tolist(), "kind": "digital"}
+            "grid": grid.tolist(), "kind": "digital", **echo}
+
+
+def _clamp_float(value: float, low: float, high: float, default: float) -> float:
+    """Clamp to [low, high]; NaN/inf fall back to the default."""
+    value = float(value)
+    if not math.isfinite(value):
+        return default
+    return max(low, min(high, value))
 
 
 def _analog_eye(signal: np.ndarray, unit: float, width: float, bins_x: int,
-                bins_y: int, threshold: Optional[float]) -> dict:
+                bins_y: int, threshold: Optional[float], hysteresis_pct: float,
+                edge: str, holdoff_ui: float, max_traces: int) -> dict:
     """Threshold-triggered voltage eye; see digital_eye_diagram docstring."""
-    max_traces = 10_000
     lo, hi = (float(v) for v in np.percentile(signal, [1, 99]))
     if hi - lo < 1e-9:
         hi = lo + 1e-9
@@ -392,23 +426,27 @@ def _analog_eye(signal: np.ndarray, unit: float, width: float, bins_x: int,
     # band of +/-10% of the range around the threshold on the far side. A bus
     # that idles on the threshold (RS-485 A-B with the driver off sits at 0 V)
     # would otherwise trigger a trace on every noise wiggle and close the eye.
-    hyst = 0.1 * (hi - lo)
+    # With hysteresis 0 a sample exactly on the level is on neither side.
+    hyst = hysteresis_pct / 100.0 * (hi - lo)
     side = np.where(signal > level + hyst, 1, np.where(signal < level - hyst, -1, 0))
     known = np.flatnonzero(side)
     crossings = np.zeros(0)
     if len(known):
         held = side[known]
         change = np.flatnonzero(held[1:] != held[:-1]) + 1
+        if edge != "both":
+            change = change[(held[change] > 0) == (edge == "rising")]
         idx = known[change]  # first sample past the far band edge
-        edge = np.where(held[change] > 0, level + hyst, level - hyst)
+        band_edge = np.where(held[change] > 0, level + hyst, level - hyst)
         # signal[idx - 1] is not past that edge, so the denominator is never zero
-        crossings = (idx - 1) + (edge - signal[idx - 1]) / (signal[idx] - signal[idx - 1])
+        crossings = (idx - 1) + (band_edge - signal[idx - 1]) / (signal[idx] - signal[idx - 1])
     starts: List[float] = []
     last = -np.inf
+    lead = (width / 2.0 - 0.5) * unit  # bit centre (0.5 UI after the edge) = window centre
     for c in crossings.tolist():
-        if c - last < 0.5 * unit:
+        if c - last < holdoff_ui * unit:
             continue
-        start = c - 0.5 * unit
+        start = c - lead
         if start < 0 or start + span > len(signal) - 1:
             continue
         starts.append(start)

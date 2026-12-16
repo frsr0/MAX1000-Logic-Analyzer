@@ -166,3 +166,110 @@ def test_digital_eye_reports_kind():
     eye = waveform_api.digital_eye_diagram(session.id, "d0", 10)
     assert eye["kind"] == "digital"
     assert "subtract" not in eye
+
+
+def _eye(session, **kw):
+    return waveform_api.digital_eye_diagram(session.id, "a0", BAUD, **kw)
+
+
+def test_analog_eye_edge_selection_splits_traces():
+    session = _save({"a0": _nrz(21)})
+    both = _eye(session)
+    rising = _eye(session, edge="rising")
+    falling = _eye(session, edge="falling")
+    assert 0 < rising["traces"] < both["traces"]
+    assert 0 < falling["traces"] < both["traces"]
+    assert rising["edge"] == "rising" and both["edge"] == "both"
+    assert abs(rising["traces"] + falling["traces"] - both["traces"]) <= 5
+
+
+def test_eye_rejects_bad_edge():
+    session = _save({"a0": _nrz(22)}, digital=np.zeros(20_000, dtype=np.uint16))
+    with pytest.raises(HTTPException) as bad:
+        _eye(session, edge="sideways")
+    assert bad.value.status_code == 400
+    with pytest.raises(HTTPException) as bad_digital:
+        waveform_api.digital_eye_diagram(session.id, "d0", BAUD, edge="up")
+    assert bad_digital.value.status_code == 400
+
+
+def test_analog_eye_zero_hysteresis_is_plain_crossings():
+    session = _save({"a0": _nrz(23)})
+    eye = _eye(session, hysteresis_pct=0)
+    assert eye["hysteresis_pct"] == 0.0
+    assert eye["traces"] > 50
+    assert eye["eye_height_v"] is not None and eye["eye_height_v"] > 2.0
+    # A sample sitting exactly on the level is on neither side.
+    wave = np.tile(np.concatenate((np.zeros(30), np.full(5, 0.5), np.ones(30))), 20)
+    wave = np.concatenate((wave, wave[::-1]))
+    on_level = _eye(_save({"a0": wave}), threshold=0.5, hysteresis_pct=0)
+    assert on_level["traces"] > 0
+    flat = _eye(_save({"a0": np.full(2_000, 0.5)}), threshold=0.5, hysteresis_pct=0)
+    assert flat["traces"] == 0
+
+
+def test_analog_eye_larger_holdoff_reduces_traces():
+    session = _save({"a0": _nrz(24)})
+    none = _eye(session, holdoff_ui=0)
+    default = _eye(session)
+    big = _eye(session, holdoff_ui=2.0)
+    assert none["traces"] >= default["traces"] > big["traces"] > 0
+
+
+def test_eye_max_traces_caps_and_is_echoed():
+    session = _save({"a0": _nrz(25)})
+    eye = _eye(session, max_traces=7)
+    assert eye["traces"] == 7 and eye["max_traces"] == 7
+    assert _eye(session, max_traces=0)["max_traces"] == 1
+    assert _eye(session, max_traces=10**9)["max_traces"] == 50_000
+
+
+def test_analog_eye_centre_stays_on_bit_centre_for_any_width():
+    session = _save({"a0": _nrz(26, n_bits=600)})
+    heights = []
+    for width in (1, 2, 3):
+        eye = _eye(session, ui_width=width)
+        assert eye["ui_width"] == width
+        assert eye["eye_height_v"] is not None and eye["eye_height_v"] > 2.5
+        assert 0.3 < eye["eye_width_ui"] < 1.0
+        heights.append(eye["eye_height_v"])
+    assert max(heights) - min(heights) < 0.5
+
+
+def test_eye_echoes_clamped_settings():
+    session = _save({"a0": _nrz(27)})
+    eye = _eye(session, ui_width=99, bins_x=1, bins_y=999,
+               hysteresis_pct=99, holdoff_ui=50)
+    assert (eye["ui_width"], eye["bins_x"], eye["bins_y"]) == (4.0, 16, 128)
+    assert eye["hysteresis_pct"] == 45.0
+    assert eye["holdoff_ui"] == 4.0
+    low = _eye(session, hysteresis_pct=-3, holdoff_ui=-1, ui_width=0)
+    assert low["hysteresis_pct"] == 0.0 and low["holdoff_ui"] == 0.0
+    assert low["ui_width"] == 1.0
+    nan = _eye(session, hysteresis_pct=float("nan"), holdoff_ui=float("inf"),
+               ui_width=float("nan"))
+    assert (nan["hysteresis_pct"], nan["holdoff_ui"], nan["ui_width"]) == (10.0, 0.5, 2.0)
+
+
+def test_digital_eye_echoes_settings_and_centres_on_bit():
+    # One low bit then ones: the only rising edge is at sample 10 (UI = 10).
+    bits = np.concatenate((np.zeros(10), np.ones(400))).astype(np.uint16)
+    session = _save({}, digital=bits, rate=100.0)
+    for width in (1, 2, 3):
+        eye = waveform_api.digital_eye_diagram(session.id, "d0", 10, ui_width=width)
+        assert (eye["ui_width"], eye["bins_x"], eye["bins_y"], eye["max_traces"]) == (
+            float(width), 160, 64, 10_000)
+        # Window centre is the centre of the first high bit, whatever the width.
+        assert eye["grid"][0][80] == 1.0 and eye["grid"][-1][80] == 0.0
+        # The window starts width/2 - 0.5 UI before the edge: the low bit before
+        # the edge is visible on the left only when that lead is non-zero.
+        assert (eye["grid"][-1][0] > 0) == (width > 1)
+    capped = waveform_api.digital_eye_diagram(session.id, "d0", 10, max_traces=3)
+    assert capped["traces"] == 3
+
+
+def test_digital_eye_falling_edge_anchors_the_grid():
+    bits = np.concatenate((np.ones(10), np.zeros(400))).astype(np.uint16)
+    session = _save({}, digital=bits, rate=100.0)
+    eye = waveform_api.digital_eye_diagram(session.id, "d0", 10, edge="falling")
+    assert eye["grid"][-1][80] == 1.0  # centre of the first low bit

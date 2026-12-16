@@ -75,27 +75,48 @@ analysis endpoints described in [API Layer](api-layer.md).
 
 ### Eye diagram
 
-`GET /api/sessions/{id}/eye?channel=&baud=` (optional `ui_width`, `bins_x`,
-`bins_y`, `subtract`, `threshold`) folds one channel into unit intervals.
+`GET /api/sessions/{id}/eye?channel=&baud=` folds one channel into unit
+intervals. Optional parameters (all clamped, echoed back in the response):
+
+| Param | Default | Range | Applies to |
+| --- | --- | --- | --- |
+| `ui_width` | 2 | 1..4 | both |
+| `bins_x` / `bins_y` | 160 / 64 | 16..512 / 8..128 | both |
+| `max_traces` | 10000 | 1..50000 | both |
+| `edge` | `both` | `both`, `rising`, `falling` (400 otherwise) | both |
+| `subtract`, `threshold` | none, auto | analog channel, volts | analog |
+| `hysteresis_pct` | 10 | 0..45 | analog |
+| `holdoff_ui` | 0.5 | 0..`ui_width` | analog |
+
+NaN or infinite numbers fall back to the default. Every trace window is
+aligned so the bit centre (0.5 UI after the triggering edge) is the window's
+centre column for any `ui_width`: the window starts `ui_width/2 - 0.5` UI
+before the edge. The x axis therefore runs from `-ui_width/2` to
+`+ui_width/2` UI around the bit centre.
 
 - Digital or derived channel: bits are folded on a fixed grid from the first
-  rising edge (`kind: "digital"`, edge timing only).
+  rising edge (`kind: "digital"`, edge timing only). `edge=falling` anchors the
+  grid on the first falling edge instead (`both` behaves as `rising`);
+  `hysteresis_pct` and `holdoff_ui` are ignored. Response adds `ui_width`,
+  `bins_x`, `bins_y`, `max_traces`.
 - Analog channel (`kind: "analog"`): the voltage is folded. `subtract` names a
   second analog channel subtracted sample by sample (differential, e.g.
   RS-485 A-B; 404 if unknown, 400 if not analog or the same channel).
   `threshold` is the crossing level, by default the midpoint of the 1st to 99th
-  percentile range. One trace starts 0.5 UI before every threshold crossing
-  (both directions, skipping crossings closer than 0.5 UI to the last used),
+  percentile range. One trace is triggered by every crossing in the `edge`
+  direction(s), skipping crossings closer than `holdoff_ui` to the last used,
   so async serial re-synchronises on each start bit. Crossings use hysteresis
-  of 10% of that range each side of the threshold, so a line that idles on
-  the threshold (RS-485 A-B with the driver off rests at 0 V) does not trigger
-  on noise. Up to 10,000 traces are linearly interpolated onto the grid, each
-  point joined to the previous one by a vertical run so fast edges are drawn;
-  the y axis spans `v_min` to `v_max`.
+  of `hysteresis_pct` percent of that range each side of the threshold, so a
+  line that idles on the threshold (RS-485 A-B with the driver off rests at
+  0 V) does not trigger on noise; 0 gives plain crossings (a sample exactly on
+  the level counts as neither side). Up to `max_traces` traces are linearly
+  interpolated onto the grid, each point joined to the previous one by a
+  vertical run so fast edges are drawn; the y axis spans `v_min` to `v_max`.
 - Analog responses add `subtract`, `v_min`, `v_max`, `threshold`,
-  `eye_height_v` (empty rows around the threshold in the centre column) and
-  `eye_width_ui` (hit-free columns around the centre along the threshold
-  rows). Both are `null` when the eye is closed.
+  `hysteresis_pct`, `edge`, `holdoff_ui`, `eye_height_v` (empty rows around the
+  threshold in the centre column) and `eye_width_ui` (hit-free columns around
+  the centre along the threshold rows). Both metrics are `null` when the eye
+  is closed.
 
 ## Live behavior
 

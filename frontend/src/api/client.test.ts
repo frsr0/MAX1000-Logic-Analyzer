@@ -72,6 +72,7 @@ const cases: Case[] = [
   { name: 'event correlation', call: () => api.eventCorrelation('s', 'a 0', 'd&0', 2.5, 'falling'), method: 'GET', url: '/api/sessions/s/event-correlation?analog_channel=a+0&digital_channel=d%260&edge=falling&threshold=2.5' },
   { name: 'event correlation default threshold', call: () => api.eventCorrelation('s', 'a0', 'd0'), method: 'GET', url: '/api/sessions/s/event-correlation?analog_channel=a0&digital_channel=d0&edge=rising' },
   { name: 'eye', call: () => api.eyeDiagram('s', 'd 0', 9600), method: 'GET', url: '/api/sessions/s/eye?channel=d%200&baud=9600' },
+  { name: 'eye with settings', call: () => api.eyeDiagram('s', 'a0', 9600, { subtract: 'a1', threshold: 1.5, uiWidth: 3, binsX: 64, binsY: 32, maxTraces: 500, hysteresisPct: 5, edge: 'rising', holdoffUi: 1 }), method: 'GET', url: '/api/sessions/s/eye?channel=a0&baud=9600&subtract=a1&threshold=1.5&ui_width=3&bins_x=64&bins_y=32&max_traces=500&hysteresis_pct=5&edge=rising&holdoff_ui=1' },
   { name: 'timing', call: () => api.timingSuspects('s', 'd 0'), method: 'GET', url: '/api/sessions/s/timing-suspects?channel=d%200' },
   { name: 'decoder catalog', call: api.decoderTypes, method: 'GET', url: '/api/decoders' },
   { name: 'add decoder', call: () => api.addDecoder('s', { decoder_id: 'uart', channels: { rx: 'd0' } }), method: 'POST', url: '/api/sessions/s/decoders', body: { decoder_id: 'uart', channels: { rx: 'd0' } } },

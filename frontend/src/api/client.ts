@@ -18,6 +18,14 @@ export interface EyeDiagram {
   subtract?: string | null;
   v_min?: number; v_max?: number; threshold?: number;
   eye_height_v?: number | null; eye_width_ui?: number | null;
+  ui_width?: number; bins_x?: number; bins_y?: number; max_traces?: number;
+  hysteresis_pct?: number; edge?: EyeEdge; holdoff_ui?: number;
+}
+export type EyeEdge = 'both' | 'rising' | 'falling';
+export interface EyeOptions {
+  subtract?: string; threshold?: number;
+  uiWidth?: number; binsX?: number; binsY?: number; maxTraces?: number;
+  hysteresisPct?: number; edge?: EyeEdge; holdoffUi?: number;
 }
 
 export function clientId(): string {
@@ -185,10 +193,15 @@ export const api = {
     if (threshold !== undefined) q.set('threshold', String(threshold));
     return get<any>(`/api/sessions/${id}/event-correlation?${q.toString()}`);
   },
-  eyeDiagram: (id: string, channel: string, baud: number, opts: { subtract?: string; threshold?: number } = {}) => {
+  eyeDiagram: (id: string, channel: string, baud: number, opts: EyeOptions = {}) => {
     let url = `/api/sessions/${id}/eye?channel=${encodeURIComponent(channel)}&baud=${encodeURIComponent(baud)}`;
     if (opts.subtract) url += `&subtract=${encodeURIComponent(opts.subtract)}`;
     if (opts.threshold !== undefined) url += `&threshold=${encodeURIComponent(opts.threshold)}`;
+    const extra: [string, number | string | undefined][] = [
+      ['ui_width', opts.uiWidth], ['bins_x', opts.binsX], ['bins_y', opts.binsY],
+      ['max_traces', opts.maxTraces], ['hysteresis_pct', opts.hysteresisPct],
+      ['edge', opts.edge], ['holdoff_ui', opts.holdoffUi]];
+    for (const [key, value] of extra) if (value !== undefined) url += `&${key}=${encodeURIComponent(value)}`;
     return get<EyeDiagram>(url);
   },
   timingSuspects: (id: string, channel: string) =>
