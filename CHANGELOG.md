@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-16 - FPGA generation 12: a finishing pass and a FIFO write never collide
+
+In `Bit_Engine`, the finish-at-end-of-pass FIFO clear now goes through the
+single net count update, so a TX FIFO write landing on that exact clock is
+dropped (as in a Clear) instead of leaving a stale count with both pointers at
+0. `REG_GEN_DATA` readback now returns bit 5 (Finish). No host or backend
+change was needed. Seed 2; 85 GHDL testbenches (new:
+`tb_bit_engine_finish_edge`, whose clear-cycle write failed on the generation-11
+RTL). Flashed and verified (checksum `0x01D86F32`); the full hardware suite
+passed 429/429 with 13 fixture checks skipped. See
+[docs/fpga-images.md](docs/fpga-images.md).
+
 ## 2026-12-16 - Review fixes: a lost status reply is not "finished"
 
 - Stopping a GP8600 loop could report the pass finished, then cut it, when a
@@ -16,8 +28,9 @@
   path with `..`, and opens a POSIX port exclusively.
 - GP8600 live view: an empty trace is a clean hardware error, not a 500.
 
-Not changed: the `Bit_Engine` VHDL items from the same review (a one-cycle
-`tx_count` window, no readback of flag bit 5) wait for a later image.
+The `Bit_Engine` VHDL items from the same review (a one-cycle `tx_count`
+window, no readback of flag bit 5) are fixed in FPGA generation 12; see
+[the entry above](#2026-12-16---fpga-generation-12-a-finishing-pass-and-a-fifo-write-never-collide).
 
 ## 2026-12-14 - MCP reaches every operation and the window's controls
 

@@ -89,7 +89,9 @@ Generation 10 adds three benches for code-review fixes; each passes on the new R
 
 `tb_spi_rsp_bytes` expected `BF 0A` then; the GHDL suite was 83 passed.
 
-Generation 11 adds `tb_bit_engine_finish`: a repeating two-byte pattern runs three whole passes, Finish is asked for in the middle of the fourth, and the engine must stop exactly at the end of that pass, hold the last symbol its full time, go idle and leave the FIFO empty; a second run proves a clean restart. `tb_spi_rsp_bytes` expects generation byte `0x0B`. The GHDL suite is 84 passed.
+Generation 11 adds `tb_bit_engine_finish`: a repeating two-byte pattern runs three whole passes, Finish is asked for in the middle of the fourth, and the engine must stop exactly at the end of that pass, hold the last symbol its full time, go idle and leave the FIFO empty; a second run proves a clean restart. `tb_spi_rsp_bytes` expected generation byte `0x0B` then; the GHDL suite was 84 passed.
+
+Generation 12 adds `tb_bit_engine_finish_edge`: a TX FIFO write landing on the exact clear cycle of a finishing pass must be dropped (it failed on the generation-11 RTL with `TX_Used` = 3), and a finish with a full 256-byte FIFO must leave it empty. `tb_spi_rsp_bytes` checks the bit-5 readback of `REG_GEN_DATA` and expects generation byte `0x0C`. The GHDL suite is 85 passed.
 
 `tb_adc_controller` Test 4 runs against a modular-ADC model that follows the IP handshake (acknowledge at conversion end, results one conversion late, slow path when no command waits; channel-tagged data through `adc_model_tagged` in `sim_pkg`). It checks 400 conversions in 400 slots with every result on its channel and none lost.
 

@@ -36,10 +36,11 @@ has negative setup slack for `fast_clk` and `sys_clk`; see
 
 | Field | Current evidence |
 |---|---|
-| Source baseline | 2026-12-15; commit `31c858e` (software gates below). The previous baseline was 2026-09-16, commit `47bce3d` |
-| Build (2026-12-14) | Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed 4 (generation 11) |
-| Image (2026-12-14) | POF SHA-256 `B503A6974B27DE5B62E3D66D1311815551EC3FA1462A8C6CFBFE4DA1AEEEDC5F`; Programmer checksum `0x01D76A6F`; 7,690/8,064 LEs; GHDL 84 (new `tb_bit_engine_finish`); full board suite 429/429 passed, 13 skipped (fixtures not fitted); codec suite three times; browser (2026-12-15) matrix 48/48, `hardware.spec.ts` 36/36, feature tour 7/7 |
-| Timing (2026-12-14) | Slow-85C setup: SDRAM +0.193 ns, fast +0.277 ns, system +0.546 ns |
+| Source baseline | 2026-12-16 (software gates below; the generation-12 RTL is commit `1c4546f`). The previous baseline was 2026-12-15, commit `31c858e`, and before that 2026-09-16, commit `47bce3d` |
+| Build (2026-12-16) | Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed 2 (generation 12) |
+| Image (2026-12-16) | POF SHA-256 `2F9292372A17602027D4117F6E123BB951656BEA66D64DB24C9BAF4894D8AD14`; Programmer checksum `0x01D86F32`; 7,692/8,064 LEs; GHDL 85 (new `tb_bit_engine_finish_edge`); full board suite 429/429 passed, 13 skipped (fixtures not fitted); codec suite 46/46 three times; browser (no jumper, no MAX6675 wired) matrix test 5/5, `hardware.spec.ts` live 35/36 (the failure is the MAX6675 launchpad test: bench limitation, not an image fault) |
+| Timing (2026-12-16) | Slow-85C setup: SDRAM +0.068 ns, fast +0.085 ns, system +0.353 ns |
+| Superseded image (2026-12-14, seed 4, generation 11) | POF SHA-256 `B503A6974B27DE5B62E3D66D1311815551EC3FA1462A8C6CFBFE4DA1AEEEDC5F`; checksum `0x01D76A6F`; 7,690/8,064 LEs; GHDL 84; full suite 429/429, 13 skipped; codec three times; browser (2026-12-15) matrix 48/48, `hardware.spec.ts` 36/36, feature tour 7/7; slow-85C setup SDRAM +0.193 ns, fast +0.277 ns, system +0.546 ns |
 | Superseded image (2026-11-28, seed 3, generation 10) | POF SHA-256 `73D7D1A1...6E9CD7B5`; checksum `0x01D501DB`; 7,736/8,064 LEs; 450/450 passed, 4 skipped; codec 46/46 three times; browser 5/5 (48/48) and 35/35; GHDL 83 |
 | Superseded image (2026-11-28, seed 4, generation 8) | POF SHA-256 `8860B553AACFF6D56F842687E7FAB13F67ED2FD44F8B33748390214F78FAB996`; Programmer checksum `0x01DA86D2`; 7,769/8,064 LEs; GHDL 79 passed (new `tb_analog_wrap`); full board suite 449/449 passed, 0 skipped |
 | Timing (2026-11-28, generation 8) | Slow-85C setup: fast +0.174 ns, SDRAM +0.360 ns, system +0.600 ns |

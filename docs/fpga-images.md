@@ -182,7 +182,7 @@ times in a row (rle readback 5.06-5.33 MS/s against raw 1.18 MS/s; no live case
 stalled in 396), the hardware validation suite 431/431 (8 jumper checks
 skipped), and the 75-testbench GHDL regression.
 
-## 2026-12-16 build (seed 2, generation 12) - built, not yet flashed
+## 2026-12-16 build (seed 2, generation 12)
 
 Two generation-11 review fixes. In `Bit_Engine`, the finish-at-end-of-pass
 clear now goes through the single net FIFO-count update: a TX write landing on
@@ -197,16 +197,30 @@ SHA-256 is
 `2F9292372A17602027D4117F6E123BB951656BEA66D64DB24C9BAF4894D8AD14`. All 66
 timing checks pass; slow 85 °C post-fit setup slack is `sdram_core_clk`
 +0.068 ns, `fast_clk` +0.085 ns and `sys_clk` +0.353 ns. It uses 7,692 of
-8,064 logic elements (95%). Seeds 2, 8 and 7 of 9 swept closed. The Programmer
-checksum is printed by `flash_and_verify.ps1` when the image is flashed; it has
-not been recorded because the board has not been programmed.
+8,064 logic elements (95%). Seeds 2 (+0.068 ns), 8 (+0.061 ns) and 7
+(+0.018 ns) of 9 swept closed; `compile.ps1` defaults to seed 2.
+
+It was built and flashed on 2026-12-16 and verified (POF programming checksum
+`0x01D86F32`); the board reported `CMD_GET_METADATA` payload
+`10 10 00 f0 01 d0 0e 03 00 0f bf 0c`. Through `flash_and_verify.ps1`: flash
+PASS, cut-short probe PASS, codec suite 46/46 three times, and the full hardware
+validation suite 429/429 passed with 13 skipped for bench fixtures not fitted.
+The bench had the GP8600 on PMOD 1-2, no jumper and no MAX6675 wired. In the
+browser, `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1` and
+`PLAYWRIGHT_JUMPER_TX_PIN=none` passed 5/5 (the matrix test passed), and
+`hardware.spec.ts` live passed 35/36. The one failure, "hardware lab launchpad
+opens apps...", starts the MAX6675 logger and expects channel 1 plotted; with no
+MAX6675 wired every reading is `bad_frame`, so nothing plots. It had passed
+earlier the same day only because the graph first drew stale readings from
+2026-11-17 still in the log. This is a bench limitation, not an image fault, and
+it is not counted as a pass.
 
 ```powershell
 cd hdl\proj
 .\compile.ps1 -Seed 2
 ```
 
-## 2026-12-14 build (seed 4, generation 11)
+## 2026-12-14 build (seed 4, generation 11, superseded 2026-12-16)
 
 A repeating `Bit_Engine` pattern can now be stopped at the end of its current
 pass (`REG_GEN_DATA` flag bit 5) instead of part way through, so a bus

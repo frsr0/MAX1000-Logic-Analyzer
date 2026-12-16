@@ -1,22 +1,41 @@
-The board now runs the 2026-12-14 generation-11 image (fitter seed **4**; POF
-SHA-256 `B503A6974B27DE5B62E3D66D1311815551EC3FA1462A8C6CFBFE4DA1AEEEDC5F`,
-Programmer checksum `0x01D76A6F`, metadata byte 11 `0x0B`). It changes only the
-generator: `REG_GEN_DATA` flag bit 5 stops a repeating `Bit_Engine` pattern at
-the end of its current pass, holding the last symbol its full time, instead of
-part way through, so a bus transaction in the pattern is never cut off. It uses
-7,690/8,064 logic elements (95%); slow 85 C setup slack is `sdram_core_clk`
-+0.193 ns, `fast_clk` +0.277 ns, `sys_clk` +0.546 ns (4 of 9 seeds closed: 4,
-11, 6 and 8). Board evidence (2026-12-14): 110 pattern starts, stops and
+The board now runs the 2026-12-16 generation-12 image (fitter seed **2**; POF
+SHA-256 `2F9292372A17602027D4117F6E123BB951656BEA66D64DB24C9BAF4894D8AD14`,
+Programmer checksum `0x01D86F32`, metadata byte 11 `0x0C`). It changes only the
+generator. The finish-at-end-of-pass FIFO clear in `Bit_Engine` now goes through
+the single net count update, so a TX FIFO write landing on that exact clock is
+dropped (as in a Clear) instead of leaving a stale count with both pointers at
+0; and `REG_GEN_DATA` readback now returns bit 5 (Finish). No host or backend
+change was needed. It uses 7,692/8,064 logic elements (95%); slow 85 C setup
+slack is `sdram_core_clk` +0.068 ns, `fast_clk` +0.085 ns, `sys_clk` +0.353 ns
+(3 of 9 seeds closed: 2, 8 and 7). Board evidence (2026-12-16, GP8600 on
+PMOD 1-2, no jumper, no MAX6675 wired), through `flash_and_verify.ps1`: flash
+PASS, cut-short probe PASS, codec suite 46/46 three times, full suite 429/429
+passed with 13 skipped for bench fixtures not fitted. Browser suites
+(2026-12-16): `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`
+and `PLAYWRIGHT_JUMPER_TX_PIN=none` 5/5 (the matrix test passed);
+`hardware.spec.ts` live 35/36. The one failure, "hardware lab launchpad opens
+apps...", starts the MAX6675 logger and expects channel 1 plotted; with no
+MAX6675 wired every reading is `bad_frame`, so nothing plots. It had passed
+earlier the same day only because the graph first drew stale readings from
+2026-11-17 still in the log. That is a bench limitation, not an image fault, and
+is not counted as a pass. Software gates (2026-12-16): GHDL 85 testbenches
+(new `tb_bit_engine_finish_edge`), backend 1,482, host 1,412, frontend 771 unit
+tests, all at 100% coverage.
+
+The generation-11 image before it (2026-12-14, seed 4, checksum `0x01D76A6F`,
+metadata byte 11 `0x0B`) added `REG_GEN_DATA` flag bit 5, which stops a
+repeating `Bit_Engine` pattern at the end of its current pass, holding the last
+symbol its full time, so a bus transaction in the pattern is never cut off. It
+used 7,690/8,064 logic elements (95%); slow 85 C setup slack was
+`sdram_core_clk` +0.193 ns, `fast_clk` +0.277 ns, `sys_clk` +0.546 ns (4 of 9
+seeds closed). Board evidence (2026-12-14): 110 pattern starts, stops and
 restarts left a GP8600 DAC on the generator working (generation 10 hung it
 after about 25); with the DAC's I²C lines unplugged, the codec suite passed
-three times and the full suite 429/429 (13 skipped for fixtures not fitted).
-The browser hardware suites ran on 2026-12-15 with the GP8600 holding AIN3 at
-about 2.57 V and no jumper fitted: matrix 48/48, `hardware.spec.ts` 36/36 live,
-the new feature tour 7/7. Software gates (2026-12-15):
-GHDL 84 testbenches, backend 1,438, host 1,405, frontend 752 unit tests, all at
-100% coverage.
+three times and the full suite 429/429 (13 skipped). Its browser hardware
+suites (2026-12-15, GP8600 holding AIN3 at about 2.57 V, no jumper): matrix
+48/48, `hardware.spec.ts` 36/36 live, feature tour 7/7.
 
-The generation-10 image before it (2026-11-28, seed 3, checksum `0x01D501DB`)
+The generation-10 image before that (2026-11-28, seed 3, checksum `0x01D501DB`)
 carried code-review fixes and has the fuller board evidence: codec 46/46 three
 times; full suite 450/450 passed, 4 skipped (Test 12c mixed-lane identity on
 the floating AIN3 and AIN1); browser `hardware-features.spec.ts` with
@@ -290,16 +309,18 @@ until `POST /api/generator/stop`; the host does not schedule per-chunk restarts.
 
 ## Verification baseline
 
-### Software baseline — 2026-12-15
+### Software baseline — 2026-12-16
 
-At commit `31c858e` every gate passed over its full configured scope:
+On 2026-12-16 every gate passed over its full configured scope, with 100%
+coverage in each (the statement and branch counts in the table were last
+recorded at commit `31c858e` on 2026-12-15 and have not been recounted):
 
 | Scope | Result | Coverage scope |
 |---|---:|---|
-| Backend | **1,438 passed, 1 opt-in hardware skip** | 15,171 statements and 4,538 branches; 100% |
-| Host | **1,405 passed** | 9,087 statements and 2,850 branches; 100% |
-| Frontend | **752 passed, 1 skipped** (61 files) | 6,498 statements, 4,940 branches, 1,805 functions, 5,513 lines; 100% in every metric |
-| GHDL | **84 testbenches** | every `hdl/tb/tb_*.vhd` |
+| Backend | **1,482 passed** | 15,171 statements and 4,538 branches at 2026-12-15; 100% |
+| Host | **1,412 passed** | 9,087 statements and 2,850 branches at 2026-12-15; 100% |
+| Frontend | **771 unit tests passed** | 6,498 statements, 4,940 branches, 1,805 functions, 5,513 lines at 2026-12-15; 100% in every metric |
+| GHDL | **85 testbenches** | every `hdl/tb/tb_*.vhd` |
 
 ### Software baseline — 2026-09-16 (historical)
 

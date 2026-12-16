@@ -18,7 +18,7 @@ current repository includes:
 - An MCP server that reaches everything the app can do, including the
   buttons and fields that exist only in the window (see [WEBAPP.md](WEBAPP.md#ai--mcp-integration))
 
-The board runs the generation-11 image (seed 4, flashed 2026-12-14); every
+The board runs the generation-12 image (seed 2, flashed 2026-12-16); every
 image's build and board results are in [docs/fpga-images.md](docs/fpga-images.md).
 See [Rebuilding The FPGA Image](#rebuilding-the-fpga-image).
 
@@ -54,25 +54,33 @@ This repository is currently verified for:
 - GP8600 output set, swept and looped as a six-value pattern (0.1-396 Hz) that
   always finishes its pass before it stops (generation 11)
 
-Generation 11 (2026-12-14) changed only the generator: a repeating pattern can
-end at the end of its pass. On it the full hardware suite passed 429/429 (13
-checks skipped for bench fixtures that were not fitted) and the codec suite
-passed three times. The browser suites ran on 2026-12-15 with the GP8600 holding AIN3 and no jumper: matrix 48/48, `hardware.spec.ts` 36/36 live, feature tour 7/7.
+Generation 12 (2026-12-16) changed only the generator: a finishing pass no
+longer lets a TX FIFO write on its last clock leave a stale count, and
+`REG_GEN_DATA` reads back the Finish flag (bit 5). On it the full hardware
+suite passed 429/429 (13 checks skipped for bench fixtures that were not
+fitted) and the codec suite passed three times. The bench had the GP8600 on
+PMOD 1-2, no jumper and no MAX6675 wired. The browser suites ran on 2026-12-16:
+`hardware-features.spec.ts` with the matrix 5/5, `hardware.spec.ts` live 35/36.
+The one failure starts the MAX6675 logger and expects channel 1 plotted; with
+no MAX6675 wired every reading is `bad_frame`, so nothing plots. That is a bench
+limitation, not an image fault. Generation 11 (2026-12-14) added the
+end-of-pass finish; its browser suites (2026-12-15) were matrix 48/48,
+`hardware.spec.ts` 36/36 live, feature tour 7/7.
 The fuller board baseline below was recorded on generation 10.
 
-Software gates (2026-12-15, commit `31c858e`):
+Software gates (2026-12-16):
 
-- `backend/app/tests`: `1,438` passed, 1 opt-in hardware test skipped, at 100% statement/branch coverage
-- Host unit tests: `1,405` passed with the 100% branch-coverage gate (fewer than before because the tkinter GUI and its tests were removed)
-- `frontend`: `752` unit tests passed (1 skipped) at 100% statement/branch/function/line coverage
-- Native GHDL regression: **84/84** `tb_*.vhd` benches, with zero XFAIL/XPASS/exclusions
+- `backend/app/tests`: `1,482` passed at 100% statement/branch coverage
+- Host unit tests: `1,412` passed with the 100% branch-coverage gate (fewer than before because the tkinter GUI and its tests were removed)
+- `frontend`: `771` unit tests passed at 100% statement/branch/function/line coverage
+- Native GHDL regression: **85/85** `tb_*.vhd` benches, with zero XFAIL/XPASS/exclusions
 
 Board baseline (2026-11-28, generation 10 image, seed 3; every image's results are in [docs/fpga-images.md](docs/fpga-images.md)):
 
 - Connected-fixture hardware regression (`python -m app.hw_validation`, run from `host/`): **450/450 passed, 0 failed, 4 skipped** (the 4 skips are Test 12c's mixed-lane identity check on AIN3 and AIN1, which nothing drives on this bench; D1-D2 jumper fitted, run with `HW_VALIDATION_JUMPER_PRESENT=1`; without the variable a fitted jumper makes Test 15b fail, and on a bench without the jumper the jumper-dependent checks skip, where `--allow-skips` makes the run exit 0)
 - Codec suite (`python -m app.hw_validation codec`): **46/46**, three consecutive runs
 - Release gate: `hdl\proj\flash_and_verify.ps1` flashes the POF, checks the programmer checksum, then runs the cut-short probe, the codec suite three times and the full suite
-- Native GHDL regression: **83/83 passed** (generation 11 later added `tb_bit_engine_finish`)
+- Native GHDL regression: **83/83 passed** (generation 11 later added `tb_bit_engine_finish`, generation 12 `tb_bit_engine_finish_edge`)
 - Real-browser hardware validation: `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2` and `PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5 (matrix 48/48 cases); `hardware.spec.ts` 35/35 live
 
 ## What The Current Bitstream Actually Does
@@ -447,12 +455,12 @@ python -m app.hw_validation
 
 ## Rebuilding The FPGA Image
 
-The current image is seed `4`, generation 11, built and flashed on 2026-12-14: a repeating generator pattern can finish its pass before stopping (`REG_GEN_DATA` flag bit 5). Its `CMD_GET_METADATA` byte 11 is `0x0B`. Slow 85 °C post-fit setup slack is `sdram_core_clk` +0.193 ns, `fast_clk` +0.277 ns, `sys_clk` +0.546 ns; it uses 7,690 of 8,064 logic elements (95%). Its POF SHA-256 is `B503A6974B27DE5B62E3D66D1311815551EC3FA1462A8C6CFBFE4DA1AEEEDC5F` (Programmer checksum `0x01D76A6F`). Of 9 seeds swept, 4 closed timing (4, 11, 6 and 8). See [docs/fpga-images.md](docs/fpga-images.md). Before it, seed `3`, generation 10, built and flashed on 2026-11-28, carried fixes from a code review: the `Bit_Engine` FIFO counts stay exact when the host reads or writes during a burst, `spi_packet_rx` checks LEN before storing it, `capture_compressor` never accepts a sample it would drop, and `spi_packet_tx` keeps a build request that arrives as a send ends. Its `CMD_GET_METADATA` bytes 10/11 were `BF 0A`. Slow 85 °C post-fit setup slack is `sys_clk` +0.308 ns, `fast_clk` +0.143 ns, `sdram_core_clk` +0.344 ns. It uses 7,736 of 8,064 logic elements (96%). Its POF SHA-256 is `73D7D1A1D4BDFE3418BEFC7865CF5515F759B2E4BDECF34ED1B0A4C26E9CD7B5` (Programmer checksum `0x01D501DB`). Of 7 seeds swept, 2 closed timing (3 and 8); `compile.ps1` then defaulted to seed 3 (before that, 5); it now defaults to seed 4. Generation 9 made the level trigger compare one real sample (`level_match_cdc`); generation 8 added two-channel analog.
+The current image is seed `2`, generation 12, built and flashed on 2026-12-16: in `Bit_Engine`, the finish-at-end-of-pass FIFO clear now goes through the single net count update, so a TX FIFO write landing on that exact clock is dropped (as in a Clear) instead of leaving a stale count, and `REG_GEN_DATA` readback returns bit 5 (Finish). Its `CMD_GET_METADATA` byte 11 is `0x0C`. Slow 85 °C post-fit setup slack is `sdram_core_clk` +0.068 ns, `fast_clk` +0.085 ns, `sys_clk` +0.353 ns; it uses 7,692 of 8,064 logic elements (95%). Its POF SHA-256 is `2F9292372A17602027D4117F6E123BB951656BEA66D64DB24C9BAF4894D8AD14` (Programmer checksum `0x01D86F32`). Of 9 seeds swept, 3 closed timing (2, 8 and 7). See [docs/fpga-images.md](docs/fpga-images.md). Before it, seed `4`, generation 11, built and flashed on 2026-12-14, let a repeating generator pattern finish its pass before stopping (`REG_GEN_DATA` flag bit 5; `CMD_GET_METADATA` byte 11 `0x0B`). Its slow 85 °C post-fit setup slack was `sdram_core_clk` +0.193 ns, `fast_clk` +0.277 ns, `sys_clk` +0.546 ns; it used 7,690 of 8,064 logic elements (95%). Its POF SHA-256 was `B503A6974B27DE5B62E3D66D1311815551EC3FA1462A8C6CFBFE4DA1AEEEDC5F` (Programmer checksum `0x01D76A6F`). Of 9 seeds swept, 4 closed timing (4, 11, 6 and 8). Before that, seed `3`, generation 10, built and flashed on 2026-11-28, carried fixes from a code review: the `Bit_Engine` FIFO counts stay exact when the host reads or writes during a burst, `spi_packet_rx` checks LEN before storing it, `capture_compressor` never accepts a sample it would drop, and `spi_packet_tx` keeps a build request that arrives as a send ends. Its `CMD_GET_METADATA` bytes 10/11 were `BF 0A`. Slow 85 °C post-fit setup slack is `sys_clk` +0.308 ns, `fast_clk` +0.143 ns, `sdram_core_clk` +0.344 ns. It uses 7,736 of 8,064 logic elements (96%). Its POF SHA-256 is `73D7D1A1D4BDFE3418BEFC7865CF5515F759B2E4BDECF34ED1B0A4C26E9CD7B5` (Programmer checksum `0x01D501DB`). Of 7 seeds swept, 2 closed timing (3 and 8); `compile.ps1` then defaulted to seed 3 (before that, 5); it then defaulted to seed 4 (generation 11) and now defaults to seed 2. Generation 9 made the level trigger compare one real sample (`level_match_cdc`); generation 8 added two-channel analog.
 
 ```powershell
 cd hdl\proj
-.\compile.ps1          # default seed 4
-.\flash_and_verify.ps1 -ExpectedChecksum 0x01D76A6F
+.\compile.ps1          # default seed 2
+.\flash_and_verify.ps1 -ExpectedChecksum 0x01D86F32
 ```
 
 `flash_and_verify.ps1` first runs `host\debug\live_rle_cut_short_probe.py`; it

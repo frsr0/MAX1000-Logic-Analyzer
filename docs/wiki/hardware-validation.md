@@ -10,7 +10,32 @@ they are in git history at commit `8213838`, for example
 `git show 8213838:host/debug/hwt_test_compression_matrix.py`. Only
 `host/debug/live_rle_cut_short_probe.py` is still in the tree.
 
-## Current exact-image result — 2026-12-14 (fitter seed 4, generation 11)
+## Current exact-image result — 2026-12-16 (fitter seed 2, generation 12)
+
+The board runs the finish-edge image (RTL commit 1c4546f), built and flashed
+2026-12-16 with Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed
+`2`. POF SHA-256
+`2F9292372A17602027D4117F6E123BB951656BEA66D64DB24C9BAF4894D8AD14`; SOF
+SHA-256 `083CF786EAF7DC43CE1AAD94907F82102C88648E3A4F5F5F19F26799EF3B8345`;
+Programmer checksum `0x01D86F32`. Utilisation is 7,692/8,064 logic elements
+(95%). Slow 85 C setup slack is `sdram_core_clk` +0.068 ns, `fast_clk`
++0.085 ns, `sys_clk` +0.353 ns; all 66 timing checks pass (of 9 seeds swept, 2,
+8 and 7 closed). `CMD_GET_METADATA` byte 11 is `0x0C` (the board reported
+payload `10 10 00 f0 01 d0 0e 03 00 0f bf 0c`). Two changes from generation 11:
+the finish-at-end-of-pass FIFO clear in `Bit_Engine` now goes through the single
+net count update, so a TX write on that exact clock is dropped (as in a Clear)
+instead of leaving a stale count with both pointers at 0; and `REG_GEN_DATA`
+readback returns bit 5 (Finish). No host or backend change was needed.
+
+| Check | Result |
+|---|---|
+| GHDL | 85 testbenches pass; new `tb_bit_engine_finish_edge` (a write on the clear cycle, which failed on the generation-11 RTL with `TX_Used` = 3, and a finish with a full 256-byte FIFO); `tb_spi_rsp_bytes` checks the bit-5 readback and generation `0x0C` |
+| `flash_and_verify.ps1` (2026-12-16) | flash PASS; cut-short probe PASS |
+| `python -m app.hw_validation codec` | 46/46, three times |
+| Full board suite (GP8600 on PMOD 1-2, no jumper, no MAX6675 wired) | 429/429 passed, 13 skipped for bench fixtures that were not fitted |
+| Browser hardware suites (2026-12-16) | `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1` and `PLAYWRIGHT_JUMPER_TX_PIN=none` 5/5 (the matrix test passed); `hardware.spec.ts` live 35/36. The one failure, "hardware lab launchpad opens apps...", starts the MAX6675 logger and expects channel 1 plotted. With no MAX6675 wired every reading is `bad_frame`, so nothing plots; it had passed earlier the same day only because the graph first drew stale readings from 2026-11-17 still in the log. This is a bench limitation, not an image fault, and it is not counted as a pass. |
+
+## Previous exact-image result — 2026-12-14 (fitter seed 4, generation 11, superseded)
 
 The board runs the finish-pass image (55a0c17), built and flashed 2026-12-14
 with Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed `4`. POF

@@ -93,13 +93,14 @@ has an explicit scope boundary.
 | Item | Current validated value |
 |---|---|
 | FPGA | Intel MAX 10 `10M08SAU169C8G` |
-| Full build | `FAST_SPEED=true`, `FAST_RAW_BUILD=false`, Quartus 25.1, seed 4 (2026-12-14) |
-| Timing | Slow-85C setup: `sdram_core_clk` **+0.193 ns**, `fast_clk` **+0.277 ns**, `sys_clk` **+0.546 ns** |
-| Logic use | 7,690/8,064 LEs (95%) |
+| Full build | `FAST_SPEED=true`, `FAST_RAW_BUILD=false`, Quartus 25.1, seed 2 (2026-12-16) |
+| Timing | Slow-85C setup: `sdram_core_clk` **+0.068 ns**, `fast_clk` **+0.085 ns**, `sys_clk` **+0.353 ns** |
+| Logic use | 7,692/8,064 LEs (95%) |
 | Generator divider | 24-bit `REG_GEN_BAUD`; feature-advertised through metadata |
-| Generator finish flag | `REG_GEN_DATA` bit 5 ends a repeating pattern at the end of its pass (generation 11; `tb_bit_engine_finish`) |
-| Current POF | SHA-256 `B503A6974B27DE5B62E3D66D1311815551EC3FA1462A8C6CFBFE4DA1AEEEDC5F`, checksum `0x01D76A6F` (generation 11, metadata byte 11 `0x0B`) |
-| Current regression | Seed 4, generation 11 (2026-12-14): codec suite three times; full suite 429/429 (13 skipped for fixtures not fitted); 84 GHDL; browser (2026-12-15, no jumper) matrix 48/48, `hardware.spec.ts` 36/36 live, feature tour 7/7. |
+| Generator finish flag | `REG_GEN_DATA` bit 5 ends a repeating pattern at the end of its pass (generation 11; `tb_bit_engine_finish`; readable back from generation 12) |
+| Current POF | SHA-256 `2F9292372A17602027D4117F6E123BB951656BEA66D64DB24C9BAF4894D8AD14`, checksum `0x01D86F32` (generation 12, metadata byte 11 `0x0C`) |
+| Current regression | Seed 2, generation 12 (2026-12-16): codec suite 46/46 three times; full suite 429/429 (13 skipped for fixtures not fitted); 85 GHDL; browser (no jumper, no MAX6675 wired) matrix test 5/5, `hardware.spec.ts` live 35/36 (the failure is the MAX6675 launchpad test, a bench limitation: no MAX6675 wired, so no reading plots). |
+| Previous regression (generation 11) | Seed 4 (2026-12-14): codec suite three times; full suite 429/429 (13 skipped for fixtures not fitted); 84 GHDL; browser (2026-12-15, no jumper) matrix 48/48, `hardware.spec.ts` 36/36 live, feature tour 7/7. |
 | Previous regression | Seed 3, generation 10 (2026-11-28): codec 46/46 three times; full suite 450/450 passed, 4 skipped (Test 12c mixed-lane identity on the floating AIN3 and AIN1, as on generation 9); browser `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1`, `PLAYWRIGHT_JUMPER_TX_PIN=2` and `PLAYWRIGHT_JUMPER_RX_CHANNEL=1` 5/5 (matrix 48/48 cases); `hardware.spec.ts` 35/35 live; 83 GHDL. Earlier images and their results: [docs/fpga-images.md](../fpga-images.md) |
 | Historical full-device reference SOF | `0x0050492F` (seed 10), programmed into configuration flash 2026-09-09 |
 | Historical full-device reference regression | 436/436 cold-power-cycle full suite; 57/57 GHDL (2026-09-09); browser hardware suites 5/5 and 34/34. Later MCP4725 pin-map work has [focused evidence](../evidence/mcp4725-fast-2026-09-28/README.md), not this full-suite signoff. |

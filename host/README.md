@@ -109,10 +109,10 @@ bytes). `driver/ols_spi.py` is the only SPI transport.
 The repo includes unit and integration coverage in `tests/` and
 `driver/tests/`.
 
-Current baseline (2026-12-15): **1,405 host unit tests pass** with the 100%
+Current baseline (2026-12-16): **1,412 host unit tests pass** with the 100%
 branch-coverage gate (the count fell when the tkinter GUI and its tests were
-removed on 2026-12-12). On the attached MAX1000 running the generation-11 image
-(2026-12-14), the connected-board suite (`python -m app.hw_validation`, run
+removed on 2026-12-12). On the attached MAX1000 running the generation-12 image
+(2026-12-16), the connected-board suite (`python -m app.hw_validation`, run
 from `host/`) passed **429/429** with 13 checks skipped for bench fixtures that
 were not fitted, and the codec suite passed three times in a row.
 
