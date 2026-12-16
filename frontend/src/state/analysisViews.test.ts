@@ -67,3 +67,28 @@ it('clear removes everything', () => {
   state().clear();
   expect([state().views, state().active]).toEqual([[], 'waveform']);
 });
+
+it('keeps a zoom per view, drops it when the view is recomputed, closed or cleared', () => {
+  state().show(eye('eye:a'));
+  state().show(eye('eye:b', 't'));
+  state().setZoom('eye:a', { x: { lo: 0, hi: 1 } });
+  state().setZoom('eye:b', { x: { lo: 2, hi: 3 } });
+  state().setActive('eye:b');
+  expect(state().zooms['eye:a']).toEqual({ x: { lo: 0, hi: 1 } });
+  state().setZoom('eye:a', null);
+  expect(state().zooms).toEqual({ 'eye:b': { x: { lo: 2, hi: 3 } } });
+  const before = state().zooms;
+  state().setZoom('eye:a', null);
+  expect(state().zooms).toBe(before);
+  state().show(eye('eye:b', 't'));
+  expect(state().zooms).toEqual({});
+  state().setZoom('eye:a', { x: { lo: 0, hi: 1 } });
+  state().setZoom('eye:b', { x: { lo: 0, hi: 1 } });
+  state().close('eye:a');
+  expect(Object.keys(state().zooms)).toEqual(['eye:b']);
+  state().clearForSession('t');
+  expect(state().zooms).toEqual({});
+  state().setZoom('eye:b', { x: { lo: 0, hi: 1 } });
+  state().clear();
+  expect(state().zooms).toEqual({});
+});

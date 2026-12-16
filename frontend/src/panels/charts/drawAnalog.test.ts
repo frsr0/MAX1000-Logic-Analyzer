@@ -178,3 +178,42 @@ it('reports the mapping each analog chart used', () => {
   const g4 = drawXY(xy.ctx, { x: new Float32Array([0, 2]), y: new Float32Array([1, 3]), xName: 'a', yName: 'b' }, 800, 400);
   expect([g4.x, g4.y]).toEqual([{ lo: 0, hi: 2 }, { lo: 1, hi: 3 }]);
 });
+
+it('draws the spectrum zoomed: range labels, scale of the bins in view, peaks in view only, DC off scale only from 0 Hz', () => {
+  const magnitude = freqs.map((f) => (f === 0 ? 9 : f === 6000 ? 0.5 : 0.1));
+  const peaks = [{ frequency_hz: 6000, magnitude: 0.5 }, { frequency_hz: 30_000, magnitude: 0.1 }];
+  const zoomed = recorder();
+  const g = drawSpectrum(zoomed.ctx, { freqs, magnitude, peaks }, 800, 400, 50_000, { x: { lo: 4000, hi: 8000 } });
+  expect([g.x, g.y, g.full.x]).toEqual([{ lo: 4000, hi: 8000 }, { lo: 0, hi: 0.5 }, { lo: 0, hi: 50_000 }]);
+  expect(texts(zoomed.calls)).toEqual(expect.arrayContaining(['4 kHz', '6 kHz', '8 kHz', '6 kHz']));
+  expect(texts(zoomed.calls).some((t) => String(t).includes('off scale'))).toBe(false);
+  expect(texts(zoomed.calls)).not.toContain('30 kHz');
+  const fromZero = recorder();
+  drawSpectrum(fromZero.ctx, { freqs, magnitude, peaks }, 800, 400, 50_000, { x: { lo: 0, hi: 8000 } });
+  expect(texts(fromZero.calls).some((t) => String(t).includes('off scale'))).toBe(true);
+});
+
+it('draws the spectrogram zoomed in time, only the columns in view', () => {
+  const times = [0, 1, 2, 3, 4];
+  const magnitude = times.map(() => freqs.map(() => 1));
+  const whole = recorder();
+  drawSpectrogram(whole.ctx, { freqs, times, magnitude }, 800, 400, 10_000);
+  const zoomed = recorder();
+  const g = drawSpectrogram(zoomed.ctx, { freqs, times, magnitude }, 800, 400, 10_000, { x: { lo: 1, hi: 3 } });
+  expect([g.x, g.full.x]).toEqual([{ lo: 1, hi: 3 }, { lo: 0, hi: 4 }]);
+  expect(count(zoomed.calls, 'fillRect')).toBeLessThan(count(whole.calls, 'fillRect'));
+  expect(texts(zoomed.calls)).toEqual(expect.arrayContaining(['1 s', '2 s', '3 s']));
+  expect(count(zoomed.calls, 'clip')).toBe(1);
+});
+
+it('draws the envelope and the xy trace zoomed, clipped to the plot', () => {
+  const env = recorder();
+  const g1 = drawEnvelope(env.ctx, { min: [0, 1, 2, 3, 4], max: [1, 2, 3, 4, 5], duration_s: 4 }, 800, 400, { x: { lo: 1, hi: 2 } });
+  expect([g1.x, g1.full.x, g1.y]).toEqual([{ lo: 1, hi: 2 }, { lo: 0, hi: 4 }, { lo: 0, hi: 5 }]);
+  expect(count(env.calls, 'clip')).toBe(1);
+  const xy = recorder();
+  const g2 = drawXY(xy.ctx, { x: new Float32Array([0, 1, 2, 3]), y: new Float32Array([0, 1, 2, 3]), xName: 'a', yName: 'b' }, 800, 400,
+    { x: { lo: 1, hi: 2 }, y: { lo: 0.5, hi: 1.5 } });
+  expect([g2.x, g2.y, g2.full.x]).toEqual([{ lo: 1, hi: 2 }, { lo: 0.5, hi: 1.5 }, { lo: 0, hi: 3 }]);
+  expect(count(xy.calls, 'clip')).toBe(1);
+});

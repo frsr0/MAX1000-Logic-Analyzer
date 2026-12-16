@@ -1,12 +1,13 @@
 // A computed analysis shown full size in the main area of the Capture page.
-import { useCallback, useRef, useState, type PointerEvent } from 'react';
-import type { AnalysisView as View } from '../state/analysisViews';
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useAnalysisViews, type AnalysisView as View } from '../state/analysisViews';
 import { autoMaxFrequency, autoMaxFrequencySpectrogram, frequencyChoices, nyquistOf } from './charts/drawAnalog';
 import { drawView } from './charts/drawView';
 import { formatHz } from './charts/common';
-import type { ChartGeometry } from './charts/geometry';
+import { pixelToData, type ChartGeometry } from './charts/geometry';
 import { readoutAt } from './charts/probe';
 import { useChartCanvas } from './charts/useChartCanvas';
+import { describeZoom, dragZoom, MIN_DRAG_PX, wheelZoom } from './charts/zoom';
 
 const AUTO = 'auto';
 const NYQUIST = 'nyquist';
@@ -18,7 +19,13 @@ export function AnalysisView({ view }: { view: View }) {
   const geometryRef = useRef<ChartGeometry | undefined>(undefined);
   const sizeRef = useRef({ w: 1, h: 1 });
   const pointerRef = useRef<{ x: number; y: number } | null>(null);
+  // A drag in progress: where it started, and whether it has moved far enough to be a zoom.
+  const dragRef = useRef<{ x: number; y: number; active: boolean } | null>(null);
   const [readout, setReadout] = useState('');
+  const zoom = useAnalysisViews((state) => state.zooms[view.id]);
+  const setZoom = useAnalysisViews((state) => state.setZoom);
+  // An xy chart zooms a rectangle; the others zoom their horizontal axis.
+  const both = view.kind === 'xy';
   const [range, setRange] = useState(AUTO);
   // Spectrum and spectrogram share the frequency-range control.
   const spectrum = view.kind === 'spectrum' || view.kind === 'spectrogram' ? view.data : null;
@@ -40,34 +47,90 @@ export function AnalysisView({ view }: { view: View }) {
     const geometry = geometryRef.current;
     const pointer = pointerRef.current;
     const text = geometry && pointer ? readoutAt(view, geometry, pointer.x, pointer.y) : null;
-    if (geometry && pointer && text !== null) {
+    if (geometry && pointer) {
       const { left, top, width, height } = geometry.plot;
       ctx.setTransform(overlay.width / w, 0, 0, overlay.height / h, 0, 0);
-      ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
-      ctx.beginPath();
-      ctx.moveTo(pointer.x, top); ctx.lineTo(pointer.x, top + height);
-      ctx.moveTo(left, pointer.y); ctx.lineTo(left + width, pointer.y);
-      ctx.stroke();
+      const drag = dragRef.current;
+      if (drag?.active) {
+        // The span being selected: the plot's full height for a horizontal zoom.
+        const x0 = Math.max(left, Math.min(drag.x, pointer.x)), x1 = Math.min(left + width, Math.max(drag.x, pointer.x));
+        const y0 = both ? Math.max(top, Math.min(drag.y, pointer.y)) : top;
+        const y1 = both ? Math.min(top + height, Math.max(drag.y, pointer.y)) : top + height;
+        ctx.fillStyle = 'rgba(127,163,200,0.22)'; ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+        ctx.strokeStyle = 'rgba(127,163,200,0.9)'; ctx.lineWidth = 1; ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+      }
+      if (text !== null) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(pointer.x, top); ctx.lineTo(pointer.x, top + height);
+        ctx.moveTo(left, pointer.y); ctx.lineTo(left + width, pointer.y);
+        ctx.stroke();
+      }
     }
     setReadout(text ?? '');
-  }, [view]);
+  }, [view, both]);
   const paint = useCallback((ctx: CanvasRenderingContext2D, width: number, height: number) => {
-    geometryRef.current = drawView(ctx, view, width, height, { maxFrequency });
+    geometryRef.current = drawView(ctx, view, width, height, { maxFrequency, zoom });
     sizeRef.current = { w: width, h: height };
     drawOverlay();
-  }, [view, maxFrequency, drawOverlay]);
+  }, [view, maxFrequency, zoom, drawOverlay]);
   useChartCanvas(wrapRef, canvasRef, overlayRef, paint);
-  const pointAt = (e: PointerEvent) => {
+  const pointAt = useCallback((e: { clientX: number; clientY: number }) => {
     const rect = canvasRef.current!.getBoundingClientRect();
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }, []);
+  const track = (e: PointerEvent) => {
+    const point = pointAt(e);
+    pointerRef.current = point;
+    const drag = dragRef.current;
+    if (drag && !drag.active && (Math.abs(point.x - drag.x) >= MIN_DRAG_PX || (both && Math.abs(point.y - drag.y) >= MIN_DRAG_PX))) {
+      drag.active = true;
+    }
+    drawOverlay();
   };
-  const track = (e: PointerEvent) => { pointerRef.current = pointAt(e); drawOverlay(); };
+  // Pressing starts a possible drag; it only becomes a zoom once the pointer has moved.
+  const press = (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    const point = pointAt(e);
+    dragRef.current = { ...point, active: false };
+    track(e);
+    // Keeps the drag going when the pointer leaves the chart; a pointer that is already gone cannot be captured.
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* the drag simply ends where the pointer does */ }
+  };
+  const release = (e: PointerEvent) => {
+    const drag = dragRef.current;
+    dragRef.current = null;
+    const geometry = geometryRef.current;
+    if (drag?.active && geometry) {
+      const next = dragZoom(geometry, both, drag, pointAt(e));
+      if (next !== undefined) setZoom(view.id, next);
+    }
+    drawOverlay();
+  };
+  const cancel = () => { dragRef.current = null; drawOverlay(); };
   // A finger lifts off the screen, so its readout stays until the next tap.
   const leave = (e: PointerEvent) => {
     if (e.pointerType === 'touch') return;
     pointerRef.current = null;
     drawOverlay();
   };
+  // The wheel zooms around the pointer. Registered by hand: React's wheel listener is passive
+  // and could not stop the page from scrolling.
+  useEffect(() => {
+    const wrap = wrapRef.current!;
+    const onWheel = (e: WheelEvent) => {
+      const geometry = geometryRef.current;
+      const point = pointAt(e);
+      const at = geometry && pixelToData(geometry, point.x, point.y);
+      if (!geometry || !at) return;
+      e.preventDefault();
+      const next = wheelZoom(geometry, both, at, e.deltaY < 0);
+      if (next !== undefined) setZoom(view.id, next);
+    };
+    wrap.addEventListener('wheel', onWheel, { passive: false });
+    return () => wrap.removeEventListener('wheel', onWheel);
+  }, [view.id, both, pointAt, setZoom]);
+  const resetZoom = () => setZoom(view.id, null);
 
   return (
     <section className="analysis-view" aria-label={view.title}>
@@ -80,9 +143,15 @@ export function AnalysisView({ view }: { view: View }) {
             </span>
           ))}
         </div>
+        {zoom && (
+          <span className="analysis-view-zoom">
+            <span>{describeZoom(view.kind, zoom)}</span>
+            <button type="button" onClick={resetZoom}>Reset zoom</button>
+          </span>
+        )}
         {spectrum && (
           <label className="analysis-view-control"><span>Max frequency</span>
-            <select value={selected} onChange={(e) => setRange(e.target.value)}>
+            <select value={selected} onChange={(e) => { setRange(e.target.value); resetZoom(); }}>
               <option value={AUTO}>Auto ({formatHz(auto)})</option>
               <option value={NYQUIST}>Nyquist ({formatHz(nyquistOf(spectrum))})</option>
               {choices.map((hz) => <option key={hz} value={hz}>{formatHz(hz)}</option>)}
@@ -92,7 +161,9 @@ export function AnalysisView({ view }: { view: View }) {
         <output className="analysis-view-readout" aria-live="off" aria-label="Cursor readout">{readout || '\u00a0'}</output>
       </div>
       <div ref={wrapRef} className="analysis-view-chart"
-        onPointerMove={track} onPointerDown={track} onPointerLeave={leave}>
+        style={both ? { touchAction: 'none' } : undefined}
+        onPointerMove={track} onPointerDown={press} onPointerUp={release} onPointerCancel={cancel}
+        onPointerLeave={leave} onDoubleClick={resetZoom}>
         <canvas ref={canvasRef} aria-label={`${view.title} chart`} />
         <canvas ref={overlayRef} className="analysis-view-overlay" aria-hidden="true" />
       </div>

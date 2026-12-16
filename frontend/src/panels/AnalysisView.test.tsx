@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { AnalysisView } from './AnalysisView';
-import type { AnalysisView as View } from '../state/analysisViews';
+import { useAnalysisViews, type AnalysisView as View } from '../state/analysisViews';
 
 const draw = vi.fn();
 const ctx = new Proxy({} as Record<string, unknown>, {
@@ -15,6 +15,7 @@ let size = { w: 800, h: 400 };
 
 beforeEach(() => {
   draw.mockClear(); size = { w: 800, h: 400 };
+  useAnalysisViews.getState().clear();
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx);
   Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => size.w });
   Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => size.h });
@@ -22,6 +23,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals();
+  Reflect.deleteProperty(HTMLElement.prototype, 'setPointerCapture');
   Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth'); Reflect.deleteProperty(HTMLElement.prototype, 'clientHeight');
 });
 
@@ -144,15 +146,15 @@ it('shows a readout under the pointer, draws a crosshair on the overlay, and cle
   const wrap = screen.getByLabelText('Spectrum: a0 chart').parentElement!;
   expect(readout().textContent).toBe('\u00a0');
   expect(readout().getAttribute('aria-live')).toBe('off');
-  // 800 x 400 chart, font 12: plot left 62, top 12, width 702, height 352; x range 0..20 kHz
+  // 800 x 400 chart, font 12: plot left 68, top 13, width 693, height 348; x range 0..20 kHz
   draw.mockClear();
-  pointer('pointermove', wrap, 62 + 702 * 0.5, 100);
+  pointer('pointermove', wrap, 68 + 693 * 0.5, 100);
   expect(readout().textContent).toBe('f 10 kHz · 1');
   expect(draw.mock.calls.filter(([m]) => m === 'moveTo')).toHaveLength(2);
   expect(draw.mock.calls.some(([m]) => m === 'fillRect')).toBe(false); // the chart itself is not redrawn
   pointer('pointermove', wrap, 5, 100);
   expect(readout().textContent).toBe('\u00a0');
-  pointer('pointerdown', wrap, 62 + 702 * 0.25, 100);
+  pointer('pointerdown', wrap, 68 + 693 * 0.25, 100);
   expect(readout().textContent).toBe('f 5 kHz · 1');
   pointer('pointerout', wrap, 0, 0);
   expect(readout().textContent).toBe('\u00a0');
@@ -161,7 +163,7 @@ it('shows a readout under the pointer, draws a crosshair on the overlay, and cle
 it('keeps the readout of a tap after the finger lifts, and has no readout for event correlation', () => {
   render(<AnalysisView view={spectrumView(kilo)} />);
   const wrap = screen.getByLabelText('Spectrum: a0 chart').parentElement!;
-  pointer('pointerdown', wrap, 62 + 702 * 0.5, 100, 'touch');
+  pointer('pointerdown', wrap, 68 + 693 * 0.5, 100, 'touch');
   pointer('pointerout', wrap, 0, 0, 'touch');
   expect(readout().textContent).toBe('f 50 kHz · 1');
   cleanup();
@@ -169,4 +171,121 @@ it('keeps the readout of a tap after the finger lifts, and has no readout for ev
     data: { pairs: [], analogName: 'a', digitalName: 'd' } }} />);
   pointer('pointermove', screen.getByLabelText('Corr chart').parentElement!, 100, 100);
   expect(readout().textContent).toBe('\u00a0');
+});
+
+// Zoom. The spectrum plot of an 800 x 400 chart: left 68, top 13, width 693, height 348, 0..20 kHz.
+const peak5k = [{ frequency_hz: 5000, magnitude: 1 }];
+const plotX = (fraction: number) => 68 + 693 * fraction;
+const capture = vi.fn();
+const withCapture = () => Object.defineProperty(HTMLElement.prototype, 'setPointerCapture', { configurable: true, value: capture });
+const wheel = (target: Element, x: number, y: number, deltaY: number) => {
+  const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: x, clientY: y, deltaY });
+  act(() => { target.dispatchEvent(event); });
+  return event;
+};
+const dragOn = (wrap: Element, from: [number, number], to: [number, number]) => {
+  pointer('pointerdown', wrap, ...from);
+  pointer('pointermove', wrap, ...to);
+  pointer('pointerup', wrap, ...to);
+};
+
+it('zooms the spectrum to a dragged span, shows it as text, and resets from the button', () => {
+  withCapture();
+  render(<AnalysisView view={spectrumView(kilo, peak5k)} />);
+  const wrap = screen.getByLabelText('Spectrum: a0 chart').parentElement!;
+  expect(screen.queryByRole('button', { name: 'Reset zoom' })).toBeNull();
+  pointer('pointerdown', wrap, plotX(0.25), 100);
+  pointer('pointermove', wrap, plotX(0.5), 100);
+  expect(draw.mock.calls.some(([m, , , w]) => m === 'strokeRect' && w > 0)).toBe(true); // the span being selected
+  pointer('pointerup', wrap, plotX(0.5), 100);
+  expect(capture).toHaveBeenCalled();
+  expect(screen.getByText('Zoom 5 kHz–10 kHz')).toBeTruthy();
+  expect(labels()).toContain('9 kHz');
+  expect(useAnalysisViews.getState().zooms['spectrum:a0']).toEqual({ x: { lo: 5000, hi: 10000 } });
+  fireEvent.click(screen.getByRole('button', { name: 'Reset zoom' }));
+  expect(screen.queryByText(/^Zoom /)).toBeNull();
+});
+
+it('does not zoom on a click, a tiny drag, a right button or a cancelled drag', () => {
+  withCapture();
+  render(<AnalysisView view={spectrumView(kilo, peak5k)} />);
+  const wrap = screen.getByLabelText('Spectrum: a0 chart').parentElement!;
+  dragOn(wrap, [plotX(0.25), 100], [plotX(0.25), 100]);
+  dragOn(wrap, [plotX(0.25), 100], [plotX(0.25) + 2, 100]);
+  const right = new MouseEvent('pointerdown', { bubbles: true, clientX: plotX(0.2), clientY: 100, button: 2 });
+  act(() => { wrap.dispatchEvent(right); });
+  pointer('pointermove', wrap, plotX(0.6), 100);
+  pointer('pointerup', wrap, plotX(0.6), 100);
+  pointer('pointerdown', wrap, plotX(0.2), 100);
+  pointer('pointermove', wrap, plotX(0.6), 100);
+  pointer('pointercancel', wrap, plotX(0.6), 100);
+  pointer('pointerup', wrap, plotX(0.6), 100);
+  // dragged out and back to where it began: too short to zoom
+  dragOn(wrap, [plotX(0.2), 100], [plotX(0.6), 100]);
+  expect(screen.getByText(/^Zoom /)).toBeTruthy();
+  fireEvent.doubleClick(wrap);
+  pointer('pointerdown', wrap, plotX(0.2), 100);
+  pointer('pointermove', wrap, plotX(0.6), 100);
+  pointer('pointermove', wrap, plotX(0.2), 100);
+  pointer('pointerup', wrap, plotX(0.2), 100);
+  expect(screen.queryByText(/^Zoom /)).toBeNull();
+});
+
+it('zooms with the wheel around the pointer, out again, and leaves the page alone outside the plot', () => {
+  render(<AnalysisView view={spectrumView(kilo, peak5k)} />);
+  const wrap = screen.getByLabelText('Spectrum: a0 chart').parentElement!;
+  expect(wheel(wrap, 5, 100, -100).defaultPrevented).toBe(false);
+  expect(screen.queryByText(/^Zoom /)).toBeNull();
+  const inside = wheel(wrap, plotX(0.5), 100, -100);
+  expect(inside.defaultPrevented).toBe(true);
+  expect(screen.getByText('Zoom 2 kHz–18 kHz')).toBeTruthy();
+  wheel(wrap, plotX(0.5), 100, 100);
+  expect(screen.queryByText(/^Zoom /)).toBeNull();
+  for (let i = 0; i < 45; i++) wheel(wrap, plotX(0.5), 100, -100);
+  expect(screen.getByText(/^Zoom /)).toBeTruthy();
+});
+
+it('resets the zoom on a double click and when the Max frequency changes, and keeps it across a remount', () => {
+  const { unmount } = render(<AnalysisView view={spectrumView(kilo, peak5k)} />);
+  wheel(screen.getByLabelText('Spectrum: a0 chart').parentElement!, plotX(0.5), 100, -100);
+  unmount();
+  render(<AnalysisView view={spectrumView(kilo, peak5k)} />);
+  expect(screen.getByText('Zoom 2 kHz–18 kHz')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Max frequency'), { target: { value: '5000' } });
+  expect(screen.queryByText(/^Zoom /)).toBeNull();
+  const wrap = screen.getByLabelText('Spectrum: a0 chart').parentElement!;
+  wheel(wrap, plotX(0.5), 100, -100);
+  fireEvent.doubleClick(wrap);
+  expect(screen.queryByText(/^Zoom /)).toBeNull();
+});
+
+it('zooms an xy chart to a rectangle in both directions and does not let the page pan over it', () => {
+  withCapture();
+  const xy: View = { id: 'xy:a-b', kind: 'xy', title: 'XY: a-b', sessionId: 's',
+    data: { x: new Float32Array([0, 1, 2, 3]), y: new Float32Array([0, 1, 2, 3]), xName: 'a', yName: 'b' } };
+  render(<AnalysisView view={xy} />);
+  const wrap = screen.getByLabelText('XY: a-b chart').parentElement!;
+  expect(wrap.style.touchAction).toBe('none');
+  dragOn(wrap, [plotX(0.2), 100], [plotX(0.2) + 2, 102]);
+  expect(screen.queryByText(/^Zoom /)).toBeNull();
+  pointer('pointerdown', wrap, plotX(0.2), 100);
+  pointer('pointermove', wrap, plotX(0.2), 140);
+  pointer('pointermove', wrap, plotX(0.6), 200);
+  pointer('pointerup', wrap, plotX(0.6), 200);
+  expect(screen.getByText(/^Zoom x .* · y /)).toBeTruthy();
+  wheel(wrap, plotX(0.5), 100, -100);
+  expect(screen.getByText(/^Zoom x .* · y /)).toBeTruthy();
+  cleanup();
+  render(<AnalysisView view={spectrumView(kilo)} />);
+  expect(screen.getByLabelText('Spectrum: a0 chart').parentElement!.style.touchAction).toBe('');
+});
+
+it('ignores a drag on a chart without geometry', () => {
+  withCapture();
+  render(<AnalysisView view={{ id: 'c', kind: 'event-correlation', title: 'Corr', sessionId: 's',
+    data: { pairs: [], analogName: 'a', digitalName: 'd' } }} />);
+  const wrap = screen.getByLabelText('Corr chart').parentElement!;
+  dragOn(wrap, [100, 100], [300, 100]);
+  expect(wheel(wrap, 100, 100, -100).defaultPrevented).toBe(false);
+  expect(screen.queryByText(/^Zoom /)).toBeNull();
 });

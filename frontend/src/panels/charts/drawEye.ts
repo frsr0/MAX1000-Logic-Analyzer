@@ -2,24 +2,34 @@
 // transform already maps one unit to one CSS pixel.
 import type { EyeDiagram } from '../../api/client';
 import { labelFontPx } from './common';
-import { geometryOf, type ChartGeometry } from './geometry';
+import { geometryOf, shownFraction, zoomedRange, zoomScale, type ChartGeometry, type ChartZoom } from './geometry';
 
-const uiLabel = (value: number) => `${Number(value.toFixed(2))} UI`;
+/** A unit-interval position with its sign, to two decimals (three when zoomed in far). */
+export function formatUI(value: number, digits = 2): string {
+  const rounded = Number(Math.abs(value).toFixed(digits));
+  return `${rounded === 0 ? '' : value < 0 ? '−' : '+'}${rounded} UI`;
+}
 
-export function drawEye(ctx: CanvasRenderingContext2D, data: EyeDiagram, width: number, height: number): ChartGeometry {
+export function drawEye(ctx: CanvasRenderingContext2D, data: EyeDiagram, width: number, height: number, zoom?: ChartZoom): ChartGeometry {
   const rows = data.grid.length;
   const cols = data.grid[0]?.length ?? 0;
+  const half = (data.ui_width ?? 2) / 2;
+  const fullX = { lo: -half, hi: half };
+  const x = zoomedRange(fullX, zoom?.x);
   let max = 1e-9;
   for (const row of data.grid) for (const value of row) max = Math.max(max, value);
-  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
-    const level = data.grid[y][x] / max;
+  const cellW = width / cols * zoomScale(fullX, x);
+  const startPx = shownFraction(0, fullX, x) * width;
+  for (let y = 0; y < rows; y++) for (let col = 0; col < cols; col++) {
+    const left = startPx + col * cellW;
+    if (left + cellW <= 0 || left >= width) continue;
+    const level = data.grid[y][col] / max;
     ctx.fillStyle = `hsl(${240 - level * 240} 80% ${18 + level * 58}%)`;
-    ctx.fillRect(x * width / cols, y * height / rows, Math.ceil(width / cols), Math.ceil(height / rows));
+    ctx.fillRect(left, y * height / rows, Math.ceil(cellW), Math.ceil(height / rows));
   }
 
   const font = labelFontPx(width, height);
   const pad = Math.round(font / 3) + 2;
-  const half = (data.ui_width ?? 2) / 2;
 
   // Unit-interval grid: the centre line and quarter lines.
   ctx.lineWidth = 1;
@@ -56,12 +66,13 @@ export function drawEye(ctx: CanvasRenderingContext2D, data: EyeDiagram, width: 
   }
 
   ctx.textBaseline = 'bottom';
-  label(`−${uiLabel(half)}`, pad, height - pad, 'left');
-  label(`−${uiLabel(half / 2)}`, width / 4, height - pad, 'center');
-  label('0 UI', width / 2, height - pad, 'center');
-  label(`+${uiLabel(half / 2)}`, width * 3 / 4, height - pad, 'center');
-  label(`+${uiLabel(half)}`, width - pad, height - pad, 'right');
+  const digits = x.hi - x.lo < 0.5 ? 3 : 2;
+  label(formatUI(x.lo, digits), pad, height - pad, 'left');
+  label(formatUI(x.lo + (x.hi - x.lo) / 4, digits), width / 4, height - pad, 'center');
+  label(formatUI(x.lo + (x.hi - x.lo) / 2, digits), width / 2, height - pad, 'center');
+  label(formatUI(x.lo + (x.hi - x.lo) * 3 / 4, digits), width * 3 / 4, height - pad, 'center');
+  label(formatUI(x.hi, digits), width - pad, height - pad, 'right');
   const analog = data.kind === 'analog' && data.v_min !== undefined && data.v_max !== undefined;
-  return geometryOf({ left: 0, top: 0, width, height }, { lo: -half, hi: half },
-    analog ? { lo: data.v_min!, hi: data.v_max! } : { lo: 0, hi: 1 });
+  const y = analog ? { lo: data.v_min!, hi: data.v_max! } : { lo: 0, hi: 1 };
+  return geometryOf({ left: 0, top: 0, width, height }, x, y, undefined, { x: fullX, y });
 }

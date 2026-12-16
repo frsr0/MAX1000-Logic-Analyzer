@@ -801,6 +801,13 @@ test('mock eye diagram folds a digital channel at a configured rate', async ({ p
   await takeScreenshot(page, 'eye-main-view.png', { fullPage: true });
   await page.mouse.move(0, 0);
   await expect(page.getByLabel('Cursor readout')).toHaveText(/^\s*$/);
+  await page.mouse.move(eyeBox.x + eyeBox.width * 0.3, eyeBox.y + eyeBox.height * 0.4);
+  await page.mouse.down();
+  await page.mouse.move(eyeBox.x + eyeBox.width * 0.6, eyeBox.y + eyeBox.height * 0.4, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.getByText(/^Zoom .*UI/)).toBeVisible();
+  await takeScreenshot(page, 'eye-zoomed.png', { fullPage: true });
+  await page.getByRole('button', { name: 'Reset zoom' }).click();
   // The waveform stays alive behind its tab and comes back.
   await mainTabs.getByRole('tab', { name: 'Waveform' }).click();
   await expect(page.getByLabel('Eye: d0 chart')).toHaveCount(0);
@@ -855,6 +862,13 @@ test('mock analysis tabs stay usable on a phone', async ({ page }) => {
   await page.mouse.click(box!.x + box!.width * 0.5, box!.y + box!.height * 0.4);
   await expect(page.getByLabel('Cursor readout')).toHaveText(/UI .*hits$/);
   await takeScreenshot(page, 'phone-eye-main-view.png', { fullPage: true });
+  await page.mouse.move(box!.x + box!.width * 0.3, box!.y + box!.height * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(box!.x + box!.width * 0.7, box!.y + box!.height * 0.5, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.getByText(/^Zoom .*UI/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await takeScreenshot(page, 'phone-eye-zoomed.png', { fullPage: true });
   await tabs.getByRole('tab', { name: 'Waveform' }).click();
   await expect(chart).toHaveCount(0);
   await expect(page.locator('.waveform-canvas')).toBeVisible();
@@ -1139,6 +1153,22 @@ test.describe('mock fixture sessions', () => {
   await page.mouse.move(spectrumBox.x + spectrumBox.width * 0.3, spectrumBox.y + spectrumBox.height * 0.4);
   await expect(page.getByLabel('Cursor readout')).toHaveText(/^f .* (Hz|kHz|MHz) · /);
   await takeScreenshot(page, 'analog-spectrum.png', { fullPage: true });
+  // Dragging across the chart zooms to that span; the range is text and one click undoes it.
+  await page.mouse.move(spectrumBox.x + spectrumBox.width * 0.3, spectrumBox.y + spectrumBox.height * 0.4);
+  await page.mouse.down();
+  await page.mouse.move(spectrumBox.x + spectrumBox.width * 0.45, spectrumBox.y + spectrumBox.height * 0.4, { steps: 5 });
+  await page.mouse.move(spectrumBox.x + spectrumBox.width * 0.6, spectrumBox.y + spectrumBox.height * 0.4, { steps: 5 });
+  await takeScreenshot(page, 'analog-spectrum-selecting.png', { fullPage: true });
+  await page.mouse.up();
+  await expect(page.getByText(/^Zoom .*Hz/)).toBeVisible();
+  await takeScreenshot(page, 'analog-spectrum-zoomed.png', { fullPage: true });
+  await page.getByRole('button', { name: 'Reset zoom' }).click();
+  await expect(page.getByText(/^Zoom /)).toHaveCount(0);
+  await page.mouse.move(spectrumBox.x + spectrumBox.width * 0.5, spectrumBox.y + spectrumBox.height * 0.4);
+  await page.mouse.wheel(0, -300);
+  await expect(page.getByText(/^Zoom .*Hz/)).toBeVisible();
+  await page.mouse.dblclick(spectrumBox.x + spectrumBox.width * 0.5, spectrumBox.y + spectrumBox.height * 0.4);
+  await expect(page.getByText(/^Zoom /)).toHaveCount(0);
   await mainTabs.getByRole('button', { name: 'Close Spectrum: a1' }).click();
   await expect(page.getByLabel('Spectrum: a1 chart')).toHaveCount(0);
   await page.getByRole('button', { name: 'Show spectrum in main view' }).click();

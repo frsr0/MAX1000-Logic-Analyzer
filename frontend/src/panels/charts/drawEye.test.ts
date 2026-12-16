@@ -54,3 +54,17 @@ it('reports the whole canvas as its plot, in UI and volts', () => {
   expect(drawEye(recorder().ctx, eye({ kind: 'analog', v_min: -1, v_max: 4 }), 800, 400).y).toEqual({ lo: -1, hi: 4 });
   expect(drawEye(recorder().ctx, eye({ kind: 'analog' }), 800, 400).y).toEqual({ lo: 0, hi: 1 });
 });
+
+it('draws a zoomed eye: only the columns in view, labels for the shown span, more digits when very narrow', () => {
+  const grid = [[1, 2, 3, 4], [4, 3, 2, 1]];
+  const whole = recorder();
+  drawEye(whole.ctx, eye({ grid }), 800, 400);
+  const zoomed = recorder();
+  const g = drawEye(zoomed.ctx, eye({ grid }), 800, 400, { x: { lo: 0, hi: 1 } });
+  expect([g.x, g.full.x]).toEqual([{ lo: 0, hi: 1 }, { lo: -1, hi: 1 }]);
+  expect(zoomed.calls.filter(([m]) => m === 'fillRect')).toHaveLength(4); // columns 2 and 3, two rows
+  expect(texts(zoomed.calls)).toEqual(['0 UI', '+0.25 UI', '+0.5 UI', '+0.75 UI', '+1 UI']);
+  const narrow = recorder();
+  drawEye(narrow.ctx, eye({ grid }), 800, 400, { x: { lo: 0.1, hi: 0.2 } });
+  expect(texts(narrow.calls)).toEqual(['+0.1 UI', '+0.125 UI', '+0.15 UI', '+0.175 UI', '+0.2 UI']);
+});

@@ -1,6 +1,6 @@
 // Canvas drawing for the analog analyses opened in the main view.
 import type { EnvelopeData, EventCorrelationData, SpectrogramData, SpectrumData, XYData } from '../../state/analysisViews';
-import { geometryOf, type ChartGeometry } from './geometry';
+import { geometryOf, shownFraction, zoomedRange, zoomScale, type ChartGeometry, type ChartZoom } from './geometry';
 import { clearChart, drawFrame, formatHz, formatPlain, formatSeconds, formatVolts, niceTicks, plotArea, text, toTicks } from './common';
 
 /** Frequency limits offered by the "Max frequency" control, below Nyquist. */
@@ -27,20 +27,22 @@ export function autoMaxFrequency(data: SpectrumData): number {
 }
 
 export function drawSpectrum(ctx: CanvasRenderingContext2D, data: SpectrumData, width: number, height: number,
-  maxFreq: number = nyquistOf(data)): ChartGeometry {
+  maxFreq: number = nyquistOf(data), zoom?: ChartZoom): ChartGeometry {
   clearChart(ctx, width, height);
   const { freqs, magnitude } = data;
   const plot = plotArea(width, height);
+  const fullX = { lo: 0, hi: maxFreq };
+  const x = zoomedRange(fullX, zoom?.x);
   // Scale to the largest bin in view, leaving out 0 Hz: a DC offset (an
   // RS-485 line idling at 2.5 V) would otherwise flatten everything else.
   let maxMag = 1e-9;
-  for (let i = 0; i < freqs.length && freqs[i] <= maxFreq; i++) {
-    if (freqs[i] > 0 && magnitude[i] > maxMag) maxMag = magnitude[i];
+  for (let i = 0; i < freqs.length && freqs[i] <= x.hi; i++) {
+    if (freqs[i] > 0 && freqs[i] >= x.lo && magnitude[i] > maxMag) maxMag = magnitude[i];
   }
   if (maxMag === 1e-9) for (const m of magnitude) if (m > maxMag) maxMag = m;
-  const dcOffScale = freqs[0] === 0 && magnitude[0] > maxMag * 1.05;
+  const dcOffScale = freqs[0] === 0 && x.lo <= 0 && magnitude[0] > maxMag * 1.05;
   drawFrame(ctx, plot,
-    toTicks(niceTicks(0, maxFreq), 0, maxFreq, formatHz),
+    toTicks(niceTicks(x.lo, x.hi), x.lo, x.hi, formatHz),
     toTicks(niceTicks(0, maxMag, 4), 0, maxMag, formatPlain),
     'frequency', 'magnitude');
   ctx.save();
@@ -48,10 +50,10 @@ export function drawSpectrum(ctx: CanvasRenderingContext2D, data: SpectrumData, 
   ctx.strokeStyle = '#7fa3c8'; ctx.lineWidth = 1.5;
   ctx.beginPath();
   for (let i = 0; i < freqs.length; i++) {
-    const px = plot.left + (freqs[i] / maxFreq) * plot.width;
+    const px = plot.left + ((freqs[i] - x.lo) / (x.hi - x.lo)) * plot.width;
     const py = plot.top + plot.height - (magnitude[i] / maxMag) * plot.height;
     if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-    if (freqs[i] > maxFreq) break;
+    if (freqs[i] > x.hi) break;
   }
   ctx.stroke();
   ctx.restore();
@@ -65,23 +67,23 @@ export function drawSpectrum(ctx: CanvasRenderingContext2D, data: SpectrumData, 
   // above the chart lists every peak as text).
   const rows: [number, number][][] = [[], [], []];
   const right = plot.left + plot.width;
-  const peaks = (data.peaks ?? []).slice(0, 8).filter((p) => p.frequency_hz <= maxFreq)
+  const peaks = (data.peaks ?? []).slice(0, 8).filter((p) => p.frequency_hz >= x.lo && p.frequency_hz <= x.hi)
     .sort((a, b) => a.frequency_hz - b.frequency_hz);
   for (const peak of peaks) {
-    const x = plot.left + (peak.frequency_hz / maxFreq) * plot.width;
-    ctx.beginPath(); ctx.moveTo(x, plot.top); ctx.lineTo(x, plot.top + plot.height); ctx.stroke();
+    const px = plot.left + ((peak.frequency_hz - x.lo) / (x.hi - x.lo)) * plot.width;
+    ctx.beginPath(); ctx.moveTo(px, plot.top); ctx.lineTo(px, plot.top + plot.height); ctx.stroke();
     const label = formatHz(peak.frequency_hz);
     const w = plot.font * 0.62 * label.length; // monospace estimate
-    const flip = x + 4 + w > right;
-    const span: [number, number] = flip ? [x - 4 - w, x - 4] : [x + 4, x + 4 + w];
+    const flip = px + 4 + w > right;
+    const span: [number, number] = flip ? [px - 4 - w, px - 4] : [px + 4, px + 4 + w];
     const row = rows.findIndex((used) => used.every(([a, b]) => span[1] + 6 < a || span[0] > b + 6));
     if (row < 0) continue;
     rows[row].push(span);
-    text(ctx, label, flip ? x - 4 : x + 4, plot.top + 4 + row * plot.font * 1.35,
+    text(ctx, label, flip ? px - 4 : px + 4, plot.top + 4 + row * plot.font * 1.35,
       flip ? 'right' : 'left', 'top', '#ffd54f');
   }
   ctx.setLineDash([]);
-  return geometryOf(plot, { lo: 0, hi: maxFreq }, { lo: 0, hi: maxMag });
+  return geometryOf(plot, x, { lo: 0, hi: maxMag }, undefined, { x: fullX, y: { lo: 0, hi: maxMag } });
 }
 
 /**
@@ -107,13 +109,15 @@ export function autoMaxFrequencySpectrogram(data: SpectrogramData): number {
 const SPECTROGRAM_DB_RANGE = 60;
 
 export function drawSpectrogram(ctx: CanvasRenderingContext2D, data: SpectrogramData, width: number, height: number,
-  maxFreq: number = nyquistOf(data)): ChartGeometry {
+  maxFreq: number = nyquistOf(data), zoom?: ChartZoom): ChartGeometry {
   clearChart(ctx, width, height);
   const plot = plotArea(width, height);
   const rows = data.magnitude;
   const tEnd = data.times.length ? data.times[data.times.length - 1] : 0;
+  const fullX = { lo: 0, hi: tEnd };
+  const x = zoomedRange(fullX, zoom?.x);
   drawFrame(ctx, plot,
-    toTicks(niceTicks(0, tEnd), 0, tEnd, formatSeconds),
+    toTicks(niceTicks(x.lo, x.hi), x.lo, x.hi, formatSeconds),
     toTicks(niceTicks(0, maxFreq), 0, maxFreq, formatHz),
     'time', 'frequency');
   // Bins up to the chosen limit; the colour scale leaves out 0 Hz (a DC offset
@@ -124,20 +128,27 @@ export function drawSpectrogram(ctx: CanvasRenderingContext2D, data: Spectrogram
   for (const row of rows) for (let y = 0; y < bins; y++) if (data.freqs[y] > 0) maxMag = Math.max(maxMag, row[y]);
   if (maxMag <= 0) for (const row of rows) for (const value of row) maxMag = Math.max(maxMag, value);
   maxMag = Math.max(maxMag, 1e-12);
-  const cellW = plot.width / Math.max(1, rows.length);
   const cellH = plot.height / Math.max(1, bins);
-  for (let x = 0; x < rows.length; x++) {
-    for (let y = 0; y < Math.min(bins, rows[x].length); y++) {
-      const db = 20 * Math.log10(Math.max(rows[x][y], 1e-12) / maxMag);
+  const cellW = plot.width / Math.max(1, rows.length) * zoomScale(fullX, x);
+  const startPx = plot.left + shownFraction(0, fullX, x) * plot.width;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(plot.left, plot.top, plot.width, plot.height); ctx.clip();
+  for (let col = 0; col < rows.length; col++) {
+    const from = startPx + col * cellW;
+    if (from + cellW <= plot.left || from >= plot.left + plot.width) continue;
+    for (let y = 0; y < Math.min(bins, rows[col].length); y++) {
+      const db = 20 * Math.log10(Math.max(rows[col][y], 1e-12) / maxMag);
       const level = Math.max(0, Math.min(1, 1 + db / SPECTROGRAM_DB_RANGE));
       ctx.fillStyle = `hsl(${240 - level * 240} 80% ${20 + level * 55}%)`;
-      ctx.fillRect(plot.left + x * cellW, plot.top + plot.height - (y + 1) * cellH, Math.ceil(cellW), Math.ceil(cellH) + 1);
+      ctx.fillRect(from, plot.top + plot.height - (y + 1) * cellH, Math.ceil(cellW), Math.ceil(cellH) + 1);
     }
   }
-  return geometryOf(plot, { lo: 0, hi: tEnd }, { lo: 0, hi: maxFreq }, maxMag);
+  ctx.restore();
+  return geometryOf(plot, x, { lo: 0, hi: maxFreq }, maxMag, { x: fullX, y: { lo: 0, hi: maxFreq } });
 }
 
-export function drawEnvelope(ctx: CanvasRenderingContext2D, data: EnvelopeData, width: number, height: number): ChartGeometry {
+export function drawEnvelope(ctx: CanvasRenderingContext2D, data: EnvelopeData, width: number, height: number,
+  zoom?: ChartZoom): ChartGeometry {
   clearChart(ctx, width, height);
   const plot = plotArea(width, height);
   // Reduce instead of spreading: a large envelope would overflow the
@@ -148,21 +159,27 @@ export function drawEnvelope(ctx: CanvasRenderingContext2D, data: EnvelopeData, 
   if (!Number.isFinite(lo)) lo = 0;
   if (!Number.isFinite(hi)) hi = 0;
   if (hi <= lo) hi = lo + 1;
+  const fullX = { lo: 0, hi: data.duration_s };
+  const x = zoomedRange(fullX, zoom?.x);
   drawFrame(ctx, plot,
-    toTicks(niceTicks(0, data.duration_s), 0, data.duration_s, formatSeconds),
+    toTicks(niceTicks(x.lo, x.hi), x.lo, x.hi, formatSeconds),
     toTicks(niceTicks(lo, hi), lo, hi, formatVolts),
     'time', 'voltage');
   const yOf = (v: number) => plot.top + plot.height - ((v - lo) / (hi - lo)) * plot.height;
-  const xOf = (i: number, count: number) => plot.left + i * plot.width / Math.max(1, count - 1);
+  const xOf = (i: number, count: number) => plot.left + shownFraction(i / Math.max(1, count - 1), fullX, x) * plot.width;
   ctx.fillStyle = 'rgba(79,195,247,0.28)'; ctx.strokeStyle = 'rgba(79,195,247,0.9)'; ctx.lineWidth = 1;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(plot.left, plot.top, plot.width, plot.height); ctx.clip();
   ctx.beginPath();
   data.max.forEach((v, i) => { if (i) ctx.lineTo(xOf(i, data.max.length), yOf(v)); else ctx.moveTo(xOf(i, data.max.length), yOf(v)); });
   for (let i = data.min.length - 1; i >= 0; i--) ctx.lineTo(xOf(i, data.min.length), yOf(data.min[i]));
   ctx.closePath(); ctx.fill(); ctx.stroke();
-  return geometryOf(plot, { lo: 0, hi: data.duration_s }, { lo, hi });
+  ctx.restore();
+  return geometryOf(plot, x, { lo, hi }, undefined, { x: fullX, y: { lo, hi } });
 }
 
-export function drawXY(ctx: CanvasRenderingContext2D, data: XYData, width: number, height: number): ChartGeometry {
+export function drawXY(ctx: CanvasRenderingContext2D, data: XYData, width: number, height: number,
+  zoom?: ChartZoom): ChartGeometry {
   clearChart(ctx, width, height);
   const plot = plotArea(width, height);
   const { x, y } = data;
@@ -175,19 +192,24 @@ export function drawXY(ctx: CanvasRenderingContext2D, data: XYData, width: numbe
   }
   if (!(xhi > xlo)) { xlo = Number.isFinite(xlo) ? xlo : 0; xhi = xlo + 1; }
   if (!(yhi > ylo)) { ylo = Number.isFinite(ylo) ? ylo : 0; yhi = ylo + 1; }
+  const fullX = { lo: xlo, hi: xhi }, fullY = { lo: ylo, hi: yhi };
+  const shownX = zoomedRange(fullX, zoom?.x), shownY = zoomedRange(fullY, zoom?.y);
   drawFrame(ctx, plot,
-    toTicks(niceTicks(xlo, xhi), xlo, xhi, formatVolts),
-    toTicks(niceTicks(ylo, yhi), ylo, yhi, formatVolts),
+    toTicks(niceTicks(shownX.lo, shownX.hi), shownX.lo, shownX.hi, formatVolts),
+    toTicks(niceTicks(shownY.lo, shownY.hi), shownY.lo, shownY.hi, formatVolts),
     `${data.xName} (X)`, `${data.yName} (Y)`);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(plot.left, plot.top, plot.width, plot.height); ctx.clip();
   ctx.strokeStyle = 'rgba(255,213,79,0.6)'; ctx.lineWidth = 1;
   ctx.beginPath();
   for (let i = 0; i < x.length; i++) {
-    const px = plot.left + ((x[i] - xlo) / (xhi - xlo)) * plot.width;
-    const py = plot.top + plot.height - ((y[i] - ylo) / (yhi - ylo)) * plot.height;
+    const px = plot.left + ((x[i] - shownX.lo) / (shownX.hi - shownX.lo)) * plot.width;
+    const py = plot.top + plot.height - ((y[i] - shownY.lo) / (shownY.hi - shownY.lo)) * plot.height;
     if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
   }
   ctx.stroke();
-  return geometryOf(plot, { lo: xlo, hi: xhi }, { lo: ylo, hi: yhi });
+  ctx.restore();
+  return geometryOf(plot, shownX, shownY, undefined, { x: fullX, y: fullY });
 }
 
 export function drawEventCorrelation(ctx: CanvasRenderingContext2D, data: EventCorrelationData, width: number, height: number): void {

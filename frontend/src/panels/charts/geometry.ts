@@ -15,6 +15,9 @@ export interface ChartGeometry {
   reference?: number;
 }
 
+/** A zoomed view: the x range to show, and for charts that zoom both ways the y range. */
+export interface ChartZoom { x: Range; y?: Range }
+
 export interface DataPoint { x: number; y: number }
 
 /** Data values under a pixel inside the plot; null outside it. */
@@ -37,7 +40,30 @@ export function nearestIndex(values: ArrayLike<number>, value: number): number {
   return lo > 0 && value - values[lo - 1] < values[lo] - value ? lo - 1 : lo;
 }
 
-/** Geometry of a chart that is not zoomed. */
-export function geometryOf(plot: ChartGeometry['plot'], x: Range, y: Range, reference?: number): ChartGeometry {
-  return { plot: { left: plot.left, top: plot.top, width: plot.width, height: plot.height }, x, y, full: { x, y }, reference };
+/** Geometry of a chart; `full` is the range with nothing zoomed (the shown range when omitted). */
+export function geometryOf(plot: ChartGeometry['plot'], x: Range, y: Range, reference?: number,
+  full: ChartGeometry['full'] = { x, y }): ChartGeometry {
+  return { plot: { left: plot.left, top: plot.top, width: plot.width, height: plot.height }, x, y, full, reference };
+}
+
+/** The range to draw: `zoom` limited to `full`, or `full` itself without a zoom or when the zoom lies outside it. */
+export function zoomedRange(full: Range, zoom?: Range): Range {
+  if (!zoom) return full;
+  const lo = Math.max(full.lo, zoom.lo), hi = Math.min(full.hi, zoom.hi);
+  return hi > lo ? { lo, hi } : full;
+}
+
+/**
+ * Where position `u` (0 at the start of the full range, 1 at its end) falls in
+ * the shown range, as a fraction of the plot. Degenerate ranges count as one unit wide.
+ */
+export function shownFraction(u: number, full: Range, shown: Range): number {
+  const fullSpan = full.hi - full.lo || 1;
+  return (full.lo + u * fullSpan - shown.lo) / (shown.hi - shown.lo || fullSpan);
+}
+
+/** How many times wider the shown range makes things than the full range does (1 when not zoomed). */
+export function zoomScale(full: Range, shown: Range): number {
+  const fullSpan = full.hi - full.lo || 1;
+  return fullSpan / (shown.hi - shown.lo || fullSpan);
 }

@@ -2,6 +2,7 @@
 // next to the waveform. They belong to the session they were computed from.
 import { create } from 'zustand';
 import type { EyeDiagram } from '../api/client';
+import type { ChartZoom } from '../panels/charts/geometry';
 
 export const WAVEFORM_TAB = 'waveform';
 
@@ -40,6 +41,9 @@ interface AnalysisViewsState {
   active: string;
   /** Counts show() calls, so a recompute that replaces the active view can still be noticed. */
   shownCount: number;
+  /** Zoomed range of each view by id; a view without an entry is not zoomed. */
+  zooms: Record<string, ChartZoom>;
+  setZoom: (id: string, zoom: ChartZoom | null) => void;
   show: (view: AnalysisView) => void;
   close: (id: string) => void;
   setActive: (id: string) => void;
@@ -47,12 +51,22 @@ interface AnalysisViewsState {
   clear: () => void;
 }
 
+const omit = (zooms: Record<string, ChartZoom>, ids: string[]) =>
+  Object.fromEntries(Object.entries(zooms).filter(([id]) => !ids.includes(id)));
+
 export const useAnalysisViews = create<AnalysisViewsState>((set) => ({
   views: [],
   active: WAVEFORM_TAB,
   shownCount: 0,
+  zooms: {},
+  setZoom: (id, zoom) => set((state) => {
+    if (!zoom) return id in state.zooms ? { zooms: omit(state.zooms, [id]) } : state;
+    return { zooms: { ...state.zooms, [id]: zoom } };
+  }),
   show: (view) => set((state) => ({
     shownCount: state.shownCount + 1,
+    // New data (a recompute) starts unzoomed.
+    zooms: omit(state.zooms, [view.id]),
     views: state.views.some((v) => v.id === view.id)
       ? state.views.map((v) => (v.id === view.id ? view : v))
       : [...state.views, view],
@@ -64,13 +78,16 @@ export const useAnalysisViews = create<AnalysisViewsState>((set) => ({
     const views = state.views.filter((v) => v.id !== id);
     // The tab to the left takes over (the waveform when it was the first).
     const active = state.active === id ? (views[index - 1]?.id ?? WAVEFORM_TAB) : state.active;
-    return { views, active };
+    return { views, active, zooms: omit(state.zooms, [id]) };
   }),
   setActive: (id) => set((state) => (
     id === WAVEFORM_TAB || state.views.some((v) => v.id === id) ? { active: id } : state)),
   clearForSession: (sessionId) => set((state) => {
     const views = state.views.filter((v) => v.sessionId !== sessionId);
-    return { views, active: views.some((v) => v.id === state.active) ? state.active : WAVEFORM_TAB };
+    return {
+      views, active: views.some((v) => v.id === state.active) ? state.active : WAVEFORM_TAB,
+      zooms: omit(state.zooms, state.views.filter((v) => v.sessionId === sessionId).map((v) => v.id)),
+    };
   }),
-  clear: () => set({ views: [], active: WAVEFORM_TAB }),
+  clear: () => set({ views: [], active: WAVEFORM_TAB, zooms: {} }),
 }));
