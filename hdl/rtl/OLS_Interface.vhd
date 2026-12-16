@@ -427,7 +427,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_Interface IS
   -- (bit7, REG_FLAGS bits 22:21). Bit6 is reserved for the host's
   -- chained-delta readback flag and stays clear on this image.
   CONSTANT IMAGE_FEATURES2 : STD_LOGIC_VECTOR(7 downto 0) := x"BF";
-  CONSTANT IMAGE_GENERATION : STD_LOGIC_VECTOR(7 downto 0) := x"0B";
+  CONSTANT IMAGE_GENERATION : STD_LOGIC_VECTOR(7 downto 0) := x"0C";
   -- Shared watchdog tick: one free-running prescaler in the CLK domain. The
   -- software timeouts that can tolerate a 16-cycle quantum count these ticks
   -- instead of CLK cycles, so they need no second (sub)counter and their
@@ -2181,6 +2181,7 @@ BEGIN
                     reg_val(2) := gen_repeat_int;
                     reg_val(3) := gen_rs485_pair_int;
                     reg_val(4) := gen_accel_attach_int;
+                    reg_val(5) := gen_finish_int;
                     reg_val(15 downto 8) := std_logic_vector(to_unsigned(gen_i2c_rd_len_int, 8));
                     reg_val(23 downto 16) := gen_i2c_dev_r_int;
                   when REG_GEN_RX_DATA =>

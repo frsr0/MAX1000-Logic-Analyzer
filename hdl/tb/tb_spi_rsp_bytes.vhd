@@ -232,7 +232,7 @@ begin
        x"40", x"0D", x"03", x"00",   -- 200000 kHz, little-endian
        x"0F",                        -- transport feature flags
        x"BF",                        -- IMAGE_FEATURES2
-       x"0B"));                      -- IMAGE_GENERATION
+       x"0C"));                      -- IMAGE_GENERATION
 
     -- ── READ_REG: 4 bytes little-endian, two distinct sources ──────────
     regadr(0) := REG_PRODUCER_INDEX;
@@ -257,6 +257,22 @@ begin
     assert st = ST_OK
       report "GEN_STATUS: status 0x" & to_hstring(st) severity failure;
     check_payload("GEN_STATUS", pay, plen, ONE_ZERO);
+
+    -- REG_GEN_DATA readback: flag bit 5 (Finish) must read back. A write with
+    -- upper bytes set latches the flags (a low-byte-only write would load the
+    -- generator FIFO instead): Finish + dev_r byte 0x01.
+    rsp_xfer(spi_cs, spi_sck, spi_mosi, spi_miso, "WRITE_REG gen data",
+             CMD_WRITE_REG, (REG_GEN_DATA, x"20", x"00", x"01", x"00"), 5,
+             st, sq, pay, plen);
+    assert st = ST_OK
+      report "WRITE_REG gen data: status 0x" & to_hstring(st) severity failure;
+    regadr(0) := REG_GEN_DATA;
+    rsp_xfer(spi_cs, spi_sck, spi_mosi, spi_miso, "READ_REG gen data",
+             CMD_READ_REG, regadr, 1, st, sq, pay, plen);
+    assert st = ST_OK
+      report "READ_REG gen data: status 0x" & to_hstring(st) severity failure;
+    check_payload("READ_REG gen data", pay, plen,
+                  (x"20", x"00", x"01", x"00"));
 
     report "=== TB PASSED: SPI response bytes pinned ===" severity note;
     finish;

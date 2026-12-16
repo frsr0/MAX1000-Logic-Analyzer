@@ -106,6 +106,9 @@ begin
     -- TX FIFO could look empty with data left (burst ended early) and the RX
     -- FIFO could look full when it was not (captured bytes dropped).
     variable tx_add, tx_sub, rx_add, rx_sub : boolean;
+    -- A finish clear empties the TX FIFO through the same net update; a host
+    -- write in that cycle is dropped (as in a Clear), never counted.
+    variable tx_clear : boolean;
   begin
     if rising_edge(CLK) then
       Busy <= '0';
@@ -136,6 +139,7 @@ begin
 
       else
         tx_add := false; tx_sub := false; rx_add := false; rx_sub := false;
+        tx_clear := false;
 
         -- TX FIFO write (accepted anytime not in clear)
         if TX_We = '1' and tx_count < FIFO_DEPTH then
@@ -223,7 +227,7 @@ begin
                 if last_held = '1' then
                   tx_wr_ptr <= (others => '0');
                   tx_rd_ptr <= (others => '0');
-                  tx_count  <= 0;
+                  tx_clear := true;
                   repeat_active <= '0';
                   Done  <= '1';
                   state <= IDLE;
@@ -292,7 +296,9 @@ begin
         end if;
 
         -- one net update per count (see the variable declarations)
-        if tx_add and not tx_sub then
+        if tx_clear then
+          tx_count <= 0;
+        elsif tx_add and not tx_sub then
           tx_count <= tx_count + 1;
         elsif tx_sub and not tx_add then
           tx_count <= tx_count - 1;
