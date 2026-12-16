@@ -89,7 +89,7 @@ async function openApp(page: Page, id: string) {
 async function openSession(page: Page, name: string) {
   await page.getByRole('button', { name: 'Sessions', exact: true }).click();
   await page.getByLabel('Search sessions').fill(name);
-  const row = page.locator(`input.ch-name[value="${name}"]`).first().locator('xpath=ancestor::tr');
+  const row = page.locator(`button.session-name[title="${name}"]`).first().locator('xpath=ancestor::tr');
   await expect(row).toBeVisible({ timeout: 15_000 });
   await row.getByRole('button', { name: 'Open' }).click({ force: true });
   const canvas = page.getByLabel(`Waveform for ${name}`);
@@ -222,7 +222,7 @@ test('LIS3DH accelerometer app tracks the board live', async ({ page }) => {
 test('sessions page lists and searches saved captures', async ({ page }) => {
   await page.getByRole('button', { name: 'Sessions', exact: true }).click();
   await page.getByLabel('Search sessions').fill('HW validated Analog');
-  await expect(page.locator('input.ch-name').first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('button.session-name').first()).toBeVisible({ timeout: 15_000 });
   await shot(page, 'sessions-page.png', false);
 });
 

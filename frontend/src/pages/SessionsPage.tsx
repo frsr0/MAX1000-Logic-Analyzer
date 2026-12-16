@@ -53,6 +53,8 @@ export function SessionsPage() {
   const [total, setTotal] = useState(0);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [counts, setCounts] = useState<SessionCounts | null>(null);
+  // The session whose name is being edited (a name is a button that opens it otherwise).
+  const [renaming, setRenaming] = useState<string | null>(null);
   const [toggles, setToggles] = useState(loadToggles);
   const [mode, setMode] = useState('');
   const filters = toFilters(toggles, mode);
@@ -110,6 +112,7 @@ export function SessionsPage() {
   };
 
   const rename = async (id: string, name: string) => {
+    setRenaming(null);
     await api.patchSession(id, { name });
     reload();
   };
@@ -194,6 +197,7 @@ export function SessionsPage() {
         </>}
       </p>
 
+      <div className="sessions-scroll">
       <table className="data-table sessions-table">
         <thead>
           <tr>
@@ -204,21 +208,34 @@ export function SessionsPage() {
         <tbody>
           {sessions.map((s) => (
             <tr key={s.id} className={s.id === activeSession?.id ? 'selected' : ''}>
-              <td>
-                <input className="ch-name" defaultValue={s.name}
-                  onBlur={(e) => e.target.value !== s.name && rename(s.id, e.target.value)} />
+              <td className="session-name-cell">
+                {renaming === s.id ? (
+                  <input className="ch-name" defaultValue={s.name} autoFocus aria-label={`New name for ${s.name}`}
+                    onBlur={(e) => e.target.value !== s.name ? rename(s.id, e.target.value) : setRenaming(null)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') e.currentTarget.blur();
+                      if (e.key === 'Escape') { e.currentTarget.value = s.name; e.currentTarget.blur(); }
+                    }} />
+                ) : (
+                  <span className="session-name-row">
+                    <button className="link-button session-name" title={s.name}
+                      onClick={() => open(s.id)}>{s.name}</button>
+                    <button className="slim" aria-label={`Rename ${s.name}`} title="Rename this session"
+                      onClick={() => setRenaming(s.id)}>Rename</button>
+                  </span>
+                )}
               </td>
-              <td>{new Date(s.created_at * 1000).toLocaleString()}</td>
-              <td className="mono">{s.num_samples.toLocaleString()}</td>
-              <td className="mono">{formatRate(s.sample_rate)}</td>
-              <td className="mono">{s.duration_s >= 1 ? `${s.duration_s.toFixed(2)} s` : `${(s.duration_s * 1e3).toFixed(1)} ms`}</td>
-              <td>{s.decoder_count}</td>
-              <td>
-                <input className="ch-name" defaultValue={s.tags.join(', ')} placeholder="tags..."
+              <td className="session-created" data-label="created">{new Date(s.created_at * 1000).toLocaleString()}</td>
+              <td className="mono session-samples">{s.num_samples.toLocaleString()}</td>
+              <td className="mono session-rate">{formatRate(s.sample_rate)}</td>
+              <td className="mono session-duration">{s.duration_s >= 1 ? `${s.duration_s.toFixed(2)} s` : `${(s.duration_s * 1e3).toFixed(1)} ms`}</td>
+              <td className="session-decoders">{s.decoder_count}</td>
+              <td className="session-tags">
+                <input className="ch-name" defaultValue={s.tags.join(', ')} placeholder="tags..." aria-label={`Tags of ${s.name}`}
                   onBlur={(e) => setTags(s.id, e.target.value)} />
               </td>
-              <td>{s.device}{s.mock ? ' (mock)' : ''}{s.has_analog ? ' ∿' : ''}</td>
-              <td className="button-row">
+              <td className="session-device">{s.device}{s.mock ? ' (mock)' : ''}{s.has_analog ? ' ∿' : ''}</td>
+              <td className="button-row session-actions">
                 <button className="primary slim" onClick={() => open(s.id)}>Open</button>
                 <button className="slim" onClick={async () => {
                   await api.duplicateSession(s.id);
@@ -242,6 +259,7 @@ export function SessionsPage() {
           ))}
         </tbody>
       </table>
+      </div>
       {total > 100 && <div className="button-row" style={{ marginTop: 12 }}>
         <button className="slim" disabled={page === 0} onClick={() => setPageNumber((p) => p - 1)}>Previous</button>
         <span className="hint">Page {page + 1} of {Math.ceil(total / 100)}</span>

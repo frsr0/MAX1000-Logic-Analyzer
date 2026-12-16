@@ -58,7 +58,7 @@ it('lists, searches and paginates sessions with hardware metadata', async () => 
   expect(screen.getByText('2.50 s')).toBeTruthy();
   expect(screen.getByText('10.0 ms')).toBeTruthy();
   expect(screen.getByText('MAX1000 (mock) ∿')).toBeTruthy();
-  expect((container.querySelector('tr.selected input') as HTMLInputElement).value).toBe('Session a');
+  expect(container.querySelector('tr.selected .session-name')!.textContent).toBe('Session a');
   expect(api.sessions).toHaveBeenCalledWith('', 0, 100, HIDDEN);
   expect(screen.getByText('Page 1 of 3')).toBeTruthy();
   expect((screen.getByRole('button', { name: 'Previous' }) as HTMLButtonElement).disabled).toBe(true);
@@ -83,17 +83,30 @@ it('opens, renames, tags, duplicates and conditionally deletes rows', async () =
   vi.spyOn(api, 'duplicateSession').mockResolvedValue(sessions[0] as never);
   vi.spyOn(api, 'deleteSession').mockResolvedValue({ ok: true } as never);
   const { container } = render(<SessionsPage />);
-  await screen.findByDisplayValue('Session a');
+  await screen.findByRole('button', { name: 'Session a' });
   const row = container.querySelector('tbody tr') as HTMLElement;
 
   fireEvent.click(within(row).getByRole('button', { name: 'Open' }));
   await waitFor(() => expect(openSession).toHaveBeenCalledWith('a'));
   expect(setPage).toHaveBeenCalledWith('capture');
-  const name = within(row).getByDisplayValue('Session a');
+  // The name is a link that opens the session; Rename swaps it for a field.
+  fireEvent.click(within(row).getByRole('button', { name: 'Session a' }));
+  await waitFor(() => expect(openSession).toHaveBeenCalledTimes(2));
+  fireEvent.click(within(row).getByRole('button', { name: 'Rename Session a' }));
+  let name = within(row).getByRole('textbox', { name: 'New name for Session a' });
   fireEvent.blur(name);
   expect(api.patchSession).not.toHaveBeenCalled();
+  expect(within(row).getByRole('button', { name: 'Session a' })).toBeTruthy();
+  fireEvent.click(within(row).getByRole('button', { name: 'Rename Session a' }));
+  name = within(row).getByRole('textbox', { name: 'New name for Session a' });
+  fireEvent.change(name, { target: { value: 'Dropped' } });
+  fireEvent.keyDown(name, { key: 'Escape' });
+  expect(api.patchSession).not.toHaveBeenCalled();
+  fireEvent.keyDown(name, { key: 'a' });
+  fireEvent.click(within(row).getByRole('button', { name: 'Rename Session a' }));
+  name = within(row).getByRole('textbox', { name: 'New name for Session a' });
   fireEvent.change(name, { target: { value: 'Renamed' } });
-  fireEvent.blur(name);
+  fireEvent.keyDown(name, { key: 'Enter' });
   await waitFor(() => expect(api.patchSession).toHaveBeenCalledWith('a', { name: 'Renamed' }));
   const tags = within(row).getByDisplayValue('lab');
   fireEvent.change(tags, { target: { value: ' one, , two ' } });
@@ -138,7 +151,7 @@ it('compares sessions with automatic and explicit alignment and renders all diff
   vi.spyOn(api, 'compareSessions').mockResolvedValue(result as never);
   const toast = vi.fn(); useApp.setState({ toast });
   const { container } = render(<SessionsPage />);
-  await screen.findByDisplayValue('Session a');
+  await screen.findByRole('button', { name: 'Session a' });
   const rows = container.querySelectorAll('tbody tr');
   fireEvent.click(within(rows[0] as HTMLElement).getByRole('button', { name: 'Cmp...' }));
   expect(screen.getByText('Pick the second session to compare with...')).toBeTruthy();

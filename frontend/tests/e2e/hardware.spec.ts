@@ -285,7 +285,7 @@ async function openLiveSession(page: any, query: string, requireDecoder = true) 
   await page.getByRole('button', { name: 'Sessions', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Sessions' })).toBeVisible();
   await page.getByLabel('Search sessions').fill(pick.name);
-  const nameBox = page.locator(`input.ch-name[value="${pick.name}"]`).first();
+  const nameBox = page.locator(`button.session-name[title="${pick.name}"]`).first();
   await expect(nameBox).toBeVisible({ timeout: 15_000 });
   const row = nameBox.locator('xpath=ancestor::tr');
   await row.scrollIntoViewIfNeeded();
@@ -680,7 +680,7 @@ test('mock SWD generator captures and reports decoded transactions', async ({ pa
 
 test('mock capture dashboard shows protocol activity and errors', async ({ page }) => {
   await page.getByRole('button', { name: 'Sessions', exact: true }).click();
-  const row = page.locator('tr').filter({ has: page.locator('input[value="MAX1000 mixed analog sweep"]') }).first();
+  const row = page.locator('tr').filter({ has: page.locator('button.session-name[title="MAX1000 mixed analog sweep"]') }).first();
   await row.getByRole('button', { name: 'Open' }).click();
   await page.getByRole('button', { name: 'Dashboard' }).click();
   await expect(page.getByRole('strong').filter({ hasText: /^12$/ })).toBeVisible();
@@ -724,7 +724,7 @@ test('mock raw inspector loads packed samples and supports paging', async ({ pag
   await page.getByRole('button', { name: 'Sessions', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Sessions' })).toBeVisible();
   const sessionRow = page.locator('tr').filter({
-    has: page.locator('input[value="MAX1000 mixed analog sweep"]'),
+    has: page.locator('button.session-name[title="MAX1000 mixed analog sweep"]'),
   }).first();
   await sessionRow.getByRole('button', { name: 'Open' }).click();
   await expect(page.locator('canvas.waveform-canvas')).toBeVisible();
@@ -768,7 +768,7 @@ test('mock marker panel adds a named bookmark from waveform hover', async ({ pag
 
 test('mock eye diagram folds a digital channel at a configured rate', async ({ page }) => {
   await page.getByRole('button', { name: 'Sessions', exact: true }).click();
-  const row = page.locator('tr').filter({ has: page.locator('input[value="MAX1000 mixed analog sweep"]') }).first();
+  const row = page.locator('tr').filter({ has: page.locator('button.session-name[title="MAX1000 mixed analog sweep"]') }).first();
   await row.getByRole('button', { name: 'Open' }).click();
   await page.getByRole('button', { name: 'Eye diagram', exact: true }).click();
   await page.getByLabel('Bit/clock rate (baud)').fill('10000');
@@ -843,7 +843,7 @@ test('mock analysis tabs stay usable on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.reload();
   await page.getByRole('button', { name: 'Sessions', exact: true }).click();
-  const row = page.locator('tr').filter({ has: page.locator('input[value="MAX1000 mixed analog sweep"]') }).first();
+  const row = page.locator('tr').filter({ has: page.locator('button.session-name[title="MAX1000 mixed analog sweep"]') }).first();
   await row.getByRole('button', { name: 'Open' }).click();
   await page.getByRole('button', { name: 'Show setup' }).click();
   await page.getByRole('button', { name: 'Eye diagram', exact: true }).click();
@@ -1117,7 +1117,7 @@ test.describe('mock fixture sessions', () => {
   test('analog session renders waveforms and decode on the mock fixture', async ({ page }) => {
     await page.getByRole('button', { name: 'Sessions', exact: true }).click();
     const analogRow = page.locator('tr').filter({
-      has: page.locator('input[value="MAX1000 mixed analog sweep"]'),
+      has: page.locator('button.session-name[title="MAX1000 mixed analog sweep"]'),
     }).first();
     await expect(analogRow).toBeVisible();
     await analogRow.getByRole('button', { name: 'Open' }).click();
@@ -1151,7 +1151,7 @@ test.describe('mock fixture sessions', () => {
 
   test('mock analog panel computes a spectrum from the mixed capture', async ({ page }) => {
     await page.getByRole('button', { name: 'Sessions', exact: true }).click();
-    const analogRow = page.locator('tr').filter({ has: page.locator('input[value="MAX1000 mixed analog sweep"]') }).first();
+    const analogRow = page.locator('tr').filter({ has: page.locator('button.session-name[title="MAX1000 mixed analog sweep"]') }).first();
     await analogRow.getByRole('button', { name: 'Open' }).click();
     await page.getByRole('button', { name: 'Analog', exact: true }).click();
   await page.getByRole('button', { name: 'Compute spectrum' }).click();
@@ -1213,7 +1213,7 @@ test.describe('mock fixture sessions', () => {
       await page.setViewportSize(size);
       await page.reload();
       await page.getByRole('button', { name: 'Sessions', exact: true }).click();
-      const row = page.locator('tr').filter({ has: page.locator('input[value="MAX1000 mixed analog sweep"]') }).first();
+      const row = page.locator('tr').filter({ has: page.locator('button.session-name[title="MAX1000 mixed analog sweep"]') }).first();
       await row.getByRole('button', { name: 'Open' }).click();
       const waveform = page.locator('canvas.waveform-canvas');
       await expect(waveform).toBeVisible();
@@ -1254,7 +1254,7 @@ test.describe('mock fixture sessions', () => {
       await page.setViewportSize(size);
       await page.reload();
       await page.getByRole('button', { name: 'Sessions', exact: true }).click();
-      const row = page.locator('tr').filter({ has: page.locator('input[value="MAX1000 mixed analog sweep"]') }).first();
+      const row = page.locator('tr').filter({ has: page.locator('button.session-name[title="MAX1000 mixed analog sweep"]') }).first();
       await row.getByRole('button', { name: 'Open' }).click();
       await expect(page.locator('canvas.waveform-canvas')).toBeVisible();
       if (await page.getByRole('button', { name: 'Analog', exact: true }).count() === 0) {
@@ -1293,7 +1293,7 @@ test.describe('mock fixture sessions', () => {
       await page.reload();
       const openSession = async (name: string) => {
         await page.getByRole('button', { name: 'Sessions', exact: true }).click();
-        const row = page.locator('tr').filter({ has: page.locator(`input[value="${name}"]`) }).first();
+        const row = page.locator('tr').filter({ has: page.locator(`button.session-name[title="${name}"]`) }).first();
         await row.getByRole('button', { name: 'Open' }).click();
         // The waveform stays mounted (hidden) behind a restored analysis tab.
         await expect(page.locator('canvas.waveform-canvas')).toHaveAttribute('aria-label', `Waveform for ${name}`);
@@ -1331,7 +1331,7 @@ test.describe('mock fixture sessions', () => {
   test('accelerometer session renders waveform and decode on the mock fixture', async ({ page }) => {
     await page.getByRole('button', { name: 'Sessions', exact: true }).click();
     const accelRow = page.locator('tr').filter({
-      has: page.locator('input[value="LIS3DH WHO_AM_I dialogue"]'),
+      has: page.locator('button.session-name[title="LIS3DH WHO_AM_I dialogue"]'),
     }).first();
     await expect(accelRow).toBeVisible();
     await accelRow.getByRole('button', { name: 'Open' }).click();
@@ -1378,7 +1378,7 @@ test.describe('mock fixture sessions', () => {
 
   test('mock dashboard exposes CAN and LIN health summaries', async ({ page }) => {
     await page.getByRole('button', { name: 'Sessions', exact: true }).click();
-    const row = page.locator('tr').filter({ has: page.locator('input[value="MAX1000 mixed analog sweep"]') }).first();
+    const row = page.locator('tr').filter({ has: page.locator('button.session-name[title="MAX1000 mixed analog sweep"]') }).first();
     await row.getByRole('button', { name: 'Open' }).click();
     await page.getByRole('button', { name: 'Dashboard', exact: true }).click();
     await expect(page.getByText(/CAN health 3 frame/)).toBeVisible();
@@ -1418,9 +1418,9 @@ test('mock sessions page hides test and mock runs by default and filters by mode
   await page.getByRole('button', { name: 'Sessions', exact: true }).click();
   await expect(page.getByText(/Showing 2 of 6 sessions/)).toBeVisible();
   await expect(page.getByText(/4 hidden by filters/)).toBeVisible();
-  await expect(page.locator('input[value="MAX1000 hardware demo"]')).toBeVisible();
-  await expect(page.locator('input[value="Generator self-test (spi)"]')).toHaveCount(0);
-  await expect(page.locator('input[value="MCP4725 triangle (mock scope)"]')).toHaveCount(0);
+  await expect(page.locator('button.session-name[title="MAX1000 hardware demo"]')).toBeVisible();
+  await expect(page.locator('button.session-name[title="Generator self-test (spi)"]')).toHaveCount(0);
+  await expect(page.locator('button.session-name[title="MCP4725 triangle (mock scope)"]')).toHaveCount(0);
   await expect(page.locator('.sessions-table tbody tr')).toHaveCount(2);
   await takeScreenshot(page, 'sessions-filtered-desktop.png', { fullPage: true });
 
@@ -1428,9 +1428,35 @@ test('mock sessions page hides test and mock runs by default and filters by mode
   await expect(page.getByText(/Showing 1 of 6 sessions/)).toBeVisible();
   await page.getByRole('button', { name: 'Show all' }).click();
   await expect(page.getByText(/Showing 6 of 6 sessions/)).toBeVisible();
-  await expect(page.locator('input[value="Generator self-test (spi)"]')).toBeVisible();
+  await expect(page.locator('button.session-name[title="Generator self-test (spi)"]')).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('msa_sessions_filters')))
     .toBe('{"hideTests":false,"hideMock":false}');
   await page.setViewportSize({ width: 375, height: 812 });
   await takeScreenshot(page, 'sessions-all-phone.png', { fullPage: true });
 });
+
+for (const width of [375, 800]) {
+  test(`mock sessions page keeps readable rows at ${width}px wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1800 });
+    await page.reload();
+    await page.getByRole('button', { name: 'Sessions', exact: true }).click();
+    const rows = page.locator('.sessions-table tbody tr');
+    await expect(rows).toHaveCount(6);
+    // Nothing pushes the page sideways, and no name is squeezed to a few letters.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    const long = page.locator('button.session-name[title^="Long name"]');
+    const box = (await long.boundingBox())!;
+    expect(box.width).toBeGreaterThan(width === 375 ? 150 : 250);
+    // A long name ends in an ellipsis instead of widening the card.
+    if (width === 375) {
+      expect(await long.evaluate((el) => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis')).toBe(true);
+    }
+    for (const button of ['Open', 'Dup', 'Cmp...', 'Del']) {
+      await expect(rows.nth(0).getByRole('button', { name: button, exact: true })).toBeVisible();
+    }
+    await takeScreenshot(page, `sessions-cards-${width}.png`, { fullPage: true });
+    // The name opens the session, like Open.
+    await page.locator('button.session-name[title="MAX1000 hardware demo"]').click();
+    await expect(page.getByLabel('Waveform for MAX1000 hardware demo')).toBeVisible();
+  });
+}

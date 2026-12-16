@@ -776,6 +776,33 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .export-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .sessions-table .ch-name { width: 100%; background: transparent; border-color: transparent; }
 .sessions-table .ch-name:hover { border-color: var(--border); }
+/* The name never collapses: it keeps a width of its own and ends in an ellipsis (the full name is its title). */
+.session-name-cell { min-width: 220px; max-width: 360px; }
+.session-name-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.session-name-row .session-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.session-name-row .slim { flex: none; opacity: 0.75; }
+.session-tags { min-width: 120px; }
+.sessions-scroll { max-width: 100%; }
+@media (min-width: 1001px) { .sessions-scroll { overflow-x: auto; } }
+
+/* Narrow windows: one card per session instead of a table. */
+@media (max-width: 1000px) {
+  .sessions-table, .sessions-table tbody, .sessions-table tr, .sessions-table td { display: block; }
+  .sessions-table thead { display: none; }
+  .sessions-table tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 10px 8px; border-bottom: 1px solid var(--border); }
+  .sessions-table td { border: 0; padding: 0; min-width: 0; max-width: 100%; }
+  .sessions-table td.session-name-cell { flex: 1 1 100%; max-width: 100%; min-width: 0; font-size: 14px; }
+  .session-created, .session-samples, .session-rate, .session-duration { flex: none; color: var(--text-dim); }
+  .session-created::after { content: " \00b7"; }
+  .session-samples::after { content: " samples @"; font-family: inherit; }
+  .session-rate::after { content: " \00b7"; }
+  .session-decoders { flex: none; margin-left: 0; }
+  .session-decoders::before { content: "decoders: "; color: var(--text-dim); }
+  .sessions-table td.session-tags { flex: 1 1 140px; min-width: 120px; }
+  .sessions-table td.session-device { flex: 1 1 100%; color: var(--text-dim); }
+  .sessions-table td.session-actions { flex: 1 1 100%; flex-wrap: wrap; margin-top: 2px; }
+  .sessions-table tr.selected { box-shadow: inset 3px 0 0 var(--accent); }
+}
 .device-grid { margin-bottom: 12px; }
 .device-card { min-height: 160px; }
 .device-hero {
