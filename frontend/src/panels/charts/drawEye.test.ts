@@ -21,7 +21,7 @@ it('fills one cell per grid bin and labels the unit-interval axis', () => {
   drawEye(ctx, eye({ ui_width: 3 }), 800, 400);
   expect(calls.filter(([m]) => m === 'fillRect')).toHaveLength(4 + LEGEND);
   expect(calls).toContainEqual(['fillRect', 400, 200, 400, 200]);
-  expect(texts(calls)).toEqual(['−1.5 UI', '−0.75 UI', '0 UI', '+0.75 UI', '+1.5 UI', '1', '2 hits']);
+  expect(texts(calls)).toEqual(['−1.5 UI', '−0.75 UI', '0 UI', '+0.75 UI', '+1.5 UI', '3', '6 hits']);
 });
 
 it('defaults to a two-UI window and survives an empty grid', () => {
@@ -73,14 +73,16 @@ it('draws a zoomed eye: only the columns in view, labels for the shown span, mor
 });
 
 it('finds the fewest and most hits in a cell, ignoring empty cells', () => {
-  expect(eyeHitRange([[0, 5], [412, 0], [1, 3]])).toEqual({ min: 1, max: 412 });
-  expect(eyeHitRange([[0, 0]])).toEqual({ min: 0, max: 0 });
-  expect(eyeHitRange([])).toEqual({ min: 0, max: 0 });
+  expect(eyeHitRange([[0, 5], [412, 0], [1, 3]], 1)).toEqual({ min: 1, max: 412 });
+  // cells arrive as hits per trace: 36 traces, busiest cell hit by every trace
+  expect(eyeHitRange([[0, 1], [1 / 36, 0.5]], 36)).toEqual({ min: 1, max: 36 });
+  expect(eyeHitRange([[0, 0]], 36)).toEqual({ min: 0, max: 0 });
+  expect(eyeHitRange([], 36)).toEqual({ min: 0, max: 0 });
 });
 
 it('draws a colour key with the hit range in the top right corner, away from the middle of the eye, and none for an empty eye', () => {
   const { ctx, calls } = recorder();
-  drawEye(ctx, eye({ grid: [[0, 40], [412, 0]] }), 800, 400);
+  drawEye(ctx, eye({ grid: [[0, 40 / 412], [1, 0]], traces: 412 }), 800, 400);
   expect(texts(calls).slice(-2)).toEqual(['40', '412 hits']);
   const rects = calls.filter(([m]) => m === 'fillRect');
   const box = rects[rects.length - LEGEND];

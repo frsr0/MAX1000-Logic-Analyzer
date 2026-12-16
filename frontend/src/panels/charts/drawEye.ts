@@ -13,14 +13,17 @@ export function formatUI(value: number, digits = 2): string {
 /** Cell colour for a hit density from 0 (no hits) to 1 (the busiest cell). */
 const eyeColour = (level: number) => `hsl(${240 - level * 240} 80% ${18 + level * 58}%)`;
 
-/** Fewest (not counting empty cells) and most hits in one cell; 0 and 0 for an empty grid. */
-export function eyeHitRange(grid: number[][]): { min: number; max: number } {
+/**
+ * Fewest (not counting empty cells) and most hits in one cell; 0 and 0 for an empty grid.
+ * The backend sends each cell as hits per trace, so `traces` turns it back into a count.
+ */
+export function eyeHitRange(grid: number[][], traces: number): { min: number; max: number } {
   let min = Infinity, max = 0;
   for (const row of grid) for (const value of row) {
     if (value > max) max = value;
     if (value > 0 && value < min) min = value;
   }
-  return { min: Number.isFinite(min) ? min : 0, max };
+  return { min: Number.isFinite(min) ? min * traces : 0, max: max * traces };
 }
 
 export function drawEye(ctx: CanvasRenderingContext2D, data: EyeDiagram, width: number, height: number, zoom?: ChartZoom): ChartGeometry {
@@ -85,7 +88,7 @@ export function drawEye(ctx: CanvasRenderingContext2D, data: EyeDiagram, width: 
   label(formatUI(x.lo + (x.hi - x.lo) * 3 / 4, digits), width * 3 / 4, height - pad, 'center');
   label(formatUI(x.hi, digits), width - pad, height - pad, 'right');
   // Colour key in the top right corner, away from the eye opening in the middle.
-  const hits = eyeHitRange(data.grid);
+  const hits = eyeHitRange(data.grid, data.traces);
   const lowest = hits.min / (hits.max || 1);
   if (hits.max > 0) {
     drawLegend(ctx, width - pad, pad, font, (t) => eyeColour(lowest + (1 - lowest) * t),

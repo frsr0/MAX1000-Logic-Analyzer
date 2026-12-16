@@ -43,8 +43,8 @@ type EyeView = Extract<AnalysisView, { kind: 'eye' }>;
 // Result lines, shown in the panel and in the main view as text.
 function eyeSummary(data: EyeDiagram): string[] {
   const lines = [`${data.traces.toLocaleString()} folded traces · ${data.unit_samples.toFixed(2)} samples/UI`];
-  const hits = eyeHitRange(data.grid);
-  if (hits.max > 0) lines.push(`hits ${Math.round(hits.min)}–${Math.round(hits.max)}`);
+  const hits = eyeHitRange(data.grid, data.traces);
+  if (hits.max > 0) lines.push(`hits ${Math.round(hits.min).toLocaleString()}–${Math.round(hits.max).toLocaleString()}`);
   if (data.kind === 'analog' && data.edge && data.hysteresis_pct !== undefined && data.holdoff_ui !== undefined) {
     lines.push(`Edge: ${data.edge} · Hysteresis ${data.hysteresis_pct}% · Holdoff ${data.holdoff_ui} UI`);
   }

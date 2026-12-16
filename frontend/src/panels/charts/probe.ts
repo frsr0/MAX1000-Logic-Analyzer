@@ -50,7 +50,8 @@ export function readoutAt(view: AnalysisView, g: ChartGeometry, px: number, py: 
       const half = (uiWidth ?? 2) / 2;
       const col = Math.min(cols - 1, Math.max(0, Math.floor((at.x + half) / (2 * half) * cols)));
       const row = Math.min(rows - 1, Math.max(0, Math.floor(py / g.plot.height * rows)));
-      const hits = grid[row]?.[col] ?? 0;
+      // Cells hold hits per trace; the readout shows the count.
+      const hits = (grid[row]?.[col] ?? 0) * view.data.traces;
       const volts = view.data.kind === 'analog' && view.data.v_min !== undefined ? ` · ${formatVolts(at.y)}` : '';
       const ui = `${at.x < 0 ? '−' : ''}${Math.abs(at.x).toFixed(2)} UI`;
       return `${ui}${volts} · ${Math.round(hits)} hits`;

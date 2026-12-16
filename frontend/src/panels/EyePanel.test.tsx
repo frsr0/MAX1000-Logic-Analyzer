@@ -43,7 +43,7 @@ it('requests the selected line and opens the eye as a main-view tab', async () =
   expect(active).toBe('eye:f0');
   expect(views).toEqual([{ id: 'eye:f0', kind: 'eye', title: 'Eye: f0', sessionId: 's',
     data: { grid: [[0, 2], [1, 0]], traces: 1234, unit_samples: 8.5 },
-    summary: ['1,234 folded traces · 8.50 samples/UI', 'hits 1–2'] }]);
+    summary: ['1,234 folded traces · 8.50 samples/UI', 'hits 1,234–2,468'] }]);
 });
 
 it('shows busy state, reports analysis errors, and safely accepts an empty grid', async () => {
@@ -164,7 +164,7 @@ it('lists analog channels in their own group and passes subtract and threshold',
   expect(screen.getByText('500 folded traces · 51.60 samples/UI')).toBeTruthy();
   expect(useAnalysisViews.getState().views.map(({ id, title, summary }) => ({ id, title, summary }))).toEqual([{
     id: 'eye:a0-a1', title: 'Eye: a0 − a1',
-    summary: ['500 folded traces · 51.60 samples/UI', 'hits 1–2', 'Eye height: 2.35 V · Eye width: 0.81 UI'] }]);
+    summary: ['500 folded traces · 51.60 samples/UI', 'hits 500–1,000', 'Eye height: 2.35 V · Eye width: 0.81 UI'] }]);
 });
 
 it('does not send subtract or threshold for a digital channel and ignores a blank threshold', async () => {
