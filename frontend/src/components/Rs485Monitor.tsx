@@ -12,9 +12,12 @@ const SHOWN = 1000;
 
 export function framesCsv(frames: Rs485Frame[]): string {
   const quote = (value: string) => `"${value.replace(/"/g, '""')}"`;
+  // Text that came off the bus must not be read as a formula by a spreadsheet. The columns the app formats
+  // itself (numbers, times, the Modbus label, direction) are left alone, so a negative number stays a number.
+  const safe = (value: string) => quote(/^[=+\-@\t\r]/.test(value) ? `'${value}` : value);
   const rows = frames.map((frame) => [
     frame.seq, new Date(frame.time * 1000).toISOString(), frame.t_s, frame.length, frame.errors,
-    quote(frame.data_hex), quote(frame.modbus?.label ?? ''), quote(frame.text), frame.sent ? 'sent' : 'received',
+    safe(frame.data_hex), quote(frame.modbus?.label ?? ''), safe(frame.text), frame.sent ? 'sent' : 'received',
   ].join(','));
   return ['seq,time,seconds,length,errors,hex,modbus,text,direction', ...rows].join('\n');
 }
@@ -34,6 +37,8 @@ export const Rs485Monitor = memo(function Rs485Monitor({ config, show = DEFAULT_
   const [status, setStatus] = useState<Rs485MonitorStatus | null>(null);
   const [frames, setFrames] = useState<Rs485Frame[]>([]);
   const [message, setMessage] = useState('');
+  const [sending, setSending] = useState(false);
+  const sendingNow = useRef(false);
   const since = useRef(0);
   const box = useRef<HTMLDivElement>(null);
   const running = status?.running ?? false;
@@ -85,10 +90,16 @@ export const Rs485Monitor = memo(function Rs485Monitor({ config, show = DEFAULT_
   };
 
   const send = async () => {
+    if (sendingNow.current) return;   // a second submit in the same tick must not send the frame twice
+    sendingNow.current = true;
+    setSending(true);
     try {
       await api.milRs485MonitorSend(message);
     } catch (error: any) {
       toast('error', error.message);
+    } finally {
+      sendingNow.current = false;
+      setSending(false);
     }
   };
 
@@ -151,7 +162,7 @@ export const Rs485Monitor = memo(function Rs485Monitor({ config, show = DEFAULT_
             <input value={message} spellCheck={false} placeholder="01 03 00 00 00 02 C4 0B"
               onChange={(event) => setMessage(event.target.value)} />
           </label>
-          <button type="submit" disabled={!controlMode || !message.trim()}>Send</button>
+          <button type="submit" disabled={!controlMode || !message.trim() || sending}>Send</button>
         </form>
       )}
       {status && (running || status.error || frames.length > 0) && (
