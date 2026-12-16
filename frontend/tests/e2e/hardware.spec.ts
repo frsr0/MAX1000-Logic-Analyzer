@@ -850,6 +850,11 @@ test('mock analysis tabs stay usable on a phone', async ({ page }) => {
   await tabs.getByRole('tab', { name: 'Waveform' }).click();
   await expect(chart).toHaveCount(0);
   await expect(page.locator('.waveform-canvas')).toBeVisible();
+  // The packet table keeps its readable columns inside the screen width.
+  await page.locator('.decoder-table tbody tr').nth(1).click();
+  await expect(page.locator('.decoder-table tbody tr').nth(1)).toHaveAttribute('aria-current', 'true');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await takeScreenshot(page, 'phone-decoder-table.png', { fullPage: true });
 });
 
 test('mock channel panel saves a visibility layout and exposes drag ordering', async ({ page }) => {
@@ -1083,6 +1088,12 @@ test.describe('mock fixture sessions', () => {
     await expect(page.locator('canvas.waveform-canvas')).toBeVisible();
     await expect(page.locator('.decoder-table')).toBeVisible();
     await expect(page.locator('.decoder-table tbody tr').first()).toContainText('START');
+    const packetRow = page.locator('.decoder-table tbody tr').nth(1);
+    await expect(packetRow).not.toHaveAttribute('aria-current', 'true');
+    await packetRow.click();
+    await expect(packetRow).toHaveAttribute('aria-current', 'true');
+    await expect(packetRow).toHaveClass(/selected/);
+    await takeScreenshot(page, 'decoder-table-selected-row.png', { fullPage: true });
 
     await page.getByRole('button', { name: 'Inputs', exact: true }).click();
     await expect(page.getByRole('option', { name: 'a1 (analog)' })).toBeAttached();

@@ -41,6 +41,24 @@ it('does not fetch persisted waveform data for an empty accelerometer live sessi
   expect(view.sessionId).toBe('live');
   expect(view.payload).toBeNull();
 });
+it('highlights and hovers decoder events, notifying only on change, and clears them on load', async () => {
+  const view = new WaveformView();
+  const listener = vi.fn();
+  view.subscribe(listener);
+  const ev = { id: 'e', decoder_id: 'd', start_sample: 5, end_sample: 9 } as DecoderEvent;
+  view.setHighlight(null);
+  view.setHoverEvent(null);
+  expect(listener).not.toHaveBeenCalled();
+  view.setHighlight(ev);
+  expect(view.highlight).toEqual({ id: 'e', decoderId: 'd', start: 5, end: 9 });
+  view.setHoverEvent('e'); view.setHoverEvent('e');
+  expect(listener).toHaveBeenCalledTimes(2);
+  await view.load('', 0, 1, null);
+  expect([view.highlight, view.hoverEvent]).toEqual([null, null]);
+  view.setHighlight(ev); view.setHighlight(null);
+  expect(view.highlight).toBeNull();
+});
+
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 it('keeps the newest session overview when an earlier load finishes late', async () => {

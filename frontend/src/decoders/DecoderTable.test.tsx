@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { DecoderTable } from './DecoderTable';
 import { useApp } from '../state/appStore';
 import { waveformView } from '../state/waveformStore';
@@ -67,6 +67,125 @@ it('shows fields that never change once above the table and searches readable ki
   expect(screen.getAllByText('RS-485 byte').length).toBe(2);
   fireEvent.change(screen.getByPlaceholderText('search packets…'), { target: { value: 'RS-485 byte' } });
   await waitFor(() => expect(String(fetcher.mock.calls[fetcher.mock.calls.length - 1][0])).toContain('search=rs485_byte'));
+});
+
+const many = Array.from({ length: 250 }, (_, i) => ({ id: `e${i}`, decoder_id: 'uart', type: 'data',
+  start_sample: i * 10, end_sample: i * 10 + 5, start_time: i, end_time: i, label: `p${i}`, severity: 'normal' as const, fields: { n: i } }));
+const pagedFetch = () => vi.fn(async (input: RequestInfo | URL) => {
+  const q = new URL(String(input), 'http://x').searchParams;
+  const off = Number(q.get('offset')); const lim = Number(q.get('limit'));
+  return Response.json({ events: many.slice(off, off + lim), total: many.length });
+});
+const twoDecoders = () => useApp.setState({ activeSession: session('s', { decoders: [
+  { id: 'uart', decoder_id: 'uart', name: '', status: 'done', event_count: 250 },
+  { id: 'spi', decoder_id: 'spi', name: 'SPI bus', status: 'done', event_count: 250 },
+] as never[] }) });
+
+it('marks the clicked row selected and highlights it in the waveform', async () => {
+  vi.stubGlobal('fetch', pagedFetch()); twoDecoders();
+  render(<DecoderTable />);
+  const cell = await screen.findByText('p3');
+  fireEvent.click(cell);
+  const row = cell.closest('tr')!;
+  expect(row.getAttribute('aria-current')).toBe('true');
+  expect(row.className).toContain('selected');
+  expect(waveformView.highlight?.id).toBe('e3');
+  expect(screen.getByText('p4').closest('tr')?.getAttribute('aria-current')).toBeNull();
+});
+
+it('highlights the row under a hovered waveform box and scrolls it into view only inside the table', async () => {
+  vi.stubGlobal('fetch', pagedFetch()); twoDecoders();
+  const rect = (top: number, bottom: number) => ({ top, bottom, height: bottom - top }) as DOMRect;
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    if (this.tagName === 'THEAD') return rect(0, 20);
+    if (this.classList.contains('table-scroll')) return rect(100, 200);
+    return this.textContent?.includes('p10') ? rect(50, 70) : this.textContent?.includes('p20') ? rect(190, 230) : rect(120, 140);
+  });
+  render(<DecoderTable />);
+  await screen.findByText('p3');
+  const scroller = document.querySelector('.table-scroll') as HTMLElement;
+  scroller.scrollTop = 100;
+  act(() => waveformView.setHoverEvent('e10'));
+  expect(screen.getByText('p10').closest('tr')?.className).toContain('hovered');
+  expect(scroller.scrollTop).toBe(100 - (100 + 20 - 50));
+  act(() => waveformView.setHoverEvent('e20'));
+  expect(scroller.scrollTop).toBe(30 + 30);
+  const before = scroller.scrollTop;
+  act(() => waveformView.setHoverEvent('e5'));
+  expect(scroller.scrollTop).toBe(before);
+  act(() => waveformView.setHoverEvent('e150'));
+  expect(document.body.textContent).not.toContain('p150');
+  expect(screen.getByText('1–100')).toBeTruthy();
+  act(() => waveformView.setHoverEvent(null));
+  expect(document.querySelector('tr.hovered')).toBeNull();
+});
+
+it('switches to the right page and decoder when a waveform box is clicked', async () => {
+  const fetcher = pagedFetch();
+  vi.stubGlobal('fetch', fetcher); twoDecoders();
+  render(<DecoderTable />);
+  await screen.findByText('p3');
+  act(() => waveformView.setHighlight(many[7]));
+  expect(screen.getByText('p7').closest('tr')?.className).toContain('selected');
+  act(() => waveformView.setHighlight(many[205] as never));
+  await screen.findByText('p205');
+  expect(screen.getByText('201–250')).toBeTruthy();
+  expect(screen.getByText('p205').closest('tr')?.getAttribute('aria-current')).toBe('true');
+  act(() => waveformView.setHighlight({ ...many[3], decoder_id: 'spi' } as never));
+  await waitFor(() => expect((screen.getAllByRole('combobox')[0] as HTMLSelectElement).value).toBe('spi'));
+  await screen.findByText('p3');
+  expect(screen.getByText('1–100')).toBeTruthy();
+  expect(screen.getByText('p3').closest('tr')?.className).toContain('selected');
+  act(() => waveformView.setHighlight({ ...many[3], id: 'other', decoder_id: 'gone' } as never));
+  act(() => waveformView.setHighlight(null));
+  expect(document.querySelector('tr.selected')).toBeNull();
+});
+
+it('leaves the page alone when the page search cannot be completed', async () => {
+  let emptied = false;
+  const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+    const off = Number(new URL(String(input), 'http://x').searchParams.get('offset'));
+    if (off === 0) return Response.json({ events: many.slice(0, 100), total: 250 });
+    if (off === 125 && !emptied) { emptied = true; return Response.json({ events: [], total: 250 }); }
+    throw new Error('offline');
+  });
+  vi.stubGlobal('fetch', fetcher); twoDecoders();
+  render(<DecoderTable />);
+  await screen.findByText('p3');
+  act(() => waveformView.setHighlight(many[205] as never));
+  await waitFor(() => expect(fetcher.mock.calls.some((c) => String(c[0]).includes('offset=125'))).toBe(true));
+  await new Promise((r) => setTimeout(r, 0));
+  expect(screen.getByText('1–100')).toBeTruthy();
+  act(() => waveformView.setHighlight(many[206] as never));
+  await new Promise((r) => setTimeout(r, 0));
+  expect(screen.getByText('1–100')).toBeTruthy();
+});
+
+it('abandons a page search when another event is picked meanwhile', async () => {
+  const gates: (() => void)[] = [];
+  const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+    const q = new URL(String(input), 'http://x').searchParams;
+    const off = Number(q.get('offset')); const lim = Number(q.get('limit'));
+    if (lim === 1) await new Promise<void>((r) => gates.push(r));
+    return Response.json({ events: many.slice(off, off + lim), total: many.length });
+  });
+  vi.stubGlobal('fetch', fetcher); twoDecoders();
+  render(<DecoderTable />);
+  await screen.findByText('p3');
+  act(() => waveformView.setHighlight(many[205] as never));
+  await waitFor(() => expect(gates.length).toBe(1));
+  act(() => waveformView.setHighlight(many[4] as never));
+  gates.shift()!();
+  await new Promise((r) => setTimeout(r, 0));
+  expect(screen.getByText('1–100')).toBeTruthy();
+  act(() => waveformView.setHighlight(many[205] as never));
+  await waitFor(() => expect(gates.length).toBe(1));
+  gates.shift()!();
+  await waitFor(() => expect(gates.length).toBe(1));
+  act(() => waveformView.setHighlight(null));
+  gates.shift()!();
+  await new Promise((r) => setTimeout(r, 0));
+  expect(screen.getByText('1–100')).toBeTruthy();
 });
 
 it('does not fold a single row', async () => {

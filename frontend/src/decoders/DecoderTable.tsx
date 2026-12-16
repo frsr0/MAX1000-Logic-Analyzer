@@ -18,25 +18,75 @@ export function DecoderTable() {
   const [offset, setOffset] = useState(0);
   const [search, setSearch] = useState('');
   const [severity, setSeverity] = useState('');
-  const [selected, setSelected] = useState<string>('');
+  const [loadedDec, setLoadedDec] = useState('');
+  const [picked, setPicked] = useState(waveformView.highlight);
+  const [hoverId, setHoverId] = useState(waveformView.hoverEvent);
   const knownKinds = useRef(new Set<string>());
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const rowRefs = useRef(new Map<string, HTMLTableRowElement>());
+  const located = useRef<unknown>(null);
 
   const decoders = activeSession?.decoders.filter((d) => d.status === 'done') ?? [];
   const effective = decId || decoders[0]?.id || '';
+  const decoderKey = activeSession?.decoders.map((d) => `${d.id}:${d.status}:${d.event_count}`).join(',');
+
+  // Both setters bail out on an unchanged value, so pointer movement over the
+  // waveform re-renders this table only when the hovered/picked event changes.
+  useEffect(() => waveformView.subscribe(() => {
+    setPicked(waveformView.highlight);
+    setHoverId(waveformView.hoverEvent);
+  }), []);
 
   useEffect(() => {
-    if (!activeSession || !effective) { setEvents([]); setTotal(0); return; }
+    if (!activeSession || !effective) { setEvents([]); setTotal(0); setLoadedDec(''); return; }
     let stale = false;
     api.decoderTable(activeSession.id, effective, offset, PAGE, rawSearchTerm(search, knownKinds.current), severity)
       .then((r) => {
         if (stale) return;
         for (const e of r.events) knownKinds.current.add(String(e.type));
-        setEvents(r.events); setTotal(r.total);
+        setEvents(r.events); setTotal(r.total); setLoadedDec(effective);
       })
-      .catch(() => { if (!stale) setEvents([]); });
+      .catch(() => { if (!stale) { setEvents([]); setLoadedDec(''); } });
     return () => { stale = true; };
-  }, [activeSession?.id, effective, offset, search, severity,
-      activeSession?.decoders.map((d) => `${d.id}:${d.status}:${d.event_count}`).join(',')]);
+  }, [activeSession?.id, effective, offset, search, severity, decoderKey]);
+
+  // Keep a row visible inside the table's own scroller (never the page).
+  const reveal = (id: string | null | undefined) => {
+    const row = id ? rowRefs.current.get(id) : undefined;
+    const box = scrollRef.current;
+    if (!row || !box) return;
+    const r = row.getBoundingClientRect();
+    const b = box.getBoundingClientRect();
+    const head = box.querySelector('thead')!.getBoundingClientRect().height;
+    if (r.top < b.top + head) box.scrollTop -= b.top + head - r.top;
+    else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom;
+  };
+  useEffect(() => reveal(hoverId), [hoverId, events]);
+  useEffect(() => reveal(picked?.id), [picked, events]);
+
+  // An event picked in the waveform that is not on this page: find its page
+  // (rows are ordered by start sample, so binary-search the first row at or
+  // after it), switching decoder first when it belongs to another one.
+  useEffect(() => {
+    if (!picked || !activeSession || located.current === picked) return;
+    if (events.some((e) => e.id === picked.id)) { located.current = picked; return; }
+    if (!decoders.some((d) => d.id === picked.decoderId)) return;
+    if (picked.decoderId !== effective) { setDecId(picked.decoderId); setOffset(0); return; }
+    if (loadedDec !== effective) return;
+    located.current = picked;
+    (async () => {
+      let lo = 0;
+      let hi = total;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        const r = await api.decoderTable(activeSession.id, effective, mid, 1,
+          rawSearchTerm(search, knownKinds.current), severity);
+        if (waveformView.highlight !== picked || !r.events[0]) return;
+        if (r.events[0].start_sample < picked.start) lo = mid + 1; else hi = mid;
+      }
+      setOffset(Math.floor(lo / PAGE) * PAGE);
+    })().catch(() => { /* the row simply stays off-page */ });
+  }, [picked, events, loadedDec, effective]);
 
   if (!activeSession || !decoders.length) {
     return <div className="decoder-table empty hint">Run a decoder to see the packet table.</div>;
@@ -85,7 +135,7 @@ export function DecoderTable() {
           ))}
         </div>
       )}
-      <div className="table-scroll">
+      <div className="table-scroll" ref={scrollRef}>
         <table className="data-table">
           <thead>
             <tr>
@@ -96,9 +146,11 @@ export function DecoderTable() {
           <tbody>
             {events.map((e, i) => (
               <tr key={e.id}
-                className={`clickable sev-${e.severity} ${selected === e.id ? 'selected' : ''}`}
+                ref={(el) => { if (el) rowRefs.current.set(e.id, el); else rowRefs.current.delete(e.id); }}
+                className={`clickable sev-${e.severity} ${picked?.id === e.id ? 'selected' : ''} ${hoverId === e.id ? 'hovered' : ''}`}
+                aria-current={picked?.id === e.id ? 'true' : undefined}
                 onClick={() => {
-                  setSelected(e.id);
+                  waveformView.setHighlight(e);
                   waveformView.jumpTo((e.start_sample + e.end_sample) / 2);
                 }}>
                 <td className="mono">{offset + i + 1}</td>

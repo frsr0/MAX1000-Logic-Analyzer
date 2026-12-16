@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const renderer = vi.hoisted(() => ({
-  draw: vi.fn(), build: vi.fn(), xToSample: vi.fn(),
+  draw: vi.fn(), build: vi.fn(), xToSample: vi.fn(), annotationAt: vi.fn(),
   layout: { axisHeight: 24, annotRows: [], annotHeight: 0,
     rows: [] as { channel: unknown; y: number; height: number }[],
     totalHeight: 300, labelWidth: 110 },
@@ -13,6 +13,7 @@ vi.mock('./renderer', () => ({
   render: renderer.draw,
   xToSample: renderer.xToSample,
   sampleToX: vi.fn(),
+  annotationAt: renderer.annotationAt,
   fmtTime: (value: number) => `time:${value}`,
   fmtFreq: (value: number) => `freq:${value}`,
 }));
@@ -51,6 +52,7 @@ beforeEach(() => {
   waveformView.heightScale.clear(); waveformView.selectedRows.clear();
   waveformView.knownRowIds = ['d0', 'a0'];
   renderer.draw.mockReset(); renderer.build.mockReset(); renderer.xToSample.mockReset();
+  renderer.annotationAt.mockReset(); waveformView.highlight = null; waveformView.hoverEvent = null;
   renderer.xToSample.mockImplementation((_view, _layout, _width, x: number) => x);
   renderer.build.mockImplementation((input: ChannelInfo[], _view, labelWidth: number) => {
     renderer.layout = { ...renderer.layout, labelWidth, rows: input.map((ch, index) => ({
@@ -160,6 +162,34 @@ it('operates the toolbar, live following, row presets and cursor readout', () =>
   fireEvent.pointerLeave(screen.getByText('Snap all rows').parentElement!);
   expect(screen.queryByText('Snap all rows')).toBeNull();
   expect(commit).toHaveBeenCalled();
+});
+
+it('hovers and selects decoder boxes, but only selects on a click and not a drag', () => {
+  const box = { id: 'ev1', decoder_id: 'd', start_sample: 130, end_sample: 140 } as DecoderEvent;
+  const { container } = render(<WaveformCanvas channels={channels} />);
+  const canvas = container.querySelector('canvas')!;
+  flushFrame();
+  renderer.annotationAt.mockReturnValue(box);
+  fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 200, clientY: 30 });
+  expect(waveformView.hoverEvent).toBe('ev1');
+  expect(canvas.style.cursor).toBe('pointer');
+  fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 200, clientY: 30 });
+  fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 260, clientY: 30 });
+  fireEvent.pointerUp(canvas, { pointerId: 1, clientX: 260, clientY: 30 });
+  expect(waveformView.highlight).toBeNull();
+  fireEvent.pointerDown(canvas, { pointerId: 2, clientX: 200, clientY: 30 });
+  fireEvent.pointerUp(canvas, { pointerId: 2, clientX: 201, clientY: 30 });
+  expect(waveformView.highlight).toEqual({ id: 'ev1', decoderId: 'd', start: 130, end: 140 });
+  renderer.annotationAt.mockReturnValue(null);
+  fireEvent.pointerDown(canvas, { pointerId: 3, clientX: 300, clientY: 90 });
+  fireEvent.pointerUp(canvas, { pointerId: 3, clientX: 300, clientY: 90 });
+  expect(waveformView.highlight?.id).toBe('ev1');
+  fireEvent.pointerMove(canvas, { pointerId: 3, clientX: 300, clientY: 90 });
+  expect(waveformView.hoverEvent).toBeNull();
+  expect(canvas.style.cursor).toBe('crosshair');
+  waveformView.setHoverEvent('ev1');
+  fireEvent.pointerLeave(canvas);
+  expect(waveformView.hoverEvent).toBeNull();
 });
 
 it('supports label selection, grouped resizing, pan, selection and pinch gestures', () => {

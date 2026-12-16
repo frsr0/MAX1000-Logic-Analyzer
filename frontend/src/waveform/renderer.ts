@@ -2,7 +2,7 @@
 // viewport) and a channel layout, paints one frame. No React, no allocation
 // of per-sample objects; TypedArrays are indexed directly.
 
-import type { ChannelInfo } from '../api/types';
+import type { ChannelInfo, DecoderEvent } from '../api/types';
 import type { WaveformView } from '../state/waveformStore';
 
 export interface RowLayout {
@@ -441,7 +441,45 @@ function drawAnnotations(ctx: CanvasRenderingContext2D, view: WaveformView,
         ? ev.label.slice(0, Math.max(1, maxChars - 1)) + '…' : ev.label;
       ctx.fillText(label, cx0 + 4, y + 12);
     }
+    const picked = view.highlight?.id === ev.id;
+    if (picked || view.hoverEvent === ev.id) {
+      ctx.strokeStyle = picked ? '#ffffff' : 'rgba(255,255,255,0.65)';
+      ctx.lineWidth = picked ? 2 : 1;
+      ctx.beginPath();
+      ctx.roundRect(cx0, y, Math.max(2, Math.min(x1, width) - cx0), 17, 3);
+      ctx.stroke();
+      ctx.lineWidth = 1;
+    }
   }
+  const hl = view.highlight;
+  if (hl) {
+    const x0 = Math.max(layout.labelWidth, sampleToX(view, layout, width, hl.start));
+    const x1 = Math.min(width, Math.max(sampleToX(view, layout, width, hl.end), sampleToX(view, layout, width, hl.start) + 2));
+    if (x1 > x0) {
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      ctx.fillRect(x0, layout.axisHeight, x1 - x0, layout.totalHeight - layout.axisHeight);
+    }
+  }
+}
+
+/** The decoder box under a point in the canvas, if any (topmost first). */
+export function annotationAt(view: WaveformView, layout: RenderLayout, width: number,
+                             px: number, py: number): DecoderEvent | null {
+  if (px < layout.labelWidth) return null;
+  const ri = Math.floor((py - layout.axisHeight - 2) / 22);
+  if (ri < 0 || ri >= layout.annotRows.length) return null;
+  const y = layout.axisHeight + ri * 22 + 2;
+  if (py < y || py > y + 17) return null;
+  const id = layout.annotRows[ri];
+  for (let i = view.annotations.length - 1; i >= 0; i--) {
+    const ev = view.annotations[i];
+    if (ev.decoder_id !== id) continue;
+    const x0 = Math.max(sampleToX(view, layout, width, ev.start_sample), layout.labelWidth);
+    const x1 = Math.max(sampleToX(view, layout, width, ev.start_sample) + 2,
+      sampleToX(view, layout, width, ev.end_sample));
+    if (px >= x0 && px <= Math.min(x1, width)) return ev;
+  }
+  return null;
 }
 
 function drawCursorsAndMarkers(ctx: CanvasRenderingContext2D, view: WaveformView,

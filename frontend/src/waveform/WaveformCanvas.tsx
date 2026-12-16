@@ -7,7 +7,7 @@ import type { ChannelInfo } from '../api/types';
 import { useApp } from '../state/appStore';
 import { waveformView, WaveformView } from '../state/waveformStore';
 import { Minimap } from './minimap';
-import { buildLayout, fmtFreq, fmtTime, render, RenderLayout, RowLayout, sampleToX, xToSample } from './renderer';
+import { annotationAt, buildLayout, fmtFreq, fmtTime, render, RenderLayout, RowLayout, sampleToX, xToSample } from './renderer';
 
 interface Props {
   channels: ChannelInfo[];
@@ -169,7 +169,9 @@ export function WaveformCanvas({ channels, onSelectRegion }: Props) {
       }
       return;
     }
-    canvasRef.current!.style.cursor = x < layout.labelWidth ? 'ns-resize' : 'crosshair';
+    const box = annotationAt(waveformView, layout, widthOf(), x, e.nativeEvent.offsetY);
+    waveformView.setHoverEvent(box?.id ?? null);
+    canvasRef.current!.style.cursor = x < layout.labelWidth ? 'ns-resize' : box ? 'pointer' : 'crosshair';
     if (pointers.current.has(e.pointerId)) {
       pointers.current.set(e.pointerId, { x, y: e.nativeEvent.offsetY });
     }
@@ -208,6 +210,13 @@ export function WaveformCanvas({ channels, onSelectRegion }: Props) {
     }
     pointers.current.delete(e.pointerId);
     if (pointers.current.size < 2) pinch.current = null;
+    // A click (not a drag) on a decoder box selects its packet.
+    if (drag.current?.mode === 'pan' && layoutRef.current
+        && Math.abs(e.nativeEvent.offsetX - drag.current.startX) < 4) {
+      const box = annotationAt(waveformView, layoutRef.current, widthOf(),
+        e.nativeEvent.offsetX, e.nativeEvent.offsetY);
+      if (box) waveformView.setHighlight(box);
+    }
     if (drag.current?.mode === 'select' && waveformView.selectionStart !== null
         && waveformView.selectionEnd !== null) {
       const a = Math.min(waveformView.selectionStart, waveformView.selectionEnd);
@@ -436,6 +445,7 @@ export function WaveformCanvas({ channels, onSelectRegion }: Props) {
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
+          onPointerLeave={() => waveformView.setHoverEvent(null)}
           onWheel={onWheel}
           onDoubleClick={onDoubleClick}
         />

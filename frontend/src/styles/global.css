@@ -639,7 +639,8 @@ input[type="checkbox"] { accent-color: var(--accent); }
 }
 .data-table tr.clickable { cursor: pointer; }
 .data-table tr.clickable:hover { background: rgba(var(--accent-rgb), 0.06); }
-.data-table tr.selected { background: rgba(var(--accent-rgb), 0.11); }
+.data-table tr.selected { background: rgba(var(--accent-rgb), 0.22); box-shadow: inset 3px 0 0 var(--accent); }
+.data-table tr.hovered { background: rgba(var(--accent-rgb), 0.12); }
 .data-table tr.sev-error td { color: #ffb4b4; }
 .data-table tr.sev-warning td { color: #ffd38a; }
 .data-table.kv th { width: 180px; }

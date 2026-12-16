@@ -8,6 +8,8 @@ import { backendUrl } from '../api/endpoint';
 import type { WaveformPayload } from '../api/binary';
 import type { ChannelInfo, DecoderEvent, Marker } from '../api/types';
 export type ViewListener = () => void;
+/** A decoder event picked for highlighting: its id and sample span. */
+export interface EventSpan { id: string; decoderId: string; start: number; end: number }
 
 const MAX_DECODER_ROWS = 6;
 // The live decoder consumes the complete ordered waveform in its worker.
@@ -37,6 +39,11 @@ export class WaveformView {
   heightScale = new Map<string, number>();
   // channel ids selected in the label gutter for group height edits
   selectedRows = new Set<string>();
+
+  // Decoder event picked in the packet table or by clicking its box, and the
+  // one under the pointer. Shared by the canvas and the table.
+  highlight: EventSpan | null = null;
+  hoverEvent: string | null = null;
 
   payload: WaveformPayload | null = null;
   overview: WaveformPayload | null = null;
@@ -100,6 +107,8 @@ export class WaveformView {
     this.liveRawActive = false;
     this.cursorA = this.cursorB = null;
     this.selectionStart = this.selectionEnd = null;
+    this.highlight = null;
+    this.hoverEvent = null;
     this.heightScale.clear();
     this.selectedRows.clear();
     for (const ch of channels ?? []) {
@@ -311,6 +320,25 @@ export class WaveformView {
 
   fit() {
     this.setView(0, this.numSamples);
+  }
+
+  /**
+   * Highlight one decoder event (or none). Picking an event always notifies,
+   * even if it is already highlighted, so the table can bring it back on screen.
+   */
+  setHighlight(event: DecoderEvent | null) {
+    if (event === null && this.highlight === null) return;
+    this.highlight = event === null ? null : {
+      id: event.id, decoderId: event.decoder_id, start: event.start_sample, end: event.end_sample,
+    };
+    this.notify();
+  }
+
+  /** Mark the event under the pointer. Notifies only when it changes. */
+  setHoverEvent(id: string | null) {
+    if (this.hoverEvent === id) return;
+    this.hoverEvent = id;
+    this.notify();
   }
 
   jumpTo(sample: number) {

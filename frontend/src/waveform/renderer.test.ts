@@ -1,5 +1,5 @@
 import { beforeEach, expect, it } from 'vitest';
-import { buildLayout, fmtFreq, fmtTime, render, sampleToX, xToSample } from './renderer';
+import { annotationAt, buildLayout, fmtFreq, fmtTime, render, sampleToX, xToSample } from './renderer';
 import { WaveformView } from '../state/waveformStore';
 import type { ChannelInfo } from '../api/types';
 import type { WaveformPayload } from '../api/binary';
@@ -174,6 +174,38 @@ it('clips offscreen geometry and uses safe axis and LOD defaults', () => {
   layout = buildLayout(channels, view, 120);
   render(ctx, view, layout, 220, 400);
   expect(operations.some((op) => op.name === 'stroke')).toBe(true);
+});
+
+it('outlines hovered and picked decoder boxes, bands the picked span, and hit-tests boxes', () => {
+  const view = new WaveformView();
+  view.start = 0; view.end = 100; view.sampleRate = 1000;
+  const ev = (id: string, decoder: string, start: number, end: number) =>
+    ({ id, decoder_id: decoder, start_sample: start, end_sample: end, severity: 'normal', label: id });
+  view.annotations = [ev('a', 'uart', 10, 30), ev('b', 'uart', 50, 60), ev('c', 'spi', 0, 100), ev('d', 'uart', 20, 40)] as never[];
+  const layout = buildLayout([], view, 120);
+  render(ctx, view, layout, 1120, 400);
+  const plainStrokes = operations.filter((op) => op.name === 'stroke').length;
+
+  operations.length = 0;
+  view.setHoverEvent('b'); view.setHighlight(view.annotations[0]);
+  render(ctx, view, layout, 1120, 400);
+  expect(operations.filter((op) => op.name === 'stroke').length).toBe(plainStrokes + 2);
+  const band = operations.find((op) => op.name === 'fillRect' && op.args[0] === 220 && op.args[2] === 200);
+  expect(band).toBeTruthy();
+  // a picked span entirely left of the view draws no band
+  view.setHighlight({ id: 'x', decoder_id: 'uart', start_sample: -50, end_sample: -40 } as never);
+  operations.length = 0;
+  render(ctx, view, layout, 1120, 400);
+  expect(operations.some((op) => op.name === 'fillRect' && op.args[3] === layout.totalHeight - layout.axisHeight)).toBe(false);
+
+  expect(annotationAt(view, layout, 1120, 330, 30)?.id).toBe('d');
+  expect(annotationAt(view, layout, 1120, 230, 30)?.id).toBe('a');
+  expect(annotationAt(view, layout, 1120, 800, 30)).toBeNull();
+  expect(annotationAt(view, layout, 1120, 300, 55)?.id).toBe('c');
+  expect(annotationAt(view, layout, 1120, 100, 30)).toBeNull();
+  expect(annotationAt(view, layout, 1120, 230, 10)).toBeNull();
+  expect(annotationAt(view, layout, 1120, 230, 45)).toBeNull();
+  expect(annotationAt(view, layout, 1120, 230, 200)).toBeNull();
 });
 
 it('aggregates dense raw digital and derived samples into visible pixel buckets', () => {
