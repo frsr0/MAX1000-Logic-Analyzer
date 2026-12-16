@@ -1088,6 +1088,10 @@ def test_delete_matching_uses_the_listed_filters(client):
     try:
         # no search and no filter: nothing to delete by
         assert client.post(url, json={"expected": 1}).status_code == 422
+        # the hide switches alone would pick every real capture: refused
+        everything_real = client.post(url, json={"expected": 1, "hide_tests": True,
+                                                 "hide_mock": True})
+        assert everything_real.status_code == 422
         stale = client.post(url, json={"search": tag, "expected": 7,
                                        "hide_tests": True})
         assert stale.status_code == 409 and "3 sessions match now" in stale.json()["detail"]

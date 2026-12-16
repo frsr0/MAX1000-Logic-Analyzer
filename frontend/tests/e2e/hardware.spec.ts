@@ -1468,10 +1468,12 @@ for (const width of [1280, 375]) {
     await page.reload();
     await page.getByRole('button', { name: 'Sessions', exact: true }).click();
     await expect(page.getByText(/Showing 2 of 6 sessions/)).toBeVisible();
-    // The danger action sits below the list, not beside the search box.
+    // The hide switches alone pick every real capture: no bulk delete until a search narrows it.
     const bulk = page.getByRole('region', { name: 'Bulk actions' });
-    await expect(bulk).toBeVisible();
+    await expect(bulk).toHaveCount(0);
     await page.getByLabel('Search sessions').fill('demo');
+    // The danger action sits below the list, not beside the search box.
+    await expect(bulk).toBeVisible();
     await expect(page.getByText(/Showing 1 of 1 sessions/)).toBeVisible();
     await bulk.getByRole('button', { name: 'Delete all 1 matching' }).click();
     const dialog = page.getByRole('dialog');

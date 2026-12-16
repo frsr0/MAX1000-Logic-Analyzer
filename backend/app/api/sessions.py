@@ -232,13 +232,14 @@ class DeleteMatching(BaseModel):
 def delete_matching(req: DeleteMatching,
                     client_id: str = Depends(client_id_header)):
     """Delete every session the list shows for this search and these filters.
-    With neither a search nor a filter it never deletes, and the count the
+    It needs a search, a mode or a source to pick sessions by: the hide-test
+    and hide-mock switches alone only narrow the list to the real captures,
+    so on their own they would delete every one of those.  The count the
     user confirmed must still be the count that matches."""
     require_control(client_id)
     source = req.source.value if req.source else None
-    if not (req.search.strip() or req.hide_mock or req.hide_tests
-            or req.mode or source):
-        raise HTTPException(422, "Type something to search for or pick a filter first")
+    if not (req.search.strip() or req.mode or source):
+        raise HTTPException(422, "Type something to search for or pick a mode first")
     matching = _matching(req.search, req.hide_mock, req.hide_tests, req.mode, source)
     if len(matching) != req.expected:
         raise HTTPException(

@@ -211,14 +211,21 @@ it('imports JSON, CSV and VCD files and reports import failures', async () => {
 it('deletes everything the list shows, after the count is typed in a dialog', async () => {
   const row = { id: 'a', name: 'HW validated', created_at: 0, num_samples: 1, sample_rate: 1000,
     duration_s: 1, decoder_count: 0, tags: [], device: 'MAX1000', mock: false, has_analog: false };
-  vi.spyOn(api, 'sessions').mockResolvedValue({ sessions: [row], total: 1, offset: 0, limit: 100 } as never);
+  vi.spyOn(api, 'sessions').mockResolvedValue({ sessions: [row], total: 1, offset: 0, limit: 100,
+    counts: { all: 1, mock: 0, tests: 0, modes: { single: 1 } } } as never);
   const remove = vi.spyOn(api, 'deleteMatchingSessions').mockResolvedValueOnce({ deleted: 1 });
   const toast = vi.fn();
   useApp.setState({ toast, refreshSessions: vi.fn() });
   render(<SessionsPage />);
-  // The default filters narrow the list, so bulk actions are there, away from the search box.
+  // The default hide switches narrow the list to the real captures: deleting "all matching"
+  // would take every one of them, so bulk actions need a search or a mode.
+  await screen.findByText(/Showing 1 of/);
+  expect(screen.queryByRole('region', { name: 'Bulk actions' })).toBeNull();
+  // A mode picks sessions: bulk actions appear, away from the search box.
+  fireEvent.change(screen.getByLabelText('Filter by mode'), { target: { value: 'single' } });
   const bulk = await screen.findByRole('region', { name: 'Bulk actions' });
   expect(screen.getByLabelText('Search sessions').closest('div')!.querySelector('button')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Filter by mode'), { target: { value: '' } });
   // With every filter off and nothing typed there is no way to delete everything by accident.
   fireEvent.click(screen.getByRole('checkbox', { name: 'Hide test runs' }));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Hide mock runs' }));

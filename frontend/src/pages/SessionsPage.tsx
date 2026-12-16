@@ -80,9 +80,10 @@ export function SessionsPage() {
   };
   const hidden = counts ? Math.max(0, counts.all - total) : 0;
   const listedNow = JSON.stringify(listed) === JSON.stringify({ search, filters });
-  // What a bulk delete would remove: everything listed, once a search or a filter narrows it.
+  // What a bulk delete would remove: everything listed, once a search or a mode picks it.
+  // The hide switches alone don't count: they narrow the list to the real captures.
   const [bulkAsk, setBulkAsk] = useState<{ count: number; details: string[] } | null>(null);
-  const filtered = listed.search.trim() !== '' || Object.keys(listed.filters).length > 0;
+  const filtered = listed.search.trim() !== '' || Boolean(listed.filters.mode);
 
   const askBulkDelete = () => {
     const f = listed.filters;
