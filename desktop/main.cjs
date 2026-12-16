@@ -150,14 +150,26 @@ function startBackend(port) {
 }
 
 // A looping output must end at the end of its pass: killing the backend under
-// it would leave the board looping. Never blocks quitting for long.
+// it would leave the board looping. Never blocks quitting for long: the
+// promise settles on the first of the response ending or failing, the request
+// failing or closing, or a hard 6 s timer (a backend that keeps trickling
+// its reply never trips the 5 s idle socket timeout).
 function stopOutputs() {
-  return new Promise((resolve) => {
+  return new Promise((settle) => {
     if (!backendProcess || !backendPort) {
-      resolve();
+      settle();
       return;
     }
+    let timer = null;
+    let settled = false;
+    const resolve = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      settle();
+    };
     try {
+      timer = setTimeout(resolve, 6_000);
       const token = (process.env.MSA_TOKEN || '').trim()
         || fs.readFileSync(path.join(dataDirectory(), 'access_token'), 'utf8').trim();
       const request = http.request({
@@ -167,8 +179,11 @@ function stopOutputs() {
       }, (response) => {
         response.resume();
         response.on('end', resolve);
+        response.on('error', resolve);
+        response.on('close', resolve);
       });
       request.on('error', resolve);
+      request.on('close', resolve);
       request.on('timeout', () => request.destroy());
       request.end();
     } catch (error) {
