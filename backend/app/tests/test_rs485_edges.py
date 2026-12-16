@@ -331,6 +331,52 @@ def test_com_port_opens_through_pyserial(monkeypatch):
     assert opened.call_args.kwargs["baudrate"] == 19200
 
 
+@pytest.mark.parametrize("posix", [True, False])
+def test_com_port_is_exclusive_only_off_windows(monkeypatch, posix):
+    import serial
+
+    opened = MagicMock()
+    monkeypatch.setattr(serial, "Serial", opened)
+    monkeypatch.setattr(rs485_bridge, "_is_posix", lambda: posix)
+    rs485_bridge._open_port(Rs485BridgeConfig(port="/dev/ttyUSB0"))
+    assert ("exclusive" in opened.call_args.kwargs) is posix
+
+
+def test_the_real_platform_check_follows_sys_platform(monkeypatch):
+    monkeypatch.setattr(rs485_bridge.sys, "platform", "linux")
+    assert rs485_bridge._is_posix()
+    monkeypatch.setattr(rs485_bridge.sys, "platform", "win32")
+    assert not rs485_bridge._is_posix()
+
+
+@pytest.mark.parametrize("port", ["COM1", "COM999", "mcp", "/dev/ttyUSB0",
+                                  "/dev/serial/by-id/usb-FTDI_x-if00"])
+def test_good_ports_are_accepted(port):
+    assert Rs485BridgeConfig(port=port).port == port
+
+
+@pytest.mark.parametrize("port", ["/dev/../etc/x", "/dev/..", "/dev/a/../b",
+                                  "COM0", "COM1000", "loop://"])
+def test_bad_ports_are_rejected(port):
+    with pytest.raises(ValidationError):
+        Rs485BridgeConfig(port=port)
+
+
+def test_memory_port_refuses_more_than_it_can_hold_to_send():
+    for wide in (False, True):
+        port = MemoryPort(wide=wide)
+        port.send(bytes(rs485_bridge.MEMORY_LIMIT - 1) if not wide
+                  else [0] * (rs485_bridge.MEMORY_LIMIT - 1))
+        with pytest.raises(ValueError, match="not taking bytes"):
+            port.send(bytes([1, 2]) if not wide else [1, 2])
+        # Nothing queued was dropped and the refused bytes were not added.
+        assert port.in_waiting == rs485_bridge.MEMORY_LIMIT - 1
+        port.send(bytes([7]) if not wide else [7])
+        tail = port.read(rs485_bridge.MEMORY_LIMIT)
+        assert len(tail) == rs485_bridge.MEMORY_LIMIT
+        assert list(tail[-1:]) == [7]
+
+
 class BridgeStream(FakeHardware):
     def __init__(self, error=None, release_error=False):
         super().__init__()

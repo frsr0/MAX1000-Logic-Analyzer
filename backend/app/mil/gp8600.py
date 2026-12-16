@@ -463,6 +463,9 @@ class Gp8600Pattern:
             usable = samples[SETTLE_SAMPLES:] if len(samples) > SETTLE_SAMPLES \
                 else samples
             volts = [float(value) for value in usable]
+            if not volts or not rate > 0:
+                raise HardwareError("The analogue input returned no samples; "
+                                    "check the connection and try again")
             duration = len(volts) / rate
         high = max(volts)
         return {

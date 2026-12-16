@@ -32,6 +32,7 @@ LOG_LIMIT = 5000            # frames kept
 FRAME_LIMIT = 512           # bytes in one frame before it is cut
 # Modbus RTU fixes the frame gap at 1.75 ms above 19200 baud.
 FAST_GAP_S = 0.00175
+OUTBOX_LIMIT = 16           # messages waiting to go out
 
 
 class Rs485MonitorConfig(UartFormat):
@@ -83,7 +84,7 @@ class Rs485Monitor:
         self._frames: collections.deque = collections.deque(maxlen=LOG_LIMIT)
         self._seq = 0
         self._pending: list = []        # (start, end, byte, ok) in samples
-        self._outbox: queue.Queue = queue.Queue()
+        self._outbox: queue.Queue = queue.Queue(maxsize=OUTBOX_LIMIT)
         self._echoes: collections.deque = collections.deque()
         self._started = 0.0
         self.gaps = 0
@@ -131,7 +132,8 @@ class Rs485Monitor:
             self._config = config
             ro_trace.start("monitor", config, SAMPLE_RATE)
             self._pending = []
-            self._outbox, self._echoes = queue.Queue(), collections.deque()
+            self._outbox = queue.Queue(maxsize=OUTBOX_LIMIT)
+            self._echoes = collections.deque()
             self.gaps, self.error = 0, None
             self.mock = bool(device.get_metadata().mock)
             self._started = time.time()
@@ -165,7 +167,11 @@ class Rs485Monitor:
         if len(words) > send_chunk(config):
             raise ValueError(f"Send at most {send_chunk(config)} words at a "
                              "time in this serial format")
-        self._outbox.put(words)
+        try:
+            self._outbox.put_nowait(words)
+        except queue.Full:
+            raise ValueError(
+                "Still sending the previous messages; try again") from None
         return self.status()
 
     def _send_queued(self, config, device, hold,

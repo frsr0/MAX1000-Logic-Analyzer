@@ -56,6 +56,41 @@ def test_mock_monitor_logs_what_is_sent():
     assert [f["data_hex"] for f in sent] == ["aa 55"]
 
 
+def test_a_full_outbox_refuses_more_and_the_api_says_400():
+    import threading
+
+    release = threading.Event()
+    monitor = Rs485Monitor()
+    monitor._config = Rs485MonitorConfig(di_pin=18)
+    monitor._thread = threading.Thread(target=release.wait, daemon=True)
+    monitor._thread.start()            # alive, but never drains the outbox
+    try:
+        for _ in range(rs485_monitor.OUTBOX_LIMIT):
+            monitor.send("01")
+        with pytest.raises(ValueError, match="Still sending"):
+            monitor.send("01")
+        assert monitor._outbox.qsize() == rs485_monitor.OUTBOX_LIMIT
+    finally:
+        release.set()
+
+
+def test_a_full_outbox_is_a_400_over_http(api):  # noqa: F811
+    from unittest.mock import MagicMock
+    import queue as queue_module
+
+    from app.api import mil as mil_api
+
+    api.post("/api/mil/rs485/monitor/start", json={"di_pin": 18})
+    try:
+        full = MagicMock()
+        full.put_nowait.side_effect = queue_module.Full
+        mil_api.rs485_monitor._outbox = full
+        reply = api.post("/api/mil/rs485/monitor/send", json={"data_hex": "01"})
+        assert reply.status_code == 400 and "Still sending" in reply.text
+    finally:
+        api.post("/api/mil/rs485/monitor/stop")
+
+
 def test_listen_only_monitor_refuses_to_send():
     monitor = Rs485Monitor()
     monitor.start(Rs485MonitorConfig(), Manager(_mock()))

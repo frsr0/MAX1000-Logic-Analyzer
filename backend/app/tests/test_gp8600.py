@@ -527,6 +527,22 @@ def test_live_view_waits_its_turn_and_needs_an_input():
         Gp8600Pattern(Manager(LoopDevice())).scope(scope_request())
 
 
+@pytest.mark.parametrize("samples,rate", [([], 10_000.0), ([0.5] * 40, 0.0),
+                                          ([0.5] * 40, -1.0)])
+def test_live_view_with_no_samples_or_no_rate_is_a_hardware_error(samples, rate):
+    device = TraceDevice()
+    device.analog_trace = lambda channel, window: (np.array(samples), rate)
+    manager = Manager(device)
+    with pytest.raises(HardwareError, match="no samples"):
+        Gp8600Pattern(manager).scope(scope_request())
+    assert manager.free
+    with patch.object(gp8600.gp8600_pattern, "scope",
+                      side_effect=HardwareError("no samples")):
+        with pytest.raises(HTTPException) as raised:
+            mil_api.mil_gp8600_scope(scope_request())
+    assert raised.value.status_code == 502
+
+
 def test_live_view_of_the_mock_draws_the_loop():
     device = LoopDevice()
     device.get_metadata = lambda: SimpleNamespace(mock=True)

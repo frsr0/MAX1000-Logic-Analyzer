@@ -15,6 +15,7 @@ from __future__ import annotations
 import collections
 import logging
 import re
+import sys
 import threading
 import time
 from typing import Literal, Optional
@@ -120,7 +121,7 @@ class Rs485BridgeConfig(UartFormat):
     @classmethod
     def _port(cls, value: str) -> str:
         value = value.strip()
-        if not _PORT_RE.match(value):
+        if not _PORT_RE.match(value) or ".." in value.split("/"):
             raise ValueError("The port must be a COM port such as COM10")
         return value
 
@@ -240,6 +241,10 @@ class MemoryPort:
     # The caller's side.
     def send(self, data: bytes) -> None:
         with self._cond:
+            # Dropping queued bytes would send broken frames, so refuse.
+            if len(self._tx) + len(data) > MEMORY_LIMIT:
+                raise ValueError("The bus is not taking bytes; earlier ones "
+                                 "are still waiting to be sent")
             self._tx.extend(data)
 
     def clear(self) -> None:
@@ -270,8 +275,14 @@ def _open_port(config: Rs485BridgeConfig):
         return MemoryPort(wide=config.data_bits > 8)
     import serial
 
+    options = {"exclusive": True} if _is_posix() else {}
     return serial.Serial(config.port, baudrate=config.baud, timeout=0,
-                         write_timeout=0.5)
+                         write_timeout=0.5, **options)
+
+
+def _is_posix() -> bool:
+    # pyserial accepts exclusive= on POSIX only.
+    return sys.platform != "win32"
 
 
 class Rs485Bridge:
