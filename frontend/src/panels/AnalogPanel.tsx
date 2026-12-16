@@ -7,8 +7,8 @@ import { api } from '../api/client';
 import { useApp } from '../state/appStore';
 import { waveformView } from '../state/waveformStore';
 import { WaveformClient } from '../workers/waveformClient';
-import { useAnalysisViews, type AnalysisView } from '../state/analysisViews';
-import { envelopeView, eventCorrelationView, spectrogramView, spectrumView, xyView } from './charts/analogViews';
+import { useAnalysisViews, type AnalysisRequest, type AnalysisView } from '../state/analysisViews';
+import { computeView, currentSelection } from '../state/analysisCompute';
 
 type Mode = 'spectrum' | 'xy' | 'spectrogram' | 'correlation' | 'envelope' | 'threshold' | 'event-correlation';
 type ChartMode = Extract<Mode, AnalysisView['kind']>;
@@ -17,21 +17,6 @@ const SHOW_LABEL: Record<ChartMode, string> = {
   spectrum: 'spectrum', spectrogram: 'spectrogram', envelope: 'envelope',
   xy: 'XY plot', 'event-correlation': 'event correlation',
 };
-
-function currentSelection(): [number, number] | null {
-  const { selectionStart, selectionEnd, cursorA, cursorB } = waveformView;
-  if (selectionStart !== null && selectionEnd !== null) {
-    return [Math.floor(Math.min(selectionStart, selectionEnd)),
-            Math.ceil(Math.max(selectionStart, selectionEnd))];
-  }
-  if (cursorA !== null && cursorB !== null) {
-    return [Math.min(cursorA, cursorB), Math.max(cursorA, cursorB)];
-  }
-  return null;
-}
-
-/** Points requested for an XY plot (the backend's raw-sample limit). */
-const XY_POINTS = 8192;
 
 export function AnalogPanel() {
   const { activeSession, toast } = useApp();
@@ -102,51 +87,13 @@ export function AnalogPanel() {
     showView(view);
   };
 
-  const runSpectrum = async () => {
-    if (!chA) return;
-    const sel = rangeUsed;
-    await runAnalysis(
-      () => api.spectrum(activeSession!.id, chA, sel?.[0] ?? 0, sel?.[1] ?? -1),
-      (data) => publish(spectrumView(activeSession!.id, chA, data, sel)),
-    );
-  };
+  // Compute a chart on the chosen range and open it as a tab in the main view.
+  const runChart = (request: AnalysisRequest, range: [number, number] | null = null) =>
+    runAnalysis(() => computeView(activeSession!, request, range, clientRef.current!), publish);
 
-  const runXY = async () => {
-    if (!chA || !chB) return;
-    const sel = rangeUsed;
-    await runAnalysis(async () => {
-      const start = sel?.[0] ?? 0;
-      const end = sel?.[1] ?? activeSession!.num_samples;
-      const p = await clientRef.current!.fetchWindow(activeSession!.id, start, end, XY_POINTS, [chA, chB]);
-      // A window longer than the point budget comes back as per-bucket min/max
-      // pairs instead of samples: plot each bucket's midpoint then.
-      const samples = (ch: string) => {
-        const raw = p.arrays.get(`analog:${ch}`) as Float32Array | undefined;
-        if (raw?.length) return raw;
-        const lo = p.arrays.get(`analog_min:${ch}`) as Float32Array | undefined;
-        const hi = p.arrays.get(`analog_max:${ch}`) as Float32Array | undefined;
-        if (!lo || !hi) return raw;
-        const mid = new Float32Array(Math.min(lo.length, hi.length));
-        for (let i = 0; i < mid.length; i++) mid[i] = (lo[i] + hi[i]) / 2;
-        return mid;
-      };
-      const x = samples(chA);
-      const y = samples(chB);
-      if (!x || !y || !x.length || !y.length) {
-        throw new Error('No analog samples for the selected channels/range');
-      }
-      return { x, y, xName: chA, yName: chB };
-    }, (data) => publish(xyView(activeSession!.id, data, sel)));
-  };
-
-  const runSpectrogram = async () => {
-    if (!chA) return;
-    const sel = rangeUsed;
-    await runAnalysis(
-      () => api.spectrogram(activeSession!.id, chA, sel?.[0] ?? 0, sel?.[1] ?? -1),
-      (data) => publish(spectrogramView(activeSession!.id, chA, data, sel)),
-    );
-  };
+  const runSpectrum = () => chA && runChart({ kind: 'spectrum', channel: chA }, rangeUsed);
+  const runXY = () => chA && chB && runChart({ kind: 'xy', x: chA, y: chB }, rangeUsed);
+  const runSpectrogram = () => chA && runChart({ kind: 'spectrogram', channel: chA }, rangeUsed);
 
   const runCorrelation = async () => {
     if (!chA || !chB) return;
@@ -157,14 +104,7 @@ export function AnalogPanel() {
     );
   };
 
-  const runEnvelope = async () => {
-    if (!chA) return;
-    await runAnalysis(
-      () => api.envelope(activeSession!.id, chA),
-      (data) => publish(envelopeView(activeSession!.id, chA,
-        { ...data, duration_s: activeSession!.num_samples / activeSession!.sample_rate })),
-    );
-  };
+  const runEnvelope = () => chA && runChart({ kind: 'envelope', channel: chA });
 
   const runThresholdSweep = async () => {
     if (!chA) return;
@@ -174,16 +114,10 @@ export function AnalogPanel() {
     );
   };
 
-  const runEventCorrelation = async () => {
-    await runAnalysis(
-      () => api.eventCorrelation(activeSession!.id, chA, digitalCh),
-      (data) => {
-        setEventCorrelationData(data);
-        publish(eventCorrelationView(activeSession!.id,
-          { pairs: data.pairs ?? [], threshold: data.threshold, analogName: chA, digitalName: digitalCh }));
-      },
-    );
-  };
+  const runEventCorrelation = () => runAnalysis(
+    () => computeView(activeSession!, { kind: 'event-correlation', analog: chA, digital: digitalCh }, null),
+    (view) => { setEventCorrelationData(view.data); publish(view); },
+  );
 
   if (!activeSession) return <NoSession />;
   if (!analogChannels.length) {

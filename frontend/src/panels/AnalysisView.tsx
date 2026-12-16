@@ -1,9 +1,12 @@
 // A computed analysis shown full size in the main area of the Capture page.
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
-import { useAnalysisViews, type AnalysisView as View } from '../state/analysisViews';
+import { useApp } from '../state/appStore';
+import { useAnalysisViews, type AnalysisView as View, type SampleRange } from '../state/analysisViews';
+import { computeView, currentSelection, sameRange, usesRange } from '../state/analysisCompute';
+import { waveformView } from '../state/waveformStore';
 import { autoMaxFrequency, autoMaxFrequencySpectrogram, frequencyChoices, nyquistOf } from './charts/drawAnalog';
 import { drawView } from './charts/drawView';
-import { formatHz } from './charts/common';
+import { formatHz, formatSecondsRange } from './charts/common';
 import { peakEntry, PEAKS_PREFIX } from './charts/analogViews';
 import { drawPeakMarker, pixelToData, type ChartGeometry } from './charts/geometry';
 import { readoutAt } from './charts/probe';
@@ -147,9 +150,32 @@ export function AnalysisView({ view }: { view: View }) {
   }, [view.id, both, pointAt, setZoom]);
   const resetZoom = () => setZoom(view.id, null);
 
+  // Recompute on another range, in place. The waveform's cursors live outside React.
+  const { activeSession, toast } = useApp();
+  const replaceView = useAnalysisViews((state) => state.replace);
+  const [, setMarked] = useState(0);
+  useEffect(() => waveformView.subscribe(() => setMarked((n) => n + 1)), []);
+  const [busy, setBusy] = useState<'selection' | 'whole' | null>(null);
+  const marked = currentSelection();
+  const rangeable = usesRange(view.kind);
+  const ready = activeSession?.id === view.sessionId && busy === null;
+  const recompute = async (which: 'selection' | 'whole', range: SampleRange) => {
+    setBusy(which);
+    try {
+      replaceView(await computeView(activeSession!, view.request, range));
+    } catch (e: any) {
+      toast('error', e.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
   return (
     <section className="analysis-view" aria-label={view.title}>
       <div className="analysis-view-head">
+        <span className="analysis-view-range hint">
+          {view.range ? formatSecondsRange(view.range[0] / view.sampleRate, view.range[1] / view.sampleRate) : 'Whole capture'}
+        </span>
         <div className="analysis-view-summary hint">
           {view.summary?.map((line, i) => (
             <span key={i}>
@@ -166,6 +192,20 @@ export function AnalysisView({ view }: { view: View }) {
             </span>
           ))}
         </div>
+        {rangeable && (
+          <span className="analysis-view-recompute">
+            <button type="button" aria-label="Recompute for current selection" aria-busy={busy === 'selection'}
+              disabled={!ready || !marked || sameRange(marked, view.range)} onClick={() => recompute('selection', marked)}>
+              {busy === 'selection' ? 'Computing…' : 'Recompute for current selection'}
+            </button>
+            {view.range && (
+              <button type="button" aria-label="Recompute for whole capture" aria-busy={busy === 'whole'}
+                disabled={!ready} onClick={() => recompute('whole', null)}>
+                {busy === 'whole' ? 'Computing…' : 'Recompute for whole capture'}
+              </button>
+            )}
+          </span>
+        )}
         {zoom && (
           <span className="analysis-view-zoom">
             <span>{describeZoom(view.kind, zoom)}</span>

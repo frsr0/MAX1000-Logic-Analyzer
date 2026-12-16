@@ -1,7 +1,7 @@
 // Analysis results that open as tabs in the main area of the Capture page,
 // next to the waveform. They belong to the session they were computed from.
 import { create } from 'zustand';
-import type { EyeDiagram } from '../api/client';
+import type { EyeDiagram, EyeOptions } from '../api/client';
 import type { ChartZoom } from '../panels/charts/geometry';
 
 export const WAVEFORM_TAB = 'waveform';
@@ -17,6 +17,16 @@ export interface EventCorrelationData {
   pairs: { lag_samples?: unknown }[]; threshold?: number; analogName: string; digitalName: string;
 }
 
+/** The samples an analysis was computed on, `[start, end]`; null is the whole capture. */
+export type SampleRange = [number, number] | null;
+
+/** What was asked for, so a tab can recompute itself (on another range) without its panel. */
+export type AnalysisRequest =
+  | { kind: 'eye'; channel: string; baud: number; options: EyeOptions }
+  | { kind: 'spectrum' | 'spectrogram' | 'envelope'; channel: string }
+  | { kind: 'xy'; x: string; y: string }
+  | { kind: 'event-correlation'; analog: string; digital: string };
+
 type ViewBody =
   | { kind: 'eye'; data: EyeDiagram }
   | { kind: 'spectrum'; data: SpectrumData }
@@ -30,6 +40,11 @@ export type AnalysisView = {
   id: string;
   title: string;
   sessionId: string;
+  /** Sample rate of that session, to show the range in time. */
+  sampleRate: number;
+  /** The range the data was computed on; null for the whole capture (and for kinds that only do that). */
+  range: SampleRange;
+  request: AnalysisRequest;
   /** The key result lines as text, so the numbers are not only pixels on a canvas. */
   summary?: string[];
 } & ViewBody;
@@ -45,6 +60,8 @@ interface AnalysisViewsState {
   zooms: Record<string, ChartZoom>;
   setZoom: (id: string, zoom: ChartZoom | null) => void;
   show: (view: AnalysisView) => void;
+  /** Swaps in recomputed data for an open tab (unzoomed), without switching tabs; a closed tab stays closed. */
+  replace: (view: AnalysisView) => void;
   close: (id: string) => void;
   setActive: (id: string) => void;
   clearForSession: (sessionId: string) => void;
@@ -72,6 +89,10 @@ export const useAnalysisViews = create<AnalysisViewsState>((set) => ({
       : [...state.views, view],
     active: view.id,
   })),
+  replace: (view) => set((state) => (state.views.some((v) => v.id === view.id) ? {
+    zooms: omit(state.zooms, [view.id]),
+    views: state.views.map((v) => (v.id === view.id ? view : v)),
+  } : state)),
   close: (id) => set((state) => {
     const index = state.views.findIndex((v) => v.id === id);
     if (index < 0) return state;

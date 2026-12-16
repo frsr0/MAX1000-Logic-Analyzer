@@ -42,6 +42,7 @@ it('requests the selected line and opens the eye as a main-view tab', async () =
   const { views, active } = useAnalysisViews.getState();
   expect(active).toBe('eye:f0');
   expect(views).toEqual([{ id: 'eye:f0', kind: 'eye', title: 'Eye: f0', sessionId: 's',
+    sampleRate: 1000, range: null, request: { kind: 'eye', channel: 'f0', baud: 1, options: {} },
     data: { grid: [[0, 2], [1, 0]], traces: 1234, unit_samples: 8.5 },
     summary: ['1,234 folded traces · 8.50 samples/UI', 'hits 1,234–2,468'] }]);
 });

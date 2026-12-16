@@ -1207,6 +1207,47 @@ test.describe('mock fixture sessions', () => {
   await expect(mainTabs.getByRole('tab')).toHaveCount(4);
   });
 
+  // Analysis tabs name the samples they used and can be recomputed for the range marked on the waveform.
+  for (const [label, size] of [['desktop', { width: 1280, height: 800 }], ['phone', { width: 375, height: 812 }]] as const) {
+    test(`mock analysis tab shows its range and recomputes for the waveform cursors (${label})`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await page.reload();
+      await page.getByRole('button', { name: 'Sessions', exact: true }).click();
+      const row = page.locator('tr').filter({ has: page.locator('input[value="MAX1000 mixed analog sweep"]') }).first();
+      await row.getByRole('button', { name: 'Open' }).click();
+      const waveform = page.locator('canvas.waveform-canvas');
+      await expect(waveform).toBeVisible();
+      // Cursors A and B: hover the waveform and press the keys.
+      const box = (await waveform.boundingBox())!;
+      await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.5);
+      await page.keyboard.press('a');
+      await page.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.5);
+      await page.keyboard.press('b');
+      if (await page.getByRole('button', { name: 'Analog', exact: true }).count() === 0) {
+        await page.getByRole('button', { name: 'Show setup' }).click();
+      }
+      await page.getByRole('button', { name: 'Analog', exact: true }).click();
+      await page.getByRole('button', { name: 'Compute spectrum' }).click();
+      const mainTabs = page.getByRole('tablist', { name: 'Main view' });
+      await expect(mainTabs.getByRole('tab', { name: 'Spectrum: a1' })).toHaveAttribute('aria-selected', 'true');
+      const view = page.getByRole('region', { name: 'Spectrum: a1' });
+      await expect(view.getByText('Whole capture', { exact: true })).toBeVisible();
+      await expect(view.getByRole('button', { name: 'Recompute for whole capture' })).toHaveCount(0);
+      const forSelection = view.getByRole('button', { name: 'Recompute for current selection' });
+      await expect(forSelection).toBeEnabled();
+      await takeScreenshot(page, `analysis-range-whole-${label}.png`, { fullPage: true });
+      await forSelection.click();
+      await expect(view.getByText(/^[\d.]+–[\d.]+ ms$/)).toBeVisible();
+      await expect(forSelection).toBeDisabled();
+      await expect(view.getByRole('button', { name: 'Recompute for whole capture' })).toBeEnabled();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await takeScreenshot(page, `analysis-range-selection-${label}.png`, { fullPage: true });
+      await view.getByRole('button', { name: 'Recompute for whole capture' }).click();
+      await expect(view.getByText('Whole capture', { exact: true })).toBeVisible();
+      await expect(mainTabs.getByRole('tab')).toHaveCount(2);
+    });
+  }
+
   test('accelerometer session renders waveform and decode on the mock fixture', async ({ page }) => {
     await page.getByRole('button', { name: 'Sessions', exact: true }).click();
     const accelRow = page.locator('tr').filter({

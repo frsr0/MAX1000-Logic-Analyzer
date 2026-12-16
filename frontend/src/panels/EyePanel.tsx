@@ -1,9 +1,10 @@
 import { NoSession } from './NoSession';
 import { useEffect, useRef, useState } from 'react';
-import { api, type EyeDiagram, type EyeEdge, type EyeOptions } from '../api/client';
+import type { EyeDiagram, EyeEdge, EyeOptions } from '../api/client';
 import { useApp } from '../state/appStore';
 import { useAnalysisViews, type AnalysisView } from '../state/analysisViews';
-import { eyeHitRange } from './charts/drawEye';
+import { computeView } from '../state/analysisCompute';
+import { eyeSummary } from './charts/analogViews';
 
 const COMMON_RATES = [9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600, 1000000];
 
@@ -39,20 +40,6 @@ function eyeOptions(settings: EyeSettings, analog: boolean): EyeOptions {
 }
 
 type EyeView = Extract<AnalysisView, { kind: 'eye' }>;
-
-// Result lines, shown in the panel and in the main view as text.
-function eyeSummary(data: EyeDiagram): string[] {
-  const lines = [`${data.traces.toLocaleString()} folded traces · ${data.unit_samples.toFixed(2)} samples/UI`];
-  const hits = eyeHitRange(data.grid, data.traces);
-  if (hits.max > 0) lines.push(`hits ${Math.round(hits.min).toLocaleString()}–${Math.round(hits.max).toLocaleString()}`);
-  if (data.kind === 'analog' && data.edge && data.hysteresis_pct !== undefined && data.holdoff_ui !== undefined) {
-    lines.push(`Edge: ${data.edge} · Hysteresis ${data.hysteresis_pct}% · Holdoff ${data.holdoff_ui} UI`);
-  }
-  if (data.kind === 'analog') {
-    lines.push(`Eye height: ${data.eye_height_v == null ? 'closed' : `${data.eye_height_v.toFixed(2)} V`} · Eye width: ${data.eye_width_ui == null ? 'closed' : `${data.eye_width_ui.toFixed(2)} UI`}`);
-  }
-  return lines;
-}
 
 type DecoderLike = { decoder_id: string; settings: Record<string, unknown>; channels: Record<string, string> };
 type RateSource = { label: string; baud: number; channel?: string; subtract?: string };
@@ -122,15 +109,9 @@ export function EyePanel() {
     const current = ++requestId.current;
     setBusy(true);
     try {
-      const result = await api.eyeDiagram(activeSession.id, channel, baud, buildOptions());
+      const next = await computeView(activeSession, { kind: 'eye', channel, baud, options: buildOptions() }, null);
       if (current === requestId.current) {
-        const next: EyeView = {
-          id: `eye:${channel}${subtractWith ? `-${subtractWith}` : ''}`,
-          kind: 'eye',
-          title: subtractWith ? `Eye: ${channel} − ${subtractWith}` : `Eye: ${channel}`,
-          sessionId: activeSession.id, data: result, summary: eyeSummary(result),
-        };
-        setData(result); setView(next); setComputedKey(optionsKey);
+        setData(next.data); setView(next); setComputedKey(optionsKey);
         showView(next);
       }
     } catch (e: any) {

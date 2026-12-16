@@ -2,9 +2,10 @@ import { expect, it } from 'vitest';
 import { readoutAt } from './probe';
 import { geometryOf } from './geometry';
 import type { AnalysisView } from '../../state/analysisViews';
+import { viewMeta } from '../../test/viewMeta';
 
 const plot = { left: 0, top: 0, width: 100, height: 100 };
-const base = { sessionId: 's', title: 't' };
+const base = { sessionId: 's', title: 't', ...viewMeta };
 
 it('reads the nearest bin of a spectrum', () => {
   const view: AnalysisView = { ...base, id: 'p', kind: 'spectrum', data: { freqs: [0, 1000, 2000, 3000], magnitude: [9, 0.25, 0.5, 0.125] } };

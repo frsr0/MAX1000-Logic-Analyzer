@@ -194,7 +194,7 @@ export function CapturePage() {
               />
               {tableOpen && <DecoderTable />}
             </div>
-            {shownView && <AnalysisView view={shownView} />}
+            {shownView && <AnalysisView key={shownView.id} view={shownView} />}
           </>
         ) : (
           <div className="empty-state capture-setup-state">

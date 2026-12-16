@@ -1,11 +1,17 @@
 // Turns analog analysis results into main-view tabs: id, title and the key
 // numbers as text lines (shown in the panel and above the chart).
-import type { AnalysisView, EnvelopeData, EventCorrelationData, SpectrogramData, SpectrumData, XYData } from '../../state/analysisViews';
+import type { EyeDiagram } from '../../api/client';
+import type { AnalysisRequest, AnalysisView, EnvelopeData, EventCorrelationData, SampleRange as Range,
+  SpectrogramData, SpectrumData, XYData } from '../../state/analysisViews';
 
 import { formatHz, formatPlain } from './common';
 import { SPECTROGRAM_DB_RANGE } from './drawAnalog';
+import { eyeHitRange } from './drawEye';
 
-type Range = [number, number] | null;
+/** What a view needs to know of its session. */
+export interface ViewSession { id: string; sample_rate: number }
+const origin = (session: ViewSession, request: AnalysisRequest, range: Range) =>
+  ({ sessionId: session.id, sampleRate: session.sample_rate, request, range });
 
 /** Start of the summary line that lists a spectrum's peaks. */
 export const PEAKS_PREFIX = 'Peaks: ';
@@ -15,21 +21,23 @@ export const peakEntry = (peak: { frequency_hz: number; magnitude: number }, ind
 const rangeLine = (range: Range) =>
   range ? [`Samples ${range[0].toLocaleString()} to ${range[1].toLocaleString()}`] : [];
 
-export function spectrumView(sessionId: string, channel: string, data: SpectrumData, range: Range): AnalysisView {
+export function spectrumView(session: ViewSession, channel: string, data: SpectrumData, range: Range): AnalysisView {
   const summary = [...rangeLine(range)];
   if (data.peaks?.length) summary.push(`${PEAKS_PREFIX}${data.peaks.map(peakEntry).join(' · ')}`);
-  return { id: `spectrum:${channel}`, kind: 'spectrum', title: `Spectrum: ${channel}`, sessionId, data, summary };
+  return { id: `spectrum:${channel}`, kind: 'spectrum', title: `Spectrum: ${channel}`, data, summary,
+    ...origin(session, { kind: 'spectrum', channel }, range) };
 }
 
-export function spectrogramView(sessionId: string, channel: string, data: SpectrogramData, range: Range): AnalysisView {
+export function spectrogramView(session: ViewSession, channel: string, data: SpectrogramData, range: Range): AnalysisView {
   const last = data.freqs.length ? data.freqs[data.freqs.length - 1] : null;
-  return { id: `spectrogram:${channel}`, kind: 'spectrogram', title: `Spectrogram: ${channel}`, sessionId, data,
+  return { id: `spectrogram:${channel}`, kind: 'spectrogram', title: `Spectrogram: ${channel}`, data,
+    ...origin(session, { kind: 'spectrogram', channel }, range),
     summary: [...rangeLine(range),
       `${data.magnitude.length} time slices × ${data.freqs.length} frequency bins${last === null ? '' : `, up to ${(last / 1e3).toFixed(1)} kHz`}`,
       `Colour: 0 dB (strongest) to −${SPECTROGRAM_DB_RANGE} dB`] };
 }
 
-export function envelopeView(sessionId: string, channel: string, data: EnvelopeData): AnalysisView {
+export function envelopeView(session: ViewSession, channel: string, data: EnvelopeData): AnalysisView {
   let text = `${data.max.length} envelope points`;
   if (data.min.length && data.max.length) {
     let lo = Infinity, hi = -Infinity;
@@ -37,17 +45,42 @@ export function envelopeView(sessionId: string, channel: string, data: EnvelopeD
     for (const v of data.max) if (v > hi) hi = v;
     text += `, ${lo.toPrecision(4)} V to ${hi.toPrecision(4)} V`;
   }
-  return { id: `envelope:${channel}`, kind: 'envelope', title: `Envelope: ${channel}`, sessionId, data, summary: [text] };
+  return { id: `envelope:${channel}`, kind: 'envelope', title: `Envelope: ${channel}`, data, summary: [text],
+    ...origin(session, { kind: 'envelope', channel }, null) };
 }
 
-export function xyView(sessionId: string, data: XYData, range: Range): AnalysisView {
-  return { id: `xy:${data.xName}-${data.yName}`, kind: 'xy', title: `XY: ${data.xName} vs ${data.yName}`, sessionId, data,
+export function xyView(session: ViewSession, data: XYData, range: Range): AnalysisView {
+  return { id: `xy:${data.xName}-${data.yName}`, kind: 'xy', title: `XY: ${data.xName} vs ${data.yName}`, data,
+    ...origin(session, { kind: 'xy', x: data.xName, y: data.yName }, range),
     summary: [...rangeLine(range), `${data.x.length.toLocaleString()} XY points plotted`] };
 }
 
-export function eventCorrelationView(sessionId: string, data: EventCorrelationData): AnalysisView {
+export function eventCorrelationView(session: ViewSession, data: EventCorrelationData): AnalysisView {
   const summary = [`Paired edges: ${data.pairs.length}`];
   if (data.threshold !== undefined) summary.push(`Threshold: ${Number(data.threshold).toPrecision(5)} V`);
   return { id: `event-correlation:${data.analogName}-${data.digitalName}`, kind: 'event-correlation',
-    title: `Event correlation: ${data.analogName} ↔ ${data.digitalName}`, sessionId, data, summary };
+    title: `Event correlation: ${data.analogName} ↔ ${data.digitalName}`, data, summary,
+    ...origin(session, { kind: 'event-correlation', analog: data.analogName, digital: data.digitalName }, null) };
+}
+
+/** Result lines of an eye diagram, shown in the panel and in the main view as text. */
+export function eyeSummary(data: EyeDiagram): string[] {
+  const lines = [`${data.traces.toLocaleString()} folded traces · ${data.unit_samples.toFixed(2)} samples/UI`];
+  const hits = eyeHitRange(data.grid, data.traces);
+  if (hits.max > 0) lines.push(`hits ${Math.round(hits.min).toLocaleString()}–${Math.round(hits.max).toLocaleString()}`);
+  if (data.kind === 'analog' && data.edge && data.hysteresis_pct !== undefined && data.holdoff_ui !== undefined) {
+    lines.push(`Edge: ${data.edge} · Hysteresis ${data.hysteresis_pct}% · Holdoff ${data.holdoff_ui} UI`);
+  }
+  if (data.kind === 'analog') {
+    lines.push(`Eye height: ${data.eye_height_v == null ? 'closed' : `${data.eye_height_v.toFixed(2)} V`} · Eye width: ${data.eye_width_ui == null ? 'closed' : `${data.eye_width_ui.toFixed(2)} UI`}`);
+  }
+  return lines;
+}
+
+export function eyeView(session: ViewSession, request: Extract<AnalysisRequest, { kind: 'eye' }>, data: EyeDiagram): AnalysisView {
+  const { channel, options } = request;
+  const subtract = options.subtract;
+  return { id: `eye:${channel}${subtract ? `-${subtract}` : ''}`, kind: 'eye',
+    title: subtract ? `Eye: ${channel} − ${subtract}` : `Eye: ${channel}`, data, summary: eyeSummary(data),
+    ...origin(session, request, null) };
 }

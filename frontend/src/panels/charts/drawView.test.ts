@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { drawView } from './drawView';
 import type { AnalysisView } from '../../state/analysisViews';
+import { viewMeta } from '../../test/viewMeta';
 
 function texts(view: AnalysisView, options?: { maxFrequency?: number }) {
   const calls: unknown[][] = [];
@@ -11,7 +12,7 @@ function texts(view: AnalysisView, options?: { maxFrequency?: number }) {
   drawView(ctx, view, 800, 400, options);
   return calls.filter(([m]) => m === 'fillText').map(([, t]) => t);
 }
-const base = { sessionId: 's', title: 't' };
+const base = { sessionId: 's', title: 't', ...viewMeta };
 
 it('dispatches each view kind to its own drawing', () => {
   expect(texts({ ...base, id: 'e', kind: 'eye', data: { channel: 'd0', baud: 1, unit_samples: 1, traces: 1, grid: [[1]] } })).toContain('0 UI');

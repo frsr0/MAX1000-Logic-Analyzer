@@ -30,6 +30,7 @@ import { useApp } from '../state/appStore';
 import { waveformView } from '../state/waveformStore';
 import { useAnalysisViews, type AnalysisView } from '../state/analysisViews';
 import { session } from '../test/session';
+import { viewMeta } from '../test/viewMeta';
 import { handleUiCommand, type UiControl } from '../api/uiControl';
 
 function setWidth(width: number) {
@@ -289,7 +290,7 @@ it('dims Eye diagram without digital or analog channels and Dashboard without de
 });
 
 const eyeView = (id: string, sessionId = 'v', title = `Eye: ${id.slice(4)}`): AnalysisView => ({
-  id, title, sessionId, kind: 'eye', summary: [`${title} summary`],
+  id, title, sessionId, ...viewMeta, kind: 'eye', summary: [`${title} summary`],
   data: { channel: 'd0', baud: 9600, unit_samples: 5, traces: 3, grid: [[1]] } });
 
 it('shows a Main view tab strip with the waveform selected, and no strip without a session', () => {

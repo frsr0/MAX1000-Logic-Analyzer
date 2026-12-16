@@ -1,8 +1,9 @@
 import { beforeEach, expect, it } from 'vitest';
 import { useAnalysisViews, type AnalysisView } from './analysisViews';
+import { viewMeta } from '../test/viewMeta';
 
 const eye = (id: string, sessionId = 's', title = id): AnalysisView => ({
-  id, title, sessionId, kind: 'eye', data: { channel: 'd0', baud: 9600, unit_samples: 1, traces: 1, grid: [] } });
+  id, title, sessionId, ...viewMeta, kind: 'eye', data: { channel: 'd0', baud: 9600, unit_samples: 1, traces: 1, grid: [] } });
 const state = () => useAnalysisViews.getState();
 
 beforeEach(() => state().clear());
@@ -91,4 +92,20 @@ it('keeps a zoom per view, drops it when the view is recomputed, closed or clear
   state().setZoom('eye:b', { x: { lo: 0, hi: 1 } });
   state().clear();
   expect(state().zooms).toEqual({});
+});
+
+it('replace swaps the data of an open tab, unzoomed, without switching tabs or reopening a closed one', () => {
+  state().show(eye('eye:a')); state().show(eye('eye:b'));
+  state().setActive('eye:a');
+  state().setZoom('eye:a', { x: { lo: 0, hi: 1 } });
+  const shown = state().shownCount;
+  state().replace({ ...eye('eye:a'), summary: ['fresh'] });
+  expect(state().views.map((v) => [v.id, v.summary])).toEqual([['eye:a', ['fresh']], ['eye:b', undefined]]);
+  expect(state().active).toBe('eye:a');
+  expect(state().zooms).toEqual({});
+  expect(state().shownCount).toBe(shown);
+  state().close('eye:a');
+  const before = state();
+  state().replace(eye('eye:a'));
+  expect(state()).toBe(before);
 });

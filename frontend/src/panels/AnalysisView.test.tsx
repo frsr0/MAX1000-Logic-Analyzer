@@ -1,21 +1,28 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AnalysisView } from './AnalysisView';
 import { useAnalysisViews, type AnalysisView as View } from '../state/analysisViews';
+import { viewMeta } from '../test/viewMeta';
+import { api } from '../api/client';
+import { useApp } from '../state/appStore';
+import { waveformView } from '../state/waveformStore';
+import { session } from '../test/session';
 
 const draw = vi.fn();
 const ctx = new Proxy({} as Record<string, unknown>, {
   get(object, property) { return object[property as string] ?? ((...args: unknown[]) => draw(String(property), ...args)); },
   set(object, property, value) { object[property as string] = value; return true; },
 }) as unknown as CanvasRenderingContext2D;
-const view = (extra: Partial<View> = {}): View => ({ id: 'eye:d0', kind: 'eye', title: 'Eye: d0', sessionId: 's',
+const view = (extra: Partial<View> = {}): View => ({ id: 'eye:d0', kind: 'eye', title: 'Eye: d0', sessionId: 's', ...viewMeta,
   data: { channel: 'd0', baud: 9600, unit_samples: 5, traces: 3, grid: [[1]] }, summary: ['3 folded traces'], ...extra } as View);
 let size = { w: 800, h: 400 };
 
 beforeEach(() => {
   draw.mockClear(); size = { w: 800, h: 400 };
   useAnalysisViews.getState().clear();
+  useApp.setState(useApp.getInitialState(), true);
+  waveformView.selectionStart = waveformView.selectionEnd = waveformView.cursorA = waveformView.cursorB = null;
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx);
   Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => size.w });
   Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => size.h });
@@ -86,7 +93,7 @@ it('does not draw into a wrapper with no size yet', () => {
 });
 
 const spectrumView = (freqs: number[], peaks?: { frequency_hz: number; magnitude: number }[]): View => ({
-  id: 'spectrum:a0', kind: 'spectrum', title: 'Spectrum: a0', sessionId: 's',
+  id: 'spectrum:a0', kind: 'spectrum', title: 'Spectrum: a0', sessionId: 's', ...viewMeta,
   data: { freqs, magnitude: freqs.map(() => 1), peaks }, summary: ['Peaks: 5.00 kHz'] });
 const labels = () => draw.mock.calls.filter(([m]) => m === 'fillText').map(([, t]) => t);
 const kilo = Array.from({ length: 101 }, (_, i) => i * 1000);
@@ -167,7 +174,7 @@ it('keeps the readout of a tap after the finger lifts, and has no readout for ev
   pointer('pointerout', wrap, 0, 0, 'touch');
   expect(readout().textContent).toBe('f 50 kHz · 1');
   cleanup();
-  render(<AnalysisView view={{ id: 'c', kind: 'event-correlation', title: 'Corr', sessionId: 's',
+  render(<AnalysisView view={{ id: 'c', kind: 'event-correlation', title: 'Corr', sessionId: 's', ...viewMeta,
     data: { pairs: [], analogName: 'a', digitalName: 'd' } }} />);
   pointer('pointermove', screen.getByLabelText('Corr chart').parentElement!, 100, 100);
   expect(readout().textContent).toBe('\u00a0');
@@ -261,7 +268,7 @@ it('resets the zoom on a double click and when the Max frequency changes, and ke
 
 it('zooms an xy chart to a rectangle in both directions and does not let the page pan over it', () => {
   withCapture();
-  const xy: View = { id: 'xy:a-b', kind: 'xy', title: 'XY: a-b', sessionId: 's',
+  const xy: View = { id: 'xy:a-b', kind: 'xy', title: 'XY: a-b', sessionId: 's', ...viewMeta,
     data: { x: new Float32Array([0, 1, 2, 3]), y: new Float32Array([0, 1, 2, 3]), xName: 'a', yName: 'b' } };
   render(<AnalysisView view={xy} />);
   const wrap = screen.getByLabelText('XY: a-b chart').parentElement!;
@@ -282,7 +289,7 @@ it('zooms an xy chart to a rectangle in both directions and does not let the pag
 
 it('ignores a drag on a chart without geometry', () => {
   withCapture();
-  render(<AnalysisView view={{ id: 'c', kind: 'event-correlation', title: 'Corr', sessionId: 's',
+  render(<AnalysisView view={{ id: 'c', kind: 'event-correlation', title: 'Corr', sessionId: 's', ...viewMeta,
     data: { pairs: [], analogName: 'a', digitalName: 'd' } }} />);
   const wrap = screen.getByLabelText('Corr chart').parentElement!;
   dragOn(wrap, [100, 100], [300, 100]);
@@ -324,4 +331,96 @@ it('highlights the summary entry of the marker under the pointer, and clears it 
 it('shows a spectrum without peaks, and the peak line of one without markers in range, as plain text', () => {
   render(<AnalysisView view={{ ...spectrumView(kilo), summary: ['Peaks: none'] }} />);
   expect(screen.getByText('Peaks: none')).toBeTruthy();
+});
+
+// Range and recompute.
+const ranged = (range: [number, number] | null): View => ({ ...spectrumView(kilo, peak5k), range, sampleRate: 1e6,
+  request: { kind: 'spectrum', channel: 'a0' } });
+const mark = (a: number | null, b: number | null) => {
+  waveformView.cursorA = a; waveformView.cursorB = b;
+  act(() => waveformView.notify());
+};
+const open = (extra: Partial<View> = {}) => {
+  const v = { ...ranged(null), ...extra } as View;
+  useApp.setState({ activeSession: session('s', { num_samples: 100000, sample_rate: 1e6 }) });
+  useAnalysisViews.getState().show(v);
+  return v;
+};
+
+it('says which samples the analysis used, in time', () => {
+  const { unmount } = render(<AnalysisView view={ranged(null)} />);
+  expect(screen.getByText('Whole capture')).toBeTruthy();
+  unmount();
+  render(<AnalysisView view={ranged([12400, 18750])} />);
+  expect(screen.getByText('12.4–18.75 ms')).toBeTruthy();
+});
+
+it('offers recomputing for the current selection only while the waveform marks a different range', () => {
+  render(<AnalysisView view={open()} />);
+  const button = () => screen.getByRole('button', { name: 'Recompute for current selection' }) as HTMLButtonElement;
+  expect(button().disabled).toBe(true);
+  expect(screen.queryByRole('button', { name: 'Recompute for whole capture' })).toBeNull();
+  mark(40, 10);
+  expect(button().disabled).toBe(false);
+  cleanup();
+  render(<AnalysisView view={open({ range: [10, 40] })} />);
+  expect(button().disabled).toBe(true); // already this range
+  mark(10, 50);
+  expect(button().disabled).toBe(false);
+  expect((screen.getByRole('button', { name: 'Recompute for whole capture' }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it('has no recompute buttons for kinds that always use the whole capture', () => {
+  render(<AnalysisView view={view()} />);
+  expect(screen.queryByRole('button', { name: /^Recompute/ })).toBeNull();
+  expect(screen.getByText('Whole capture')).toBeTruthy();
+});
+
+it('does not recompute a view that is not of the open session', () => {
+  render(<AnalysisView view={open({ sessionId: 'other' })} />);
+  mark(10, 40);
+  expect((screen.getByRole('button', { name: 'Recompute for current selection' }) as HTMLButtonElement).disabled).toBe(true);
+  cleanup();
+  useApp.setState({ activeSession: null });
+  render(<AnalysisView view={ranged([1, 2])} />);
+  expect((screen.getByRole('button', { name: 'Recompute for whole capture' }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('recomputes in place for the marked range, busy meanwhile, keeping the tab and clearing the zoom', async () => {
+  let finish!: (value: { freqs: number[]; magnitude: number[] }) => void;
+  const spectrum = vi.spyOn(api, 'spectrum').mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+  const v = open();
+  useAnalysisViews.getState().show({ ...ranged(null), id: 'spectrum:other', title: 'Spectrum: other' } as View);
+  useAnalysisViews.getState().setActive('spectrum:a0');
+  useAnalysisViews.getState().setZoom('spectrum:a0', { x: { lo: 0, hi: 1 } });
+  render(<AnalysisView view={v} />);
+  mark(10, 40);
+  fireEvent.click(screen.getByRole('button', { name: 'Recompute for current selection' }));
+  expect(spectrum).toHaveBeenCalledWith('s', 'a0', 10, 40);
+  const busy = screen.getByRole('button', { name: 'Recompute for current selection' }) as HTMLButtonElement;
+  expect([busy.textContent, busy.getAttribute('aria-busy'), busy.disabled]).toEqual(['Computing…', 'true', true]);
+  // the user moves to another tab meanwhile: it stays where they are
+  act(() => useAnalysisViews.getState().setActive('spectrum:other'));
+  await act(async () => finish({ freqs: [0, 1000], magnitude: [0, 1] }));
+  const after = useAnalysisViews.getState();
+  expect(after.views.find((x) => x.id === 'spectrum:a0')!.range).toEqual([10, 40]);
+  expect(after.active).toBe('spectrum:other');
+  expect(after.zooms).toEqual({});
+  expect((screen.getByRole('button', { name: 'Recompute for current selection' }) as HTMLButtonElement).textContent)
+    .toBe('Recompute for current selection');
+});
+
+it('recomputes for the whole capture, and reports a failure as a toast', async () => {
+  const spectrum = vi.spyOn(api, 'spectrum')
+    .mockResolvedValueOnce({ freqs: [0], magnitude: [1] })
+    .mockRejectedValueOnce(new Error('backend gone'));
+  const v = open({ range: [10, 40] });
+  render(<AnalysisView view={v} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Recompute for whole capture' }));
+  expect((screen.getByRole('button', { name: 'Recompute for whole capture' }) as HTMLButtonElement).textContent).toBe('Computing…');
+  await waitFor(() => expect(useAnalysisViews.getState().views[0].range).toBeNull());
+  expect(spectrum).toHaveBeenCalledWith('s', 'a0', 0, -1);
+  fireEvent.click(screen.getByRole('button', { name: 'Recompute for whole capture' }));
+  await waitFor(() => expect(useApp.getState().toasts.map((t) => t.message)).toContain('backend gone'));
+  expect((screen.getByRole('button', { name: 'Recompute for whole capture' }) as HTMLButtonElement).disabled).toBe(false);
 });

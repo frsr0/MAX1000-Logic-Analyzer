@@ -24,6 +24,13 @@ export function formatSeconds(s: number): string {
   return `${trim(s * 1e9)} ns`;
 }
 
+/** A span of time in one unit, e.g. "12.4–18.75 ms". */
+export function formatSecondsRange(from: number, to: number): string {
+  const largest = Math.max(Math.abs(from), Math.abs(to));
+  const [scale, unit] = largest >= 1 ? [1, 's'] : largest >= 1e-3 ? [1e3, 'ms'] : largest >= 1e-6 ? [1e6, 'µs'] : [1e9, 'ns'];
+  return `${trim(from * scale, 4)}–${trim(to * scale, 4)} ${unit}`;
+}
+
 export const formatVolts = (v: number) => `${trim(v)} V`;
 export const formatPlain = (v: number) => trim(v);
 

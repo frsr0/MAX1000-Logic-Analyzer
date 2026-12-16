@@ -413,6 +413,9 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .analysis-view-peak { padding: 0 3px; border-radius: 3px; cursor: default; }
 .analysis-view-peak.active { background: rgba(255,213,79,0.25); color: #ffd54f; }
 .analysis-view-zoom { display: flex; align-items: center; gap: 6px; flex: none; font-size: 12px; color: var(--text-dim); }
+.analysis-view-range { flex: none; margin: 0; font-variant-numeric: tabular-nums; }
+.analysis-view-recompute { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.analysis-view-recompute button { padding: 2px 8px; font-size: 12px; }
 .analysis-view-zoom button { padding: 2px 8px; font-size: 12px; }
 .analysis-view-readout { flex: none; width: 36ch; max-width: 100%; min-height: 1.3em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text); }
 @media (max-width: 900px) { .analysis-view-readout { flex: 1 1 100%; width: auto; text-align: left; } }

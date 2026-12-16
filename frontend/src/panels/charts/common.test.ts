@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { formatHz, formatPlain, formatSeconds, formatVolts, labelFontPx, niceTicks, plotArea, toTicks } from './common';
+import { formatHz, formatPlain, formatSeconds, formatSecondsRange, formatVolts, labelFontPx, niceTicks, plotArea, toTicks } from './common';
 
 it('scales label size with the chart within limits', () => {
   expect([labelFontPx(100, 100), labelFontPx(800, 480), labelFontPx(3000, 2000)]).toEqual([11, 15, 18]);
@@ -33,4 +33,12 @@ it('leaves room for axis labels and never returns a non-positive plot', () => {
   expect(plot.left + plot.width + plot.font * 3).toBe(800);
   expect(plotArea(10, 10).width).toBe(1);
   expect(plotArea(10, 10).height).toBe(1);
+});
+
+it('formats a span of time in one unit', () => {
+  expect(formatSecondsRange(0.01240, 0.01875)).toBe('12.4–18.75 ms');
+  expect(formatSecondsRange(0, 2.5)).toBe('0–2.5 s');
+  expect(formatSecondsRange(0.0000025, 0.000004)).toBe('2.5–4 µs');
+  expect(formatSecondsRange(0, 0.0000000125)).toBe('0–12.5 ns');
+  expect(formatSecondsRange(-0.002, 0.0005)).toBe('-2–0.5 ms');
 });
