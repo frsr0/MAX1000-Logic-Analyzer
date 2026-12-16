@@ -790,6 +790,9 @@ test('mock eye diagram folds a digital channel at a configured rate', async ({ p
   const center = eye.grid.slice(25, 40).flat().reduce((sum, value) => sum + value, 0);
   expect(rails, 'eye fixture should show stable high/low rails').toBeGreaterThan(center * 2);
   await takeScreenshot(page, 'eye-diagram.png', { fullPage: true });
+  const topbar = await page.locator('header.topbar').boundingBox();
+  console.log('CHROME topbar', topbar!.height);
+  expect(topbar!.height, 'the top bar stays one slim line').toBeLessThanOrEqual(42);
   console.log('CHROME eye-main-view', (await page.getByLabel('Eye: d0 chart').boundingBox())!.y);
   await takeScreenshot(page, 'eye-main-view.png', { fullPage: true });
   // The waveform stays alive behind its tab and comes back.

@@ -165,9 +165,9 @@ export function AppShell() {
       </nav>
       <div className="main-col">
         <header className="topbar">
-          <div className="title-block">
+          <div className="title-block" title="16 digital inputs, mixed-signal scan, 64 Mbit SDRAM capture">
             <span className="app-title">MAX1000 Logic Analyzer</span>
-            <span className="hint">16 digital inputs, mixed-signal scan, 64 Mbit SDRAM capture</span>
+            <span className="visually-hidden">16 digital inputs, mixed-signal scan, 64 Mbit SDRAM capture</span>
           </div>
           <span className={`badge ${status?.device_connected ? 'badge-hw' : 'badge-na'}`}>
             {deviceBadge}
@@ -184,7 +184,7 @@ export function AppShell() {
           )}
           {!controlMode && <span className="badge badge-soft">read-only</span>}
           <span className="spacer" />
-          <span className="hint">{activeSession?.name ?? ''}</span>
+          <span className="hint topbar-session" title={activeSession?.name ?? ''}>{activeSession?.name ?? ''}</span>
         </header>
         <AgentBanner />
         <main className="content">

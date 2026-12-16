@@ -338,14 +338,18 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .topbar {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
+  gap: 8px;
+  padding: 5px 12px;
   background: rgba(var(--shade-rgb), 0.6);
   border-bottom: 1px solid var(--border);
   backdrop-filter: blur(16px);
 }
-.title-block { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.app-title { font-weight: 700; letter-spacing: -0.01em; }
+.topbar button { padding: 3px 10px; font-size: 12px; }
+.topbar .badge { padding: 2px 8px; }
+.title-block { display: flex; align-items: center; min-width: 0; }
+.app-title { font-weight: 700; font-size: 14px; letter-spacing: -0.01em; white-space: nowrap; }
+.topbar-session { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .spacer { flex: 1; }
 .content { flex: 1; min-height: 0; overflow: auto; display: flex; }
 .statusbar {
