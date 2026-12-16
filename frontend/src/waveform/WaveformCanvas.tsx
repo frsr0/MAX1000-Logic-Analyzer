@@ -6,6 +6,7 @@ import { api } from '../api/client';
 import type { ChannelInfo } from '../api/types';
 import { useApp } from '../state/appStore';
 import { waveformView, WaveformView } from '../state/waveformStore';
+import { persistCursor, setCursor } from '../state/cursors';
 import { Minimap } from './minimap';
 import { annotationAt, buildLayout, fmtFreq, fmtTime, render, RenderLayout, RowLayout, sampleToX, xToSample } from './renderer';
 
@@ -273,27 +274,9 @@ export function WaveformCanvas({ channels, onSelectRegion }: Props) {
   };
 
   const placeCursor = useCallback((which: 'a' | 'b', sample: number) => {
-    if (which === 'a') waveformView.cursorA = sample;
-    else waveformView.cursorB = sample;
-    waveformView.notify();
-    persistCursor(which, sample);
-  }, [activeSession]);
-
-  const persistCursor = async (which: 'a' | 'b', sample: number) => {
-    if (!activeSession) return;
-    const kind = which === 'a' ? 'cursor_a' : 'cursor_b';
-    try {
-      const existing = waveformView.markers.find((m) => m.kind === kind);
-      if (existing) await api.patchMarker(activeSession.id, existing.id, { sample });
-      else {
-        const m = await api.addMarker(activeSession.id,
-          { sample, kind, label: which.toUpperCase() });
-        waveformView.markers.push(m);
-      }
-    } catch (e: any) {
-      toast('warning', `Cursor not saved: ${e.message}`);
-    }
-  };
+    setCursor(which, sample);
+    if (activeSession) void persistCursor(activeSession.id, which, sample, toast);
+  }, [activeSession, toast]);
 
   const updateHoverInfo = async (sample: number) => {
     const t = sample / waveformView.sampleRate;

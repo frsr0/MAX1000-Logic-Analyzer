@@ -1,7 +1,8 @@
 // A computed analysis shown full size in the main area of the Capture page.
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { useApp } from '../state/appStore';
-import { useAnalysisViews, type AnalysisView as View, type SampleRange } from '../state/analysisViews';
+import { useAnalysisViews, WAVEFORM_TAB, type AnalysisView as View, type SampleRange } from '../state/analysisViews';
+import { persistCursor, setCursor } from '../state/cursors';
 import { computeView, currentSelection, sameRange, usesRange } from '../state/analysisCompute';
 import { waveformView } from '../state/waveformStore';
 import { autoMaxFrequency, autoMaxFrequencySpectrogram, frequencyChoices, nyquistOf } from './charts/drawAnalog';
@@ -31,6 +32,10 @@ export function AnalysisView({ view }: { view: View }) {
   const [activePeak, setActivePeak] = useState<number | null>(null);
   const zoom = useAnalysisViews((state) => state.zooms[view.id]);
   const setZoom = useAnalysisViews((state) => state.setZoom);
+  const setActive = useAnalysisViews((state) => state.setActive);
+  const { activeSession, toast } = useApp();
+  // Envelope and spectrogram run along the capture's time: a click on them marks that moment on the waveform.
+  const timeBased = view.kind === 'envelope' || view.kind === 'spectrogram';
   // An xy chart zooms a rectangle; the others zoom their horizontal axis.
   const both = view.kind === 'xy';
   const [range, setRange] = useState(AUTO);
@@ -78,8 +83,8 @@ export function AnalysisView({ view }: { view: View }) {
         ctx.stroke();
       }
     }
-    setReadout(text ?? '');
-  }, [view, both]);
+    setReadout(text === null ? '' : timeBased ? `${text} · click to set cursor A` : text);
+  }, [view, both, timeBased]);
   const paint = useCallback((ctx: CanvasRenderingContext2D, width: number, height: number) => {
     geometryRef.current = drawView(ctx, view, width, height, { maxFrequency, zoom });
     sizeRef.current = { w: width, h: height };
@@ -120,8 +125,20 @@ export function AnalysisView({ view }: { view: View }) {
     if (drag?.active && geometry) {
       const next = dragZoom(geometry, both, drag, pointAt(e));
       if (next !== undefined) setZoom(view.id, next);
+    } else if (drag && geometry && timeBased) {
+      placeCursorAt(geometry, pointAt(e));
     }
     drawOverlay();
+  };
+  // A click (not a drag) on a time chart puts cursor A at that moment, within the samples the chart covers.
+  const placeCursorAt = (geometry: ChartGeometry, point: { x: number; y: number }) => {
+    const at = pixelToData(geometry, point.x, point.y);
+    if (!at || activeSession?.id !== view.sessionId) return;
+    const first = view.range?.[0] ?? 0;
+    const last = view.range ? view.range[1] : activeSession.num_samples - 1;
+    const sample = Math.max(first, Math.min(last, Math.round(first + at.x * view.sampleRate)));
+    setCursor('a', sample);
+    void persistCursor(activeSession.id, 'a', sample, toast);
   };
   const cancel = () => { dragRef.current = null; drawOverlay(); };
   // A finger lifts off the screen, so its readout stays until the next tap.
@@ -151,7 +168,6 @@ export function AnalysisView({ view }: { view: View }) {
   const resetZoom = () => setZoom(view.id, null);
 
   // Recompute on another range, in place. The waveform's cursors live outside React.
-  const { activeSession, toast } = useApp();
   const replaceView = useAnalysisViews((state) => state.replace);
   const [, setMarked] = useState(0);
   useEffect(() => waveformView.subscribe(() => setMarked((n) => n + 1)), []);
@@ -205,6 +221,12 @@ export function AnalysisView({ view }: { view: View }) {
               </button>
             )}
           </span>
+        )}
+        {timeBased && waveformView.cursorA !== null && (
+          <button type="button" className="analysis-view-show" title="Centre the waveform on cursor A"
+            onClick={() => { waveformView.jumpTo(waveformView.cursorA!); setActive(WAVEFORM_TAB); }}>
+            Show in waveform
+          </button>
         )}
         {zoom && (
           <span className="analysis-view-zoom">

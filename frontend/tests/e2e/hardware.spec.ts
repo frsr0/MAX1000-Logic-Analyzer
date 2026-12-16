@@ -1248,6 +1248,44 @@ test.describe('mock fixture sessions', () => {
     });
   }
 
+  // A click on a time chart (envelope, spectrogram) puts cursor A on the waveform at that moment.
+  for (const [label, size] of [['desktop', { width: 1280, height: 800 }], ['phone', { width: 375, height: 812 }]] as const) {
+    test(`mock envelope click places cursor A and Show in waveform jumps there (${label})`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await page.reload();
+      await page.getByRole('button', { name: 'Sessions', exact: true }).click();
+      const row = page.locator('tr').filter({ has: page.locator('input[value="MAX1000 mixed analog sweep"]') }).first();
+      await row.getByRole('button', { name: 'Open' }).click();
+      await expect(page.locator('canvas.waveform-canvas')).toBeVisible();
+      if (await page.getByRole('button', { name: 'Analog', exact: true }).count() === 0) {
+        await page.getByRole('button', { name: 'Show setup' }).click();
+      }
+      await page.getByRole('button', { name: 'Analog', exact: true }).click();
+      await page.getByRole('button', { name: 'Envelope', exact: true }).click();
+      await page.getByRole('button', { name: 'Compute envelope' }).click();
+      const view = page.getByRole('region', { name: 'Envelope: a1' });
+      await expect(view).toBeVisible();
+      await expect(view.getByRole('button', { name: 'Show in waveform' })).toHaveCount(0);
+      const chart = (await page.getByLabel('Envelope: a1 chart').boundingBox())!;
+      const at = { x: chart.x + chart.width * 0.5, y: chart.y + chart.height * 0.4 };
+      await page.mouse.move(at.x, at.y);
+      await expect(page.getByLabel('Cursor readout')).toHaveText(/^t .* · click to set cursor A$/);
+      await page.mouse.down(); await page.mouse.up();
+      await expect(view.getByRole('button', { name: 'Show in waveform' })).toBeVisible();
+      await takeScreenshot(page, `analysis-click-cursor-${label}.png`, { fullPage: true });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      // A drag zooms and leaves the cursor where it was.
+      await page.mouse.down();
+      await page.mouse.move(at.x + 60, at.y, { steps: 4 });
+      await page.mouse.up();
+      await expect(page.getByText(/^Zoom /)).toBeVisible();
+      await view.getByRole('button', { name: 'Show in waveform' }).click();
+      await expect(page.getByRole('tab', { name: 'Waveform' })).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator('canvas.waveform-canvas')).toBeVisible();
+      await takeScreenshot(page, `analysis-show-in-waveform-${label}.png`, { fullPage: true });
+    });
+  }
+
   test('accelerometer session renders waveform and decode on the mock fixture', async ({ page }) => {
     await page.getByRole('button', { name: 'Sessions', exact: true }).click();
     const accelRow = page.locator('tr').filter({

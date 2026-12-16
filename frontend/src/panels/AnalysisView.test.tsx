@@ -424,3 +424,85 @@ it('recomputes for the whole capture, and reports a failure as a toast', async (
   await waitFor(() => expect(useApp.getState().toasts.map((t) => t.message)).toContain('backend gone'));
   expect((screen.getByRole('button', { name: 'Recompute for whole capture' }) as HTMLButtonElement).disabled).toBe(false);
 });
+
+// Click a time chart to put cursor A there. Envelope: 0.1 s of a 1 MHz capture of 100,000 samples, x at 68 + 693 f.
+const envelope = (extra: Partial<View> = {}): View => ({ id: 'envelope:a0', kind: 'envelope', title: 'Envelope: a0', sessionId: 's',
+  ...viewMeta, sampleRate: 1e6, request: { kind: 'envelope', channel: 'a0' },
+  data: { min: [0, 1], max: [2, 3], duration_s: 0.1 }, ...extra } as View);
+const click = (wrap: Element, x: number, y = 100) => { pointer('pointerdown', wrap, x, y); pointer('pointerup', wrap, x, y); };
+const envelopeWrap = () => screen.getByLabelText('Envelope: a0 chart').parentElement!;
+const openSession = () => useApp.setState({ activeSession: session('s', { num_samples: 100000, sample_rate: 1e6 }) });
+
+it('puts cursor A where a time chart is clicked, saves it, and says so in the readout', async () => {
+  withCapture();
+  const add = vi.spyOn(api, 'addMarker').mockResolvedValue({ id: 'm', kind: 'cursor_a', sample: 50000 } as never);
+  openSession();
+  render(<AnalysisView view={envelope()} />);
+  pointer('pointermove', envelopeWrap(), plotX(0.5), 100);
+  expect(readout().textContent).toBe('t 50 ms · 1–3 V · click to set cursor A');
+  click(envelopeWrap(), plotX(0.5));
+  expect(waveformView.cursorA).toBe(50000);
+  await waitFor(() => expect(add).toHaveBeenCalledWith('s', { sample: 50000, kind: 'cursor_a', label: 'A' }));
+  click(envelopeWrap(), plotX(0.25));
+  expect(waveformView.cursorA).toBe(25000);
+});
+
+it('counts a time chart from the start of the range it covers and keeps the cursor inside it', () => {
+  withCapture();
+  vi.spyOn(api, 'addMarker').mockResolvedValue({} as never);
+  openSession();
+  const spectrogram = (range: [number, number] | null): View => ({ id: 'spectrogram:a0', kind: 'spectrogram', title: 'Spectrogram: a0', sessionId: 's',
+    ...viewMeta, sampleRate: 1e6, range, request: { kind: 'spectrogram', channel: 'a0' },
+    data: { freqs: [0, 1000], times: [0, 0.01], magnitude: [[1, 1], [1, 1]] } } as View);
+  const { unmount } = render(<AnalysisView view={spectrogram([20000, 30000])} />);
+  const wrap = () => screen.getByLabelText('Spectrogram: a0 chart').parentElement!;
+  click(wrap(), plotX(0.5));
+  expect(waveformView.cursorA).toBe(25000);
+  unmount();
+  // the chart's time can run past the capture's last sample (or the range's), which is as far as the cursor goes
+  render(<AnalysisView view={spectrogram(null)} />);
+  click(wrap(), plotX(1));
+  expect(waveformView.cursorA).toBe(10000);
+  cleanup();
+  render(<AnalysisView view={envelope({ data: { min: [0], max: [1], duration_s: 1 } })} />);
+  click(envelopeWrap(), plotX(1));
+  expect(waveformView.cursorA).toBe(99999);
+});
+
+it('leaves the cursors alone for a drag, outside the plot, another session or a chart without time', () => {
+  withCapture();
+  const add = vi.spyOn(api, 'addMarker').mockResolvedValue({} as never);
+  openSession();
+  const { unmount } = render(<AnalysisView view={envelope()} />);
+  dragOn(envelopeWrap(), [plotX(0.2), 100], [plotX(0.6), 100]);
+  click(envelopeWrap(), 5);
+  expect(waveformView.cursorA).toBeNull();
+  unmount();
+  render(<AnalysisView view={envelope({ sessionId: 'other' })} />);
+  click(envelopeWrap(), plotX(0.5));
+  expect(waveformView.cursorA).toBeNull();
+  cleanup();
+  render(<AnalysisView view={spectrumView(kilo)} />);
+  click(screen.getByLabelText('Spectrum: a0 chart').parentElement!, plotX(0.5));
+  pointer('pointermove', screen.getByLabelText('Spectrum: a0 chart').parentElement!, plotX(0.5), 100);
+  expect(readout().textContent).toBe('f 50 kHz · 1');
+  expect(screen.queryByRole('button', { name: 'Show in waveform' })).toBeNull();
+  expect(waveformView.cursorA).toBeNull();
+  expect(add).not.toHaveBeenCalled();
+});
+
+it('centres the waveform on cursor A from Show in waveform, and switches to it', () => {
+  withCapture();
+  vi.spyOn(api, 'addMarker').mockResolvedValue({} as never);
+  openSession();
+  const v = envelope();
+  useAnalysisViews.getState().show(v);
+  render(<AnalysisView view={v} />);
+  expect(screen.queryByRole('button', { name: 'Show in waveform' })).toBeNull();
+  click(envelopeWrap(), plotX(0.5));
+  const jump = vi.spyOn(waveformView, 'jumpTo').mockImplementation(() => {});
+  expect(useAnalysisViews.getState().active).toBe('envelope:a0');
+  fireEvent.click(screen.getByRole('button', { name: 'Show in waveform' }));
+  expect(jump).toHaveBeenCalledWith(50000);
+  expect(useAnalysisViews.getState().active).toBe('waveform');
+});
