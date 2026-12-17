@@ -475,3 +475,20 @@ it('updates annotations and cursors, retaining them when optional endpoints fail
   await view.refreshMarkers();
   expect(view.markers).toEqual([]);
 });
+
+it('keeps decoder row names and redraws only when they change', () => {
+  const view = new WaveformView();
+  const listener = vi.fn();
+  view.subscribe(listener);
+  expect(view.decoderLabels.size).toBe(0);
+  view.setDecoderLabels(new Map());
+  expect(listener).not.toHaveBeenCalled();
+  view.setDecoderLabels(new Map([['a', 'UART']]));
+  expect(listener).toHaveBeenCalledTimes(1);
+  view.setDecoderLabels(new Map([['a', 'UART']]));
+  expect(listener).toHaveBeenCalledTimes(1);
+  view.setDecoderLabels(new Map([['a', 'MIL link']]));
+  view.setDecoderLabels(new Map([['b', 'MIL link']]));
+  expect(listener).toHaveBeenCalledTimes(3);
+  expect(view.decoderLabels.get('b')).toBe('MIL link');
+});

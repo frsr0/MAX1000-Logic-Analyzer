@@ -4,7 +4,7 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import { api } from '../api/client';
-import type { DecoderSuggestion, Session } from '../api/types';
+import type { ChannelInfo, DecoderSuggestion, Session } from '../api/types';
 import { waveformView } from './waveformStore';
 import { useApp } from './appStore';
 
@@ -77,13 +77,32 @@ export function pendingSuggestions(session: Pick<Session, 'id' | 'decoders'> | n
       && [...new Set(Object.values(d.channels))].sort().join() === [...new Set(Object.values(s.channels))].sort().join()));
 }
 
-/** "UART at 9600 Bd on d3": a one-phrase description of a suggestion. */
-export function describeSuggestion(s: DecoderSuggestion): string {
+/** The default name a capture gives a channel ("CH2 D2", "AIN3 J1 / 5"), not one the user chose. */
+function isDefaultName(channel: Pick<ChannelInfo, 'id' | 'name'>): boolean {
+  if (channel.name.toLowerCase() === channel.id) return true;     // "D2" for d2
+  const digital = /^d(\d+)$/.exec(channel.id);
+  return digital ? new RegExp(`^CH${digital[1]}( |$)`).test(channel.name)
+    : /^(AIN|ADC)\d+ (J\d|unmapped)/.test(channel.name);
+}
+
+/** "MIL TX CH1 (d1)" for a channel the user named, else just "d1". */
+export function channelRef(id: string, channels: Pick<ChannelInfo, 'id' | 'name'>[]): string {
+  const channel = channels.find((c) => c.id === id);
+  return channel && channel.name && !isDefaultName(channel) ? `${channel.name} (${id})` : id;
+}
+
+/** The channels a suggestion uses, once each, as plain ids: "d1, d3". */
+export function suggestionChannels(s: DecoderSuggestion): string[] {
+  return [...new Set(Object.values(s.channels))];
+}
+
+/** "UART at 9600 Bd on MIL TX CH1 (d1)": a one-phrase description of a suggestion. */
+export function describeSuggestion(s: DecoderSuggestion, channels: Pick<ChannelInfo, 'id' | 'name'>[]): string {
   const baud = s.settings.baud;
   const bitRate = s.settings.bit_rate;
   const rate = typeof baud === 'number' ? ` at ${baud} Bd`
     : typeof bitRate === 'number' ? ` at ${bitRate / 1000} kbit/s` : '';
-  return `${s.name}${rate} on ${[...new Set(Object.values(s.channels))].join(', ')}`;
+  return `${s.name}${rate} on ${suggestionChannels(s).map((id) => channelRef(id, channels)).join(', ')}`;
 }
 
 let pollTimer: ReturnType<typeof setInterval> | null = null;
@@ -92,7 +111,8 @@ let pollTimer: ReturnType<typeof setInterval> | null = null;
 export async function addSuggestedDecoder(sessionId: string, suggestion: DecoderSuggestion): Promise<void> {
   try {
     await api.addDecoder(sessionId, {
-      decoder_id: suggestion.decoder_id, channels: suggestion.channels, settings: suggestion.settings,
+      decoder_id: suggestion.decoder_id, name: suggestion.name, channels: suggestion.channels,
+      settings: suggestion.settings,
     });
     await useApp.getState().refreshActiveSession();
   } catch (e: any) {

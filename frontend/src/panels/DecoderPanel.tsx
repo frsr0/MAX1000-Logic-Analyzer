@@ -7,7 +7,8 @@ import type { DecoderInstance, DecoderDescription } from '../api/types';
 import { useApp } from '../state/appStore';
 import { waveformView } from '../state/waveformStore';
 import { plural } from '../format/plural';
-import { addSuggestedDecoder, pendingSuggestions, useSuggestions } from '../state/decoderSuggestions';
+import { decoderName } from '../decoders/decoderName';
+import { addSuggestedDecoder, describeSuggestion, pendingSuggestions, suggestionChannels, useSuggestions } from '../state/decoderSuggestions';
 
 export function DecoderPanel() {
   const { activeSession, refreshActiveSession, decoderTypes, toast } = useApp();
@@ -136,13 +137,17 @@ export function DecoderPanel() {
       {suggestions.map((suggestion) => (
         <div key={`${suggestion.decoder_id}:${Object.values(suggestion.channels).join(',')}`}
           className="finding info" role="status">
-          <strong>Suggested protocol: {suggestion.name}</strong>
+          <strong>Suggested protocol: {describeSuggestion(suggestion, activeSession.channels)}</strong>
           <span> {suggestion.reason} </span>
-          <button className="link-button" onClick={async () => {
+          <button className="link-button"
+            aria-label={`Add and decode ${suggestion.name} on ${suggestionChannels(suggestion).join(', ')}`}
+            onClick={async () => {
             await addSuggestedDecoder(activeSession.id, suggestion);
           }}>Add and decode {suggestion.name}</button>
           {' '}
-          <button className="link-button" onClick={() => {
+          <button className="link-button"
+            aria-label={`Configure ${suggestion.name} on ${suggestionChannels(suggestion).join(', ')}`}
+            onClick={() => {
             setTypeId(suggestion.decoder_id);
             setChannels(suggestion.channels);
             setSettings(suggestion.settings);
@@ -295,11 +300,6 @@ export function presetName(inst: DecoderInstance, types: DecoderDescription[]): 
   return [types.find((t) => t.id === inst.decoder_id)?.name || inst.decoder_id,
     channels.join(', '), baud !== undefined && baud !== null ? `${baud} Bd` : '']
     .filter(Boolean).join(' \u00b7 ');
-}
-
-/** Display name: the instance's own name, else its decoder type's name. */
-function decoderName(inst: DecoderInstance, types: DecoderDescription[]): string {
-  return inst.name || types.find((t) => t.id === inst.decoder_id)?.name || inst.decoder_id;
 }
 
 /** A finished UART decode that mostly failed, with a fixed baud rate. */

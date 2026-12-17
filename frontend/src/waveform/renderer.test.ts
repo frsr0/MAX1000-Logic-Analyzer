@@ -1,5 +1,5 @@
 import { beforeEach, expect, it } from 'vitest';
-import { annotationAt, buildLayout, fmtFreq, fmtTime, render, sampleToX, xToSample } from './renderer';
+import { annotationAt, buildLayout, fitLabel, fmtFreq, fmtTime, render, sampleToX, xToSample } from './renderer';
 import { WaveformView } from '../state/waveformStore';
 import type { ChannelInfo } from '../api/types';
 import type { WaveformPayload } from '../api/binary';
@@ -230,4 +230,29 @@ it('draws a falling stable digital edge after a high bucket', () => {
   const layout = buildLayout([channel('d0', 'digital')], view, 120);
   render(ctx, view, layout, 140, 300);
   expect(operations.some((op) => op.name === 'lineTo')).toBe(true);
+});
+
+it('cuts a label to fit with an ellipsis, and leaves a short one alone', () => {
+  const measure = (text: string) => text.length * 10;
+  expect(fitLabel('UART', 100, measure)).toBe('UART');
+  expect(fitLabel('Machine link UART', 100, measure)).toBe('Machine l\u2026');
+  expect(fitLabel('Machine link', 100, measure)).toBe('Machine l\u2026');
+  expect(fitLabel('ab cd ef gh ij kl', 60, measure)).toBe('ab cd\u2026');
+  expect(fitLabel('Wide', 5, measure)).toBe('\u2026');
+  expect(fitLabel('Anything', Number.NaN, measure)).toBe('Anything');
+});
+
+it('labels decoder rows with the decoder name, or "dec N" when its id is unknown', () => {
+  const view = new WaveformView();
+  view.annotations = [{ decoder_id: 'a' }, { decoder_id: 'gone' }] as never[];
+  view.setDecoderLabels(new Map([['a', 'MIL link']]));
+  target.measureText = (text: string) => ({ width: text.length * 5 });
+  render(ctx, view, buildLayout([], view, 120), 920, 300);
+  const labels = operations.filter((op) => op.name === 'fillText').map((op) => op.args[0]);
+  expect(labels).toEqual(expect.arrayContaining(['MIL link', 'dec 2']));
+  view.setDecoderLabels(new Map([['a', 'A very long decoder name indeed']]));
+  operations.length = 0;
+  render(ctx, view, buildLayout([], view, 120), 920, 300);
+  expect(operations.filter((op) => op.name === 'fillText').map((op) => op.args[0]))
+    .toContain('A very long decoder\u2026');
 });

@@ -429,7 +429,7 @@ it('shows the suggestion banner above the waveform and More opens the Decoders t
   const lookup = vi.spyOn(api, 'decoderSuggestions').mockResolvedValue({
     suggestions: [suggestion('uart', 'UART'), suggestion('can', 'CAN')] });
   useApp.setState({ activeSession: session('cap', { num_samples: 1000,
-    channels: [{ id: 'd3', name: 'D3', type: 'digital' }] as never[] }) });
+    channels: [{ id: 'd3', name: 'CH3 D3', type: 'digital' }] as never[] }) });
   render(<CapturePage />);
   await waitFor(() => expect(lookup).toHaveBeenCalledWith('cap'));
   expect(await screen.findByText('Looks like UART at 9600 Bd on d3')).toBeTruthy();
@@ -438,6 +438,16 @@ it('shows the suggestion banner above the waveform and More opens the Decoders t
   expect(screen.getByText('decoder panel')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Dismiss suggestion' }));
   expect(screen.queryByText(/Looks like/)).toBeNull();
+});
+
+it('hands the waveform the names of the open session\'s decoders', () => {
+  useApp.setState({ decoderTypes: [{ id: 'uart', name: 'UART' } as never], activeSession: session('cap', {
+    num_samples: 10, decoders: [{ id: 'dec1', decoder_id: 'uart', name: '' } as never,
+      { id: 'dec2', decoder_id: 'uart', name: 'MIL link' } as never] }) });
+  render(<CapturePage />);
+  expect([...waveformView.decoderLabels]).toEqual([['dec1', 'UART'], ['dec2', 'MIL link']]);
+  act(() => useApp.setState({ activeSession: null }));
+  expect(waveformView.decoderLabels.size).toBe(0);
 });
 
 it('asks for suggestions when a capture finishes, not while it runs, and not for an empty session', async () => {

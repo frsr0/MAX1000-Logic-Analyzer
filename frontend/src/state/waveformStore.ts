@@ -76,6 +76,17 @@ export class WaveformView {
   private workerClient = new WaveformClient();
   private channelFilter: string[] | undefined;
   decodersVersion = 0; // bump to refetch annotations
+  /** Decoder instance id -> the name drawn on its waveform row. */
+  decoderLabels: ReadonlyMap<string, string> = new Map();
+
+  /** Replace the row names; redraws only when one actually changed. */
+  setDecoderLabels(labels: ReadonlyMap<string, string>) {
+    const same = labels.size === this.decoderLabels.size
+      && [...labels].every(([id, label]) => this.decoderLabels.get(id) === label);
+    if (same) return;
+    this.decoderLabels = labels;
+    this.notify();
+  }
 
   subscribe(l: ViewListener): () => void {
     this.listeners.add(l);

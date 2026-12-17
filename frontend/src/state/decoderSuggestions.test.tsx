@@ -6,7 +6,7 @@ import type { DecoderSuggestion } from '../api/types';
 import { session } from '../test/session';
 import { useApp } from './appStore';
 import {
-  addSuggestedDecoder, captureBusy, describeSuggestion, pendingSuggestions, useLoadSuggestions,
+  addSuggestedDecoder, captureBusy, channelRef, describeSuggestion, suggestionChannels, pendingSuggestions, useLoadSuggestions,
   useSuggestions,
 } from './decoderSuggestions';
 import { waveformView } from './waveformStore';
@@ -93,12 +93,32 @@ it('leaves out suggestions the session already has, whatever the channel order',
 });
 
 it('describes a suggestion in a phrase', () => {
-  expect(describeSuggestion(uart())).toBe('UART at 9600 Bd on d3');
-  expect(describeSuggestion(uart({ decoder_id: 'can', name: 'CAN', settings: { bit_rate: 500000 } })))
+  expect(describeSuggestion(uart(), [])).toBe('UART at 9600 Bd on d3');
+  expect(describeSuggestion(uart({ decoder_id: 'can', name: 'CAN', settings: { bit_rate: 500000 } }), []))
     .toBe('CAN at 500 kbit/s on d3');
-  expect(describeSuggestion(uart({ name: 'I²C', settings: {}, channels: { scl: 'd1', sda: 'd2' } })))
+  expect(describeSuggestion(uart({ name: 'I²C', settings: {}, channels: { scl: 'd1', sda: 'd2' } }), []))
     .toBe('I²C on d1, d2');
-  expect(describeSuggestion(uart({ name: 'X', settings: {}, channels: { a: 'd1', b: 'd1' } }))).toBe('X on d1');
+  expect(describeSuggestion(uart({ name: 'X', settings: {}, channels: { a: 'd1', b: 'd1' } }), [])).toBe('X on d1');
+});
+
+it('shows the name a channel was given, but not the default one', () => {
+  const channels = [
+    { id: 'd1', name: 'MIL TX CH1' }, { id: 'd2', name: 'CH2 D2' }, { id: 'd3', name: 'CH3' },
+    { id: 'd4', name: 'CH1 odd' }, { id: 'd5', name: '' }, { id: 'a1', name: 'AIN3 J1 / 5' },
+    { id: 'a2', name: 'ADC0 unmapped' }, { id: 'a3', name: 'Shunt' }, { id: 'd6', name: 'D6' },
+  ];
+  expect(describeSuggestion(uart({ channels: { rx: 'd1' } }), channels))
+    .toBe('UART at 9600 Bd on MIL TX CH1 (d1)');
+  expect(channelRef('d2', channels)).toBe('d2');
+  expect(channelRef('d3', channels)).toBe('d3');
+  expect(channelRef('d4', channels)).toBe('CH1 odd (d4)');
+  expect(channelRef('d5', channels)).toBe('d5');
+  expect(channelRef('a1', channels)).toBe('a1');
+  expect(channelRef('a2', channels)).toBe('a2');
+  expect(channelRef('a3', channels)).toBe('Shunt (a3)');
+  expect(channelRef('d6', channels)).toBe('d6');
+  expect(channelRef('d9', channels)).toBe('d9');
+  expect(suggestionChannels(uart({ channels: { a: 'd1', b: 'd1', c: 'd2' } }))).toEqual(['d1', 'd2']);
 });
 
 it('adds a suggested decoder, then follows it until it is done', async () => {
@@ -109,7 +129,7 @@ it('adds a suggested decoder, then follows it until it is done', async () => {
     { status: 'running' } as never] }) });
   const annotations = vi.spyOn(waveformView, 'requestAnnotations').mockResolvedValue();
   await addSuggestedDecoder('s', uart());
-  expect(add).toHaveBeenCalledWith('s', { decoder_id: 'uart', channels: { rx: 'd3' }, settings: { baud: 9600 } });
+  expect(add).toHaveBeenCalledWith('s', { decoder_id: 'uart', name: 'UART', channels: { rx: 'd3' }, settings: { baud: 9600 } });
   expect(refresh).toHaveBeenCalledTimes(1);
   await vi.advanceTimersByTimeAsync(700);
   expect(refresh).toHaveBeenCalledTimes(2);

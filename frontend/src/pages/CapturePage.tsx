@@ -24,6 +24,7 @@ import { DashboardPanel } from '../panels/DashboardPanel';
 import { EyePanel } from '../panels/EyePanel';
 import { WaveformCanvas } from '../waveform/WaveformCanvas';
 import { plural } from '../format/plural';
+import { decoderLabelMap } from '../decoders/decoderName';
 import { SuggestionBanner } from '../panels/SuggestionBanner';
 import { useLoadSuggestions } from '../state/decoderSuggestions';
 
@@ -106,6 +107,11 @@ export function CapturePage() {
   const { activeSession, sessions, openSession, status, controlMode, setPage } = useApp();
   const [tab, setTab] = useState<Tab>('capture');
   useLoadSuggestions();
+  const decoderTypes = useApp((s) => s.decoderTypes);
+  // The waveform names its decoder rows; it lives outside React, so hand it the names.
+  useEffect(() => {
+    waveformView.setDecoderLabels(decoderLabelMap(activeSession?.decoders ?? [], decoderTypes));
+  }, [activeSession?.decoders, decoderTypes]);
   const [, setWaveformVersion] = useState(0);
   // Bookmarks live in waveformView (outside React); re-render when they change.
   useEffect(() => waveformView.subscribe(() => setWaveformVersion((v) => v + 1)), []);

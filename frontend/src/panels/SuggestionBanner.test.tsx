@@ -37,6 +37,13 @@ it('says what the capture looks like and can add it', async () => {
   expect(addSuggestedDecoderMock).toHaveBeenCalledWith('s', uart);
 });
 
+it('names the channel the way the waveform does when it has a custom name', () => {
+  useApp.setState({ activeSession: session('s', { num_samples: 100, channels: [
+    { id: 'd3', name: 'MIL TX CH1', type: 'digital' }] as never[] }) });
+  render(<SuggestionBanner onMore={vi.fn()} />);
+  expect(screen.getByText('Looks like UART at 9600 Bd on MIL TX CH1 (d3)')).toBeTruthy();
+});
+
 it('offers More when there are several, and Dismiss hides it for that session only', () => {
   useSuggestions.setState({ bySession: { s: [uart, can], other: [uart] } });
   const onMore = vi.fn();

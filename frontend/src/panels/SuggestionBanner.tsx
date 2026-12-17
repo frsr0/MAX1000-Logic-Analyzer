@@ -21,7 +21,7 @@ export function SuggestionBanner({ onMore }: { onMore: () => void }) {
   const first = pending[0];
   return (
     <div className="suggestion-banner" role="status">
-      <span className="suggestion-text" title={first.reason}>Looks like {describeSuggestion(first)}</span>
+      <span className="suggestion-text" title={first.reason}>Looks like {describeSuggestion(first, session.channels)}</span>
       <span className="suggestion-actions">
         <button className="slim primary" disabled={adding} onClick={async () => {
           setAdding(true);

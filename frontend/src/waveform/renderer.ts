@@ -519,6 +519,14 @@ function drawCursorsAndMarkers(ctx: CanvasRenderingContext2D, view: WaveformView
   }
 }
 
+/** `text` cut to fit `maxWidth` pixels (as `measure` reports them), ending in an ellipsis. */
+export function fitLabel(text: string, maxWidth: number, measure: (text: string) => number): string {
+  if (!(measure(text) > maxWidth)) return text;
+  let keep = text.length;
+  while (keep > 0 && measure(`${text.slice(0, keep).trimEnd()}\u2026`) > maxWidth) keep--;
+  return `${text.slice(0, keep).trimEnd()}\u2026`;
+}
+
 function drawLabels(ctx: CanvasRenderingContext2D, view: WaveformView,
                     layout: RenderLayout, width: number) {
   ctx.fillStyle = COLORS.labelBg;
@@ -569,6 +577,7 @@ function drawLabels(ctx: CanvasRenderingContext2D, view: WaveformView,
   ctx.font = '10px system-ui';
   layout.annotRows.forEach((id, i) => {
     ctx.fillStyle = '#7fa3c8';
-    ctx.fillText(`dec ${i + 1}`, 8, layout.axisHeight + i * 22 + 14);
+    ctx.fillText(fitLabel(view.decoderLabels.get(id) ?? `dec ${i + 1}`, layout.labelWidth - 16,
+      (text) => ctx.measureText(text).width), 8, layout.axisHeight + i * 22 + 14);
   });
 }

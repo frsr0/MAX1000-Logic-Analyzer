@@ -73,16 +73,30 @@ it('offers a suggestion from the backend with both ways to take it', async () =>
   expect(screen.getByText(/Suggested protocol: UART/)).toBeTruthy();
   expect(screen.getByText(/104 µs bits on d0/)).toBeTruthy();
 
-  fireEvent.click(screen.getByRole('button', { name: 'Configure UART' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Configure UART on d0' }));
   expect(screen.getByRole('combobox', { name: 'Decoder' })).toHaveProperty('value', 'uart');
   expect(screen.getByRole('combobox', { name: 'RX *' })).toHaveProperty('value', 'd0');
   expect(toast).not.toHaveBeenCalled();
   expect(api.addDecoder).not.toHaveBeenCalled();
 
-  fireEvent.click(screen.getByRole('button', { name: 'Add and decode UART' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add and decode UART on d0' }));
   await waitFor(() => expect(api.addDecoder).toHaveBeenCalledWith('s', {
-    decoder_id: 'uart', channels: { rx: 'd0' }, settings: { baud: 9600 } }));
+    decoder_id: 'uart', name: 'UART', channels: { rx: 'd0' }, settings: { baud: 9600 } }));
   await waitFor(() => expect(refreshActiveSession).toHaveBeenCalled());
+});
+
+it('gives each suggestion card controls with their own names, even for the same decoder type', () => {
+  useApp.setState({ activeSession: session('s', {
+    channels: [{ ...channel('d1', 'digital'), name: 'MIL TX CH1' }, channel('d0', 'digital')], decoders: [],
+  }), decoderTypes: [uart] });
+  useSuggestions.setState({ bySession: { s: [
+    suggestion({ channels: { rx: 'd1' } }), suggestion({ channels: { rx: 'd0' } })] } });
+  render(<DecoderPanel />);
+  const names = screen.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent);
+  expect(names).toEqual(expect.arrayContaining([
+    'Add and decode UART on d1', 'Configure UART on d1', 'Add and decode UART on d0', 'Configure UART on d0']));
+  expect(new Set(names).size).toBe(names.length);
+  expect(screen.getByText(/Suggested protocol: UART at 9600 Bd on MIL TX CH1 \(d1\)/)).toBeTruthy();
 });
 
 it('does not offer a suggestion the session already has, nor for a session with none', () => {
