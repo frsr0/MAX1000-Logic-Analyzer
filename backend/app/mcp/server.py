@@ -24,6 +24,7 @@ from ..capture.sample_format import find_edges
 from ..build_info import APP_COMMIT
 from ..config import APP_NAME, APP_VERSION
 from ..decoders import registry
+from ..decoders.detect import suggest_decoders as detect_decoders
 from ..decoders.service import decoder_service
 from ..generator.controller import loopback_self_test, validate_generator_payload
 from ..hardware.base import HardwareError
@@ -391,6 +392,13 @@ def session_dashboard(session_id: str, bins: int = 32) -> dict:
 def list_decoders() -> dict:
     """List available protocol decoders and their channel/settings schemas."""
     return {"decoders": registry.list_decoders()}
+
+
+@_tool()
+def suggest_decoders(session_id: str) -> dict:
+    """Suggest verified decoders (protocol, channels, settings) for a session's capture."""
+    session = _session(session_id)
+    return {"suggestions": detect_decoders(session, store.load_waveform(session_id))}
 
 
 @_tool()

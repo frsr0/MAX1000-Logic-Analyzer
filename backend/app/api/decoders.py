@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from ..capture.session import DecoderInstance, new_id
 from ..decoders import registry
+from ..decoders.detect import suggest_decoders
 from ..decoders.service import decoder_service
 from ..state import store
 from .deps import get_session_or_404
@@ -18,6 +19,14 @@ router = APIRouter(tags=["decoders"])
 @router.get("/api/decoders")
 def list_decoders():
     return {"decoders": registry.list_decoders()}
+
+
+@router.get("/api/sessions/{session_id}/decoder-suggestions")
+def decoder_suggestions(session_id: str):
+    """Decoders worth adding to this capture, verified by a test decode."""
+    session = get_session_or_404(session_id)
+    wf = store.load_waveform(session_id)
+    return {"suggestions": suggest_decoders(session, wf)}
 
 
 class DecoderCreate(BaseModel):
