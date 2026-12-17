@@ -655,6 +655,10 @@ def test_api_management_error_and_filter_paths(client):
     assert cleared["region"] is None
     assert client.post(f"/api/sessions/{sid}/decoders/{dec['id']}/cancel").status_code == 200
     assert client.delete(f"/api/sessions/{sid}/decoders/{dec['id']}").status_code == 200
+    # The removal is saved to disk, not just dropped from the cached session.
+    from app.state import store
+    on_disk = json.loads((store._dir(sid) / "session.json").read_text(encoding="utf-8"))
+    assert dec["id"] not in {d["id"] for d in on_disk["decoders"]}
     assert client.delete(f"/api/sessions/{sid}/decoders/missing").status_code == 404
     assert client.post(f"/api/sessions/{sid}/decoders",
                        json={"decoder_id": "missing"}).status_code == 400

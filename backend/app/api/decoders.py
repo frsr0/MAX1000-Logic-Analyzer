@@ -95,6 +95,9 @@ def delete_decoder(session_id: str, decoder_id: str):
     _get_instance(session, decoder_id)
     decoder_service.cancel(decoder_id)
     session.decoders = [d for d in session.decoders if d.id != decoder_id]
+    # Persist the removal: without this the decoder came back on the next
+    # backend start (from session.json) with its results already deleted.
+    store.save(session)
     store.delete_decoder_events(session_id, decoder_id)
     return {"deleted": True}
 
