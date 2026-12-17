@@ -65,7 +65,7 @@ it('updates appearance/defaults, lock ownership and decoder presets', async () =
   expect(refreshStatus).toHaveBeenCalledTimes(4);
 
   expect(screen.getByText('UART lab')).toBeTruthy();
-  fireEvent.click(screen.getAllByRole('button', { name: 'x' })[0]);
+  fireEvent.click(screen.getByRole('button', { name: 'Delete preset UART lab' }));
   expect(screen.queryByText('UART lab')).toBeNull();
   expect(JSON.parse(localStorage.getItem('msa_decoder_presets')!)).toEqual([{ name: 'SPI lab' }]);
 });

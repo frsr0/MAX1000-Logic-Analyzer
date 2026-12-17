@@ -16,6 +16,7 @@ export function DecoderPanel() {
   const [channels, setChannels] = useState<Record<string, string>>({});
   const [settings, setSettings] = useState<Record<string, unknown>>({});
   const [, setWaveformVersion] = useState(0);
+  const [presetHint, setPresetHint] = useState('');
 
   // WaveformView is deliberately outside React because it owns large typed
   // arrays. Subscribe here so a rolling/live chunk causes the suggestion to
@@ -62,6 +63,7 @@ export function DecoderPanel() {
       setAdding(false);
       setChannels({});
       setSettings({});
+      setPresetHint('');
       pollUntilDone();
     } catch (e: any) {
       toast('error', e.message);
@@ -102,12 +104,31 @@ export function DecoderPanel() {
   const savePreset = (decId: string) => {
     const inst = activeSession.decoders.find((d) => d.id === decId);
     if (!inst) return;
-    const presets = JSON.parse(localStorage.getItem('msa_decoder_presets') ?? '[]');
-    presets.push({ name: `${inst.decoder_id} ${new Date().toLocaleString()}`,
+    const presets = readPresets();
+    presets.push({ name: presetName(inst, decoderTypes),
       decoder_id: inst.decoder_id, channels: inst.channels, settings: inst.settings });
-    localStorage.setItem('msa_decoder_presets', JSON.stringify(presets));
-    toast('success', 'Preset saved (Settings page)');
+    localStorage.setItem(PRESET_KEY, JSON.stringify(presets));
+    toast('success', 'Preset saved \u2014 apply it from Apply preset');
   };
+
+  // Fill the add form from a saved preset. Channels this capture does not have
+  // are left empty (the user picks them); the user still presses Add.
+  const applyPreset = (preset: DecoderPreset) => {
+    const known = new Set(activeSession.channels.map((c) => c.id));
+    const kept: Record<string, string> = {};
+    const dropped: string[] = [];
+    for (const [role, id] of Object.entries(preset.channels ?? {})) {
+      if (known.has(id)) kept[role] = id;
+      else dropped.push(id);
+    }
+    setTypeId(preset.decoder_id);
+    setChannels(kept);
+    setSettings(preset.settings ?? {});
+    setPresetHint(dropped.length
+      ? `${dropped.map((id) => `Channel ${id}`).join(', ')} ${dropped.length === 1 ? "isn't" : "aren't"} in this capture \u2014 pick ${dropped.length === 1 ? 'one' : 'others'}.`
+      : '');
+  };
+  const presets = adding ? readPresets() : [];
 
   return (
     <div className="panel-body">
@@ -183,9 +204,21 @@ export function DecoderPanel() {
       ) : (
         <div className="decoder-card">
           <h4 className="decoder-add-title">Add decoder</h4>
+          {presets.length > 0 && (
+            <label className="field">
+              <span>Apply preset</span>
+              <select value="" onChange={(e) => {
+                if (e.target.value !== '') applyPreset(presets[Number(e.target.value)]);
+              }}>
+                <option value="">Choose a saved preset</option>
+                {presets.map((p, i) => <option key={i} value={i}>{p.name}</option>)}
+              </select>
+            </label>
+          )}
+          {presetHint && <div className="hint" role="status">{presetHint}</div>}
           <label className="field">
             <span>Decoder</span>
-            <select value={typeId} onChange={(e) => { setTypeId(e.target.value); setChannels({}); setSettings({}); }}>
+            <select value={typeId} onChange={(e) => { setTypeId(e.target.value); setChannels({}); setSettings({}); setPresetHint(''); }}>
               {decoderTypes.map((d) => (
                 <option key={d.id} value={d.id}>{d.name}{d.consumes ? ` (on ${d.consumes})` : ''}</option>
               ))}
@@ -239,6 +272,25 @@ export function DecoderPanel() {
       )}
     </div>
   );
+}
+
+const PRESET_KEY = 'msa_decoder_presets';
+
+export type DecoderPreset = {
+  name: string; decoder_id: string; channels: Record<string, string>; settings: Record<string, unknown>;
+};
+
+function readPresets(): DecoderPreset[] {
+  return JSON.parse(localStorage.getItem(PRESET_KEY) ?? '[]');
+}
+
+/** "UART \u00b7 rx=d3 \u00b7 9600 Bd": decoder name, its channels, and the baud when it has one. */
+export function presetName(inst: DecoderInstance, types: DecoderDescription[]): string {
+  const channels = Object.entries(inst.channels).filter(([, id]) => id).map(([r, id]) => `${r}=${id}`);
+  const baud = inst.settings.baud;
+  return [types.find((t) => t.id === inst.decoder_id)?.name || inst.decoder_id,
+    channels.join(', '), baud !== undefined && baud !== null ? `${baud} Bd` : '']
+    .filter(Boolean).join(' \u00b7 ');
 }
 
 /** Display name: the instance's own name, else its decoder type's name. */

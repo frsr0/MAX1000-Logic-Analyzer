@@ -189,7 +189,7 @@ it('manages existing decoders, selection runs, presets, polling and errors', asy
   expect(api.cancelDecoder).toHaveBeenCalledWith('s', 'run');
   fireEvent.click(within(cards[0]).getByRole('button', { name: 'Save as preset: Serial' }));
   expect(JSON.parse(localStorage.getItem('msa_decoder_presets')!)[0]).toMatchObject({ decoder_id: 'uart' });
-  expect(toast).toHaveBeenCalledWith('success', 'Preset saved (Settings page)');
+  expect(toast).toHaveBeenCalledWith('success', 'Preset saved \u2014 apply it from Apply preset');
   fireEvent.click(within(cards[0]).getByRole('button', { name: 'Remove decoder Serial' }));
   await waitFor(() => expect(api.deleteDecoder).toHaveBeenCalledWith('s', 'run'));
   expect(annotations).toHaveBeenCalledWith(0);
@@ -310,4 +310,60 @@ it('falls back to the raw decoder id when the catalog does not know the type', (
     decoderTypes: [] });
   render(<DecoderPanel />);
   expect(screen.getByText('mystery')).toBeTruthy();
+});
+
+it('names a saved preset by decoder name, channels and baud', async () => {
+  const spi: DecoderDescription = { ...uart, id: 'spi', name: 'SPI', settings: [] };
+  const insts = [
+    decoder('a', { channels: { rx: 'd3', tx: '' }, settings: { baud: 9600 } }),
+    decoder('b', { decoder_id: 'spi', channels: { sclk: 'd0', mosi: 'd1' } }),
+    decoder('c', { decoder_id: 'mystery', channels: {}, settings: { baud: null } }),
+  ];
+  useApp.setState({ activeSession: session('s', { decoders: insts }), decoderTypes: [uart, spi], toast: vi.fn() });
+  render(<DecoderPanel />);
+  fireEvent.click(screen.getByRole('button', { name: 'Save as preset: UART' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save as preset: SPI' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save as preset: mystery' }));
+  expect(JSON.parse(localStorage.getItem('msa_decoder_presets')!).map((p: { name: string }) => p.name))
+    .toEqual(['UART \u00b7 rx=d3 \u00b7 9600 Bd', 'SPI \u00b7 sclk=d0, mosi=d1', 'mystery']);
+});
+
+it('hides Apply preset when none are saved and applies one, dropping channels this capture lacks', async () => {
+  localStorage.setItem('msa_decoder_presets', JSON.stringify([
+    { name: 'UART \u00b7 rx=d3', decoder_id: 'uart', channels: { rx: 'd3' }, settings: { baud: 9600 } },
+    { name: 'UART \u00b7 rx=d0', decoder_id: 'uart', channels: { rx: 'd0' }, settings: { baud: 9600 } },
+    { name: 'Bare', decoder_id: 'custom' },
+    { name: 'Two lost', decoder_id: 'multi', channels: { bit0: 'd8', bit1: 'd9' }, settings: {} },
+  ]));
+  const empty = localStorage.getItem('msa_decoder_presets')!;
+  localStorage.removeItem('msa_decoder_presets');
+  useApp.setState({ activeSession: session('s', { channels: [channel('d0', 'digital'), channel('d1', 'digital')] }),
+    decoderTypes: [uart, custom, multi] });
+  render(<DecoderPanel />);
+  fireEvent.click(screen.getByRole('button', { name: '+ Add decoder' }));
+  expect(screen.queryByRole('combobox', { name: 'Apply preset' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel adding decoder' }));
+  localStorage.setItem('msa_decoder_presets', empty);
+
+  fireEvent.click(screen.getByRole('button', { name: '+ Add decoder' }));
+  const picker = screen.getByRole('combobox', { name: 'Apply preset' });
+  fireEvent.change(picker, { target: { value: '' } });
+  expect((screen.getByRole('combobox', { name: 'Decoder' }) as HTMLSelectElement).value).toBe('uart');
+  fireEvent.change(picker, { target: { value: '0' } });
+  expect(screen.getByText("Channel d3 isn't in this capture \u2014 pick one.")).toBeTruthy();
+  expect(picker).toHaveProperty('value', '');
+  fireEvent.change(picker, { target: { value: '1' } });
+  expect(screen.queryByText(/isn't in this capture/)).toBeNull();
+  expect((screen.getByRole('combobox', { name: 'RX *' }) as HTMLSelectElement).value).toBe('d0');
+  fireEvent.change(picker, { target: { value: '2' } });
+  expect((screen.getByRole('combobox', { name: 'Decoder' }) as HTMLSelectElement).value).toBe('custom');
+  fireEvent.change(picker, { target: { value: '3' } });
+  expect(screen.getByText("Channel d8, Channel d9 aren't in this capture \u2014 pick others.")).toBeTruthy();
+  fireEvent.change(screen.getByRole('combobox', { name: 'Decoder' }), { target: { value: 'uart' } });
+  expect(screen.queryByText(/aren't in this capture/)).toBeNull();
+  fireEvent.change(picker, { target: { value: '0' } });
+  fireEvent.change(picker, { target: { value: '1' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add & run' }));
+  await waitFor(() => expect(api.addDecoder).toHaveBeenCalledWith('s', {
+    decoder_id: 'uart', channels: { rx: 'd0' }, settings: { baud: 9600 }, region: undefined }));
 });

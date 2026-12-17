@@ -177,11 +177,11 @@ export function SettingsPage() {
           {presets.map((p, i) => (
             <div key={i} className="button-row">
               <span style={{ flex: 1 }}>{p.name}</span>
-              <button className="danger slim" onClick={() => {
+              <button className="danger slim" aria-label={`Delete preset ${p.name}`} onClick={() => {
                 const next = presets.filter((_, j) => j !== i);
                 setPresets(next);
                 localStorage.setItem('msa_decoder_presets', JSON.stringify(next));
-              }}>x</button>
+              }}>Delete</button>
             </div>
           ))}
 
