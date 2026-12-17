@@ -1151,6 +1151,8 @@ export async function installMockApp(page: Page, options: { mockDevice?: boolean
 
     if (matches('GET', req, '/api/generator/capabilities')) {
       return route.fulfill(okJson({ protocols: ['uart', 'rs485', 'i2c', 'spi', 'swd', 'bitbang'], routes: [
+        { protocol: 'uart', name: 'UART TX', available: true, physical: false,
+          outputs: { tx: 'd0' }, features: ['capture_loopback'], detail: 'fixture route' },
         { protocol: 'rs485', name: 'RS-485 A/B + DE', available: true, physical: false,
           outputs: { a: 'd1', b: 'd0', de: 'd2' }, features: ['de_timing', 'direction_changes'], detail: 'fixture route' },
         { protocol: 'spi', name: 'SPI SCLK/MOSI/MISO/CS', available: true, physical: false,

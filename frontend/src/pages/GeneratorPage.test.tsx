@@ -52,11 +52,19 @@ it('renders disconnected state and loads hardware capabilities, routes and statu
   useApp.setState({ status: connected() as never }); rerender(<GeneratorPage />);
   expect(await screen.findByText('10 supported')).toBeTruthy();
   expect(screen.getByText(/idle · ready · ~2.5 kS\/s · ⚠ below divider floor · 24-bit divider/)).toBeTruthy();
-  const capabilityPanel = within(screen.getByTestId('generator-route-capabilities'));
+  // Under the picker: only the selected protocol's note. Every route is listed in the details.
+  expect(screen.getByTestId('generator-route-capabilities').textContent).toBe('UART route: TX on D3');
+  const capabilityPanel = within(screen.getByTestId('generator-route-all'));
   expect(capabilityPanel.getByText(/UART route/).parentElement?.textContent).toContain('TX on D3');
   expect(capabilityPanel.getByText('SPI').parentElement?.textContent).toContain('clock, data');
   expect(capabilityPanel.getByText('CUSTOM').parentElement?.textContent).toContain('basic route');
   expect(screen.getByLabelText('TX pin')).toHaveProperty('value', '3');
+  choose('spi');
+  expect(screen.getByTestId('generator-route-capabilities').textContent).toBe('SPI: clock, data');
+  choose('custom');
+  expect(screen.getByTestId('generator-route-capabilities').textContent).toBe('CUSTOM: basic route');
+  choose('counter');
+  expect(screen.queryByTestId('generator-route-capabilities')).toBeNull();
 });
 
 it('tolerates capability/catalog/poll failures and renders sparse status data', async () => {
@@ -340,4 +348,56 @@ it('runs generator self-test and enforces busy/read-only/protocol button gates',
   act(() => useApp.setState({ controlMode: false }));
   expect(screen.getByRole('button', { name: 'Stop output' }).hasAttribute('disabled')).toBe(true);
   expect(selfTest).toHaveBeenCalledTimes(2);
+});
+
+const hwRoutes = [
+  { protocol: 'uart', name: 'UART TX', detail: '', features: [], available: true, physical: true, outputs: { tx: 'configurable' } },
+  { protocol: 'rs485', name: 'RS-485 A/B', detail: 'DE is high.', features: [], available: true, physical: true,
+    outputs: { a: 'configurable', b: 'configurable', de: 'configurable_gpio' } },
+  { protocol: 'i2c', name: 'I2C', detail: '', features: [], available: true, physical: true, outputs: { sda: 'configurable', scl: 'configurable' } },
+  { protocol: 'spi', name: 'SPI', detail: '', features: [], available: true, physical: true,
+    outputs: { mosi: 'configurable', sclk: 'configurable', cs: 'configurable_gpio', miso: 'configurable_input' } },
+  { protocol: 'swd', name: 'SWD', detail: '', features: [], available: true, physical: true, outputs: { swclk: 'configurable', swdio: 'configurable' } },
+  { protocol: 'bitbang', name: 'Bit Banger', detail: '', features: [], available: true, physical: true, outputs: { data: 'configurable', clock: 'configurable' } },
+  { protocol: 'pattern', name: 'Pattern', detail: '', features: [], available: true, physical: true, outputs: { odd: 'weird' } },
+];
+
+it('words where the signal comes out for each protocol from the route and the chosen pins', async () => {
+  vi.spyOn(api, 'generatorCapabilities').mockResolvedValue({ protocols, routes: hwRoutes, status: {} } as never);
+  await renderReady();
+  const wiring = () => screen.getByTestId('generator-wiring').textContent;
+  expect(wiring()).toBe('Signal on D3 (J1/12). Send and capture records it on d3.');
+  choose('rs485');
+  expect(wiring()).toBe('A / - on D1 (J1/10), B / + on D3 (J1/12). Send and capture records them on d1, d3.');
+  fireEvent.change(screen.getByLabelText('Optional DE pin'), { target: { value: '5' } });
+  expect(wiring()).toContain('DE on D5 (J1/14)');
+  choose('i2c');
+  expect(wiring()).toBe('SDA on D2 (J1/11), SCL on D1 (J1/10). Send and capture records them on d2, d1.');
+  choose('spi');
+  expect(wiring()).toBe('MOSI on D3 (J1/12), SCLK on D1 (J1/10), MISO input on Sensor SDO. Send and capture records them on d3, d1.');
+  fireEvent.change(screen.getByLabelText('CS pin'), { target: { value: '7' } });
+  expect(wiring()).toContain('CS on D7 (J2/2)');
+  choose('swd');
+  expect(wiring()).toBe('SWCLK on D1 (J1/10), SWDIO on D3 (J1/12). Send and capture records them on d1, d3.');
+  choose('bitbang');
+  expect(wiring()).toBe('Data on D0 (J1/9), Clock on D1 (J1/10). Send and capture records them on d0, d1.');
+  choose('pattern');
+  expect(screen.getByTestId('generator-route-capabilities')).toBeTruthy();
+  expect(screen.queryByTestId('generator-wiring')).toBeNull();
+});
+
+it('says no wiring is needed on a simulated route', async () => {
+  const simulated = [{ protocol: 'uart', name: 'UART TX', detail: '', features: [], available: true, physical: false, outputs: { tx: 'd0' } }];
+  vi.spyOn(api, 'generatorCapabilities').mockResolvedValue({ protocols, routes: simulated, status: {} } as never);
+  await renderReady('mock');
+  expect(screen.getByTestId('generator-wiring').textContent)
+    .toBe('Simulated output, no wiring needed. Send and capture records it on d0.');
+});
+
+it('lays the fields out in a grid that stays one column on a phone', async () => {
+  const { container } = await renderReady();
+  expect(container.querySelector('.gen-grid .gen-fields')).toBeTruthy();
+  expect(container.querySelector('.gen-fields')!.contains(screen.getByLabelText('Baud'))).toBe(true);
+  expect(container.querySelector('.gen-fields')!.contains(screen.getByLabelText('Data hex'))).toBe(true);
+  expect(container.querySelector('.sticky-actions')!.parentElement!.classList.contains('card')).toBe(true);
 });

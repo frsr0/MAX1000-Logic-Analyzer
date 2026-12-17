@@ -741,6 +741,13 @@ input[type="checkbox"] { accent-color: var(--accent); }
   margin-bottom: 12px;
 }
 .card-grid, .gen-grid, .mil-layout { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 12px; }
+/* Generator: fields sit two to a row where the card is wide; a phone gets one column. */
+.gen-grid { align-items: start; }
+@media (min-width: 1000px) { .gen-grid { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } }
+.gen-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px 12px; align-items: start; }
+.gen-fields > .hint, .gen-fields > .finding, .gen-fields > details, .gen-fields > .button-row,
+.gen-fields > button, .gen-fields > .field.checkbox, .gen-fields > .field:has(textarea) { grid-column: 1 / -1; }
+.gen-wiring { color: var(--text); }
 .card {
   background: var(--panel);
   border: 1px solid var(--border);

@@ -5,6 +5,7 @@ import { api } from '../api/client';
 import type { GeneratorConfig, GeneratorRouteCapability } from '../api/types';
 import { PIN_OPTIONS } from '../components/milPins';
 import { useApp } from '../state/appStore';
+import { routeWiring } from './generatorWiring';
 
 const DEFAULT_CFG: GeneratorConfig = {
   protocol: 'uart',
@@ -213,6 +214,8 @@ export function GeneratorPage() {
     }
   };
 
+  const selectedRoute = routes.find((route) => route.protocol === cfg.protocol);
+  const wiring = selectedRoute ? routeWiring(selectedRoute, cfg) : null;
   const needsData = ['uart', 'rs485', 'spi', 'pattern', 'i2c', 'bitbang'].includes(cfg.protocol);
   const canLoopbackCapture = ['uart', 'rs485', 'i2c', 'spi', 'swd'].includes(cfg.protocol) || status?.device_kind === 'mock';
   const canStandaloneSend = !['spi', 'pattern', 'counter', 'prbs'].includes(cfg.protocol)
@@ -259,16 +262,15 @@ export function GeneratorPage() {
               {protocols.map((p) => <option key={p} value={p}>{p.toUpperCase()}</option>)}
             </select>
           </label>
-          {routes.length > 0 && (
+          {selectedRoute && (
             <div className="hint" data-testid="generator-route-capabilities">
-              {routes.map((route) => (
-                <div key={route.protocol}>
-                  <strong>{route.name || route.protocol.toUpperCase()}</strong>: {route.detail || route.features.join(', ') || 'basic route'}
-                </div>
-              ))}
+              <strong>{selectedRoute.name || selectedRoute.protocol.toUpperCase()}</strong>
+              {': '}{selectedRoute.detail || selectedRoute.features.join(', ') || 'basic route'}
             </div>
           )}
+          {wiring && <div className="hint gen-wiring" data-testid="generator-wiring">{wiring}</div>}
 
+          <div className="gen-fields">
           {needsData && (
             <>
               <label className="field">
@@ -666,6 +668,7 @@ export function GeneratorPage() {
 
             </div>
           </details>
+          </div>
           <div className="button-row wrap sticky-actions">
             <button className="primary" disabled={busy || !controlMode || !canStandaloneSend} onClick={() => send(false)}>Send pattern</button>
             <button disabled={busy || !controlMode || !canLiveStream}
@@ -706,6 +709,15 @@ export function GeneratorPage() {
           <details className="advanced-options">
             <summary>How each protocol is routed</summary>
             <div className="advanced-options-body">
+          {routes.length > 0 && (
+            <div className="hint" data-testid="generator-route-all">
+              {routes.map((route) => (
+                <div key={route.protocol}>
+                  <strong>{route.name || route.protocol.toUpperCase()}</strong>: {route.detail || route.features.join(', ') || 'basic route'}
+                </div>
+              ))}
+            </div>
+          )}
           <div className="finding info">
             Generator output is captured through the same board pins and the same backend driver path as the analyzer.
           </div>
