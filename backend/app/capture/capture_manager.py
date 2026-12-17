@@ -989,6 +989,22 @@ class CaptureManager:
                               "probe_attenuation", "cal_gain", "cal_offset",
                               "threshold")
 
+    @staticmethod
+    def _captured_channel_ids(session: Session) -> set:
+        """Ids of the channels *session*'s capture actually recorded.
+
+        Mirrors _result_to_session: digital lines outside the effective
+        enabled_digital list are created switched off. Every non-digital
+        channel counts as recorded.
+        """
+        settings = session.settings
+        enabled = list(settings.enabled_digital)
+        if settings.mode in ("mixed", "mixed_continuous") and not enabled:
+            enabled = list(range(16))
+        lines = {f"d{i}" for i in enabled}
+        return {c.id for c in session.channels
+                if c.type != "digital" or c.id in lines}
+
     def _carry_over_channels(self, session: Session,
                              source_id: Optional[str]) -> None:
         """Copy the channel setup of session *source_id* onto a new capture.
@@ -1007,6 +1023,7 @@ class CaptureManager:
         try:
             by_id = {c.id: c for c in session.channels}
             rank = {c.id: i for i, c in enumerate(source.channels)}
+            source_captured = self._captured_channel_ids(source)
             carried: set = set()
             for src in source.channels:
                 ch = by_id.get(src.id)
@@ -1017,7 +1034,12 @@ class CaptureManager:
                 if src.type == "analog":
                     for field in self._CARRIED_ANALOG_FIELDS:
                         setattr(ch, field, getattr(src, field))
-                ch.enabled = ch.enabled and src.enabled
+                # A source line that is off was hidden by the user only if the
+                # source capture recorded it; a line it never captured (a
+                # narrow capture's other lines) is off for that reason alone
+                # and must not hide the line in this capture.
+                if src.id in source_captured:
+                    ch.enabled = ch.enabled and src.enabled
                 carried.add(ch.id)
             # Derived channels first (a bus may use one), then buses.
             for kind in ("derived", "bus"):

@@ -63,6 +63,30 @@ def test_a_line_this_capture_leaves_off_stays_off(tmp_path):
     assert ch["d0"].enabled and not ch["d9"].enabled
 
 
+def test_lines_a_narrow_capture_never_recorded_are_not_hidden_next_time(tmp_path):
+    manager = _manager(tmp_path)
+    chans = default_digital_channels(16)
+    for c in chans[2:]:
+        c.enabled = False          # off because the source only took d0-d1
+    chans[1].enabled = False       # off because the user hid it
+    source = Session(name="narrow", channels=chans,
+                     settings=CaptureSettings(enabled_digital=[0, 1]))
+    manager.store.save(source)
+    new = _capture(manager, source.id)
+    ch = _by_id(new)
+    assert ch["d9"].enabled and ch["d0"].enabled
+    assert ch["d1"].enabled is False
+
+
+def test_mixed_mode_with_no_line_list_recorded_every_line(tmp_path):
+    chans = default_digital_channels(16) + default_analog_channels(1)
+    source = Session(name="mixed", channels=chans,
+                     settings=CaptureSettings(mode="mixed", enabled_digital=[]))
+    captured = CaptureManager._captured_channel_ids(source)
+    assert {f"d{i}" for i in range(16)} <= captured
+    assert chans[-1].id in captured
+
+
 def test_analog_settings_are_copied(tmp_path):
     manager = _manager(tmp_path)
     a = default_analog_channels(1, adc_channels=[3])[0]
