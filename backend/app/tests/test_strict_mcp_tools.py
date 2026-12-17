@@ -108,9 +108,11 @@ def test_device_control_and_capture_tools_forward_validated_inputs(monkeypatch):
         sample_rate=2_000, num_samples=128, mode="triggered", scenario="uart",
         enabled_digital=None, analog_enabled=True, name="strict", repeat_count=2,
         trigger={"type": "rising", "channels": [1]}, copy_decoders_from="s9",
+        copy_channels_from="s8",
     )
     assert result == {"id": "job-1"}
-    assert manager.submit_capture_job.call_args.kwargs == {"copy_decoders_from": "s9"}
+    assert manager.submit_capture_job.call_args.kwargs == {"copy_decoders_from": "s9",
+                                                                 "copy_channels_from": "s8"}
     settings, name = manager.submit_capture_job.call_args.args
     assert name == "strict"
     assert settings.sample_rate == 2_000

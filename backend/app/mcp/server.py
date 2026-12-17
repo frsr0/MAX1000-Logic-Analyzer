@@ -203,12 +203,16 @@ def capture(
     trigger: Optional[dict[str, Any]] = None,
     force_control: bool = False,
     copy_decoders_from: Optional[str] = None,
+    copy_channels_from: Optional[str] = None,
 ) -> dict:
     """Queue a capture and return a job id for wait_for_capture.
 
     ``copy_decoders_from`` is a session id: its decoders are re-created and run
     on the new capture (those whose channels all exist there; the rest are
     noted in the new session's diagnostics).  Single-shot modes only.
+    ``copy_channels_from`` is a session id: its channel names, colours,
+    hidden lines, analog settings, order and buses are copied onto the new
+    capture first (every mode).
 
     ``scenario`` selects a mock signal such as ``uart``, ``i2c``, ``spi``,
     ``pwm``, ``analog_demo`` or ``demo_mixed``.  A trigger can be supplied as
@@ -229,7 +233,8 @@ def capture(
         trigger=trigger_model,
     )
     return capture_manager.submit_capture_job(
-        settings, name, copy_decoders_from=copy_decoders_from)
+        settings, name, copy_decoders_from=copy_decoders_from,
+        copy_channels_from=copy_channels_from)
 
 
 @_tool()

@@ -152,7 +152,7 @@ it('starts and stops captures and reports both failures', async () => {
   const { rerender } = render(<CaptureControls />);
   fireEvent.change(screen.getByLabelText('Capture name'), { target: { value: 'named' } });
   fireEvent.click(screen.getByRole('button', { name: 'Capture' }));
-  await waitFor(() => expect(start).toHaveBeenCalledWith(useApp.getState().captureSettings, 'named', undefined));
+  await waitFor(() => expect(start).toHaveBeenCalledWith(useApp.getState().captureSettings, 'named', {}));
 
   useApp.setState({ status: status({ capture_state: 'armed' }) as never }); rerender(<CaptureControls />);
   fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
@@ -178,7 +178,7 @@ it('explains and starts the MIL-backed live digital path', async () => {
   );
   fireEvent.click(screen.getByRole('button', { name: 'Capture' }));
   await waitFor(() => expect(start).toHaveBeenCalledWith(
-    expect.objectContaining({ mode: 'rolling', auto_rearm: true }), '', undefined,
+    expect.objectContaining({ mode: 'rolling', auto_rearm: true }), '', {},
   ));
 });
 
@@ -541,10 +541,10 @@ it('hides the codec choice in live modes and sends uncompressed readback', async
 
   fireEvent.click(screen.getByRole('button', { name: 'Capture' }));
   await waitFor(() => expect(start).toHaveBeenCalledWith(
-    expect.objectContaining({ mode: 'rolling', readback_compression: 'raw' }), '', undefined));
+    expect.objectContaining({ mode: 'rolling', readback_compression: 'raw' }), '', {}));
   fireEvent.click(screen.getByRole('button', { name: 'Run in background' }));
   await waitFor(() => expect(submit).toHaveBeenCalledWith(
-    expect.objectContaining({ readback_compression: 'raw' }), 'Queued capture', undefined));
+    expect.objectContaining({ readback_compression: 'raw' }), 'Queued capture', {}));
   await waitFor(() => expect(api.validateSettings).toHaveBeenCalledWith(
     expect.objectContaining({ mode: 'rolling', readback_compression: 'raw' })));
   // the stored Single choice is untouched
@@ -557,14 +557,14 @@ it('hides the codec choice in live modes and sends uncompressed readback', async
   rerender(<CaptureControls />);
   fireEvent.click(screen.getByRole('button', { name: 'Capture' }));
   await waitFor(() => expect(start).toHaveBeenLastCalledWith(
-    expect.objectContaining({ mode: 'digital_narrow', readback_compression: 'raw' }), '', undefined));
+    expect.objectContaining({ mode: 'digital_narrow', readback_compression: 'raw' }), '', {}));
 
   // Single sends the chosen codec
   useApp.setState({ captureSettings: settings({ mode: 'single', readback_compression: 'rle' }) });
   rerender(<CaptureControls />);
   fireEvent.click(screen.getByRole('button', { name: 'Capture' }));
   await waitFor(() => expect(start).toHaveBeenLastCalledWith(
-    expect.objectContaining({ mode: 'single', readback_compression: 'rle' }), '', undefined));
+    expect.objectContaining({ mode: 'single', readback_compression: 'rle' }), '', {}));
 });
 
 it('explains what Live keeps per source', () => {
@@ -870,16 +870,18 @@ it('keeps decoders for the next capture: default on, remembered, sent to Capture
   expect(keep.checked).toBe(true);
   expect(screen.queryByText(/· keeps \d/)).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Capture' }));
-  await waitFor(() => expect(start).toHaveBeenLastCalledWith(expect.anything(), '', undefined));
+  await waitFor(() => expect(start).toHaveBeenLastCalledWith(expect.anything(), '', { channelsFrom: 'open1' }));
   unmount();
 
   open([dec('a')]);
   const view = render(<CaptureControls />);
   expect(screen.getByText(/· keeps 1 decoder$/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Capture' }));
-  await waitFor(() => expect(start).toHaveBeenLastCalledWith(expect.anything(), '', 'open1'));
+  await waitFor(() => expect(start).toHaveBeenLastCalledWith(expect.anything(), '',
+    { decodersFrom: 'open1', channelsFrom: 'open1' }));
   fireEvent.click(screen.getByRole('button', { name: 'Run in background' }));
-  await waitFor(() => expect(submit).toHaveBeenLastCalledWith(expect.anything(), 'Queued capture', 'open1'));
+  await waitFor(() => expect(submit).toHaveBeenLastCalledWith(expect.anything(), 'Queued capture',
+    { decodersFrom: 'open1', channelsFrom: 'open1' }));
   view.unmount();
 
   open([dec('a'), dec('b')]);
@@ -890,7 +892,7 @@ it('keeps decoders for the next capture: default on, remembered, sent to Capture
   expect(localStorage.getItem('msa_keep_decoders')).toBe('off');
   expect(screen.queryByText(/· keeps \d/)).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Capture' }));
-  await waitFor(() => expect(start).toHaveBeenLastCalledWith(expect.anything(), '', undefined));
+  await waitFor(() => expect(start).toHaveBeenLastCalledWith(expect.anything(), '', { channelsFrom: 'open1' }));
   again.unmount();
 
   // remembered across reloads; switching back on is remembered too
@@ -909,5 +911,47 @@ it('does not carry decoders into a Live capture', async () => {
   render(<CaptureControls />);
   expect(screen.queryByText(/· keeps \d/)).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Capture' }));
-  await waitFor(() => expect(start).toHaveBeenCalledWith(expect.anything(), '', undefined));
+  // channel setup is carried into Live; decoders are not
+  await waitFor(() => expect(start).toHaveBeenCalledWith(expect.anything(), '', { channelsFrom: 'open1' }));
+});
+
+it('keeps channel names and colours for the next capture: default on, remembered, every start path', async () => {
+  const start = vi.spyOn(api, 'startCapture').mockResolvedValue({} as never);
+  const submit = vi.spyOn(api, 'submitCaptureJob').mockResolvedValue({ id: 'j1', state: 'done' } as never);
+  vi.spyOn(api, 'captureJob').mockResolvedValue({ id: 'j1', state: 'done' } as never);
+  const renamed = [{ id: 'd3', name: 'RX', type: 'digital', enabled: true, color: '#4fc3f7' }] as never;
+
+  // default setup: the box is on, nothing is announced, but the id is still sent
+  useApp.setState({ activeSession: session('open1') });
+  const first = render(<CaptureControls />);
+  fireEvent.click(screen.getByText('More options'));
+  const keep = screen.getByRole('checkbox', { name: 'Keep channel names and colours for the next capture' }) as HTMLInputElement;
+  expect(keep.checked).toBe(true);
+  expect(screen.queryByText(/keeps channel names/)).toBeNull();
+  first.unmount();
+
+  // a renamed line is announced and sent to Capture and Run in background
+  useApp.setState({ activeSession: session('open1', { channels: renamed }) });
+  const view = render(<CaptureControls />);
+  expect(screen.getByText(/· keeps channel names$/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Capture' }));
+  await waitFor(() => expect(start).toHaveBeenLastCalledWith(expect.anything(), '', { channelsFrom: 'open1' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Run in background' }));
+  await waitFor(() => expect(submit).toHaveBeenLastCalledWith(expect.anything(), 'Queued capture', { channelsFrom: 'open1' }));
+
+  // switching off is remembered and stops both the note and the request
+  fireEvent.click(screen.getByText('More options'));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Keep channel names and colours for the next capture' }));
+  expect(localStorage.getItem('msa_keep_channels')).toBe('off');
+  expect(screen.queryByText(/keeps channel names/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Capture' }));
+  await waitFor(() => expect(start).toHaveBeenLastCalledWith(expect.anything(), '', {}));
+  view.unmount();
+
+  render(<CaptureControls />);
+  fireEvent.click(screen.getByText('More options'));
+  const remembered = screen.getByRole('checkbox', { name: 'Keep channel names and colours for the next capture' }) as HTMLInputElement;
+  expect(remembered.checked).toBe(false);
+  fireEvent.click(remembered);
+  expect(localStorage.getItem('msa_keep_channels')).toBe('on');
 });

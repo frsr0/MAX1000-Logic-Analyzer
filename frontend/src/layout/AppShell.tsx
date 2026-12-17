@@ -15,7 +15,7 @@ import { buildLabel, buildTitle } from '../state/buildLabel';
 import { CaptureIcon, DiagnosticsIcon, GeneratorIcon, HardwareIcon, LabIcon, SessionsIcon, SettingsIcon } from './navIcons';
 import { ConnectBoard, ControlHere, useHeldElsewhere } from './ConnectBoard';
 import { plural } from '../format/plural';
-import { decoderSourceSession } from '../state/keepDecoders';
+import { carryOverFor } from '../state/carryOver';
 
 const NAV: { id: Page; icon: () => ReactElement; label: string }[] = [
   { id: 'capture', icon: CaptureIcon, label: 'Capture' },
@@ -46,7 +46,7 @@ export function AppShell() {
     { label: 'Start or stop capture', action: async () => {
       const st = useApp.getState().status;
       if (stoppable(st)) await api.stopCapture();
-      else if (st?.device_connected && controlMode) await api.startCapture(captureSettings, '', decoderSourceSession(activeSession, captureSettings.mode));
+      else if (st?.device_connected && controlMode) await api.startCapture(captureSettings, '', carryOverFor(activeSession, captureSettings.mode));
       setPage('capture');
     } },
     { label: 'Run first decoder', action: async () => {
@@ -104,7 +104,7 @@ export function AppShell() {
             await api.stopCapture();
           } else if (st?.device_connected) {
             await api.startCapture(captureSettings, '',
-              decoderSourceSession(useApp.getState().activeSession, captureSettings.mode));
+              carryOverFor(useApp.getState().activeSession, captureSettings.mode));
           }
         } catch (err: any) {
           toast('error', err.message);

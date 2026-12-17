@@ -3,7 +3,9 @@ import { api } from '../api/client';
 import { TRIGGER_LABELS } from './TriggerPanel';
 import { useApp } from '../state/appStore';
 import { plural } from '../format/plural';
-import { decoderSourceSession, readKeepDecoders, writeKeepDecoders } from '../state/keepDecoders';
+import {
+  carryOverFor, hasCustomChannelSetup, readKeepChannels, readKeepDecoders, writeKeepChannels, writeKeepDecoders,
+} from '../state/carryOver';
 import {
   ANALOG_MODES, ANALOG_ONLY_MODES, LIVE_MODES, MODES, SOURCE_LABELS,
   type CaptureMode, type CaptureSource,
@@ -292,6 +294,7 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
   const [name, setName] = useState('');
   // On by default: the next capture re-creates this session's decoders.
   const [keepDecoders, setKeepDecoders] = useState(readKeepDecoders);
+  const [keepChannels, setKeepChannels] = useState(readKeepChannels);
   const [job, setJob] = useState<any>(null);
   const validationRequest = useRef(0);
   const jobPollTimer = useRef<number | null>(null);
@@ -517,11 +520,17 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
   };
 
   // Live keeps its own session (and decoders), so only single captures carry over.
-  const carryOver = decoderSourceSession(activeSession, captureSettings.mode, keepDecoders);
-  const keptDecoders = carryOver ? activeSession!.decoders.length : 0;
+  const carryOver = carryOverFor(activeSession, captureSettings.mode,
+    { decoders: keepDecoders, channels: keepChannels });
+  const keptDecoders = carryOver.decodersFrom ? activeSession!.decoders.length : 0;
+  const keptChannels = Boolean(carryOver.channelsFrom) && hasCustomChannelSetup(activeSession);
   const changeKeepDecoders = (keep: boolean) => {
     setKeepDecoders(keep);
     writeKeepDecoders(keep);
+  };
+  const changeKeepChannels = (keep: boolean) => {
+    setKeepChannels(keep);
+    writeKeepChannels(keep);
   };
 
   const start = async () => {
@@ -850,6 +859,17 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
             </span>
           </div>
           <div className="field">
+            <label className="checkbox-label">
+              <input type="checkbox" checked={keepChannels}
+                onChange={(e) => changeKeepChannels(e.target.checked)} />
+              <span>Keep channel names and colours for the next capture</span>
+            </label>
+            <span className="mode-detail">
+              A new capture, Live included, reuses the open session's channel names, colours, hidden lines,
+              order and buses where the same channels exist.
+            </span>
+          </div>
+          <div className="field">
             <span>Transfer optimization</span>
             {rollingMode && digitalCompressionMode ? (
               <span className="mode-detail">
@@ -895,6 +915,7 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
         <div className="capture-oneline">
           {activeModeLabel} · {formatRate(captureSettings.sample_rate)} · {durationLabel} · {analogOnlyMode ? 'analog only' : analogMode ? 'digital + analog' : 'digital only'}
           {keptDecoders > 0 && ` · keeps ${plural(keptDecoders, 'decoder')}`}
+          {keptChannels && ' · keeps channel names'}
         </div>
         {footerReasonShown && (
           <div className="finding error compact" role="status">{blockedReason}</div>

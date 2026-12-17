@@ -422,7 +422,8 @@ class CaptureManager:
 
     def start_capture(self, settings: CaptureSettings,
                       name: str = "",
-                      copy_decoders_from: Optional[str] = None) -> None:
+                      copy_decoders_from: Optional[str] = None,
+                      copy_channels_from: Optional[str] = None) -> None:
         with self._cap_lock:
             # A running LIS3DH worker owns the shared FTDI/Bit_Engine link.
             # Route Live requests to its real bus-dialogue rolling session
@@ -502,7 +503,8 @@ class CaptureManager:
                                        {"settings": settings.model_dump()})
             self._cap_thread = threading.Thread(
                 target=self._capture_worker,
-                args=(settings, name, copy_decoders_from), daemon=True)
+                args=(settings, name, copy_decoders_from, copy_channels_from),
+                daemon=True)
             self._cap_thread.start()
 
     @property
@@ -582,16 +584,19 @@ class CaptureManager:
         return True
 
     def submit_capture_job(self, settings: CaptureSettings, name: str = "",
-                           copy_decoders_from: Optional[str] = None) -> dict:
+                           copy_decoders_from: Optional[str] = None,
+                           copy_channels_from: Optional[str] = None) -> dict:
         """Queue a capture for unattended clients and return immediately.
 
         ``copy_decoders_from`` is a session id whose decoders are re-created
-        on the new session once the capture completes.
+        on the new session once the capture completes; ``copy_channels_from``
+        is a session whose channel names, colours and so on are copied first.
         """
         from .session import new_id
         job = {"id": new_id("job"), "state": "queued", "name": name,
                "settings": settings.model_dump(), "submitted_at": time.time(),
                "copy_decoders_from": copy_decoders_from,
+               "copy_channels_from": copy_channels_from,
                "started_at": None, "finished_at": None,
                "session_id": None, "error": None}
         with self._job_lock:
@@ -625,7 +630,8 @@ class CaptureManager:
                 job["started_at"] = time.time()
             try:
                 self.start_capture(CaptureSettings(**job["settings"]), job["name"],
-                                   copy_decoders_from=job["copy_decoders_from"])
+                                   copy_decoders_from=job["copy_decoders_from"],
+                                   copy_channels_from=job["copy_channels_from"])
                 with self._job_lock:
                     job["state"] = "running"
                 while self.capture_state in ("armed", "capturing"):
@@ -643,7 +649,8 @@ class CaptureManager:
                     job["finished_at"] = time.time()
 
     def _capture_worker(self, settings: CaptureSettings, name: str,
-                        copy_decoders_from: Optional[str] = None) -> None:
+                        copy_decoders_from: Optional[str] = None,
+                        copy_channels_from: Optional[str] = None) -> None:
         dev = self.device
         live_session: Optional[Session] = None
         repeat = max(1, settings.repeat_count) if settings.mode in SINGLE_MODES else \
@@ -663,7 +670,8 @@ class CaptureManager:
                     run += 1
                     self._record_live_result(live, result)
                     session = self._result_to_live_session(
-                        settings, result, name, run, live_session)
+                        settings, result, name, run, live_session,
+                        copy_channels_from)
                     live_session = session
                     self.last_session_id = session.id
                     # A running stream is "capturing" with a real count, not
@@ -734,10 +742,12 @@ class CaptureManager:
                 if settings.mode in LIVE_MODES:
                     self._record_live_result(live, result)
                     session = self._result_to_live_session(
-                        settings, result, name, run, live_session)
+                        settings, result, name, run, live_session,
+                        copy_channels_from)
                     live_session = session
                 else:
                     session = self._result_to_session(settings, result, name, run)
+                    self._carry_over_channels(session, copy_channels_from)
                     self._carry_over_decoders(session, copy_decoders_from)
                     if result.truncated:
                         # capture_health is reset per run, so a single-shot
@@ -887,9 +897,12 @@ class CaptureManager:
 
     def _result_to_live_session(self, settings: CaptureSettings,
                                 result: CaptureResult, name: str, run: int,
-                                session: Optional[Session]) -> Session:
+                                session: Optional[Session],
+                                copy_channels_from: Optional[str] = None
+                                ) -> Session:
         if session is None:
             session = self._result_to_session(settings, result, name, 1)
+            self._carry_over_channels(session, copy_channels_from)
             session.name = name or f"Rolling {time.strftime('%Y-%m-%d %H:%M:%S')}"
             wf = None
         else:
@@ -968,6 +981,68 @@ class CaptureManager:
         self.store.save(session)
         self.store.save_waveform(session.id, wf)
         return session
+
+    # ── channel setup ────────────────────────────────────────────────
+
+    _CARRIED_FIELDS = ("name", "color")
+    _CARRIED_ANALOG_FIELDS = ("units", "volts_per_div", "offset",
+                              "probe_attenuation", "cal_gain", "cal_offset",
+                              "threshold")
+
+    def _carry_over_channels(self, session: Session,
+                             source_id: Optional[str]) -> None:
+        """Copy the channel setup of session *source_id* onto a new capture.
+
+        Channels with the same id take the source's name, colour and analog
+        display/calibration settings; a line the source hid stays hidden (a
+        line the source showed keeps what this capture's settings made of it).
+        Derived and bus channels are re-created when the channels they use
+        exist here. A custom channel order is followed: the carried channels
+        are put into the source's order within the slots they occupy. An
+        unknown source is not an error, and nothing here may fail the capture.
+        """
+        source = self.store.get(source_id) if source_id else None
+        if source is None or not source.channels:
+            return
+        try:
+            by_id = {c.id: c for c in session.channels}
+            rank = {c.id: i for i, c in enumerate(source.channels)}
+            carried: set = set()
+            for src in source.channels:
+                ch = by_id.get(src.id)
+                if ch is None or src.type != ch.type:
+                    continue
+                for field in self._CARRIED_FIELDS:
+                    setattr(ch, field, getattr(src, field))
+                if src.type == "analog":
+                    for field in self._CARRIED_ANALOG_FIELDS:
+                        setattr(ch, field, getattr(src, field))
+                ch.enabled = ch.enabled and src.enabled
+                carried.add(ch.id)
+            # Derived channels first (a bus may use one), then buses.
+            for kind in ("derived", "bus"):
+                for src in source.channels:
+                    if src.type != kind or src.id in by_id:
+                        continue
+                    uses = list(src.members) if kind == "bus" else (
+                        [src.source] if src.source else [])
+                    if kind == "bus" and not uses:
+                        continue
+                    if any(u not in by_id for u in uses):
+                        continue
+                    ch = src.model_copy(deep=True)
+                    session.channels.append(ch)
+                    by_id[ch.id] = ch
+                    carried.add(ch.id)
+            current = [c for c in session.channels if c.id in carried]
+            wanted = sorted(current, key=lambda c: rank[c.id])
+            if wanted != current:
+                slots = iter(wanted)
+                session.channels = [next(slots) if c.id in carried else c
+                                    for c in session.channels]
+            self.store.save(session)
+        except Exception:
+            log.exception("Carrying channels over to %s failed", session.id)
 
     # ── decoders ─────────────────────────────────────────────────────
 

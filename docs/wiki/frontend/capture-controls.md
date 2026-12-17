@@ -84,7 +84,12 @@ about 35 ms). The sessions it made are shown here:
 
 ## Decoders carry over
 
-**Keep decoders for the next capture** (More options, on by default, remembered in `msa_keep_decoders`) sends `copy_decoders_from` with the open session's id when it has decoders. The backend re-creates them on the new session (new ids, no region, counts reset) and runs them; a decoder is skipped, with a warning in the session diagnostics, when a channel it maps is missing, and a stacked decoder only follows its upstream decoder. Single captures only, including repeats and background runs; Live keeps its own decoders. Space and the command palette's "Start or stop capture" follow the same setting as the Capture button (`state/keepDecoders.ts`). The MCP `capture` tool takes the same `copy_decoders_from`.
+**Keep decoders for the next capture** (More options, on by default, remembered in `msa_keep_decoders`) sends `copy_decoders_from` with the open session's id when it has decoders. The backend re-creates them on the new session (new ids, no region, counts reset) and runs them; a decoder is skipped, with a warning in the session diagnostics, when a channel it maps is missing, and a stacked decoder only follows its upstream decoder. Single captures only, including repeats and background runs; Live keeps its own decoders. Space and the command palette's "Start or stop capture" follow the same setting as the Capture button (`state/carryOver.ts`). The MCP `capture` tool takes the same `copy_decoders_from`.
+
+
+## Channel setup carries over
+
+**Keep channel names and colours for the next capture** (More options, on by default, remembered in `msa_keep_channels`) sends `copy_channels_from` with the open session's id. Unlike decoders it applies to every mode, Live included (the rolling session is set up when it is first created). For each channel id in both sessions the backend copies the name, colour, hidden state (a line the source hid stays hidden; a line the new capture does not take stays off) and, for analog, units, volts/div, offset, probe attenuation, calibration and threshold. Filtered (derived) and bus channels are re-created when the channels they use exist in the new session. Channel order is the order of `session.channels`; a reordered source is followed within the slots the carried channels occupy, and a default order is left alone. This runs before decoders are carried over, so they see the copied names. The footer adds "· keeps channel names" only when the open session has a renamed, recoloured or hidden channel or a bus. Space and the command palette use the same decision (`state/carryOver.ts`); the MCP `capture` tool takes `copy_channels_from`.
 
 ## State
 

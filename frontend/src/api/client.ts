@@ -11,6 +11,15 @@ import type {
 import { parseWaveformPayload, WaveformPayload } from './binary';
 import { backendUrl } from './endpoint';
 import { reportControlLost, reportUnpaired } from './pairing';
+import type { CarryOver } from '../state/carryOver';
+
+/** Request-body fields naming the sessions a new capture copies from. */
+function carryBody(carry: CarryOver) {
+  return {
+    ...(carry.decodersFrom ? { copy_decoders_from: carry.decodersFrom } : {}),
+    ...(carry.channelsFrom ? { copy_channels_from: carry.channelsFrom } : {}),
+  };
+}
 
 export interface EyeDiagram {
   channel: string; baud: number; unit_samples: number; traces: number; grid: number[][];
@@ -126,8 +135,8 @@ export const api = {
   selfTest: () => post<{ passed: boolean; checks: any[]; message: string }>('/api/device/self-test'),
 
   // capture
-  startCapture: (settings: CaptureSettings, name = '', copyDecodersFrom?: string) =>
-    post('/api/capture/start', { settings, name, ...(copyDecodersFrom ? { copy_decoders_from: copyDecodersFrom } : {}) }),
+  startCapture: (settings: CaptureSettings, name = '', carry: CarryOver = {}) =>
+    post('/api/capture/start', { settings, name, ...carryBody(carry) }),
   stopCapture: () => post('/api/capture/stop'),
   captureState: () => get<{ state: string; progress: any; last_session_id: string | null; last_error: string | null }>('/api/capture/state'),
   validateSettings: (settings: CaptureSettings) =>
@@ -148,8 +157,8 @@ export const api = {
     post<any>(`/api/sessions/${a}/compare/${b}${alignmentOffset != null ? `?alignment_offset=${alignmentOffset}` : ''}`),
   triggerSearch: (id: string, trigger: any, decoder_instance?: string, auto_scope = false) =>
     post<any>(`/api/sessions/${id}/trigger-search`, { trigger, decoder_instance, auto_scope }),
-  submitCaptureJob: (settings: CaptureSettings, name = '', copyDecodersFrom?: string) =>
-    post<any>('/api/capture/jobs', { settings, name, ...(copyDecodersFrom ? { copy_decoders_from: copyDecodersFrom } : {}) }),
+  submitCaptureJob: (settings: CaptureSettings, name = '', carry: CarryOver = {}) =>
+    post<any>('/api/capture/jobs', { settings, name, ...carryBody(carry) }),
   captureJob: (jobId: string) => get<any>(`/api/capture/jobs/${jobId}`),
   sessionDashboard: (id: string, bins = 32) => get<any>(`/api/sessions/${id}/dashboard?bins=${bins}`),
   importSession: (json_text: string) => post<SessionSummary>('/api/sessions', { json_text }),

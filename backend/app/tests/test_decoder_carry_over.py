@@ -148,7 +148,9 @@ def test_the_api_forwards_copy_decoders_from(monkeypatch):
     monkeypatch.setattr(capture_api, "require_control", lambda _: None)
     req = capture_api.CaptureRequest(settings=CaptureSettings(), name="n", copy_decoders_from="s1")
     capture_api.start_capture(req, "c")
-    manager.start_capture.assert_called_once_with(req.settings, "n", copy_decoders_from="s1")
+    manager.start_capture.assert_called_once_with(
+        req.settings, "n", copy_decoders_from="s1", copy_channels_from=None)
     capture_api.submit_capture_job(req, "c")
-    manager.submit_capture_job.assert_called_once_with(req.settings, "n", copy_decoders_from="s1")
+    manager.submit_capture_job.assert_called_once_with(
+        req.settings, "n", copy_decoders_from="s1", copy_channels_from=None)
     assert capture_api.CaptureRequest(settings=CaptureSettings()).copy_decoders_from is None
