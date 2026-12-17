@@ -256,3 +256,18 @@ it('labels decoder rows with the decoder name, or "dec N" when its id is unknown
   expect(operations.filter((op) => op.name === 'fillText').map((op) => op.args[0]))
     .toContain('A very long decoder\u2026');
 });
+
+it('leaves idle digital rows out only when the filter is on, counting the enabled ones', () => {
+  const view = new WaveformView();
+  view.noteActivity({ header: {}, arrays: new Map([['digital', Uint16Array.from([0, 1])]]) } as never, true);
+  const channels = [channel('d0', 'digital'), channel('d1', 'digital'), channel('d2', 'digital'),
+    channel('d3', 'digital', { enabled: false }), channel('a0', 'analog'), channel('b0', 'bus')];
+  const all = buildLayout(channels, view, 100);
+  expect([all.rows.length, all.idleHidden]).toEqual([5, 0]);
+  view.hideIdle = true;
+  const active = buildLayout(channels, view, 100);
+  expect(active.rows.map((row) => row.channel.id)).toEqual(['d0', 'a0', 'b0']);
+  expect(active.idleHidden).toBe(2);
+  expect(view.knownRowIds).toEqual(['d0', 'a0', 'b0']);
+  expect(active.rows[1].y).toBe(all.rows[0].y + 34);
+});

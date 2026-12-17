@@ -1552,3 +1552,19 @@ for (const width of [1280, 375]) {
     await takeScreenshot(page, `capture-no-board-setup-${width}.png`);
   });
 }
+
+test('mock waveform hides idle lines on request and offers a way back', async ({ page }) => {
+  await page.locator('.sidebar button[title="Capture"]').click();
+  const canvas = page.locator('canvas.waveform-canvas');
+  await expect(canvas).toHaveAttribute('aria-busy', 'false');
+  await expect(page.getByText(/idle lines? hidden/)).toHaveCount(0);
+  await page.getByTitle('Row height presets').click();
+  await page.getByLabel('Show only active lines').check();
+  // The fixture toggles d0-d3 only; the other twelve digital lines are flat.
+  await expect(page.getByText('12 idle lines hidden')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('msa_hide_idle_lines'))).toBe('1');
+  await page.getByRole('button', { name: 'Show idle lines' }).click();
+  await expect(page.getByText(/idle lines? hidden/)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Inputs', exact: true }).click();
+  await expect(page.locator('.channel-row .ch-idle').first()).toBeVisible();
+});

@@ -340,6 +340,8 @@ export function WaveformCanvas({ channels, onSelectRegion }: Props) {
     );
   };
 
+  const idleHidden = layoutRef.current?.idleHidden ?? 0;
+
   return (
     <div className="waveform-wrap" ref={wrapRef}>
       <div className="waveform-toolbar">
@@ -378,6 +380,11 @@ export function WaveformCanvas({ channels, onSelectRegion }: Props) {
           </button>
           {viewMenu && (
             <div className="view-menu-pop" onPointerLeave={() => setViewMenu(false)}>
+              <label className="menu-check">
+                <input type="checkbox" checked={waveformView.hideIdle}
+                  onChange={(e) => waveformView.setHideIdle(e.target.checked)} />
+                Show only active lines
+              </label>
               <div className="menu-title">Snap all rows</div>
               {[1, 2, 3, 4].map((m) => (
                 <button key={m} className="slim"
@@ -413,6 +420,14 @@ export function WaveformCanvas({ channels, onSelectRegion }: Props) {
             </div>
           )}
         </div>
+        {idleHidden > 0 && (
+          <span className="idle-note">
+            {idleHidden} idle {idleHidden === 1 ? 'line' : 'lines'} hidden
+            {' · '}
+            <button className="slim" aria-label="Show idle lines"
+              onClick={() => waveformView.setHideIdle(false)}>Show</button>
+          </span>
+        )}
         <span className="hover-info">{hoverInfo}</span>
         {cursorReadout()}
         {waveformView.error && <span className="wave-error">{waveformView.error}</span>}

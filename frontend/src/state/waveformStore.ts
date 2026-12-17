@@ -7,11 +7,17 @@ import { api } from '../api/client';
 import { backendUrl } from '../api/endpoint';
 import type { WaveformPayload } from '../api/binary';
 import type { ChannelInfo, DecoderEvent, Marker } from '../api/types';
+import { toggledBits } from '../waveform/activity';
 export type ViewListener = () => void;
 /** A decoder event picked for highlighting: its id and sample span. */
 export interface EventSpan { id: string; decoderId: string; start: number; end: number }
 
 const MAX_DECODER_ROWS = 6;
+const HIDE_IDLE_KEY = 'msa_hide_idle_lines';
+
+function readHideIdle(): boolean {
+  try { return localStorage.getItem(HIDE_IDLE_KEY) === '1'; } catch { return false; }
+}
 // The live decoder consumes the complete ordered waveform in its worker.
 // This array is only the paint window; tying it to a growing rolling-session
 // length makes every packet allocate/copy the whole session and eventually
@@ -34,6 +40,13 @@ export class WaveformView {
   hoverY = 0;
   selectionStart: number | null = null;
   selectionEnd: number | null = null;
+
+  // View filter: hide digital rows that never change level in the capture.
+  // `activeMask` (bit n = dn) only ever grows within a session; the filter is
+  // inert until a whole-capture source (overview or live data) has been seen.
+  hideIdle = readHideIdle();
+  activeMask = 0;
+  activityKnown = false;
 
   // per-channel vertical height multiplier (1 = default row height)
   heightScale = new Map<string, number>();
@@ -118,6 +131,8 @@ export class WaveformView {
     this.liveRawActive = false;
     this.cursorA = this.cursorB = null;
     this.selectionStart = this.selectionEnd = null;
+    this.activeMask = 0;
+    this.activityKnown = false;
     this.highlight = null;
     this.hoverEvent = null;
     this.heightScale.clear();
@@ -141,6 +156,7 @@ export class WaveformView {
       const overview = await this.workerClient.fetchOverview(sessionId);
       if (loadGen !== this.loadGen) return;
       this.overview = overview;
+      this.noteActivity(overview, true);
     } catch (e: unknown) {
       if (loadGen !== this.loadGen) return;
       this.error = e instanceof Error ? e.message : String(e);
@@ -188,7 +204,10 @@ export class WaveformView {
       this.overviewTimer = now;
       this.workerClient.fetchOverview(sid)
         .then((ov) => {
-          if (this.sessionId === sid) this.overview = ov;
+          if (this.sessionId === sid) {
+            this.overview = ov;
+            if (this.noteActivity(ov, true)) this.notify();
+          }
         })
         .catch(() => { /* overview is best-effort */ });
     }
@@ -249,6 +268,8 @@ export class WaveformView {
       },
       arrays: new Map([['digital', next]]),
     };
+    // The rolling window forgets old samples; the mask does not.
+    this.noteActivity(this.payload, true);
     if (this.liveFollow) {
       const span = Math.min(Math.max(this.span(), 8), Math.max(8, count));
       this.start = Math.max(0, count - span);
@@ -264,6 +285,34 @@ export class WaveformView {
     if (sessionId !== this.sessionId || this.liveRawActive === active) return;
     this.liveRawActive = active;
     if (!active) this.requestFetch(0);
+  }
+
+  /**
+   * Fold the lines that toggle in `payload` into the session's activity mask.
+   * `whole` marks a payload covering the whole capture (or live session), which
+   * is what lets a line be called idle. Returns true when anything changed.
+   */
+  noteActivity(payload: WaveformPayload, whole: boolean): boolean {
+    const mask = this.activeMask | toggledBits(payload);
+    const changed = mask !== this.activeMask || (whole && !this.activityKnown);
+    this.activeMask = mask;
+    if (whole) this.activityKnown = true;
+    return changed;
+  }
+
+  /** True for a digital line known never to change level in the session. */
+  isIdle(ch: ChannelInfo): boolean {
+    if (!this.activityKnown || ch.type !== 'digital') return false;
+    const m = /^d(\d+)$/.exec(ch.id);
+    if (!m) return false;
+    const bit = Number(m[1]);
+    return bit < 16 && !((this.activeMask >> bit) & 1);
+  }
+
+  setHideIdle(on: boolean) {
+    this.hideIdle = on;
+    try { localStorage.setItem(HIDE_IDLE_KEY, on ? '1' : '0'); } catch { /* preference only */ }
+    this.notify();
   }
 
   setLiveFollow(enabled: boolean) {
@@ -467,6 +516,7 @@ export class WaveformView {
       if (gen === this.fetchGen && loadGen === this.loadGen
           && !(this.liveRawActive && this.liveRolling)) {
         this.payload = p;
+        this.noteActivity(p, false);
         this.error = null;
         if (this.liveRolling && this.liveFollow) {
           this.liveUpdatedAt = performance.now();

@@ -47,7 +47,7 @@ beforeEach(() => {
     start: 100, end: 200, cursorA: null, cursorB: null, hoverSample: null,
     hoverY: 0, selectionStart: null, selectionEnd: null, payload: null,
     overview: null, annotations: [], markers: [], loading: false, error: null,
-    liveFollow: true, liveRolling: false,
+    liveFollow: true, liveRolling: false, hideIdle: false, activeMask: 0, activityKnown: false,
   });
   waveformView.heightScale.clear(); waveformView.selectedRows.clear();
   waveformView.knownRowIds = ['d0', 'a0'];
@@ -357,4 +357,36 @@ it('keeps optional navigation and persistence paths safe when data is absent', a
   fireEvent.pointerDown(canvas, { pointerId: 20, clientX: 200, clientY: 20, shiftKey: true });
   fireEvent.pointerMove(canvas, { pointerId: 20, clientX: 230, clientY: 20 });
   fireEvent.pointerUp(canvas, { pointerId: 20, clientX: 230, clientY: 20 });
+});
+
+it('toggles the idle-line filter from the View menu and shows a note with a way back', () => {
+  const setHide = vi.spyOn(waveformView, 'setHideIdle');
+  waveformView.hideIdle = false;
+  render(<WaveformCanvas channels={channels} />); flushFrame();
+  expect(screen.queryByText(/idle line/)).toBeNull();
+
+  fireEvent.click(screen.getByTitle('Row height presets'));
+  const toggle = screen.getByLabelText('Show only active lines') as HTMLInputElement;
+  expect(toggle.checked).toBe(false);
+  fireEvent.click(toggle);
+  expect(setHide).toHaveBeenCalledWith(true);
+  expect(waveformView.hideIdle).toBe(true);
+  expect(localStorage.getItem('msa_hide_idle_lines')).toBe('1');
+
+  renderer.build.mockImplementation((input: ChannelInfo[], _view, labelWidth: number) => ({
+    ...renderer.layout, labelWidth, idleHidden: 14,
+    rows: input.map((ch, index) => ({ channel: ch, y: index * 50, height: 40 })),
+  }));
+  act(() => waveformView.notify()); flushFrame(); flushFrame();
+  expect(screen.getByText(/14 idle lines hidden/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Show idle lines' }));
+  expect(waveformView.hideIdle).toBe(false);
+  expect(localStorage.getItem('msa_hide_idle_lines')).toBe('0');
+
+  renderer.build.mockImplementation((input: ChannelInfo[], _view, labelWidth: number) => ({
+    ...renderer.layout, labelWidth, idleHidden: 1,
+    rows: input.map((ch, index) => ({ channel: ch, y: index * 50, height: 40 })),
+  }));
+  act(() => waveformView.notify()); flushFrame(); flushFrame();
+  expect(screen.getByText(/1 idle line hidden/)).toBeTruthy();
 });

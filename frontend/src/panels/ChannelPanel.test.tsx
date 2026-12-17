@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from '../api/client';
 import type { ChannelInfo } from '../api/types';
@@ -178,4 +178,27 @@ it('requires two bus members, supports removal, and handles bus success and fail
   vi.mocked(api.addBus).mockRejectedValueOnce(new Error('bus failed'));
   fireEvent.click(screen.getByRole('button', { name: 'Create bus' }));
   await waitFor(() => expect(toast).toHaveBeenCalledWith('error', 'bus failed'));
+});
+
+it('tags digital lines that never change as idle, and keeps the tag current as data arrives', async () => {
+  useApp.setState({ activeSession: session('s', { channels }) });
+  Object.assign(waveformView, { activeMask: 0, activityKnown: false });
+  const { container, rerender } = render(<ChannelPanel />);
+  expect(container.querySelector('.ch-idle')).toBeNull();
+  await act(async () => {
+    waveformView.noteActivity({ header: {}, arrays: new Map([['digital', Uint16Array.from([0, 1])]]) } as never, true);
+    waveformView.notify();
+  });
+  const tags = Array.from(container.querySelectorAll('.channel-row')).filter((row) => row.querySelector('.ch-idle'));
+  expect(tags).toHaveLength(1);
+  expect(tags[0].querySelector('.ch-name')).toHaveProperty('defaultValue', 'D1');
+  expect(screen.getByText('idle').getAttribute('title')).toBe('d1 never changes level in this capture');
+  // a new channel list is picked up without waiting for a view change
+  useApp.setState({ activeSession: session('s', { channels: [channel('d1', 'digital')] }) });
+  rerender(<ChannelPanel />);
+  expect(container.querySelectorAll('.ch-idle')).toHaveLength(1);
+  useApp.setState({ activeSession: null });
+  rerender(<ChannelPanel />);
+  expect(container.querySelector('.ch-idle')).toBeNull();
+  Object.assign(waveformView, { activeMask: 0, activityKnown: false });
 });

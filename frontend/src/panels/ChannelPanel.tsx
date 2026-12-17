@@ -2,7 +2,7 @@
 // derived (filtered/threshold) channels. Rows are grouped by type; the order
 // array stays global.
 import { NoSession } from './NoSession';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import type { ChannelInfo } from '../api/types';
 import { useApp } from '../state/appStore';
@@ -10,6 +10,17 @@ import { waveformView } from '../state/waveformStore';
 
 const PALETTE = ['#4fc3f7', '#81c784', '#ffb74d', '#e57373', '#ba68c8',
   '#4db6ac', '#fff176', '#90a4ae', '#f06292', '#aed581'];
+
+/** Ids of digital lines the open capture never changes, kept current as data loads. */
+function useIdleIds(channels: ChannelInfo[] | undefined): ReadonlySet<string> {
+  const compute = () => (channels ?? []).filter((c) => waveformView.isIdle(c)).map((c) => c.id).join(',');
+  const [key, setKey] = useState(compute);
+  useEffect(() => {
+    setKey(compute());
+    return waveformView.subscribe(() => setKey(compute()));
+  }, [channels]);
+  return new Set(key ? key.split(',') : []);
+}
 
 export function ChannelPanel() {
   const { activeSession, refreshActiveSession, toast } = useApp();
@@ -20,6 +31,7 @@ export function ChannelPanel() {
   const [deriveParam, setDeriveParam] = useState(3);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [layoutName, setLayoutName] = useState('default');
+  const idleIds = useIdleIds(activeSession?.channels);
 
   if (!activeSession) return <NoSession />;
   const channels = activeSession.channels;
@@ -140,6 +152,9 @@ export function ChannelPanel() {
           onBlur={(e) => e.target.value !== ch.name
             && patchChannels([{ id: ch.id, name: e.target.value }])} />
         {ch.type === 'analog' && <span className="ch-break" aria-hidden="true" />}
+        {idleIds.has(ch.id) && (
+          <span className="ch-idle" title={`${ch.id} never changes level in this capture`}>idle</span>
+        )}
         {pin && <span className="ch-pin hint mono" title={pin}>{pin}</span>}
         {ch.type === 'analog' && (
           <select value={ch.volts_per_div} aria-label={`Volts per division for ${ch.id}`}

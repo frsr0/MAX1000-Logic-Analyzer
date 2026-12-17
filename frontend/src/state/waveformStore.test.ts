@@ -492,3 +492,101 @@ it('keeps decoder row names and redraws only when they change', () => {
   expect(listener).toHaveBeenCalledTimes(3);
   expect(view.decoderLabels.get('b')).toBe('MIL link');
 });
+
+const digitalChannel = (id: string, type: ChannelInfo['type'] = 'digital') => ({ id, type }) as ChannelInfo;
+
+it('calls a digital line idle only once a whole-capture source has been seen', () => {
+  const view = new WaveformView();
+  const raw = (values: number[]) => ({
+    header: {}, arrays: new Map([['digital', Uint16Array.from(values)]]),
+  }) as never;
+  expect(view.isIdle(digitalChannel('d5'))).toBe(false);
+  // a window alone is evidence of activity, never of idleness
+  expect(view.noteActivity(raw([0, 1]), false)).toBe(true);
+  expect(view.isIdle(digitalChannel('d5'))).toBe(false);
+  expect(view.noteActivity(raw([0, 1]), false)).toBe(false);
+  expect(view.noteActivity(raw([0, 1]), true)).toBe(true);
+  expect(view.noteActivity(raw([0, 1]), true)).toBe(false);
+  expect(view.isIdle(digitalChannel('d5'))).toBe(true);
+  expect(view.isIdle(digitalChannel('d0'))).toBe(false);
+  // analog, derived, buses and out-of-range or oddly named ids are never idle
+  expect(view.isIdle(digitalChannel('a0', 'analog'))).toBe(false);
+  expect(view.isIdle(digitalChannel('f0', 'derived'))).toBe(false);
+  expect(view.isIdle(digitalChannel('dx'))).toBe(false);
+  expect(view.isIdle(digitalChannel('d16'))).toBe(false);
+  // a line that toggles later is no longer idle, and stays active
+  view.noteActivity(raw([0, 0x20]), false);
+  expect(view.isIdle(digitalChannel('d5'))).toBe(false);
+  view.noteActivity(raw([0, 0]), true);
+  expect(view.isIdle(digitalChannel('d5'))).toBe(false);
+});
+
+it('stores the idle-line filter and restores it, surviving unavailable storage', () => {
+  const store = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => { store.set(key, value); },
+  });
+  expect(new WaveformView().hideIdle).toBe(false);
+  const view = new WaveformView();
+  const listener = vi.fn();
+  view.subscribe(listener);
+  view.setHideIdle(true);
+  expect([view.hideIdle, store.get('msa_hide_idle_lines'), listener.mock.calls.length]).toEqual([true, '1', 1]);
+  expect(new WaveformView().hideIdle).toBe(true);
+  view.setHideIdle(false);
+  expect(store.get('msa_hide_idle_lines')).toBe('0');
+  expect(new WaveformView().hideIdle).toBe(false);
+
+  vi.stubGlobal('localStorage', {
+    getItem: () => { throw new Error('blocked'); },
+    setItem: () => { throw new Error('blocked'); },
+  });
+  expect(new WaveformView().hideIdle).toBe(false);
+  view.setHideIdle(true);
+  expect(view.hideIdle).toBe(true);
+});
+
+it('learns line activity from the overview, keeps it through live refreshes and resets on load', async () => {
+  vi.stubGlobal('performance', { now: () => 1000 });
+  const view = new WaveformView();
+  const listener = vi.fn();
+  const loading = view.load('s', 100, 1000, null);
+  const worker = ControlledWorker.instances[0];
+  worker.reply(0, 's');
+  await loading;
+  expect(view.activityKnown).toBe(true);
+  expect(view.activeMask).toBe(3);
+  await vi.advanceTimersByTimeAsync(1);
+  view.activeMask = 0;
+  view.subscribe(listener);
+  await view.updateLive(200, 1000, null, true, 25);
+  const before = listener.mock.calls.length;
+  worker.reply(2, 's');
+  await vi.advanceTimersByTimeAsync(1);
+  expect(view.activeMask).toBe(3);
+  expect(listener.mock.calls.length).toBeGreaterThan(before);
+  // an unchanged mask does not notify, and an overview for another session is ignored
+  await vi.advanceTimersByTimeAsync(500);
+  await view.updateLive(300, 1000, null, true, 25);
+  const overviewIndex = worker.messages.length - 1;
+  view.sessionId = 'other';
+  view.activeMask = 0;
+  worker.reply(overviewIndex, 's');
+  await vi.advanceTimersByTimeAsync(1);
+  expect(view.activeMask).toBe(0);
+  view.sessionId = 's';
+  await view.load('s2', 0, 1000, null);
+  expect([view.activityKnown, view.activeMask]).toEqual([false, 0]);
+});
+
+it('remembers lines that toggled in the rolling live window after the window moves on', () => {
+  const view = new WaveformView();
+  view.sessionId = 'live';
+  view.numSamples = 4;
+  view.appendLiveRaw('live', Uint16Array.from([0, 1, 1, 1]), 1000);
+  expect(view.activityKnown).toBe(true);
+  view.appendLiveRaw('live', Uint16Array.from([1, 1, 1, 1]), 1000);
+  expect(view.isIdle(digitalChannel('d0'))).toBe(false);
+  expect(view.isIdle(digitalChannel('d1'))).toBe(true);
+});

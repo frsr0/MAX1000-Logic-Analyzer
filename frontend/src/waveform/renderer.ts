@@ -18,6 +18,8 @@ export interface RenderLayout {
   rows: RowLayout[];
   totalHeight: number;
   labelWidth: number;
+  /** Enabled digital rows left out because the line never changes ("Show only active lines"). */
+  idleHidden: number;
 }
 
 export const DEFAULT_COLORS = {
@@ -59,15 +61,17 @@ export function buildLayout(channels: ChannelInfo[], view: WaveformView,
   let y = axisHeight + annotHeight + 4;
   const rows: RowLayout[] = [];
   const ids: string[] = [];
+  let idleHidden = 0;
   for (const ch of channels) {
     if (!ch.enabled) continue;
+    if (view.hideIdle && view.isIdle(ch)) { idleHidden++; continue; }
     const height = Math.round(baseRowHeight(ch) * view.rowScale(ch.id));
     rows.push({ channel: ch, y, height });
     ids.push(ch.id);
     y += height + 4;
   }
   view.knownRowIds = ids;
-  return { axisHeight, annotRows, annotHeight, rows, totalHeight: y + 8, labelWidth };
+  return { axisHeight, annotRows, annotHeight, rows, totalHeight: y + 8, labelWidth, idleHidden };
 }
 
 export function sampleToX(view: WaveformView, layout: RenderLayout,
