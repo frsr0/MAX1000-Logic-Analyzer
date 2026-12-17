@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
-import { PAGE_ID_PARAM, pageId } from '../api/pageId';
+import { pageId } from '../api/pageId';
 import { ReconnectingSocket } from '../api/websocket';
 import type { MilAccelerometerConfig, MilAccelerometerStatus } from '../api/types';
 import { useApp } from '../state/appStore';
@@ -398,12 +398,14 @@ export function MilAccelerometerCard() {
     };
     if (typeof Worker !== 'undefined') {
       try {
-        const workerUrl = new URL(
-          '../workers/accelerometerStream.worker.ts', import.meta.url);
-        // The worker is its own realm; hand it this page's id so its sockets
+        // new URL(...) must sit directly inside new Worker(...) or Vite ships
+        // the .ts source instead of a compiled worker. The worker is its own
+        // realm, so it gets this page's id as its name; its sockets then
         // count as this window.
-        workerUrl.searchParams.set(PAGE_ID_PARAM, pageId());
-        worker = new Worker(workerUrl, { type: 'module' });
+        worker = new Worker(
+          new URL('../workers/accelerometerStream.worker.ts', import.meta.url),
+          { type: 'module', name: pageId() },
+        );
         worker.onmessage = (event: MessageEvent<Record<string, any>>) => {
           if (event.data.type === 'accelerometer_waveform_chunk') {
             try {

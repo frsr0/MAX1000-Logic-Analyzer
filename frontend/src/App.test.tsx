@@ -389,7 +389,7 @@ it('refreshes status as soon as another screen is found to hold control', () => 
   view.unmount();
 });
 
-it('flags refused live sockets once and clears the flag when a socket opens', () => {
+it('warns while any live socket is refused and clears once each has opened', () => {
   const toast = vi.fn();
   useApp.setState({ refreshStatus: vi.fn(), refreshSessions: vi.fn(), refreshCapabilities: vi.fn(),
     loadCatalogs: vi.fn(), toast });
@@ -399,18 +399,26 @@ it('flags refused live sockets once and clears the flag when a socket opens', ()
   refuse('/ws/status');
   refuse('/ws/status'); // a retry that is refused again changes nothing
   refuse('/ws/capture');
-  refuse('/ws/logs');
   expect(useApp.getState().wsRefused).toBe(true);
   expect(toast).not.toHaveBeenCalled();
-  act(() => socket('/ws/logs').onStateChange?.(false));
-  expect(useApp.getState().wsRefused).toBe(true);
+  // Another socket opening does not hide a refusal that still stands.
   act(() => socket('/ws/logs').onStateChange?.(true));
-  expect(useApp.getState().wsRefused).toBe(false);
-  refuse('/ws/status');
+  expect(useApp.getState().wsRefused).toBe(true);
+  act(() => socket('/ws/status').onStateChange?.(false));
+  expect(useApp.getState().wsRefused).toBe(true);
+  act(() => socket('/ws/status').onStateChange?.(true));
+  expect(useApp.getState().wsRefused).toBe(true); // capture is still refused
   act(() => socket('/ws/capture').onStateChange?.(true));
   expect(useApp.getState().wsRefused).toBe(false);
-  refuse('/ws/status');
-  act(() => socket('/ws/status').onStateChange?.(true));
+});
+
+it('drops a refused session socket from the warning when the session changes', () => {
+  useApp.setState({ refreshStatus: vi.fn(), refreshSessions: vi.fn(), refreshCapabilities: vi.fn(),
+    loadCatalogs: vi.fn(), activeSession: session('s1') });
+  render(<App />);
+  act(() => (socket('/ws/session/s1') as any).onRefused?.());
+  expect(useApp.getState().wsRefused).toBe(true);
+  act(() => { useApp.setState({ activeSession: session('s2') }); });
   expect(useApp.getState().wsRefused).toBe(false);
 });
 

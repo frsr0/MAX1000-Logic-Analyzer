@@ -155,10 +155,12 @@ it('keeps high-rate worker ingestion independent from a slow render', async () =
     static instances: FakeAccelerometerWorker[] = [];
     onmessage: ((event: MessageEvent) => void) | null = null;
     readonly url: string;
+    readonly name: string | undefined;
     received = 0;
 
-    constructor(url: URL | string) {
+    constructor(url: URL | string, options?: WorkerOptions) {
       this.url = String(url);
+      this.name = options?.name;
       FakeAccelerometerWorker.instances.push(this);
     }
 
@@ -183,7 +185,7 @@ it('keeps high-rate worker ingestion independent from a slow render', async () =
 
   const worker = FakeAccelerometerWorker.instances[0];
   // The worker is told the page's id so its sockets count as this window.
-  expect(new URL(worker.url).searchParams.get('client')).toBe(pageId());
+  expect(worker.name).toBe(pageId());
   for (let i = 0; i < 120; i += 1) {
     worker.emit({
       type: 'accelerometer_sample',

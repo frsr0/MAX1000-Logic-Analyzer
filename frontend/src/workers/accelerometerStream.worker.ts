@@ -1,4 +1,4 @@
-import { adoptPageId, PAGE_ID_PARAM } from '../api/pageId';
+import { adoptPageId } from '../api/pageId';
 import { ReconnectingSocket } from '../api/websocket';
 import { decodeBase64, inferLiveReadLength, LiveI2cDecoder } from './liveI2cDecoder';
 
@@ -8,9 +8,9 @@ import { decodeBase64, inferLiveReadLength, LiveI2cDecoder } from './liveI2cDeco
 // Keep the socket, waveform parsing, and protocol decoding off the React/main
 // thread. The board must be driven by this raw ordered stream; the backend's
 // decoded pose topic remains available for legacy consumers only.
-// The page passes its id in this worker's URL so both sockets here count as
-// the page's window, not as two more.
-adoptPageId(new URL(self.location.href).searchParams.get(PAGE_ID_PARAM));
+// The page names this worker with its own id (new Worker(..., { name })) so
+// both sockets here count as the page's window, not as two more.
+adoptPageId((self as unknown as { name: string }).name);
 const socket = new ReconnectingSocket('/ws/accelerometer/waveform-binary', true);
 // The backend keeps the legacy text topic as the raw-waveform transport when
 // direct FIFO delivery falls back to the SDRAM ring. Subscribe to both topics;

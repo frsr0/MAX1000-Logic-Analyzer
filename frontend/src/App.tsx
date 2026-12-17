@@ -18,15 +18,21 @@ import { plural } from './format/plural';
 // most this often (see state/throttle.ts).
 export const LIVE_REFRESH_MS = 1000;
 
-// A socket the backend refused (too many live connections) raises one flag the
-// status bar shows; the next socket to open clears it. Retries stay quiet.
+// Sockets the backend refused (too many live connections). The status bar
+// warns while any of this page's sockets is refused; a socket that opens, or
+// is closed for good, leaves the set. Retries stay quiet.
+const refusedSockets = new Set<ReconnectingSocket>();
+function syncRefused() {
+  const refused = refusedSockets.size > 0;
+  if (useApp.getState().wsRefused !== refused) useApp.getState().setWsRefused(refused);
+}
 function watchRefusal(ws: ReconnectingSocket, onOpen?: (ok: boolean) => void) {
-  const { setWsRefused } = useApp.getState();
-  ws.onRefused = () => setWsRefused(true);
+  ws.onRefused = () => { refusedSockets.add(ws); syncRefused(); };
   ws.onStateChange = (ok) => {
-    if (ok) setWsRefused(false);
+    if (ok) { refusedSockets.delete(ws); syncRefused(); }
     onOpen?.(ok);
   };
+  return () => { refusedSockets.delete(ws); syncRefused(); };
 }
 
 export default function App() {
@@ -75,7 +81,7 @@ export default function App() {
     document.title = 'MAX1000 Logic Analyzer';
 
     const statusWs = new ReconnectingSocket('/ws/status');
-    watchRefusal(statusWs, (ok) => {
+    const unwatchStatus = watchRefusal(statusWs, (ok) => {
       setWsConnected(ok);
       if (ok) {
         void connectHardwareIfAvailable(Promise.resolve(refreshStatus()));
@@ -157,7 +163,7 @@ export default function App() {
       refreshSessions();
     }, LIVE_REFRESH_MS);
     const captureWs = new ReconnectingSocket('/ws/capture');
-    watchRefusal(captureWs);
+    const unwatchCapture = watchRefusal(captureWs);
     const unsubCapture = captureWs.subscribe((msg) => {
       const st = useApp.getState().status;
       switch (msg.type) {
@@ -204,7 +210,7 @@ export default function App() {
     });
 
     const logsWs = new ReconnectingSocket('/ws/logs');
-    watchRefusal(logsWs);
+    const unwatchLogs = watchRefusal(logsWs);
     const unsubLogs = logsWs.subscribe((msg) => {
       if (msg.type === 'log') pushLog(msg.data);
     });
@@ -212,6 +218,7 @@ export default function App() {
     return () => {
       unsubStatus(); unsubCapture(); unsubLogs();
       statusWs.close(); captureWs.close(); logsWs.close();
+      unwatchStatus(); unwatchCapture(); unwatchLogs();
       refreshAfterCapture.cancel();
       scheme?.removeEventListener('change', onScheme);
       window.removeEventListener(CONTROL_LOST_EVENT, onControlLost);
@@ -232,7 +239,7 @@ export default function App() {
       void useApp.getState().refreshActiveSession();
     }, LIVE_REFRESH_MS);
     const ws = new ReconnectingSocket(`/ws/decoder/${activeId}`);
-    watchRefusal(ws);
+    const unwatchDecoder = watchRefusal(ws);
     const unsub = ws.subscribe((msg) => {
       if (msg.type === 'decoder_progress') {
         // Rolling captures re-run enabled decoders against each new window.
@@ -255,7 +262,7 @@ export default function App() {
       }
     });
     const sesWs = new ReconnectingSocket(`/ws/session/${activeId}`);
-    watchRefusal(sesWs);
+    const unwatchSession = watchRefusal(sesWs);
     const unsubSes = sesWs.subscribe(async (msg) => {
       if (msg.type === 'measurement_updated') {
         useApp.getState().refreshActiveSession();
@@ -287,6 +294,7 @@ export default function App() {
     });
     return () => {
       unsub(); ws.close(); unsubSes(); sesWs.close();
+      unwatchDecoder(); unwatchSession();
       refreshLiveSession.cancel();
     };
   }, [activeId, activeIsAccelerometer]);
