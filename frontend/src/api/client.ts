@@ -1,7 +1,7 @@
 // REST client. Every request carries a stable per-browser client id used by
 // the backend's hardware control lock.
 import type {
-  BackendStatus, CaptureSettings, ChannelInfo, DecoderDescription,
+  BackendStatus, CaptureSettings, ChannelInfo, DecoderDescription, DecoderSuggestion,
   DecoderEvent, DecoderInstance, DeviceCapabilities, DeviceDescriptor,
   DeviceMetadata, GeneratorConfig, GeneratorRouteCapability, LogEntry, Marker, MeasurementInstance,
   MeasurementType, MilConfig, MilPresetSummary, MilRuntimeStatus,
@@ -224,6 +224,8 @@ export const api = {
 
   // decoders
   decoderTypes: () => get<{ decoders: DecoderDescription[] }>('/api/decoders'),
+  decoderSuggestions: (id: string) =>
+    get<{ suggestions: DecoderSuggestion[] }>(`/api/sessions/${id}/decoder-suggestions`),
   addDecoder: (id: string, body: { decoder_id: string; name?: string; channels: Record<string, string>; settings?: Record<string, unknown>; region?: number[] }) =>
     post<DecoderInstance>(`/api/sessions/${id}/decoders`, body),
   patchDecoder: (id: string, decId: string, body: Record<string, unknown>) =>

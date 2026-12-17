@@ -401,6 +401,15 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .main-tab.selected { background: var(--panel, rgba(255, 255, 255, 0.05)); border-color: var(--border); }
 .main-tab.selected button { color: var(--text); }
 .main-tab .main-tab-close { padding: 6px 7px 6px 2px; line-height: 1; }
+.suggestion-banner {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px;
+  padding: 4px 10px; flex: none; font-size: 12px;
+  background: rgba(18, 61, 87, 0.24); border-bottom: 1px solid var(--border-soft); color: #b7e7ff;
+}
+[data-theme="sand"] .suggestion-banner, [data-theme="light"] .suggestion-banner { color: #14506e; }
+.suggestion-banner .suggestion-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.suggestion-banner .suggestion-actions { display: flex; gap: 6px; flex: none; }
+@media (max-width: 900px) { .suggestion-banner .suggestion-text { white-space: normal; flex-basis: 100%; } }
 .main-view-pane { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .main-view-pane[hidden] { display: none; }
 .analysis-view { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow-y: auto; }

@@ -24,6 +24,8 @@ import { DashboardPanel } from '../panels/DashboardPanel';
 import { EyePanel } from '../panels/EyePanel';
 import { WaveformCanvas } from '../waveform/WaveformCanvas';
 import { plural } from '../format/plural';
+import { SuggestionBanner } from '../panels/SuggestionBanner';
+import { useLoadSuggestions } from '../state/decoderSuggestions';
 
 type Tab = 'capture' | 'channels' | 'trigger' | 'decoders' | 'measure'
   | 'markers' | 'export' | 'raw' | 'analog' | 'dashboard' | 'eye';
@@ -103,6 +105,7 @@ function tabInfo(id: Tab, session: Session | null, bookmarkCount: number):
 export function CapturePage() {
   const { activeSession, sessions, openSession, status, controlMode, setPage } = useApp();
   const [tab, setTab] = useState<Tab>('capture');
+  useLoadSuggestions();
   const [, setWaveformVersion] = useState(0);
   // Bookmarks live in waveformView (outside React); re-render when they change.
   useEffect(() => waveformView.subscribe(() => setWaveformVersion((v) => v + 1)), []);
@@ -189,6 +192,7 @@ export function CapturePage() {
             )}
             {/* Hidden, not unmounted: the waveform keeps its zoom, rows and selection. */}
             <div className="main-view-pane" hidden={Boolean(shownView)}>
+              <SuggestionBanner onMore={() => { setPanelOpen(true); setTab('decoders'); }} />
               <WaveformCanvas
                 channels={enabledChannels}
                 onSelectRegion={() => waveformView.notify()}

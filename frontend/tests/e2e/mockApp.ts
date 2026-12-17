@@ -843,7 +843,7 @@ function matches(method: string, req: Request, suffix: string) {
 const isTestRun = (x: any) => x.tags.some((t: string) => ['test', 'self-test', 'selftest'].includes(t.toLowerCase()))
   || ['generator self-test', 'hw validated '].some((p) => String(x.name).trim().toLowerCase().startsWith(p));
 
-export async function installMockApp(page: Page, options: { mockDevice?: boolean; denyAcquire?: boolean; noBoard?: boolean } = {}) {
+export async function installMockApp(page: Page, options: { mockDevice?: boolean; denyAcquire?: boolean; noBoard?: boolean; suggestDecoders?: boolean } = {}) {
   const deletedSessionIds: string[] = [];
   // Same search and filter rules as backend/app/api/sessions.py.
   const listedSessions = (q: URLSearchParams) => {
@@ -862,6 +862,8 @@ export async function installMockApp(page: Page, options: { mockDevice?: boolean
   const mockDevice = Boolean(options.mockDevice);
   const denyAcquire = Boolean(options.denyAcquire);
   const noBoard = Boolean(options.noBoard);
+  // The demo capture arrives with no decoders and the backend sees a UART on d3.
+  const suggestDecoders = Boolean(options.suggestDecoders);
   let addedDecoder: Json | null = null;
   const fixtureMarkers: Json[] = [];
   // In-memory MAX6675 datalogger: channel 1 on SO 15 / CS 16 / SCK 17, the rest disabled.
@@ -1333,8 +1335,16 @@ export async function installMockApp(page: Page, options: { mockDevice?: boolean
     }
     if (matches('GET', req, '/api/sessions/session-demo')) {
       const session = makeSession();
+      if (suggestDecoders) session.decoders = [];
       if (addedDecoder) session.decoders.push(addedDecoder);
       return route.fulfill(okJson(session));
+    }
+    if (matches('GET', req, '/api/sessions/session-demo/decoder-suggestions')) {
+      return route.fulfill(okJson({ suggestions: suggestDecoders ? [{
+        decoder_id: 'uart', name: 'UART', channels: { rx: 'd3' },
+        settings: { baud: 9600, auto_baud: false, idle_level: 1 }, confidence: 0.93,
+        reason: 'Idle-high line with 104 \u00b5s bits on d3 (9600 Bd); a test decode read 40 bytes with no framing errors.',
+      }] : [] }));
     }
     if (matches('GET', req, '/api/sessions/session-demo/metadata')) {
       return route.fulfill(okJson({ num_samples: 100_000, sample_rate: 1_000_000 }));

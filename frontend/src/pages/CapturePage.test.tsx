@@ -28,6 +28,7 @@ import { CapturePage } from './CapturePage';
 import { api } from '../api/client';
 import { useApp } from '../state/appStore';
 import { waveformView } from '../state/waveformStore';
+import { useSuggestions } from '../state/decoderSuggestions';
 import { useAnalysisViews, type AnalysisView } from '../state/analysisViews';
 import { session } from '../test/session';
 import { viewMeta } from '../test/viewMeta';
@@ -41,6 +42,8 @@ beforeEach(() => {
   localStorage.clear();
   useApp.setState(useApp.getInitialState(), true);
   useAnalysisViews.getState().clear();
+  useSuggestions.setState({ bySession: {}, dismissed: {} });
+  vi.spyOn(api, 'decoderSuggestions').mockResolvedValue({ suggestions: [] });
   setWidth(1200);
 });
 
@@ -418,4 +421,35 @@ it('lists the main-view tabs and close buttons for an MCP agent, with the summar
   const waveformTab = mine[0];
   await handleUiCommand({ id: 'a1', action: 'act', control: waveformTab.id });
   expect(screen.getByRole('tab', { name: 'Waveform' }).getAttribute('aria-selected')).toBe('true');
+});
+
+it('shows the suggestion banner above the waveform and More opens the Decoders tab', async () => {
+  const suggestion = (decoder_id: string, name: string) => ({ decoder_id, name, channels: { rx: 'd3' },
+    settings: { baud: 9600 }, confidence: 0.9, reason: 'because' });
+  const lookup = vi.spyOn(api, 'decoderSuggestions').mockResolvedValue({
+    suggestions: [suggestion('uart', 'UART'), suggestion('can', 'CAN')] });
+  useApp.setState({ activeSession: session('cap', { num_samples: 1000,
+    channels: [{ id: 'd3', name: 'D3', type: 'digital' }] as never[] }) });
+  render(<CapturePage />);
+  await waitFor(() => expect(lookup).toHaveBeenCalledWith('cap'));
+  expect(await screen.findByText('Looks like UART at 9600 Bd on d3')).toBeTruthy();
+  expect(screen.queryByText('decoder panel')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'More decoder suggestions' }));
+  expect(screen.getByText('decoder panel')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss suggestion' }));
+  expect(screen.queryByText(/Looks like/)).toBeNull();
+});
+
+it('asks for suggestions when a capture finishes, not while it runs, and not for an empty session', async () => {
+  const lookup = vi.spyOn(api, 'decoderSuggestions');
+  useApp.setState({ activeSession: session('live', { num_samples: 1000 }),
+    status: { capture_state: 'capturing' } as never });
+  render(<CapturePage />);
+  await act(async () => {});
+  expect(lookup).not.toHaveBeenCalled();
+  act(() => useApp.setState({ status: { capture_state: 'done' } as never }));
+  await waitFor(() => expect(lookup).toHaveBeenCalledTimes(1));
+  act(() => useApp.setState({ activeSession: session('empty', { num_samples: 0 }) }));
+  await act(async () => {});
+  expect(lookup).toHaveBeenCalledTimes(1);
 });

@@ -3,11 +3,12 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from '../api/client';
-import type { ChannelInfo, DecoderDescription, DecoderInstance } from '../api/types';
+import type { ChannelInfo, DecoderDescription, DecoderInstance, DecoderSuggestion } from '../api/types';
 import { useApp } from '../state/appStore';
 import { waveformView } from '../state/waveformStore';
 import { session } from '../test/session';
-import { DecoderPanel, suggestProtocol } from './DecoderPanel';
+import { DecoderPanel } from './DecoderPanel';
+import { useSuggestions } from '../state/decoderSuggestions';
 
 const channel = (id: string, type: ChannelInfo['type']): ChannelInfo => ({ id, name: id.toUpperCase(), type,
   enabled: true, color: null, units: '', volts_per_div: 1, offset: 0, probe_attenuation: 1,
@@ -31,26 +32,12 @@ const custom: DecoderDescription = { id: 'custom', name: 'Custom', description: 
   { key: 'note', name: 'Note', type: 'str', default: undefined, help: '' },
 ] };
 
-const payload = (samples: number[]) => ({
-  header: { session_id: 's', start: 0, end: samples.length, num_samples: samples.length,
-    sample_rate: 1_000_000, mode: 'raw' as const, samples_per_bin: 1, arrays: [] },
-  arrays: new Map([['digital', new Uint16Array(samples)]]) as any,
-});
-
-const lodPayload = (and: number[], or: number[]) => ({
-  header: { session_id: 's', start: 0, end: and.length * 16, num_samples: and.length * 16,
-    sample_rate: 1_000_000, mode: 'lod' as const, samples_per_bin: 16, arrays: [] },
-  arrays: new Map([
-    ['digital_and', new Uint16Array(and)],
-    ['digital_or', new Uint16Array(or)],
-  ]) as any,
-});
-
 const nativeSetInterval = globalThis.setInterval;
 const nativeClearInterval = globalThis.clearInterval;
 let intervalCallback: (() => Promise<void>) | undefined;
 beforeEach(() => {
   localStorage.clear(); useApp.setState(useApp.getInitialState(), true);
+  useSuggestions.setState({ bySession: {} });
   intervalCallback = undefined;
   vi.spyOn(globalThis, 'setInterval').mockImplementation(((callback: TimerHandler, delay?: number, ...args: unknown[]) => {
     if (delay === 700) { intervalCallback = callback as () => Promise<void>; return 42 as never; }
@@ -71,98 +58,46 @@ it('shows the empty state', () => {
   render(<DecoderPanel />); expect(screen.getByText('No session open.')).toBeTruthy();
 });
 
-it('suggests from observed waveform evidence, not channel names or session tags', () => {
-  const i2cSession = { channels: [
-    { id: 'd0', name: 'arbitrary data line', type: 'digital' },
-    { id: 'd1', name: 'arbitrary clock line', type: 'digital' },
-  ], tags: ['accelerometer'] };
-  const i2cSamples = [3, 2, 0, 2, 1, 3, 0, 2, 1, 3, 0, 2, 1, 3, 1, 3, 0, 2, 3];
-  const i2c = suggestProtocol(i2cSession, payload(i2cSamples));
-  expect(i2c).toMatchObject({ id: 'i2c', name: 'I²C', channels: { sda: 'd0', scl: 'd1' } });
-  expect(i2c?.reason).toContain('clock edges');
+const suggestion = (extra: Partial<DecoderSuggestion> = {}): DecoderSuggestion => ({
+  decoder_id: 'uart', name: 'UART', channels: { rx: 'd0' }, settings: { baud: 9600 },
+  confidence: 0.9, reason: 'Idle-high line with 104 µs bits on d0.', ...extra });
 
-  // A running accelerometer, empty payload, or idle bus is not protocol
-  // evidence.  Suggestions must follow the waveform currently on screen.
-  expect(suggestProtocol(i2cSession)).toBeNull();
-  expect(suggestProtocol(i2cSession, payload(new Array(20).fill(3)))).toBeNull();
-
-  const spi = suggestProtocol({ channels: [
-    { id: 'd0', name: 'line 0', type: 'digital' }, { id: 'd1', name: 'line 1', type: 'digital' },
-  ] }, payload([0, 1, 3, 2, 0, 1, 3, 2, 0, 1, 3, 2]));
-  expect(spi?.id).toBe('spi');
-
-  expect(suggestProtocol({ channels: [{ id: 'd0', name: 'DATA', type: 'digital' }] })).toBeNull();
-});
-
-it('infers I²C from a wide LOD payload when the live window has no raw array', () => {
-  const i2cSession = { channels: [
-    { id: 'd0', name: 'SEN_SDI', type: 'digital' },
-    { id: 'd1', name: 'SEN_SPC', type: 'digital' },
-  ] };
-  // Each bin contains only its digital AND/OR bounds.  The first bins carry
-  // bus activity and the trailing bins are idle-high, like the live sensor
-  // window once it exceeds the raw-payload resolution.
-  const and = [0, 0, 2, 0, 1, 0, 3, 3, 3, 3, ...new Array(16).fill(3)];
-  const or = [3, 2, 2, 2, 3, 3, 3, 3, 3, 3, ...new Array(16).fill(3)];
-  expect(suggestProtocol(i2cSession, lodPayload(and, or))).toMatchObject({
-    id: 'i2c', channels: { sda: 'd0', scl: 'd1' },
-  });
-});
-
-it('picks one pair when two behave equally like I²C', () => {
-  const channels = ['d0', 'd1', 'd2'].map((id) => ({ id, name: id, type: 'digital' }));
-  // d2 repeats d0, so the pair with each of them scores the same.
-  const samples = [3, 2, 0, 2, 1, 3, 0, 2, 1, 3, 0, 2, 1, 3, 1, 3, 0, 2, 3]
-    .map((value) => value | ((value & 1) << 2));
-  expect(suggestProtocol({ channels }, payload(samples))).toMatchObject({
-    id: 'i2c', channels: { sda: 'd0', scl: 'd1' },
-  });
-});
-
-it('offers a UART suggestion and preconfigures its decoder form', () => {
+it('offers a suggestion from the backend with both ways to take it', async () => {
   const toast = vi.fn();
+  const refreshActiveSession = vi.fn().mockResolvedValue(undefined);
   useApp.setState({ activeSession: session('s', {
     channels: [channel('d0', 'digital')], decoders: [],
-  }), decoderTypes: [uart], toast });
-  waveformView.payload = payload([1, 0, 1, 0, 1, 0, 1, 0, 1, 1]);
+  }), decoderTypes: [uart], toast, refreshActiveSession });
+  useSuggestions.setState({ bySession: { s: [suggestion()] } });
   render(<DecoderPanel />);
   expect(screen.getByText(/Suggested protocol: UART/)).toBeTruthy();
+  expect(screen.getByText(/104 µs bits on d0/)).toBeTruthy();
+
   fireEvent.click(screen.getByRole('button', { name: 'Configure UART' }));
   expect(screen.getByRole('combobox', { name: 'Decoder' })).toHaveProperty('value', 'uart');
   expect(screen.getByRole('combobox', { name: 'RX *' })).toHaveProperty('value', 'd0');
   expect(toast).not.toHaveBeenCalled();
+  expect(api.addDecoder).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Add and decode UART' }));
+  await waitFor(() => expect(api.addDecoder).toHaveBeenCalledWith('s', {
+    decoder_id: 'uart', channels: { rx: 'd0' }, settings: { baud: 9600 } }));
+  await waitFor(() => expect(refreshActiveSession).toHaveBeenCalled());
 });
 
-it('rejects incomplete bus evidence and ignores invalid channel identifiers', () => {
-  const channels = [
-    { id: 'd0', name: 'data', type: 'digital' },
-    { id: 'd1', name: 'clock', type: 'digital' },
-    { id: 'bad', name: 'bad', type: 'digital' },
-  ];
-  expect(suggestProtocol({ channels }, payload([3, 2, 3, 2, 3, 2]))).toBeNull();
-  expect(suggestProtocol({ channels: [{ id: 'bad', name: 'bad', type: 'digital' }] }, payload([1, 0, 1, 0, 1, 1]))).toBeNull();
-  expect(suggestProtocol({ channels: [
-    { id: 'bad', name: 'bad', type: 'digital' },
-    { id: 'd0', name: 'data', type: 'digital' }, { id: 'd1', name: 'clock', type: 'digital' },
-  ] }, payload([3, 1, 3, 1, 3, 1, 3, 1, 3, 1]))).toBeNull();
-  expect(suggestProtocol({ channels: [
-    { id: 'd0', name: 'flat', type: 'digital' }, { id: 'd1', name: 'flat clock', type: 'digital' },
-  ] }, payload([3, 3, 3, 3, 3, 3, 3, 3]))).toBeNull();
-  expect(suggestProtocol({ channels: [
-    { id: 'd0', name: 'data', type: 'digital' }, { id: 'd1', name: 'clock', type: 'digital' },
-  ] }, payload([0, 1, 1, 1]))).toBeNull();
-  expect(suggestProtocol({ channels: [
-    { id: 'd0', name: 'data', type: 'digital' }, { id: 'd1', name: 'clock', type: 'digital' },
-  ] }, payload([3, 1, 3, 2, 0, 2, 3, 1, 3, 1, 3]))).toMatchObject({ id: 'spi' });
-});
-
-it('rejects an I²C-shaped waveform when SDA changes on every clock rise', () => {
-  const channels = [
-    { id: 'd0', name: 'data', type: 'digital' },
-    { id: 'd1', name: 'clock', type: 'digital' },
-  ];
-  const unstable = [3, 1, 0, 3, 2, 0, 3, 2, 0, 3, 3];
-  expect(suggestProtocol({ channels }, payload(unstable))).not.toMatchObject({ id: 'i2c' });
+it('does not offer a suggestion the session already has, nor for a session with none', () => {
+  useApp.setState({ activeSession: session('s', {
+    channels: [channel('d0', 'digital')], decoders: [decoder('have', { channels: { rx: 'd0' } })],
+  }), decoderTypes: [uart] });
+  useSuggestions.setState({ bySession: { s: [suggestion(), suggestion({ decoder_id: 'i2c', name: 'I²C',
+    channels: { scl: 'd1', sda: 'd2' }, settings: {} })], other: [suggestion()] } });
+  render(<DecoderPanel />);
+  expect(screen.queryByText(/Suggested protocol: UART/)).toBeNull();
+  expect(screen.getByText(/Suggested protocol: I²C/)).toBeTruthy();
+  cleanup();
+  useApp.setState({ activeSession: session('none', { decoders: [] }) });
+  render(<DecoderPanel />);
+  expect(screen.queryByText(/Suggested protocol/)).toBeNull();
 });
 
 it('manages existing decoders, selection runs, presets, polling and errors', async () => {

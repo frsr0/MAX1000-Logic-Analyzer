@@ -78,6 +78,7 @@ const cases: Case[] = [
   { name: 'eye with settings', call: () => api.eyeDiagram('s', 'a0', 9600, { subtract: 'a1', threshold: 1.5, uiWidth: 3, binsX: 64, binsY: 32, maxTraces: 500, hysteresisPct: 5, edge: 'rising', holdoffUi: 1 }), method: 'GET', url: '/api/sessions/s/eye?channel=a0&baud=9600&subtract=a1&threshold=1.5&ui_width=3&bins_x=64&bins_y=32&max_traces=500&hysteresis_pct=5&edge=rising&holdoff_ui=1' },
   { name: 'timing', call: () => api.timingSuspects('s', 'd 0'), method: 'GET', url: '/api/sessions/s/timing-suspects?channel=d%200' },
   { name: 'decoder catalog', call: api.decoderTypes, method: 'GET', url: '/api/decoders' },
+  { name: 'decoder suggestions', call: () => api.decoderSuggestions('s'), method: 'GET', url: '/api/sessions/s/decoder-suggestions' },
   { name: 'add decoder', call: () => api.addDecoder('s', { decoder_id: 'uart', channels: { rx: 'd0' } }), method: 'POST', url: '/api/sessions/s/decoders', body: { decoder_id: 'uart', channels: { rx: 'd0' } } },
   { name: 'patch decoder', call: () => api.patchDecoder('s', 'd', { enabled: false }), method: 'PATCH', url: '/api/sessions/s/decoders/d', body: { enabled: false } },
   { name: 'delete decoder', call: () => api.deleteDecoder('s', 'd'), method: 'DELETE', url: '/api/sessions/s/decoders/d' },

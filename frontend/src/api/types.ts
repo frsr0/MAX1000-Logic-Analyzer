@@ -193,6 +193,16 @@ export interface DecoderDescription {
   }[];
 }
 
+/** A decoder the backend verified by test-decoding the capture. */
+export interface DecoderSuggestion {
+  decoder_id: string;
+  name: string;
+  channels: Record<string, string>;
+  settings: Record<string, unknown>;
+  confidence: number;
+  reason: string;
+}
+
 export interface MeasurementInstance {
   id: string;
   type: string;

@@ -310,6 +310,7 @@ test.beforeEach(async ({ page }) => {
       mockDevice: test.info().title.includes('mock device scenarios'),
       denyAcquire: test.info().title.includes('control lock denial'),
       noBoard: test.info().title.includes('no board'),
+      suggestDecoders: test.info().title.includes('decoder suggestion'),
     });
     await page.goto('/');
     return;
@@ -732,6 +733,23 @@ test('mock decoder builder adds and runs a decoder instance', async ({ page }) =
   await expect(page.locator('.decoder-card')).toHaveCount(2);
   await expect(page.getByRole('button', { name: '+ Add decoder' })).toBeVisible();
   await takeScreenshot(page, 'decoder-builder.png', { fullPage: true });
+});
+
+test('mock decoder suggestion banner adds and decodes the suggested protocol', async ({ page }) => {
+  await page.getByRole('button', { name: 'Sessions', exact: true }).click();
+  const sessionRow = page.locator('tr').filter({
+    has: page.locator('button.session-name[title="MAX1000 hardware demo"]'),
+  }).first();
+  await sessionRow.getByRole('button', { name: 'Open' }).click();
+  await expect(page.locator('canvas.waveform-canvas')).toBeVisible();
+  await page.locator('.sidebar button[title="Capture"]').click();
+  const banner = page.locator('.suggestion-banner');
+  await expect(banner).toContainText('Looks like UART at 9600 Bd on d3');
+  await takeScreenshot(page, 'decoder-suggestion-banner.png', { fullPage: true });
+  await banner.getByRole('button', { name: 'Add and decode', exact: true }).click();
+  await expect(banner).toHaveCount(0);
+  await page.getByRole('button', { name: 'Decoders', exact: true }).click();
+  await expect(page.locator('.decoder-card')).toHaveCount(1);
 });
 
 test('mock raw inspector loads packed samples and supports paging', async ({ page }) => {

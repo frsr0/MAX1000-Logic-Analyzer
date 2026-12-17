@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { CapturePage } from './CapturePage';
+import { api } from '../api/client';
 import { useApp } from '../state/appStore';
 import { defaultCaptureSettings, type ChannelInfo } from '../api/types';
 import { session } from '../test/session';
@@ -31,10 +32,11 @@ function setWidth(width: number) {
 beforeEach(() => {
   localStorage.clear();
   useApp.setState(useApp.getInitialState(), true);
+  vi.spyOn(api, 'decoderSuggestions').mockResolvedValue({ suggestions: [] });
   setWidth(1200);
 });
 
-afterEach(() => cleanup());
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 function openDetails() {
   fireEvent.click(screen.getByRole('button', { name: 'Session details' }));
