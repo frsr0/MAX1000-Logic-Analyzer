@@ -237,19 +237,21 @@ export function DevicePage() {
             </Section>
           )}
 
+          {capabilities.triggers.length > 0 && (
           <Section id="triggers" title={`Trigger types (${capabilities.triggers.length})`}>
-            <p className="hint">Hardware triggers run in the FPGA; the others are applied to the captured data afterwards.</p>
-            <div className="trigger-matrix">
-              {capabilities.triggers.map((t) => (
-                <span key={t.type}
-                  className={`badge ${t.execution === 'hardware' ? 'badge-hw'
-                    : t.execution === 'post_capture' ? 'badge-soft' : 'badge-na'}`}
-                  title={t.description}>
-                  {t.type.replace(/_/g, ' ')}
-                </span>
-              ))}
-            </div>
-          </Section>
+              <p className="hint">Hardware triggers run in the FPGA; the others are applied to the captured data afterwards.</p>
+              <div className="trigger-matrix">
+                {capabilities.triggers.map((t) => (
+                  <span key={t.type}
+                    className={`badge ${t.execution === 'hardware' ? 'badge-hw'
+                      : t.execution === 'post_capture' ? 'badge-soft' : 'badge-na'}`}
+                    title={t.description}>
+                    {t.type.replace(/_/g, ' ')}
+                  </span>
+                ))}
+              </div>
+            </Section>
+          )}
 
           <Section id="specs" title="More specs">
             <div className="fact-grid">
@@ -266,51 +268,57 @@ export function DevicePage() {
             </Section>
           )}
 
+          {capabilities.analog_pin_map.length > 0 && (
           <Section id="analog" title={`Analog inputs (${capabilities.analog_pin_map.length})`}>
-            <p className="hint">{capabilities.analog_rate_note || 'Analog capture available'}</p>
-            <table className="data-table">
-              <thead>
-                <tr><th>ADC</th><th>Board input</th><th>Header</th><th>FPGA pin</th><th>Status</th></tr>
-              </thead>
-              <tbody>
-                {capabilities.analog_pin_map.map((p, idx) => (
-                  <tr key={`analog-${p.board_label}-${idx}`} title={p.note || ''}>
-                    <td className="mono">{p.adc_channel !== undefined ? `ADC${p.adc_channel}` : '—'}</td>
-                    <td>{p.board_label}</td>
-                    <td>{p.header || '—'}</td>
-                    <td className="mono">{p.fpga_pin || '—'}</td>
-                    <td>{p.current_rtl_stream ? 'captured' : p.available ? 'board pin' : 'not input'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </Section>
+              <p className="hint">{capabilities.analog_rate_note || 'Analog capture available'}</p>
+              <table className="data-table">
+                <thead>
+                  <tr><th>ADC</th><th>Board input</th><th>Header</th><th>FPGA pin</th><th>Status</th></tr>
+                </thead>
+                <tbody>
+                  {capabilities.analog_pin_map.map((p, idx) => (
+                    <tr key={`analog-${p.board_label}-${idx}`} title={p.note || ''}>
+                      <td className="mono">{p.adc_channel !== undefined ? `ADC${p.adc_channel}` : '—'}</td>
+                      <td>{p.board_label}</td>
+                      <td>{p.header || '—'}</td>
+                      <td className="mono">{p.fpga_pin || '—'}</td>
+                      <td>{p.current_rtl_stream ? 'captured' : p.available ? 'board pin' : 'not input'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Section>
+          )}
 
+          {allPins.length > 0 && (
+          <>
           <label className="field hw-find">
-            <span>Find a pin</span>
-            <input type="search" value={pinFilter} placeholder="D3, J1/12, PIN_H4, PMOD ..."
-              onChange={(e) => setPinFilter(e.target.value)} />
-          </label>
-          <Section id="pins" forceOpen={query !== ''}
-            title={query ? `Digital pin map (${shownPins.length} of ${allPins.length} pins)` : `Digital pin map (${allPins.length} pins)`}>
-            <p className="hint">D0-D14, PMOD, sensor bus</p>
-            <table className="data-table">
-              <thead>
-                <tr><th>Pin</th><th>Board input</th><th>Header</th><th>FPGA pin</th></tr>
-              </thead>
-              <tbody>
-                {shownPins.map((p) => (
-                  <tr key={`pin-${p.pin_index}`}>
-                    <td className="mono">{p.pin_index}</td>
-                    <td>{p.board_label}</td>
-                    <td>{p.header || '—'}</td>
-                    <td className="mono">{p.fpga_pin || '—'}</td>
-                  </tr>
-                ))}
-                {shownPins.length === 0 && <tr><td colSpan={4}>No pin matches "{pinFilter.trim()}".</td></tr>}
-              </tbody>
-            </table>
-          </Section>
+              <span>Find a pin</span>
+              <input type="search" value={pinFilter} placeholder="D3, J1/12, PIN_H4, PMOD ..."
+                onChange={(e) => setPinFilter(e.target.value)} />
+            </label>
+            <Section id="pins" forceOpen={query !== ''}
+              title={query ? `Digital pin map (${shownPins.length} of ${allPins.length} pins)` : `Digital pin map (${allPins.length} pins)`}>
+              <p className="hint">D0-D14, PMOD, sensor bus</p>
+              <table className="data-table">
+                <thead>
+                  <tr><th>Pin</th><th>Board input</th><th>Header</th><th>FPGA pin</th></tr>
+                </thead>
+                <tbody>
+                  {shownPins.map((p) => (
+                    <tr key={`pin-${p.pin_index}`}>
+                      <td className="mono">{p.pin_index}</td>
+                      <td>{p.board_label}</td>
+                      <td>{p.header || '—'}</td>
+                      <td className="mono">{p.fpga_pin || '—'}</td>
+                    </tr>
+                  ))}
+                  {shownPins.length === 0 && <tr><td colSpan={4}>No pin matches "{pinFilter.trim()}".</td></tr>}
+                </tbody>
+              </table>
+            </Section>
+          </>
+          )}
         </div>
       )}
 

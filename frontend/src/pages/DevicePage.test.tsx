@@ -244,6 +244,13 @@ it('leaves out capabilities and notes the board does not report', () => {
   expect(titles.some((t) => t!.startsWith('Board notes'))).toBe(false);
 });
 
+it('hides the pin finder and the sections whose count is zero', () => {
+  renderConnected({ triggers: [], analog_pin_map: [], digital_pin_map: [] });
+  const titles = Array.from(document.querySelectorAll('details.hw-section > summary')).map((el) => el.textContent);
+  expect(titles).toEqual(['More specs', 'Board notes (1)']);
+  expect(screen.queryByLabelText('Find a pin')).toBeNull();
+});
+
 it('remembers which sections are open, per section', () => {
   const view = renderConnected();
   const triggers = sectionOf('triggers');
