@@ -311,6 +311,65 @@ def _spi(win: _Window, claimed: Set[str]) -> List[dict]:
 
 
 # --------------------------------------------------------------------------
+# SWD
+
+
+SWD_RESET_CLOCKS = 50
+
+
+def _swd(win: _Window, claimed: Set[str]) -> List[dict]:
+    """A clock and one data line that holds high through a 50-clock line
+    reset, confirmed by a test decode with the SWD decoder. Runs before SPI,
+    which would otherwise read the same two lines as a one-wire bus."""
+    found = []
+    lines = win.refs(claimed)
+    for clock in lines:
+        rising = find_edges(clock.bits, "rising")
+        falling = find_edges(clock.bits, "falling")
+        if len(rising) < SWD_RESET_CLOCKS:
+            continue
+        period = float(np.median(np.diff(rising)))
+        if period < 2 or np.mean(np.abs(np.diff(rising) - period) <= 0.2 * period) < 0.75:
+            continue                       # not a regular clock
+        after = np.searchsorted(falling, rising, side="right")
+        paired = after < len(falling)
+        middle = (rising[paired] + falling[after[paired]]) // 2
+        for data in lines:
+            if data is clock or len(data.edges) > len(clock.edges):
+                continue
+            sampled = np.concatenate(([0], data.bits[middle].astype(np.int8), [0]))
+            ones = np.flatnonzero(np.diff(sampled) != 0)
+            if not np.any(ones[1::2] - ones[::2] >= SWD_RESET_CLOCKS):
+                continue                   # no run of ones as long as a line reset
+            channels = {"swclk": clock.ref, "swdio": data.ref}
+            result = _run("swd", channels, {}, _prefix(win.wf, clock.edges))
+            if result is None:
+                continue
+            transfers = [ev for ev in result.events if ev["type"] == "swd_xfer"]
+            resets = sum(1 for ev in result.events if ev["type"] == "swd_linereset")
+            if resets == 0 or not transfers:
+                continue
+            # A counter or SPI data can parse as a header or two. Real SWD
+            # selects the protocol (JTAG-to-SWD) or issues different requests.
+            requests = {(ev["fields"]["apndp"], ev["fields"]["rnw"], ev["fields"]["addr"])
+                        for ev in transfers if ev["fields"]["ack"] == 1}
+            if not any(ev["type"] == "swd_jtag2swd" for ev in result.events) and len(requests) < 2:
+                continue
+            no_target = all(ev["fields"]["ack"] == 7 for ev in transfers)
+            acked = sum(1 for ev in transfers if ev["fields"]["ack"] == 1)
+            settings = {"expected_no_target": True} if no_target else {}
+            confidence = 0.6 + 0.35 * min(1.0, len(transfers) / 3)
+            found.append(_suggestion(
+                "swd", channels, settings, confidence,
+                f"Regular {_hz(win.rate / period)} clock on {clock.ref} and a data line "
+                f"{data.ref} held high for {SWD_RESET_CLOCKS}+ clocks (a line reset); a test "
+                f"decode read {len(transfers)} {'transfer' if len(transfers) == 1 else 'transfers'}"
+                + (f", {acked} acknowledged." if not no_target else " from a line with no target.")))
+    found.sort(key=lambda s: -s["confidence"])
+    return found
+
+
+# --------------------------------------------------------------------------
 # Single-line asynchronous protocols
 
 
@@ -493,7 +552,7 @@ def _rs485(win: _Window, claimed: Set[str]) -> List[dict]:
 # --------------------------------------------------------------------------
 
 _STAGES: Tuple[Callable[[_Window, Set[str]], List[dict]], ...] = (
-    _i2c, _spi, _rs485, _can, _onewire, _uart, _pwm)
+    _i2c, _swd, _spi, _rs485, _can, _onewire, _uart, _pwm)
 
 
 def _lines(suggestion: dict) -> Set[str]:

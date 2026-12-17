@@ -13,7 +13,7 @@ from app.capture.session import (CaptureSettings, DecoderInstance, Session,
                                  default_digital_channels)
 from app.decoders import detect
 from app.decoders.can import can_crc15
-from app.generator.protocols import encode, spi_symbols, uart_symbols
+from app.generator.protocols import encode, spi_symbols, swd_symbols, uart_symbols
 from app.main import app
 from app.mcp import server
 from app.state import store
@@ -199,6 +199,71 @@ def test_i2c_reads_data_that_changes_while_the_clock_is_high_as_not_i2c():
     # SDA falling while SCL is high is a START, but there is no address ACK.
     assert "i2c" not in [s["decoder_id"] for s in
                          detect.suggest_decoders(session(), wave({1: clock, 2: data}))]
+
+
+# -- SWD --------------------------------------------------------------------
+
+
+def swd_wave(per_symbol: int = 3, **options) -> WaveformData:
+    symbols = np.asarray(swd_symbols(**options))
+    return wave({3: stretch(symbols & 1, per_symbol),
+                 1: stretch((symbols >> 1) & 1, per_symbol)})
+
+
+def test_swd_is_found_and_spi_is_not_offered_for_its_lines():
+    suggestions = detect.suggest_decoders(
+        session(), swd_wave(requests=[{"ap": False, "read": True, "addr": 0, "data": 0xBA01}]))
+    assert [s["decoder_id"] for s in suggestions] == ["swd"]
+    swd = suggestions[0]
+    assert swd["name"] == "SWD"
+    assert swd["channels"] == {"swclk": "d1", "swdio": "d3"}
+    assert swd["settings"] == {}
+    assert "line reset" in swd["reason"] and "1 transfer," in swd["reason"]
+    assert "1 acknowledged" in swd["reason"]
+
+
+def test_swd_with_no_target_is_suggested_as_an_expected_no_target_fixture():
+    swd = only(detect.suggest_decoders(
+        session(), swd_wave(requests=[{"ack": 7}, {"ack": 7, "addr": 4}])), "swd")
+    assert swd["settings"] == {"expected_no_target": True}
+    assert "2 transfers" in swd["reason"] and "no target" in swd["reason"]
+
+
+def test_swd_without_jtag_selection_needs_different_requests():
+    # The first request's start bit runs into the line reset, so send a spare.
+    different = [{"data": 1}, {"data": 1}, {"ap": True, "addr": 4, "data": 2}]
+    swd = only(detect.suggest_decoders(
+        session(), swd_wave(jtag_to_swd=False, requests=different)), "swd")
+    assert "2 transfers" in swd["reason"]
+    same = [{"data": 1}, {"data": 1}, {"data": 1}]
+    assert "swd" not in [s["decoder_id"] for s in detect.suggest_decoders(
+        session(), swd_wave(jtag_to_swd=False, requests=same))]
+
+
+def test_swd_needs_a_line_reset_a_transfer_and_a_regular_clock():
+    # No requests at all: a reset alone proves nothing.
+    assert "swd" not in [s["decoder_id"] for s in detect.suggest_decoders(
+        session(), swd_wave(requests=[]))]
+    # A clock that is not regular is not SWCLK.
+    symbols = np.asarray(swd_symbols(requests=[{"data": 1}]))
+    clock = stretch((symbols >> 1) & 1, 3)
+    rng = np.random.default_rng(5)
+    jittery = np.repeat(clock, rng.integers(1, 4, len(clock)))
+    data = np.repeat(stretch(symbols & 1, 3), 1)
+    assert "swd" not in [s["decoder_id"] for s in detect.suggest_decoders(
+        session(), wave({1: jittery[:len(data)], 3: data[:len(jittery)]}))]
+
+
+def test_swd_that_fails_to_decode_is_dropped(monkeypatch):
+    monkeypatch.setattr(detect, "_run", lambda *args, **kwargs: None)
+    assert detect._swd(detect._Window(session(), swd_wave(requests=[{"data": 1}])), set()) == []
+
+
+def test_a_clock_with_a_short_high_run_on_the_data_line_is_not_swd():
+    clock = np.tile(np.repeat([0, 1], 4), 400)
+    data = np.repeat(np.tile([1, 1, 0, 1, 0, 0, 1, 0], 100), 16)[:len(clock)]
+    assert "swd" not in [s["decoder_id"] for s in detect.suggest_decoders(
+        session(), wave({1: clock, 3: data}))]
 
 
 # -- SPI --------------------------------------------------------------------
