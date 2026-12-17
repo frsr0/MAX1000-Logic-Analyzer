@@ -38,6 +38,8 @@ const cases: Case[] = [
   { name: 'capabilities', call: api.capabilities, method: 'GET', url: '/api/device/capabilities' },
   { name: 'device debug', call: api.deviceDebug, method: 'GET', url: '/api/device/debug' },
   { name: 'self test', call: api.selfTest, method: 'POST', url: '/api/device/self-test' },
+  { name: 'start capture carrying decoders', call: () => api.startCapture(cfg, 'strict', 's1'), method: 'POST', url: '/api/capture/start', body: { settings: cfg, name: 'strict', copy_decoders_from: 's1' } },
+  { name: 'capture job carrying decoders', call: () => api.submitCaptureJob(cfg, 'job', 's1'), method: 'POST', url: '/api/capture/jobs', body: { settings: cfg, name: 'job', copy_decoders_from: 's1' } },
   { name: 'start capture', call: () => api.startCapture(cfg, 'strict'), method: 'POST', url: '/api/capture/start', body: { settings: cfg, name: 'strict' } },
   { name: 'stop capture', call: api.stopCapture, method: 'POST', url: '/api/capture/stop' },
   { name: 'capture state', call: api.captureState, method: 'GET', url: '/api/capture/state' },

@@ -46,6 +46,10 @@ Decoder events rendered as coloured markers above the waveform canvas:
 | warning | `#FFC107` (amber) | Marginal condition |
 | error | `#F44336` (red) | Protocol error (parity, framing, CRC) |
 
+## Presets
+
+"Save as preset" on a decoder card stores its type, channels and settings in this browser (`msa_decoder_presets`), named from the decoder, its channels and baud (for example `UART · rx=d3 · 9600 Bd`). In the Add decoder form, **Apply preset** fills the form from a saved preset; channels the open capture does not have are left empty with a hint, and you still press Add. Presets are deleted on the Settings page.
+
 ## Playwright captures
 
 ![Decoder builder](../../../frontend/test-results/screenshots/decoder-builder.png)

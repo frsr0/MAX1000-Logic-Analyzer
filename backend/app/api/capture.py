@@ -20,13 +20,16 @@ router = APIRouter(tags=["capture"])
 class CaptureRequest(BaseModel):
     settings: CaptureSettings
     name: str = ""
+    # Session whose decoders are re-created on the new capture (single modes).
+    copy_decoders_from: Optional[str] = None
 
 
 @router.post("/api/capture/jobs")
 def submit_capture_job(req: CaptureRequest,
                        client_id: str = Depends(client_id_header)):
     require_control(client_id)
-    return capture_manager.submit_capture_job(req.settings, req.name)
+    return capture_manager.submit_capture_job(
+        req.settings, req.name, copy_decoders_from=req.copy_decoders_from)
 
 
 @router.get("/api/capture/jobs/{job_id}")
@@ -42,7 +45,8 @@ def start_capture(req: CaptureRequest,
                   client_id: str = Depends(client_id_header)):
     require_control(client_id)
     try:
-        capture_manager.start_capture(req.settings, req.name)
+        capture_manager.start_capture(
+            req.settings, req.name, copy_decoders_from=req.copy_decoders_from)
     except HardwareError as e:
         raise HTTPException(409, str(e))
     return {"started": True, "state": capture_manager.capture_state}

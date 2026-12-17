@@ -25,7 +25,8 @@ from ..triggers.software_trigger import (PROTOCOL_TRIGGER_TYPES,
 from ..websocket.manager import manager
 from .sample_format import WaveformData
 from .session import (CaptureSettings, DecoderInstance, Session,
-                      default_analog_channels, default_digital_channels)
+                      default_analog_channels, default_digital_channels,
+                      new_id)
 from .session_store import SessionStore
 
 log = logging.getLogger("msa.capture")
@@ -420,7 +421,8 @@ class CaptureManager:
         }
 
     def start_capture(self, settings: CaptureSettings,
-                      name: str = "") -> None:
+                      name: str = "",
+                      copy_decoders_from: Optional[str] = None) -> None:
         with self._cap_lock:
             # A running LIS3DH worker owns the shared FTDI/Bit_Engine link.
             # Route Live requests to its real bus-dialogue rolling session
@@ -499,7 +501,8 @@ class CaptureManager:
             manager.publish_threadsafe("capture", "capture_armed",
                                        {"settings": settings.model_dump()})
             self._cap_thread = threading.Thread(
-                target=self._capture_worker, args=(settings, name), daemon=True)
+                target=self._capture_worker,
+                args=(settings, name, copy_decoders_from), daemon=True)
             self._cap_thread.start()
 
     @property
@@ -578,11 +581,17 @@ class CaptureManager:
                                    {"message": "MIL live stopped", "mil": True})
         return True
 
-    def submit_capture_job(self, settings: CaptureSettings, name: str = "") -> dict:
-        """Queue a capture for unattended clients and return immediately."""
+    def submit_capture_job(self, settings: CaptureSettings, name: str = "",
+                           copy_decoders_from: Optional[str] = None) -> dict:
+        """Queue a capture for unattended clients and return immediately.
+
+        ``copy_decoders_from`` is a session id whose decoders are re-created
+        on the new session once the capture completes.
+        """
         from .session import new_id
         job = {"id": new_id("job"), "state": "queued", "name": name,
                "settings": settings.model_dump(), "submitted_at": time.time(),
+               "copy_decoders_from": copy_decoders_from,
                "started_at": None, "finished_at": None,
                "session_id": None, "error": None}
         with self._job_lock:
@@ -615,7 +624,8 @@ class CaptureManager:
                 job["state"] = "starting"
                 job["started_at"] = time.time()
             try:
-                self.start_capture(CaptureSettings(**job["settings"]), job["name"])
+                self.start_capture(CaptureSettings(**job["settings"]), job["name"],
+                                   copy_decoders_from=job["copy_decoders_from"])
                 with self._job_lock:
                     job["state"] = "running"
                 while self.capture_state in ("armed", "capturing"):
@@ -632,7 +642,8 @@ class CaptureManager:
                 with self._job_lock:
                     job["finished_at"] = time.time()
 
-    def _capture_worker(self, settings: CaptureSettings, name: str) -> None:
+    def _capture_worker(self, settings: CaptureSettings, name: str,
+                        copy_decoders_from: Optional[str] = None) -> None:
         dev = self.device
         live_session: Optional[Session] = None
         repeat = max(1, settings.repeat_count) if settings.mode in SINGLE_MODES else \
@@ -727,6 +738,7 @@ class CaptureManager:
                     live_session = session
                 else:
                     session = self._result_to_session(settings, result, name, run)
+                    self._carry_over_decoders(session, copy_decoders_from)
                     if result.truncated:
                         # capture_health is reset per run, so a single-shot
                         # truncation is reported by the result warning and
@@ -958,6 +970,64 @@ class CaptureManager:
         return session
 
     # ── decoders ─────────────────────────────────────────────────────
+
+    def _carry_over_decoders(self, session: Session,
+                             source_id: Optional[str]) -> None:
+        """Re-create the decoders of session *source_id* on a new capture.
+
+        A decoder is copied only when every channel it maps exists in the new
+        session; the others are skipped and noted in the session diagnostics.
+        A stacked decoder (``consumes``) is copied only together with its
+        upstream decoder (it finds that upstream by type when it runs). A
+        missing source session is not an error, and nothing here may fail the
+        capture itself.
+        """
+        source = self.store.get(source_id) if source_id else None
+        if source is None or not source.decoders:
+            return
+        try:
+            have = {c.id for c in session.channels}
+            copied: List[DecoderInstance] = []
+            skipped: List[str] = []
+            # Upstream decoders first, so a stacked one can see its source.
+            ordered = sorted(
+                source.decoders,
+                key=lambda d: bool(getattr(decoder_registry.get(d.decoder_id),
+                                           "consumes", None)))
+            for inst in ordered:
+                decoder = decoder_registry.get(inst.decoder_id)
+                label = inst.name or inst.decoder_id
+                if decoder is None:
+                    skipped.append(f"{label} (unknown decoder type)")
+                    continue
+                missing = sorted({c for c in inst.channels.values()
+                                  if c and c not in have})
+                if missing:
+                    skipped.append(f"{label} (no channel {', '.join(missing)})")
+                    continue
+                if decoder.consumes and not any(
+                        c.decoder_id == decoder.consumes for c in copied):
+                    skipped.append(
+                        f"{label} (its '{decoder.consumes}' decoder was not carried over)")
+                    continue
+                copied.append(inst.model_copy(deep=True, update={
+                    "id": new_id("dec"), "region": None, "status": "idle",
+                    "error": None, "event_count": 0, "warning_count": 0,
+                    "quality_score": None}))
+            session.decoders.extend(copied)
+            for text in skipped:
+                message = f"Decoder not carried over: {text}"
+                session.diagnostics.append({"level": "warning",
+                                            "message": message,
+                                            "ts": time.time()})
+                manager.publish_threadsafe("capture", "warning",
+                                           {"message": message})
+            self.store.save(session)
+            for inst in copied:
+                if inst.enabled:
+                    self.run_decoder(session, inst)
+        except Exception:
+            log.exception("Carrying decoders over to %s failed", session.id)
 
     def schedule_live_decode(self, session_id: str) -> None:
         """Refresh configured raw decoders against the newest live window."""

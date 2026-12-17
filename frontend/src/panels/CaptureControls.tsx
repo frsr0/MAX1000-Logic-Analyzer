@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { TRIGGER_LABELS } from './TriggerPanel';
 import { useApp } from '../state/appStore';
+import { plural } from '../format/plural';
 import {
   ANALOG_MODES, ANALOG_ONLY_MODES, LIVE_MODES, MODES, SOURCE_LABELS,
   type CaptureMode, type CaptureSource,
@@ -89,6 +90,8 @@ const READBACK_CHOICES = [
 ] as const;
 
 type Acquisition = 'single' | 'live';
+
+const KEEP_DECODERS_KEY = 'msa_keep_decoders';
 
 const SOURCES: {
   source: CaptureSource;
@@ -287,6 +290,8 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
   const [milRunning, setMilRunning] = useState(false);
   const [accelerometerRunning, setAccelerometerRunning] = useState(false);
   const [name, setName] = useState('');
+  // On by default: the next capture re-creates this session's decoders.
+  const [keepDecoders, setKeepDecoders] = useState(() => localStorage.getItem(KEEP_DECODERS_KEY) !== 'off');
   const [job, setJob] = useState<any>(null);
   const validationRequest = useRef(0);
   const jobPollTimer = useRef<number | null>(null);
@@ -511,9 +516,17 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
     });
   };
 
+  // Live keeps its own session (and decoders), so only single captures carry over.
+  const keptDecoders = keepDecoders && !rollingMode && activeSession ? activeSession.decoders.length : 0;
+  const carryOver = keptDecoders > 0 ? activeSession!.id : undefined;
+  const changeKeepDecoders = (keep: boolean) => {
+    setKeepDecoders(keep);
+    localStorage.setItem(KEEP_DECODERS_KEY, keep ? 'on' : 'off');
+  };
+
   const start = async () => {
     try {
-      await api.startCapture(effectiveSettings, name);
+      await api.startCapture(effectiveSettings, name, carryOver);
     } catch (e: any) {
       toast('error', e.message);
     }
@@ -528,7 +541,7 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
 
   const queue = async () => {
     try {
-      const created = await api.submitCaptureJob(effectiveSettings, name || 'Queued capture');
+      const created = await api.submitCaptureJob(effectiveSettings, name || 'Queued capture', carryOver);
       setJob(created);
       const poll = async () => {
         const current = await api.captureJob(created.id);
@@ -826,6 +839,17 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
             </label>
           )}
           <div className="field">
+            <label className="checkbox-label">
+              <input type="checkbox" checked={keepDecoders}
+                onChange={(e) => changeKeepDecoders(e.target.checked)} />
+              <span>Keep decoders for the next capture</span>
+            </label>
+            <span className="mode-detail">
+              A new capture re-creates and runs the open session's decoders when their channels exist in it.
+              Live keeps its own.
+            </span>
+          </div>
+          <div className="field">
             <span>Transfer optimization</span>
             {rollingMode && digitalCompressionMode ? (
               <span className="mode-detail">
@@ -870,6 +894,7 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
       <div className="capture-footer sticky-actions">
         <div className="capture-oneline">
           {activeModeLabel} · {formatRate(captureSettings.sample_rate)} · {durationLabel} · {analogOnlyMode ? 'analog only' : analogMode ? 'digital + analog' : 'digital only'}
+          {keptDecoders > 0 && ` · keeps ${plural(keptDecoders, 'decoder')}`}
         </div>
         {footerReasonShown && (
           <div className="finding error compact" role="status">{blockedReason}</div>
