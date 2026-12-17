@@ -259,3 +259,20 @@ it('offers a one-press handoff in the top bar when another screen holds control'
   act(() => { useApp.setState({ controlMode: false }); });
   expect(screen.queryByRole('button', { name: 'Control from here' })).toBeNull();
 });
+
+it('Space and the command palette carry the open session decoders into a single capture', async () => {
+  const start = vi.spyOn(api, 'startCapture').mockResolvedValue({} as never);
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({})));
+  const dec = { id: 'd1', decoder_id: 'uart', name: '', enabled: true, channels: {}, settings: {},
+    status: 'done', event_count: 0, warning_count: 0 } as never;
+  useApp.setState({ controlMode: true, status: { ...status, device_connected: true, capture_state: 'idle' } as never,
+    activeSession: session('open1', { decoders: [dec] }) });
+  render(<AppShell />);
+  fireEvent.keyDown(window, { key: ' ', target: document.body });
+  await waitFor(() => expect(start).toHaveBeenLastCalledWith(expect.anything(), '', 'open1'));
+  fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+  fireEvent.change(screen.getByLabelText('Command search'), { target: { value: 'start or stop capture' } });
+  fireEvent.click(screen.getByRole('button', { name: /Start or stop capture/ }));
+  await waitFor(() => expect(start).toHaveBeenCalledTimes(2));
+  expect(start).toHaveBeenLastCalledWith(expect.anything(), '', 'open1');
+});

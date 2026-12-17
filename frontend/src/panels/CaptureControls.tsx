@@ -3,6 +3,7 @@ import { api } from '../api/client';
 import { TRIGGER_LABELS } from './TriggerPanel';
 import { useApp } from '../state/appStore';
 import { plural } from '../format/plural';
+import { decoderSourceSession, readKeepDecoders, writeKeepDecoders } from '../state/keepDecoders';
 import {
   ANALOG_MODES, ANALOG_ONLY_MODES, LIVE_MODES, MODES, SOURCE_LABELS,
   type CaptureMode, type CaptureSource,
@@ -91,7 +92,6 @@ const READBACK_CHOICES = [
 
 type Acquisition = 'single' | 'live';
 
-const KEEP_DECODERS_KEY = 'msa_keep_decoders';
 
 const SOURCES: {
   source: CaptureSource;
@@ -291,7 +291,7 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
   const [accelerometerRunning, setAccelerometerRunning] = useState(false);
   const [name, setName] = useState('');
   // On by default: the next capture re-creates this session's decoders.
-  const [keepDecoders, setKeepDecoders] = useState(() => localStorage.getItem(KEEP_DECODERS_KEY) !== 'off');
+  const [keepDecoders, setKeepDecoders] = useState(readKeepDecoders);
   const [job, setJob] = useState<any>(null);
   const validationRequest = useRef(0);
   const jobPollTimer = useRef<number | null>(null);
@@ -517,11 +517,11 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
   };
 
   // Live keeps its own session (and decoders), so only single captures carry over.
-  const keptDecoders = keepDecoders && !rollingMode && activeSession ? activeSession.decoders.length : 0;
-  const carryOver = keptDecoders > 0 ? activeSession!.id : undefined;
+  const carryOver = decoderSourceSession(activeSession, captureSettings.mode, keepDecoders);
+  const keptDecoders = carryOver ? activeSession!.decoders.length : 0;
   const changeKeepDecoders = (keep: boolean) => {
     setKeepDecoders(keep);
-    localStorage.setItem(KEEP_DECODERS_KEY, keep ? 'on' : 'off');
+    writeKeepDecoders(keep);
   };
 
   const start = async () => {
