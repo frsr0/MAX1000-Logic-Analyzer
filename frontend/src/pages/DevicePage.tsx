@@ -136,7 +136,8 @@ export function DevicePage() {
         : []),
       { label: 'Control', value: !control?.held ? 'Free'
         : control.holder === clientId() ? 'You have control' : `Held by ${control.holder_name}` },
-      { label: 'Connected clients', value: `${status!.ws_clients}` },
+      { label: 'Open windows', value: `${status!.ws_windows ?? status!.ws_clients}` },
+      { label: 'Live connections', value: `${status!.ws_clients} of ${status!.ws_limit ?? 64}` },
       { label: 'Backend uptime', value: formatUptime(status!.uptime_s) },
       ...(capabilities ? [
         { label: 'Digital inputs', value: `${capabilities.digital_channels}` },

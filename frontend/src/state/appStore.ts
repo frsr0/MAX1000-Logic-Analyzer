@@ -46,6 +46,9 @@ interface AppState {
 
   wsConnected: boolean;
   setWsConnected: (v: boolean) => void;
+  // The backend refused this page's live sockets (too many open windows).
+  wsRefused: boolean;
+  setWsRefused: (v: boolean) => void;
 
   status: BackendStatus | null;
   refreshStatus: () => Promise<BackendStatus | null>;
@@ -127,6 +130,8 @@ export const useApp = create<AppState>((set, getState) => ({
 
   wsConnected: false,
   setWsConnected: (v) => set({ wsConnected: v }),
+  wsRefused: false,
+  setWsRefused: (v) => set({ wsRefused: v }),
 
   status: null,
   refreshStatus: async () => {

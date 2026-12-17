@@ -36,7 +36,7 @@ const stoppable = (st: { capture_state?: string; run_active?: boolean } | null) 
   st?.capture_state === 'capturing' || st?.capture_state === 'armed' || !!st?.run_active;
 
 export function AppShell() {
-  const { page, setPage, setMilApp, status, wsConnected, toasts, dismissToast,
+  const { page, setPage, setMilApp, status, wsConnected, wsRefused, toasts, dismissToast,
           activeSession, captureSettings, toast, controlMode } = useApp();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState('');
@@ -220,7 +220,15 @@ export function AppShell() {
           <span>·</span>
           <span>{plural(status?.session_count ?? 0, 'session')}</span>
           <span>·</span>
-          <span>{plural(status?.ws_clients ?? 0, 'client')}</span>
+          <span>{plural(status?.ws_windows ?? status?.ws_clients ?? 0, 'window')}</span>
+          {wsRefused && (
+            <>
+              <span>·</span>
+              <span className="err" role="alert">
+                Live updates refused: too many open windows (limit {status?.ws_limit ?? 64} connections). Close other app tabs.
+              </span>
+            </>
+          )}
           {status?.last_error && (
             <>
               <span>·</span>

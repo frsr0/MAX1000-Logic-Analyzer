@@ -943,7 +943,7 @@ export async function installMockApp(page: Page, options: { mockDevice?: boolean
       // same URL exist: the first has an empty (unsubscribed) handler set, the
       // second is live. Emit to EVERY matching socket — stale ones no-op, the
       // live one delivers — instead of find() hitting the stale mount.
-      const matched = sockets.filter((s) => s.url.endsWith(urlSuffix) && s.onmessage);
+      const matched = sockets.filter((s) => s.url.split('?')[0].endsWith(urlSuffix) && s.onmessage);
       for (const sock of matched) {
         sock.onmessage(new MessageEvent('message', { data: JSON.stringify(message) }));
       }

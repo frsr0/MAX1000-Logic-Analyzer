@@ -199,7 +199,8 @@ it('opens with an at-a-glance summary in plain words, ahead of the reference sec
   expect(fact('Firmware')).toBe('3');
   expect(fact('FPGA image')).toBe('generation 11');
   expect(fact('Control')).toBe('Held by Browser');
-  expect(fact('Connected clients')).toBe('2');
+  expect(fact('Open windows')).toBe('2');
+  expect(fact('Live connections')).toBe('2 of 64');
   expect(fact('Backend uptime')).toBe('1 h 2 min');
   expect(fact('Digital inputs')).toBe('16');
   expect(fact('Analog inputs')).toBe('8');

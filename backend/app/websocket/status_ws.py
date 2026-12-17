@@ -27,7 +27,8 @@ WEBSOCKET_MAX_MISSED_HEARTBEATS = 3
 
 
 async def _serve(ws: WebSocket, topic: str, hello: dict | None = None) -> None:
-    if not await manager.connect(ws, topic):
+    # The page's id (?client=...) lets the manager count windows, not sockets.
+    if not await manager.connect(ws, topic, ws.query_params.get("client")):
         return
     try:
         if hello is not None:

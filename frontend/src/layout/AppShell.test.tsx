@@ -277,3 +277,24 @@ it('Space and the command palette carry the open session decoders and channel se
   await waitFor(() => expect(start).toHaveBeenCalledTimes(2));
   expect(start).toHaveBeenLastCalledWith(expect.anything(), '', { decodersFrom: 'open1', channelsFrom: 'open1' });
 });
+
+it('counts windows, not sockets, and says when live updates were refused', () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({})));
+  useApp.setState({ status: { ...status, ws_clients: 7, ws_windows: 1, ws_limit: 64 } as never });
+  const view = render(<AppShell />);
+  expect(screen.getByText('1 window')).toBeTruthy();
+  expect(screen.queryByText(/Live updates refused/)).toBeNull();
+
+  act(() => useApp.setState({ status: { ...status, ws_clients: 14, ws_windows: 2, ws_limit: 64 } as never, wsRefused: true }));
+  expect(screen.getByText('2 windows')).toBeTruthy();
+  expect(screen.getByRole('alert').textContent).toBe(
+    'Live updates refused: too many open windows (limit 64 connections). Close other app tabs.');
+
+  // An older backend sends only ws_clients, and no limit.
+  act(() => useApp.setState({ status: { ...status, ws_clients: 3 } as never }));
+  expect(screen.getByText('3 windows')).toBeTruthy();
+  expect(screen.getByRole('alert').textContent).toContain('limit 64 connections');
+  act(() => useApp.setState({ wsRefused: false }));
+  expect(screen.queryByRole('alert')).toBeNull();
+  view.unmount();
+});

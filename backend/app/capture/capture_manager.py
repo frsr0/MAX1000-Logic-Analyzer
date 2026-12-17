@@ -22,7 +22,7 @@ from ..hardware.mock_device import MockDevice
 from ..triggers.software_trigger import (PROTOCOL_TRIGGER_TYPES,
                                          find_software_trigger,
                                          trigger_decoder_events)
-from ..websocket.manager import manager
+from ..websocket.manager import MAX_WS_CLIENTS, manager
 from .sample_format import WaveformData
 from .session import (CaptureSettings, DecoderInstance, Session,
                       default_analog_channels, default_digital_channels,
@@ -332,7 +332,12 @@ class CaptureManager:
             "last_session_id": self.last_session_id,
             "last_error": self.last_error,
             "control": self.control.info(),
+            # ws_clients counts sockets (an open page holds several); kept
+            # for scripts and MCP. ws_windows counts pages, ws_limit is the
+            # socket cap.
             "ws_clients": manager.client_count,
+            "ws_windows": manager.window_count,
+            "ws_limit": MAX_WS_CLIENTS,
             "session_count": self.store.count(),
         }
 

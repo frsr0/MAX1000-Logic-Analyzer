@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { pageId } from '../api/pageId';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from '../api/client';
@@ -181,6 +182,8 @@ it('keeps high-rate worker ingestion independent from a slow render', async () =
   await waitFor(() => expect(FakeAccelerometerWorker.instances).toHaveLength(1));
 
   const worker = FakeAccelerometerWorker.instances[0];
+  // The worker is told the page's id so its sockets count as this window.
+  expect(new URL(worker.url).searchParams.get('client')).toBe(pageId());
   for (let i = 0; i < 120; i += 1) {
     worker.emit({
       type: 'accelerometer_sample',

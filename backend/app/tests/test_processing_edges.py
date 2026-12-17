@@ -3301,6 +3301,7 @@ def test_websocket_and_debug_bundle_exception_paths(monkeypatch):
     manager.publish("x", "y", {})
 
     class WS:
+        query_params: dict = {}
         async def accept(self): pass
         async def receive_text(self): raise RuntimeError("socket failure")
         async def send_text(self, _text): pass
@@ -3322,6 +3323,8 @@ def test_websocket_heartbeat_timeout_and_all_endpoint_hello_messages():
     from starlette.websockets import WebSocketDisconnect
 
     class WS:
+        query_params: dict = {}
+
         def __init__(self):
             self.receives = 0
             self.sent = []

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ReconnectingSocket } from './websocket';
+import { pageId } from './pageId';
+import { ReconnectingSocket, WS_REFUSED_CLOSE_CODE } from './websocket';
 
 class FakeWebSocket {
   static instances: FakeWebSocket[] = [];
@@ -7,7 +8,7 @@ class FakeWebSocket {
 
   onopen: (() => void) | null = null;
   onmessage: ((event: { data: string }) => void) | null = null;
-  onclose: (() => void) | null = null;
+  onclose: ((ev?: { code: number }) => void) | null = null;
   onerror: (() => void) | null = null;
   closeCalls = 0;
 
@@ -22,7 +23,7 @@ class FakeWebSocket {
 
   emitOpen() { this.onopen?.(); }
   emitMessage(data: string) { this.onmessage?.({ data }); }
-  emitClose() { this.onclose?.(); }
+  emitClose(code?: number) { this.onclose?.(code === undefined ? undefined : { code }); }
   emitError() { this.onerror?.(); }
 }
 
@@ -48,7 +49,7 @@ describe('ReconnectingSocket', () => {
     const unsubscribe = socket.subscribe((message) => messages.push(message));
     const first = FakeWebSocket.instances[0];
 
-    expect(first.url).toBe('wss://scope.test/ws/status');
+    expect(first.url).toBe(`wss://scope.test/ws/status?client=${pageId()}`);
     first.emitOpen();
     first.emitMessage('{bad json');
     first.emitMessage(JSON.stringify({ type: 'status_snapshot', data: { ready: true } }));
@@ -96,7 +97,7 @@ describe('ReconnectingSocket', () => {
     FakeWebSocket.throwOnConstruct = false;
     vi.runOnlyPendingTimers();
     const connected = FakeWebSocket.instances[0];
-    expect(connected.url).toBe('ws://scope.test/ws/status');
+    expect(connected.url).toBe(`ws://scope.test/ws/status?client=${pageId()}`);
 
     // All callbacks are optional, so opening/closing without a listener must
     // remain safe. Exercise the null socket side of the error callback too.
@@ -178,5 +179,32 @@ describe('ReconnectingSocket', () => {
     Blob.prototype.arrayBuffer = originalAgain;
     await Promise.resolve();
     expect(delivered).toEqual([]);
+  });
+
+  it('puts the same per-page client id on every socket, with or without a query', () => {
+    const a = new ReconnectingSocket('/ws/status');
+    const b = new ReconnectingSocket('/ws/session/s1?x=1');
+    const [first, second] = FakeWebSocket.instances;
+    expect(first.url).toBe(`wss://scope.test/ws/status?client=${pageId()}`);
+    expect(second.url).toBe(`wss://scope.test/ws/session/s1?x=1&client=${pageId()}`);
+    expect(pageId()).toBe(pageId());
+    a.close(); b.close();
+  });
+
+  it('calls onRefused only for the cap-refusal close code and keeps retrying', () => {
+    const socket = new ReconnectingSocket('/ws/status');
+    const refused = vi.fn();
+    socket.onRefused = refused;
+    FakeWebSocket.instances[0].emitClose(1006);
+    FakeWebSocket.instances[0].emitClose(1013);
+    expect(refused).not.toHaveBeenCalled();
+    FakeWebSocket.instances[0].emitClose(WS_REFUSED_CLOSE_CODE);
+    expect(refused).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(10_000);
+    expect(FakeWebSocket.instances.length).toBeGreaterThan(1);
+    // no callback set: a refusal is still safe
+    socket.onRefused = undefined;
+    FakeWebSocket.instances[0].emitClose(WS_REFUSED_CLOSE_CODE);
+    socket.close();
   });
 });

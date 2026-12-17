@@ -315,7 +315,10 @@ export interface BackendStatus {
   last_session_id: string | null;
   last_error: string | null;
   control: { held: boolean; holder: string | null; holder_name: string; acquired_at: number };
+  // Open sockets (a window holds several); ws_windows counts pages.
   ws_clients: number;
+  ws_windows?: number;
+  ws_limit?: number;
   session_count: number;
 }
 

@@ -87,6 +87,7 @@ describe('accelerometerStream worker binary transport', () => {
   let post: ReturnType<typeof vi.fn>;
   let workerScope: {
     postMessage: ReturnType<typeof vi.fn>;
+    location: { href: string };
     addEventListener: (type: string, listener: (event: MessageEvent) => void) => void;
     dispatch: (event: MessageEvent) => void;
   };
@@ -99,6 +100,7 @@ describe('accelerometerStream worker binary transport', () => {
     const listeners = new Map<string, (event: MessageEvent) => void>();
     workerScope = {
       postMessage: post,
+      location: { href: 'http://127.0.0.1:8002/assets/worker.js?client=pageabc' },
       addEventListener(type, listener) { listeners.set(type, listener); },
       dispatch(event) { listeners.get(event.type)?.(event); },
     };
@@ -118,6 +120,11 @@ describe('accelerometerStream worker binary transport', () => {
     await import('./accelerometerStream.worker');
     const firstBinarySocket = FakeWebSocket.instances[0];
     expect(FakeWebSocket.instances).toHaveLength(2); // binary + legacy text
+    // Both sockets carry the page's id from the worker URL: one window.
+    expect(FakeWebSocket.instances.map((ws) => ws.url)).toEqual([
+      'ws://127.0.0.1:8002/ws/accelerometer/waveform-binary?client=pageabc',
+      'ws://127.0.0.1:8002/ws/accelerometer/waveform?client=pageabc',
+    ]);
 
     for (let sequence = 1; sequence <= 48; sequence += 1) {
       firstBinarySocket.emitBinary(binaryPacket(sequence));

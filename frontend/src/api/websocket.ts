@@ -1,6 +1,10 @@
 // Auto-reconnecting WebSocket wrapper with typed message handlers.
 import type { WsMessage } from './types';
-import { backendWebSocketUrl } from './endpoint';
+import { backendWebSocketUrl, withQueryParam } from './endpoint';
+import { PAGE_ID_PARAM, pageId } from './pageId';
+
+/** Close code the backend uses when it refuses a socket at its connection cap. */
+export const WS_REFUSED_CLOSE_CODE = 4429;
 
 type Handler = (msg: WsMessage) => void;
 type BinaryHandler = (data: ArrayBuffer) => void;
@@ -15,9 +19,12 @@ export class ReconnectingSocket {
   private retryMs = 500;
   private timer: ReturnType<typeof setTimeout> | null = null;
   onStateChange?: (connected: boolean) => void;
+  // The backend accepted the handshake and then closed it because it holds
+  // too many live connections. Retries continue with the usual backoff.
+  onRefused?: () => void;
 
   constructor(path: string, binaryMode = false) {
-    this.url = backendWebSocketUrl(path);
+    this.url = backendWebSocketUrl(withQueryParam(path, PAGE_ID_PARAM, pageId()));
     this.binaryMode = binaryMode;
     this.connect();
   }
@@ -57,7 +64,8 @@ export class ReconnectingSocket {
         this.handlers.forEach((h) => h(msg));
       } catch { /* ignore malformed */ }
     };
-    this.ws.onclose = () => {
+    this.ws.onclose = (ev?: CloseEvent) => {
+      if (ev?.code === WS_REFUSED_CLOSE_CODE) this.onRefused?.();
       this.onStateChange?.(false);
       this.scheduleReconnect();
     };

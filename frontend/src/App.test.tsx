@@ -388,3 +388,40 @@ it('refreshes status as soon as another screen is found to hold control', () => 
   expect(refreshStatus.mock.calls.length).toBe(before + 1);
   view.unmount();
 });
+
+it('flags refused live sockets once and clears the flag when a socket opens', () => {
+  const toast = vi.fn();
+  useApp.setState({ refreshStatus: vi.fn(), refreshSessions: vi.fn(), refreshCapabilities: vi.fn(),
+    loadCatalogs: vi.fn(), toast });
+  render(<App />);
+  const refuse = (url: string) => act(() => (socket(url) as any).onRefused?.());
+  expect(useApp.getState().wsRefused).toBe(false);
+  refuse('/ws/status');
+  refuse('/ws/status'); // a retry that is refused again changes nothing
+  refuse('/ws/capture');
+  refuse('/ws/logs');
+  expect(useApp.getState().wsRefused).toBe(true);
+  expect(toast).not.toHaveBeenCalled();
+  act(() => socket('/ws/logs').onStateChange?.(false));
+  expect(useApp.getState().wsRefused).toBe(true);
+  act(() => socket('/ws/logs').onStateChange?.(true));
+  expect(useApp.getState().wsRefused).toBe(false);
+  refuse('/ws/status');
+  act(() => socket('/ws/capture').onStateChange?.(true));
+  expect(useApp.getState().wsRefused).toBe(false);
+  refuse('/ws/status');
+  act(() => socket('/ws/status').onStateChange?.(true));
+  expect(useApp.getState().wsRefused).toBe(false);
+});
+
+it('watches the open session sockets for refusal too', () => {
+  useApp.setState({ refreshStatus: vi.fn(), refreshSessions: vi.fn(), refreshCapabilities: vi.fn(),
+    loadCatalogs: vi.fn(), activeSession: session('s1') });
+  render(<App />);
+  for (const url of ['/ws/decoder/s1', '/ws/session/s1']) {
+    act(() => (socket(url) as any).onRefused?.());
+    expect(useApp.getState().wsRefused).toBe(true);
+    act(() => socket(url).onStateChange?.(true));
+    expect(useApp.getState().wsRefused).toBe(false);
+  }
+});

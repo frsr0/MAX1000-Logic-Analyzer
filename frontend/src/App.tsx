@@ -18,6 +18,17 @@ import { plural } from './format/plural';
 // most this often (see state/throttle.ts).
 export const LIVE_REFRESH_MS = 1000;
 
+// A socket the backend refused (too many live connections) raises one flag the
+// status bar shows; the next socket to open clears it. Retries stay quiet.
+function watchRefusal(ws: ReconnectingSocket, onOpen?: (ok: boolean) => void) {
+  const { setWsRefused } = useApp.getState();
+  ws.onRefused = () => setWsRefused(true);
+  ws.onStateChange = (ok) => {
+    if (ok) setWsRefused(false);
+    onOpen?.(ok);
+  };
+}
+
 export default function App() {
   const { refreshStatus, refreshSessions, refreshCapabilities, loadCatalogs,
           setWsConnected, pushLog, toast } = useApp();
@@ -64,13 +75,13 @@ export default function App() {
     document.title = 'MAX1000 Logic Analyzer';
 
     const statusWs = new ReconnectingSocket('/ws/status');
-    statusWs.onStateChange = (ok) => {
+    watchRefusal(statusWs, (ok) => {
       setWsConnected(ok);
       if (ok) {
         void connectHardwareIfAvailable(Promise.resolve(refreshStatus()));
         refreshSessions();
       }
-    };
+    });
     const unsubStatus = statusWs.subscribe((msg) => {
       switch (msg.type) {
         case 'status_snapshot':
@@ -146,6 +157,7 @@ export default function App() {
       refreshSessions();
     }, LIVE_REFRESH_MS);
     const captureWs = new ReconnectingSocket('/ws/capture');
+    watchRefusal(captureWs);
     const unsubCapture = captureWs.subscribe((msg) => {
       const st = useApp.getState().status;
       switch (msg.type) {
@@ -192,6 +204,7 @@ export default function App() {
     });
 
     const logsWs = new ReconnectingSocket('/ws/logs');
+    watchRefusal(logsWs);
     const unsubLogs = logsWs.subscribe((msg) => {
       if (msg.type === 'log') pushLog(msg.data);
     });
@@ -219,6 +232,7 @@ export default function App() {
       void useApp.getState().refreshActiveSession();
     }, LIVE_REFRESH_MS);
     const ws = new ReconnectingSocket(`/ws/decoder/${activeId}`);
+    watchRefusal(ws);
     const unsub = ws.subscribe((msg) => {
       if (msg.type === 'decoder_progress') {
         // Rolling captures re-run enabled decoders against each new window.
@@ -241,6 +255,7 @@ export default function App() {
       }
     });
     const sesWs = new ReconnectingSocket(`/ws/session/${activeId}`);
+    watchRefusal(sesWs);
     const unsubSes = sesWs.subscribe(async (msg) => {
       if (msg.type === 'measurement_updated') {
         useApp.getState().refreshActiveSession();

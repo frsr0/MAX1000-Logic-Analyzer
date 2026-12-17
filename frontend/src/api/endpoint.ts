@@ -18,6 +18,11 @@ export function backendWebSocketUrl(path: string): string {
   return `${protocol}//${location.host}${path}`;
 }
 
+/** Append one query parameter to a path that may or may not have a query. */
+export function withQueryParam(path: string, key: string, value: string): string {
+  return `${path}${path.includes('?') ? '&' : '?'}${encodeURIComponent(key)}=${encodeURIComponent(value)}`;
+}
+
 type Loc = Pick<Location, 'hostname' | 'port' | 'protocol' | 'pathname' | 'search' | 'hash'>;
 
 /** The 127.0.0.1 URL to move a localhost:8000 page to, or null. */

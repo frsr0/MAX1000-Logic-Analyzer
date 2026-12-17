@@ -178,7 +178,77 @@ def test_websocket_connections_are_capped(monkeypatch):
         return third
 
     third = asyncio.run(run())
-    assert not third.accepted and third.closed_with == 1013
+    # accepted, then closed with the refusal code (not 1013, which eviction
+    # uses): the browser sees a close code instead of a failed handshake
+    assert third.accepted and third.closed_with == ws_mod.WS_REFUSED_CLOSE_CODE
+    assert third.closed_with == 4429
+
+
+def test_refused_websocket_is_not_registered_and_survives_a_gone_peer(monkeypatch):
+    from app.websocket import manager as ws_mod
+
+    class Ws:
+        def __init__(self, gone=False):
+            self.gone = gone
+            self.accepted = False
+            self.closed = None
+
+        async def accept(self):
+            if self.gone:
+                raise RuntimeError("peer gone")
+            self.accepted = True
+
+        async def close(self, code=1000, reason=""):
+            self.closed = (code, reason)
+
+    monkeypatch.setattr(ws_mod, "MAX_WS_CLIENTS", 1)
+
+    async def run():
+        m = ws_mod.ConnectionManager()
+        assert await m.connect(Ws(), "status", "a")
+        refused, gone = Ws(), Ws(gone=True)
+        assert not await m.connect(refused, "logs", "b")
+        assert not await m.connect(gone, "logs", "c")
+        assert refused.closed == (4429, "too many live connections")
+        assert m.client_count == 1 and not m.has_subscribers("logs")
+        assert m.window_count == 1
+
+    asyncio.run(run())
+
+
+def test_window_count_counts_pages_not_sockets():
+    from app.websocket import manager as ws_mod
+
+    class Ws:
+        async def accept(self):
+            pass
+
+    async def run():
+        m = ws_mod.ConnectionManager()
+        a1, a2, b, anon1, anon2 = Ws(), Ws(), Ws(), Ws(), Ws()
+        await m.connect(a1, "status", "page-a")
+        await m.connect(a2, "logs", "page-a")
+        await m.connect(b, "status", "page-b" * 20)
+        await m.connect(anon1, "status")
+        await m.connect(anon2, "status", "")
+        assert m.client_count == 5
+        assert m.window_count == 4  # page-a once, page-b, and two anonymous
+        assert len(m._window_of[b]) == ws_mod.MAX_CLIENT_ID_LEN
+        m.disconnect(a1, "status")
+        assert m.window_count == 4  # page-a still has a socket
+        m.disconnect(a2, "logs")
+        assert m.window_count == 3
+        assert a2 not in m._window_of
+
+    asyncio.run(run())
+
+
+def test_status_reports_windows_and_limit():
+    from app.state import capture_manager
+    from app.websocket.manager import MAX_WS_CLIENTS
+    st = capture_manager.status()
+    assert st["ws_windows"] <= st["ws_clients"]
+    assert st["ws_limit"] == MAX_WS_CLIENTS
 
 
 def test_websocket_handshakes_racing_at_the_cap_cannot_both_pass(monkeypatch):
@@ -232,7 +302,23 @@ def test_a_refused_websocket_is_never_served(monkeypatch):
     with pytest.raises(WebSocketDisconnect) as exc:
         with c.websocket_connect("/ws/status") as ws:
             ws.receive_json()
-    assert exc.value.code == 1013
+    assert exc.value.code == 4429
+
+
+def test_sockets_of_one_page_count_as_one_window_over_a_real_endpoint():
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.websocket.manager import manager
+
+    c = TestClient(app, base_url="http://localhost:8000",
+                   headers={"Authorization": "Bearer test-token"})
+    before = manager.window_count
+    with c.websocket_connect("/ws/status?client=pg1") as a, \
+            c.websocket_connect("/ws/logs?client=pg1") as b:
+        a.receive_json()
+        assert manager.window_count == before + 1
+        b.receive_json  # second socket of the same page
 
 
 def test_finished_capture_jobs_are_capped(tmp_path, monkeypatch):

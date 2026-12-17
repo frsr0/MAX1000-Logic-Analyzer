@@ -37,6 +37,13 @@ BROADCAST_SEND_TIMEOUT_S = 0.5
 # tab, so this allows several tabs and phones while bounding what one paired
 # client can hold open.
 MAX_WS_CLIENTS = 64
+# Close code for a socket refused because MAX_WS_CLIENTS are already open. A
+# private-use code, distinct from 1013 which eviction of a slow consumer uses,
+# so the page can tell "too many windows" from "you were too slow".
+WS_REFUSED_CLOSE_CODE = 4429
+WS_REFUSED_REASON = "too many live connections"
+# Longest page client id kept (ids are random strings the page makes up).
+MAX_CLIENT_ID_LEN = 64
 
 
 if hasattr(asyncio, "timeout"):
@@ -74,6 +81,9 @@ class ConnectionManager:
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         # Handshakes past the cap check but not yet registered (see connect).
         self._connecting = 0
+        # Which window each open socket belongs to: the page's client id, or
+        # the socket itself when it sent none (so scripts count one each).
+        self._window_of: Dict[WebSocket, object] = {}
         # High-rate sensor topics use one FIFO mailbox per topic. The capture
         # decoder has already validated each sample; replacing queued values
         # here would turn a healthy live stream into an accidental decimator.
@@ -108,14 +118,25 @@ class ConnectionManager:
     def client_count(self) -> int:
         return sum(len(s) for s in self._topics.values())
 
+    @property
+    def window_count(self) -> int:
+        """Distinct windows among open sockets (sockets sharing a client id
+        count once; sockets without one count each)."""
+        return len({self._window_of.get(ws, ws)
+                    for sockets in self._topics.values() for ws in sockets})
+
     def has_subscribers(self, topic: str) -> bool:
         """Return whether a topic currently has a live consumer."""
         return bool(self._topics.get(topic))
 
-    async def connect(self, ws: WebSocket, topic: str) -> bool:
-        """Accept and register a client; False (socket closed with 1013,
-        "try again later") once MAX_WS_CLIENTS are connected. The token gates
-        who may connect; this bounds how many sockets they can hold open."""
+    async def connect(self, ws: WebSocket, topic: str,
+                      client_id: Optional[str] = None) -> bool:
+        """Accept and register a client; False once MAX_WS_CLIENTS are
+        connected. The refused socket is accepted and then closed with
+        WS_REFUSED_CLOSE_CODE (a close before accept reaches the browser as an
+        anonymous failed handshake, 1006), and never enters a topic set. The
+        token gates who may connect; this bounds how many sockets they can
+        hold open. ``client_id`` names the page, for counting windows."""
         # Count handshakes still in accept() too: the check and the
         # registration are split by an await, so without the reservation two
         # handshakes racing at the limit could both pass. The check and the
@@ -123,7 +144,12 @@ class ConnectionManager:
         if self.client_count + self._connecting >= MAX_WS_CLIENTS:
             log.warning("ws refused topic=%s: %d clients connected",
                         topic, self.client_count + self._connecting)
-            await ws.close(code=1013)
+            try:
+                await ws.accept()
+                await ws.close(code=WS_REFUSED_CLOSE_CODE,
+                               reason=WS_REFUSED_REASON)
+            except Exception:
+                pass  # the peer already went away
             return False
         self._connecting += 1
         try:
@@ -131,11 +157,14 @@ class ConnectionManager:
         finally:
             self._connecting -= 1
         self._topics[topic].add(ws)
+        if client_id:
+            self._window_of[ws] = client_id[:MAX_CLIENT_ID_LEN]
         log.info("ws connect topic=%s clients=%d", topic, self.client_count)
         return True
 
     def disconnect(self, ws: WebSocket, topic: str) -> None:
         self._topics[topic].discard(ws)
+        self._window_of.pop(ws, None)
         with self._latest_lock:
             self._remove_pending_client(topic, ws)
             if not self._binary_pending.get(topic):
