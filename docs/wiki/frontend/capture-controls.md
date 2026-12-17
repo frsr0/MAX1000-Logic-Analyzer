@@ -91,6 +91,10 @@ about 35 ms). The sessions it made are shown here:
 
 **Keep channel names and colours for the next capture** (More options, on by default, remembered in `msa_keep_channels`) sends `copy_channels_from` with the open session's id. Unlike decoders it applies to every mode, Live included (the rolling session is set up when it is first created). For each channel id in both sessions the backend copies the name, colour, hidden state (a line the source hid stays hidden; a line the new capture does not take stays off) and, for analog, units, volts/div, offset, probe attenuation, calibration and threshold. Filtered (derived) and bus channels are re-created when the channels they use exist in the new session. Channel order is the order of `session.channels`; a reordered source is followed within the slots the carried channels occupy, and a default order is left alone. This runs before decoders are carried over, so they see the copied names. The footer adds "· keeps channel names" only when the open session has a renamed, recoloured or hidden channel or a bus. Space and the command palette use the same decision (`state/carryOver.ts`); the MCP `capture` tool takes `copy_channels_from`.
 
+### Saved channel layouts
+
+The Inputs tab's "Saved layouts" section stores the open session's channel names, colours, visibility and buses in `localStorage` (`msa_channel_layouts`) under the typed name (default "default"); saving over an existing name just toasts "Layout '<name>' updated". Once any layout exists an "Apply layout" select lists them by name and applies the chosen one at once; "Delete layout <name>" removes the selected one. Applying skips channels the open session lacks and re-creates a saved bus only when all its members exist and an identical bus is not already there. Filtered (derived) channels and channel order are not part of a layout. Layouts saved before buses were included still load.
+
 ## State
 
 Connected to `useApp().captureSettings` with `setCaptureSettings()` partial updates.

@@ -11,6 +11,27 @@ import { waveformView } from '../state/waveformStore';
 const PALETTE = ['#4fc3f7', '#81c784', '#ffb74d', '#e57373', '#ba68c8',
   '#4db6ac', '#fff176', '#90a4ae', '#f06292', '#aed581'];
 
+const LAYOUTS_KEY = 'msa_channel_layouts';
+
+interface SavedLayout {
+  channels: { id: string; enabled: boolean; color?: string | null; name: string }[];
+  buses: { name: string; members: string[]; display_base: ChannelInfo['display_base'] }[];
+}
+
+/** Saved layouts by name. Layouts saved before buses were included are a bare channel array. */
+function readLayouts(): Record<string, SavedLayout> {
+  const raw = JSON.parse(localStorage.getItem(LAYOUTS_KEY) ?? '{}') as Record<string, SavedLayout | SavedLayout['channels']>;
+  const out: Record<string, SavedLayout> = {};
+  for (const [name, saved] of Object.entries(raw)) {
+    out[name] = Array.isArray(saved) ? { channels: saved, buses: [] } : saved;
+  }
+  return out;
+}
+
+function writeLayouts(layouts: Record<string, SavedLayout>) {
+  localStorage.setItem(LAYOUTS_KEY, JSON.stringify(layouts));
+}
+
 /** Ids of digital lines the open capture never changes, kept current as data loads. */
 function useIdleIds(channels: ChannelInfo[] | undefined): ReadonlySet<string> {
   const compute = () => (channels ?? []).filter((c) => waveformView.isIdle(c)).map((c) => c.id).join(',');
@@ -31,6 +52,8 @@ export function ChannelPanel() {
   const [deriveParam, setDeriveParam] = useState(3);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [layoutName, setLayoutName] = useState('default');
+  const [layouts, setLayouts] = useState(readLayouts);
+  const [appliedLayout, setAppliedLayout] = useState('');
   const idleIds = useIdleIds(activeSession?.channels);
 
   if (!activeSession) return <NoSession />;
@@ -71,16 +94,48 @@ export function ChannelPanel() {
   const setGroupVisible = (type: ChannelInfo['type'] | 'all') =>
     patchChannels(channels.map((c) => ({ id: c.id, enabled: type === 'all' || c.type === type })));
   const saveLayout = () => {
-    const layouts = JSON.parse(localStorage.getItem('msa_channel_layouts') ?? '{}');
-    layouts[layoutName || 'default'] = channels.map((c) => ({ id: c.id, enabled: c.enabled, color: c.color, name: c.name }));
-    localStorage.setItem('msa_channel_layouts', JSON.stringify(layouts));
-    toast('success', `Channel layout '${layoutName || 'default'}' saved`);
+    const name = layoutName || 'default';
+    const next = readLayouts();
+    const existed = name in next;
+    next[name] = {
+      channels: channels.filter((c) => c.type !== 'bus')
+        .map((c) => ({ id: c.id, enabled: c.enabled, color: c.color, name: c.name })),
+      buses: channels.filter((c) => c.type === 'bus')
+        .map((c) => ({ name: c.name, members: c.members, display_base: c.display_base })),
+    };
+    writeLayouts(next);
+    setLayouts(next);
+    setAppliedLayout(name);
+    toast('success', existed ? `Layout '${name}' updated` : `Channel layout '${name}' saved`);
   };
-  const loadLayout = () => {
-    const layouts = JSON.parse(localStorage.getItem('msa_channel_layouts') ?? '{}');
-    const saved = layouts[layoutName || 'default'];
-    if (!Array.isArray(saved)) { toast('warning', `No saved layout '${layoutName || 'default'}'`); return; }
-    patchChannels(saved.map((c: any) => ({ id: c.id, enabled: c.enabled, color: c.color, name: c.name })));
+  const applyLayout = async (name: string) => {
+    setAppliedLayout(name);
+    const saved = layouts[name];
+    if (!saved) return;
+    const have = new Set(channels.map((c) => c.id));
+    await patchChannels(saved.channels.filter((c) => have.has(c.id))
+      .map((c) => ({ id: c.id, enabled: c.enabled, color: c.color, name: c.name })));
+    // Buses are re-created when their members exist and no equal bus is there already.
+    const usable = new Set(channels.filter((c) => c.type === 'digital' || c.type === 'derived').map((c) => c.id));
+    const missing = saved.buses.filter((b) => b.members.every((m) => usable.has(m))
+      && !channels.some((c) => c.type === 'bus' && c.name === b.name
+        && c.members.join(',') === b.members.join(',')));
+    if (missing.length === 0) return;
+    try {
+      for (const b of missing) await api.addBus(activeSession.id, b.name, b.members, b.display_base);
+      await refreshActiveSession();
+      waveformView.notify();
+    } catch (e: any) {
+      toast('error', e.message);
+    }
+  };
+  const deleteLayout = (name: string) => {
+    const next = readLayouts();
+    delete next[name];
+    writeLayouts(next);
+    setLayouts(next);
+    setAppliedLayout('');
+    toast('success', `Layout '${name}' deleted`);
   };
   const dropChannel = (target: number) => {
     if (dragIndex === null || dragIndex === target) return;
@@ -244,8 +299,23 @@ export function ChannelPanel() {
           </label>
           <div className="button-row">
             <button onClick={saveLayout}>Save layout</button>
-            <button onClick={loadLayout}>Load layout</button>
           </div>
+          {Object.keys(layouts).length > 0 && (
+            <div className="field">
+              <label className="field">
+                <span>Apply layout</span>
+                <select value={appliedLayout} aria-label="Apply layout"
+                  onChange={(e) => applyLayout(e.target.value)}>
+                  <option value="">Choose a saved layout</option>
+                  {Object.keys(layouts).map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </label>
+              {appliedLayout && (
+                <button aria-label={`Delete layout ${appliedLayout}`}
+                  onClick={() => deleteLayout(appliedLayout)}>Delete layout</button>
+              )}
+            </div>
+          )}
         </div>
       </details>
 

@@ -117,21 +117,83 @@ it('puts the channel tools above the list as folded sections', () => {
   }
 });
 
-it('saves, loads and validates named and default layouts', async () => {
-  const toast = vi.fn(); useApp.setState({ activeSession: session('s', { channels }), refreshActiveSession: vi.fn(), toast });
-  render(<ChannelPanel />);
+it('saves layouts, offers them in a picker, applies and deletes them', async () => {
+  const toast = vi.fn(); const refreshActiveSession = vi.fn().mockResolvedValue(undefined);
+  const bus = channel('bus_1', 'bus', { name: 'ADDR', members: ['d0', 'd1'], color: '#aed581' });
+  useApp.setState({ activeSession: session('s', { channels: [...channels, bus] }), refreshActiveSession, toast });
+  const { unmount } = render(<ChannelPanel />);
+  // nothing saved yet: no picker
+  expect(screen.queryByLabelText('Apply layout')).toBeNull();
   const name = screen.getByLabelText('Channel layout name');
   fireEvent.change(name, { target: { value: '' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Load layout' }));
-  expect(toast).toHaveBeenCalledWith('warning', "No saved layout 'default'");
   fireEvent.click(screen.getByRole('button', { name: 'Save layout' }));
   expect(toast).toHaveBeenCalledWith('success', "Channel layout 'default' saved");
   fireEvent.change(name, { target: { value: 'bench' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Load layout' }));
-  expect(toast).toHaveBeenCalledWith('warning', "No saved layout 'bench'");
   fireEvent.click(screen.getByRole('button', { name: 'Save layout' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Load layout' }));
-  await waitFor(() => expect(api.patchSession).toHaveBeenCalledWith('s', expect.objectContaining({ channels: expect.any(Array) })));
+  expect(toast).toHaveBeenCalledWith('success', "Channel layout 'bench' saved");
+  fireEvent.click(screen.getByRole('button', { name: 'Save layout' }));
+  expect(toast).toHaveBeenLastCalledWith('success', "Layout 'bench' updated");
+
+  const saved = JSON.parse(localStorage.getItem('msa_channel_layouts')!);
+  expect(Object.keys(saved)).toEqual(['default', 'bench']);
+  expect(saved.bench.buses).toEqual([{ name: 'ADDR', members: ['d0', 'd1'], display_base: 'hex' }]);
+  expect(saved.bench.channels.map((c: { id: string }) => c.id)).toEqual(['d0', 'd1', 'a0', 'f0']);
+
+  const picker = screen.getByLabelText('Apply layout') as HTMLSelectElement;
+  expect(Array.from(picker.options).map((o) => o.text)).toEqual(['Choose a saved layout', 'default', 'bench']);
+  // choosing the placeholder applies nothing
+  fireEvent.change(picker, { target: { value: '' } });
+  expect(api.patchSession).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: /Delete layout/ })).toBeNull();
+  // the bus already exists, so only the channels are patched
+  fireEvent.change(picker, { target: { value: 'default' } });
+  await waitFor(() => expect(api.patchSession).toHaveBeenCalledWith('s', { channels: [
+    { id: 'd0', enabled: true, color: null, name: 'D0' }, { id: 'd1', enabled: true, color: null, name: 'D1' },
+    { id: 'a0', enabled: false, color: null, name: 'A0' }, { id: 'f0', enabled: true, color: null, name: 'F0' }] }));
+  expect(api.addBus).not.toHaveBeenCalled();
+
+  // it survives a reload
+  unmount();
+  render(<ChannelPanel />);
+  expect(screen.getByLabelText('Apply layout')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Apply layout'), { target: { value: 'bench' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Delete layout bench' }));
+  expect(toast).toHaveBeenLastCalledWith('success', "Layout 'bench' deleted");
+  expect(Object.keys(JSON.parse(localStorage.getItem('msa_channel_layouts')!))).toEqual(['default']);
+  expect(screen.queryByRole('button', { name: /Delete layout/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Save layout' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete layout default' }));
+  expect(screen.queryByLabelText('Apply layout')).toBeNull();
+});
+
+it('applies an older layout and re-creates its buses where the members exist', async () => {
+  const toast = vi.fn(); const refreshActiveSession = vi.fn().mockResolvedValue(undefined);
+  localStorage.setItem('msa_channel_layouts', JSON.stringify({
+    old: [{ id: 'd0', enabled: false, color: '#111111', name: 'RX' }, { id: 'gone', enabled: true, name: 'x' }],
+    buses: {
+      channels: [],
+      buses: [{ name: 'OK', members: ['d0', 'd1'], display_base: 'bin' },
+        { name: 'SKIP', members: ['d0', 'd9'], display_base: 'hex' },
+        { name: 'ADDR', members: ['d0', 'd1'], display_base: 'hex' }],
+    },
+  }));
+  useApp.setState({ activeSession: session('s', { channels: [...channels,
+    channel('bus_1', 'bus', { name: 'ADDR', members: ['d0', 'd1'] }),
+    channel('bus_2', 'bus', { name: 'ADDR', members: ['d1', 'd0'] })] }), refreshActiveSession, toast });
+  render(<ChannelPanel />);
+  fireEvent.change(screen.getByLabelText('Apply layout'), { target: { value: 'old' } });
+  await waitFor(() => expect(api.patchSession).toHaveBeenCalledWith('s',
+    { channels: [{ id: 'd0', enabled: false, color: '#111111', name: 'RX' }] }));
+  expect(api.addBus).not.toHaveBeenCalled();
+
+  fireEvent.change(screen.getByLabelText('Apply layout'), { target: { value: 'buses' } });
+  await waitFor(() => expect(api.addBus).toHaveBeenCalledTimes(1));
+  expect(api.addBus).toHaveBeenCalledWith('s', 'OK', ['d0', 'd1'], 'bin');
+  await waitFor(() => expect(refreshActiveSession).toHaveBeenCalled());
+
+  vi.mocked(api.addBus).mockRejectedValueOnce(new Error('bus refused'));
+  fireEvent.change(screen.getByLabelText('Apply layout'), { target: { value: 'buses' } });
+  await waitFor(() => expect(toast).toHaveBeenCalledWith('error', 'bus refused'));
 });
 
 it('adds every derived-filter shape and reports failures', async () => {
