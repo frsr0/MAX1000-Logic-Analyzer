@@ -590,3 +590,15 @@ it('remembers lines that toggled in the rolling live window after the window mov
   expect(view.isIdle(digitalChannel('d0'))).toBe(false);
   expect(view.isIdle(digitalChannel('d1'))).toBe(true);
 });
+
+it('sets the pointer measurement, notifying only on a change, and clears it on load', async () => {
+  const view = new WaveformView();
+  const listener = vi.fn();
+  view.subscribe(listener);
+  view.setHoverMeasure(null);
+  expect(listener).not.toHaveBeenCalled();
+  view.setHoverMeasure('d0 high 1 ms'); view.setHoverMeasure('d0 high 1 ms');
+  expect([view.hoverMeasure, listener.mock.calls.length]).toEqual(['d0 high 1 ms', 1]);
+  await view.load('', 0, 1, null);
+  expect(view.hoverMeasure).toBeNull();
+});

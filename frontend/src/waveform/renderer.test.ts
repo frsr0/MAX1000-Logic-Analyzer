@@ -271,3 +271,29 @@ it('leaves idle digital rows out only when the filter is on, counting the enable
   expect(view.knownRowIds).toEqual(['d0', 'a0', 'b0']);
   expect(active.rows[1].y).toBe(all.rows[0].y + 34);
 });
+
+it('draws the pulse readout beside the hover line, flipping to the left near the right edge', () => {
+  const view = new WaveformView();
+  view.start = 0; view.end = 100; view.sampleRate = 1000; view.hoverSample = 20; view.hoverY = 40;
+  const layout = buildLayout([channel('d0', 'digital')], view, 100);
+  const texts = () => operations.filter((op) => op.name === 'fillText').map((op) => op.args as [string, number, number]);
+  render(ctx, view, layout, 500, 300);
+  expect(texts().some(([text]) => text.startsWith('d0'))).toBe(false);
+
+  view.hoverMeasure = 'd0 high 1.000 ms';
+  operations.length = 0;
+  render(ctx, view, layout, 500, 300);
+  const box = operations.find((op) => op.name === 'fillRect' && op.args[3] === 16)!.args as number[];
+  const [, textX, textY] = texts().find(([text]) => text === 'd0 high 1.000 ms')!;
+  expect([box[0], box[1], box[2]]).toEqual([100 + 20 / 100 * 400 + 12, 54, 16 * 6 + 10]);
+  expect([textX, textY]).toEqual([box[0] + 5, box[1] + 11]);
+
+  view.hoverSample = 95; view.hoverY = 295;
+  operations.length = 0;
+  render(ctx, view, layout, 500, 300);
+  const flipped = operations.find((op) => op.name === 'fillRect' && op.args[3] === 16)!.args as number[];
+  expect(flipped[0]).toBe(100 + 95 / 100 * 400 - 12 - (16 * 6 + 10));
+  expect(flipped[1]).toBe(280);
+  view.hoverSample = 95;
+  render(ctx, view, layout, 60, 300);
+});

@@ -8,6 +8,7 @@ import { useApp } from '../state/appStore';
 import { waveformView, WaveformView } from '../state/waveformStore';
 import { persistCursor, setCursor } from '../state/cursors';
 import { Minimap } from './minimap';
+import { describePulse, measurePulse, needsEdges, refinePulse, scanPulse } from './pulse';
 import { annotationAt, buildLayout, fmtFreq, fmtTime, render, RenderLayout, RowLayout, sampleToX, xToSample } from './renderer';
 
 interface Props {
@@ -25,6 +26,10 @@ export function WaveformCanvas({ channels, onSelectRegion }: Props) {
   const [liveFollow, setLiveFollow] = useState(waveformView.liveFollow);
   const activeSession = useApp((s) => s.activeSession);
   const toast = useApp((s) => s.toast);
+  // Latest-wins guard and debounce for the backend lookup that completes a
+  // pulse measurement whose edges lie outside the loaded window.
+  const hoverToken = useRef(0);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const labelWidth = window.innerWidth < 700 ? 70 : 110;
 
@@ -187,7 +192,7 @@ export function WaveformCanvas({ channels, onSelectRegion }: Props) {
     const sample = xToSample(waveformView, layout, widthOf(), x);
     waveformView.hoverSample = Math.max(0, Math.min(waveformView.numSamples - 1, sample));
     waveformView.hoverY = e.nativeEvent.offsetY;
-    updateHoverInfo(Math.round(waveformView.hoverSample));
+    updateHoverInfo(Math.round(waveformView.hoverSample), e.nativeEvent.offsetY, x);
     if (drag.current) {
       if (drag.current.mode === 'pan') {
         const dx = x - drag.current.startX;
@@ -278,14 +283,42 @@ export function WaveformCanvas({ channels, onSelectRegion }: Props) {
     if (activeSession) void persistCursor(activeSession.id, which, sample, toast);
   }, [activeSession, toast]);
 
-  const updateHoverInfo = async (sample: number) => {
-    const t = sample / waveformView.sampleRate;
+  const updateHoverInfo = (sample: number, y: number, x: number) => {
+    const v = waveformView;
+    const t = sample / v.sampleRate;
     let rel = '';
-    if (waveformView.cursorA !== null) {
-      rel = `  ΔA ${fmtTime((sample - waveformView.cursorA) / waveformView.sampleRate)}`;
+    if (v.cursorA !== null) {
+      rel = `  ΔA ${fmtTime((sample - v.cursorA) / v.sampleRate)}`;
     }
-    setHoverInfo(`#${sample}  ${fmtTime(t)}${rel}`);
+    const base = `#${sample}  ${fmtTime(t)}${rel}`;
+    const token = ++hoverToken.current;
+    clearTimeout(hoverTimer.current);
+    const ch = x >= layoutRef.current!.labelWidth ? rowAt(y)?.channel : undefined;
+    if (!ch || (ch.type !== 'digital' && ch.type !== 'derived')) {
+      v.setHoverMeasure(null);
+      setHoverInfo(base);
+      return;
+    }
+    const scan = scanPulse(v.payload, ch, sample, v.numSamples);
+    const text = describePulse(ch.id, measurePulse(scan), v.sampleRate);
+    v.setHoverMeasure(text || null);
+    setHoverInfo(text ? `${base}  ${text}` : base);
+    // Edges beyond the loaded window: ask the backend once the pointer rests.
+    if (scan && activeSession && needsEdges(scan)) {
+      hoverTimer.current = setTimeout(async () => {
+        try {
+          const refined = await refinePulse(scan, sample, v.numSamples, async (s, e, n, last) =>
+            (await api.edges(activeSession.id, ch.id, 'any', s, e, n, last)).edges);
+          if (token !== hoverToken.current) return;
+          const full = describePulse(ch.id, measurePulse(refined), v.sampleRate);
+          v.setHoverMeasure(full);
+          setHoverInfo(`${base}  ${full}`);
+        } catch { /* keep the lower bound already shown */ }
+      }, 120);
+    }
   };
+
+  useEffect(() => () => clearTimeout(hoverTimer.current), []);
 
   // keyboard shortcuts
   useEffect(() => {
@@ -335,7 +368,7 @@ export function WaveformCanvas({ channels, onSelectRegion }: Props) {
     return (
       <span className="cursor-readout">
         |A−B| {fmtTime(dt)} ({Math.abs(v.cursorB - v.cursorA)} smp)
-        {dt > 0 && <> · {fmtFreq(1 / dt)}</>}
+        {dt > 0 && <> · 1/Δt {fmtFreq(1 / dt)}</>}
       </span>
     );
   };
@@ -443,7 +476,12 @@ export function WaveformCanvas({ channels, onSelectRegion }: Props) {
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
-          onPointerLeave={() => waveformView.setHoverEvent(null)}
+          onPointerLeave={() => {
+            hoverToken.current++;
+            clearTimeout(hoverTimer.current);
+            waveformView.setHoverMeasure(null);
+            waveformView.setHoverEvent(null);
+          }}
           onWheel={onWheel}
           onDoubleClick={onDoubleClick}
         />

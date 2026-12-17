@@ -519,8 +519,24 @@ function drawCursorsAndMarkers(ctx: CanvasRenderingContext2D, view: WaveformView
       ctx.moveTo(x, layout.axisHeight);
       ctx.lineTo(x, height);
       ctx.stroke();
+      if (view.hoverMeasure) drawHoverMeasure(ctx, view.hoverMeasure, x, view.hoverY, width, height);
     }
   }
+}
+
+/** Small readout beside the pointer: the pulse measurement for the row under it. */
+function drawHoverMeasure(ctx: CanvasRenderingContext2D, text: string, x: number, y: number,
+                          width: number, height: number) {
+  ctx.font = '10px ui-monospace, monospace';
+  const w = text.length * 6 + 10;
+  const bx = x + 12 + w > width ? Math.max(0, x - 12 - w) : x + 12;
+  const by = Math.min(y + 14, height - 20);
+  ctx.fillStyle = 'rgba(13,15,19,0.9)';
+  ctx.fillRect(bx, by, w, 16);
+  ctx.strokeStyle = COLORS.grid;
+  ctx.strokeRect(bx, by, w, 16);
+  ctx.fillStyle = COLORS.label;
+  ctx.fillText(text, bx + 5, by + 11);
 }
 
 /** `text` cut to fit `maxWidth` pixels (as `measure` reports them), ending in an ellipsis. */

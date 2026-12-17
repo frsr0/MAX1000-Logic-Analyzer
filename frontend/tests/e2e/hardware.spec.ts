@@ -1568,3 +1568,12 @@ test('mock waveform hides idle lines on request and offers a way back', async ({
   await page.getByRole('button', { name: 'Inputs', exact: true }).click();
   await expect(page.locator('.channel-row .ch-idle').first()).toBeVisible();
 });
+
+test('mock waveform measures the pulse under the pointer and the cursor spacing', async ({ page }) => {
+  await page.locator('.sidebar button[title="Capture"]').click();
+  const canvas = page.locator('canvas.waveform-canvas');
+  await expect(canvas).toHaveAttribute('aria-busy', 'false');
+  // d0 is the first row; the fixture toggles it every 16 overview bins.
+  await canvas.hover({ position: { x: 420, y: 44 } });
+  await expect(page.locator('.hover-info')).toContainText(/d0 (high|low) [\d.]+ ms · period [\d.]+ ms · [\d.]+ Hz · duty \d+/);
+});

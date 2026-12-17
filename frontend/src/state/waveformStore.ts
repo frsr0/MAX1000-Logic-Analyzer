@@ -38,6 +38,8 @@ export class WaveformView {
   cursorB: number | null = null;
   hoverSample: number | null = null;
   hoverY = 0;
+  /** Pulse measurement for the digital row under the pointer, drawn near it. */
+  hoverMeasure: string | null = null;
   selectionStart: number | null = null;
   selectionEnd: number | null = null;
 
@@ -133,6 +135,7 @@ export class WaveformView {
     this.selectionStart = this.selectionEnd = null;
     this.activeMask = 0;
     this.activityKnown = false;
+    this.hoverMeasure = null;
     this.highlight = null;
     this.hoverEvent = null;
     this.heightScale.clear();
@@ -391,6 +394,13 @@ export class WaveformView {
     this.highlight = event === null ? null : {
       id: event.id, decoderId: event.decoder_id, start: event.start_sample, end: event.end_sample,
     };
+    this.notify();
+  }
+
+  /** Set the pulse measurement drawn at the pointer. Notifies only when it changes. */
+  setHoverMeasure(text: string | null) {
+    if (this.hoverMeasure === text) return;
+    this.hoverMeasure = text;
     this.notify();
   }
 

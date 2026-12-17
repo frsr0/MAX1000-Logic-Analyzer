@@ -390,3 +390,104 @@ it('toggles the idle-line filter from the View menu and shows a note with a way 
   act(() => waveformView.notify()); flushFrame(); flushFrame();
   expect(screen.getByText(/1 idle line hidden/)).toBeTruthy();
 });
+
+const rawPayload = (values: number[], start = 100) => ({
+  header: { mode: 'raw', start, samples_per_bin: 1 },
+  arrays: new Map([['digital', Uint16Array.from(values)]]),
+}) as never;
+const squareWave = Array.from({ length: 300 }, (_, i) => (Math.floor(i / 4) % 2 === 0 ? 1 : 0));
+const hoverInfo = (container: HTMLElement) => container.querySelector('.hover-info')!.textContent;
+
+it('shows the pulse under the pointer in the hover line and on the canvas, for digital rows only', () => {
+  const { container } = render(<WaveformCanvas channels={channels} />); flushFrame();
+  const canvas = container.querySelector('canvas')!;
+  const edges = vi.spyOn(api, 'edges');
+
+  // no data loaded yet: just the position
+  fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 130, clientY: 20 });
+  expect(hoverInfo(container)).toBe('#130  time:0.13');
+  expect(waveformView.hoverMeasure).toBeNull();
+
+  waveformView.payload = rawPayload(squareWave);
+  fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 130, clientY: 20 });
+  const text = 'd0 low time:0.004 · period time:0.008 · freq:125 · duty 50%';
+  expect(hoverInfo(container)).toBe(`#130  time:0.13  ${text}`);
+  expect(waveformView.hoverMeasure).toBe(text);
+
+  // an analogue row, the label gutter and the gap between rows have no pulse
+  fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 130, clientY: 60 });
+  expect(hoverInfo(container)).toBe('#130  time:0.13');
+  expect(waveformView.hoverMeasure).toBeNull();
+  fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 130, clientY: 20 });
+  fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 20, clientY: 20 });
+  expect(waveformView.hoverMeasure).toBeNull();
+  expect(edges).not.toHaveBeenCalled();
+});
+
+it('completes a pulse that runs past the loaded window with a debounced backend lookup', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const edges = vi.spyOn(api, 'edges').mockImplementation(async (_id, _ch, _kind, _start, _end, _limit, last) =>
+    ({ edges: last ? [10, 50] : [300, 340] }) as never);
+  waveformView.payload = rawPayload(new Array(100).fill(1));
+  const { container } = render(<WaveformCanvas channels={channels} />); flushFrame();
+  const canvas = container.querySelector('canvas')!;
+  fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 130, clientY: 20 });
+  expect(hoverInfo(container)).toBe('#130  time:0.13  d0 high for ≥ time:0.1');
+  fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 131, clientY: 20 });
+  await act(async () => { await vi.advanceTimersByTimeAsync(119); });
+  expect(edges).not.toHaveBeenCalled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(5); });
+  expect(edges).toHaveBeenCalledTimes(2);
+  expect(edges).toHaveBeenCalledWith('s', 'd0', 'any', 132, -1, 2, false);
+  expect(edges).toHaveBeenCalledWith('s', 'd0', 'any', 0, 132, 2, true);
+  expect(hoverInfo(container)).toMatch(/^#131 {2}time:0\.131 {2}d0 high time:0\.25 · period time:0\.29 · freq:3\.44/);
+  expect(waveformView.hoverMeasure).toMatch(/^d0 high time:0\.25/);
+  vi.useRealTimers();
+});
+
+it('drops a late or failed backend lookup and a pointer that has left', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const releases: ((value: { edges: number[] }) => void)[] = [];
+  const edges = vi.spyOn(api, 'edges').mockImplementation(() =>
+    new Promise((resolve) => { releases.push(resolve as never); }));
+  waveformView.payload = rawPayload(new Array(100).fill(1));
+  const { container } = render(<WaveformCanvas channels={channels} />); flushFrame();
+  const canvas = container.querySelector('canvas')!;
+
+  // the pointer moves on while the lookup is in flight
+  fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 130, clientY: 20 });
+  await act(async () => { await vi.advanceTimersByTimeAsync(130); });
+  expect(edges).toHaveBeenCalledTimes(2);
+  fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 130, clientY: 60 });
+  await act(async () => { releases.forEach((release) => release({ edges: [10, 50] })); await vi.advanceTimersByTimeAsync(1); });
+  expect(hoverInfo(container)).toBe('#130  time:0.13');
+  expect(waveformView.hoverMeasure).toBeNull();
+
+  // a failing lookup leaves the lower bound on screen
+  edges.mockReset(); edges.mockRejectedValue(new Error('offline'));
+  fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 130, clientY: 20 });
+  await act(async () => { await vi.advanceTimersByTimeAsync(130); });
+  expect(hoverInfo(container)).toBe('#130  time:0.13  d0 high for ≥ time:0.1');
+
+  // leaving the canvas cancels a pending lookup and clears the readout
+  edges.mockClear();
+  fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 130, clientY: 20 });
+  fireEvent.pointerLeave(canvas);
+  await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+  expect(edges).not.toHaveBeenCalled();
+  expect(waveformView.hoverMeasure).toBeNull();
+
+  // with no open session there is nobody to ask, so the lower bound stands
+  act(() => useApp.setState({ activeSession: null }));
+  edges.mockClear();
+  fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 130, clientY: 20 });
+  await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+  expect(edges).not.toHaveBeenCalled();
+  vi.useRealTimers();
+});
+
+it('shows 1/Δt next to the cursor spacing', () => {
+  waveformView.cursorA = 100; waveformView.cursorB = 110;
+  render(<WaveformCanvas channels={channels} />); flushFrame();
+  expect(screen.getByText(/\|A−B\| time:0\.01 \(10 smp\) · 1\/Δt freq:100/)).toBeTruthy();
+});
