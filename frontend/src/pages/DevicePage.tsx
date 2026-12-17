@@ -1,8 +1,8 @@
 // Device view: discovery, connect/disconnect, hardware overview, pin maps,
 // raw debug inspector, self-test.
-import { useEffect, useMemo, useState } from 'react';
-import { api } from '../api/client';
-import type { DeviceDescriptor } from '../api/types';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { api, clientId } from '../api/client';
+import type { DeviceDescriptor, PinMapInfo } from '../api/types';
 import { useApp } from '../state/appStore';
 import { VirtualPortsCard } from './VirtualPortsCard';
 
@@ -26,12 +26,64 @@ const IMAGE_FEATURE_LABELS = [
   ['gen_capture_unlimited', 'Unlimited gen capture'],
 ] as const;
 
+
+function formatUptime(seconds: number) {
+  const total = Math.floor(seconds);
+  if (total < 60) return `${total} s`;
+  if (total < 3600) return `${Math.floor(total / 60)} min ${total % 60} s`;
+  return `${Math.floor(total / 3600)} h ${Math.floor((total % 3600) / 60)} min`;
+}
+
+const SECTIONS_KEY = 'max1000.hardware.sections';
+
+/** Which sections the person left open. localStorage can be blocked; then it lasts for this page only. */
+function readSections(): Record<string, boolean> {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SECTIONS_KEY) ?? '{}');
+    return saved && typeof saved === 'object' ? saved : {};
+  } catch {
+    return {};
+  }
+}
+
+function rememberSection(id: string, open: boolean) {
+  try {
+    localStorage.setItem(SECTIONS_KEY, JSON.stringify({ ...readSections(), [id]: open }));
+  } catch {
+    // Storage is unavailable: the choice is kept only until the page reloads.
+  }
+}
+
+/** A collapsed-by-default section whose open/closed state is remembered. forceOpen overrides it without saving. */
+function Section({ id, title, forceOpen = false, children }: {
+  id: string; title: string; forceOpen?: boolean; children: ReactNode;
+}) {
+  const [open, setOpen] = useState(() => readSections()[id] === true);
+  return (
+    <details className="card hw-section" data-section={id} open={forceOpen || open}
+      onToggle={(e) => {
+        if (forceOpen) return;
+        setOpen(e.currentTarget.open);
+        rememberSection(id, e.currentTarget.open);
+      }}>
+      <summary>{title}</summary>
+      <div className="hw-section-body">{children}</div>
+    </details>
+  );
+}
+
+function matchesPin(pin: PinMapInfo, query: string) {
+  return [String(pin.pin_index), pin.board_label, pin.header, pin.fpga_pin]
+    .some((value) => (value ?? '').toLowerCase().includes(query));
+}
+
 export function DevicePage() {
   const { status, refreshStatus, refreshCapabilities, capabilities, toast, controlMode } = useApp();
   const [devices, setDevices] = useState<DeviceDescriptor[]>([]);
   const [debug, setDebug] = useState<any>(null);
   const [selfTest, setSelfTest] = useState<any>(null);
   const [busy, setBusy] = useState(false);
+  const [pinFilter, setPinFilter] = useState('');
 
   const scan = () => api.devices().then((r) => setDevices(r.devices)).catch(() => {});
   useEffect(() => {
@@ -73,27 +125,37 @@ export function DevicePage() {
 
   const meta = status?.device;
   const connected = Boolean(status?.device_connected);
-  const keyFacts = useMemo(() => {
-    if (!capabilities) return [];
+  const glanceFacts = useMemo(() => {
+    if (!meta) return [];
+    const control = status?.control;
     return [
-      { label: 'Digital inputs', value: `${capabilities.digital_channels}` },
-      { label: 'Analog inputs', value: `${capabilities.analog_channels}` },
-      { label: 'Max sample rate', value: formatRate(capabilities.max_sample_rate) },
-      { label: 'Capture depth', value: `${formatSamples(capabilities.max_samples)} samples` },
-      ...(typeof capabilities.image_generation === 'number'
+      { label: 'Board', value: `${meta.device_name}${meta.mock ? ' (mock)' : ''}` },
+      { label: 'Firmware', value: meta.firmware_version, mono: true },
+      ...(typeof capabilities?.image_generation === 'number'
         ? [{ label: 'FPGA image', value: `generation ${capabilities.image_generation}` }]
         : []),
-      { label: 'BRAM fast depth', value: formatSamples(capabilities.bram_samples) },
-      { label: 'Generator', value: capabilities.generator_protocols.join(', ') || 'none' },
+      { label: 'Control', value: !control?.held ? 'Free'
+        : control.holder === clientId() ? 'You have control' : `Held by ${control.holder_name}` },
+      { label: 'Connected clients', value: `${status!.ws_clients}` },
+      { label: 'Backend uptime', value: formatUptime(status!.uptime_s) },
+      ...(capabilities ? [
+        { label: 'Digital inputs', value: `${capabilities.digital_channels}` },
+        { label: 'Analog inputs', value: `${capabilities.analog_channels}` },
+        { label: 'Max sample rate', value: formatRate(capabilities.max_sample_rate) },
+        { label: 'Capture depth', value: `${formatSamples(capabilities.max_samples)} samples` },
+      ] : []),
     ];
-  }, [capabilities]);
+  }, [meta, status, capabilities]);
+  const query = pinFilter.trim().toLowerCase();
+  const allPins = capabilities?.digital_pin_map ?? [];
+  const shownPins = query ? allPins.filter((pin) => matchesPin(pin, query)) : allPins;
 
   return (
     <div className="page device-page">
       <div className="page-head">
         <div>
           <h2>Hardware</h2>
-          <p className="hint">Connect a board. Settings, pin maps, capabilities, and diagnostics are below.</p>
+          <p className="hint">Connect a board, see what it can do at a glance, and find where a pin is wired.</p>
         </div>
         <button onClick={scan}>Rescan</button>
       </div>
@@ -122,30 +184,28 @@ export function DevicePage() {
       </div>
 
       {meta && (
-        <div className="card device-hero">
-          <div className="hero-copy">
-            <h3>{meta.device_name}{meta.mock ? ' (mock)' : ''}</h3>
-            <p className="hint">{meta.connection} · {meta.port}</p>
-            <div className="hero-badges">
-              <span className="badge badge-hw">{formatRate(meta.sample_clk_hz)} sample clock</span>
-              <span className="badge badge-soft">{formatRate(meta.sys_clk_hz)} system clock</span>
-              <span className="badge badge-soft">{meta.protocol_version === 'unknown' ? 'protocol unknown' : `protocol v${meta.protocol_version}`}</span>
-              {capabilities?.image_features && IMAGE_FEATURE_LABELS.map(([key, label]) => (
-                <span key={key}
-                  className={`badge ${capabilities.image_features![key] ? 'badge-hw' : 'badge-na'}`}
-                  title={capabilities.image_features![key]
-                    ? `${label} is supported by this FPGA image`
-                    : `${label} is not reported by this FPGA image`}>
-                  {label}
-                </span>
-              ))}
-            </div>
+        <div className="card at-a-glance">
+          <div className="card-head">
+            <h3>At a glance</h3>
+            <span className="hint">{meta.connection} · {meta.port}</span>
           </div>
-          <div className="hero-meta">
-            <div><span>Firmware</span><strong className="mono">{meta.firmware_version}</strong></div>
-            <div><span>Backend uptime</span><strong className="mono">{Math.floor(status!.uptime_s)} s</strong></div>
-            <div><span>Connected clients</span><strong className="mono">{status!.ws_clients}</strong></div>
-            <div><span>Control</span><strong>{status?.control?.held ? `held by ${status.control.holder_name}` : 'free'}</strong></div>
+          {meta.mock && (
+            <div className="finding info">
+              Only the mock device is connected: this is a simulated board, so everything here is synthetic and no real hardware is attached.
+            </div>
+          )}
+          <div className="hero-badges">
+            <span className="badge badge-hw">{formatRate(meta.sample_clk_hz)} sample clock</span>
+            <span className="badge badge-soft">{formatRate(meta.sys_clk_hz)} system clock</span>
+            <span className="badge badge-soft">{meta.protocol_version === 'unknown' ? 'protocol unknown' : `protocol v${meta.protocol_version}`}</span>
+          </div>
+          <div className="fact-grid">
+            {glanceFacts.map((fact) => (
+              <div key={fact.label} className="fact">
+                <span>{fact.label}</span>
+                <strong className={fact.mono ? 'mono' : undefined}>{fact.value}</strong>
+              </div>
+            ))}
           </div>
         </div>
       )}
@@ -161,31 +221,24 @@ export function DevicePage() {
 
       {capabilities && (
         <div className="device-stack">
-          <div className="card">
-            <div className="card-head">
-              <h3>Hardware summary</h3>
-              <span className="badge badge-hw">MAX1000 board map</span>
-            </div>
-            <div className="fact-grid">
-              {keyFacts.map((fact) => (
-                <div key={fact.label} className="fact">
-                  <span>{fact.label}</span>
-                  <strong>{fact.value}</strong>
-                </div>
-              ))}
-            </div>
-            {capabilities.notes.length > 0 && (
-              <div className="note-list">
-                {capabilities.notes.map((note) => <div key={note} className="finding info">{note}</div>)}
+          {capabilities.image_features && (
+            <Section id="capabilities" title={`Capabilities (${IMAGE_FEATURE_LABELS.length})`}>
+              <div className="trigger-matrix">
+                {IMAGE_FEATURE_LABELS.map(([key, label]) => (
+                  <span key={key}
+                    className={`badge ${capabilities.image_features![key] ? 'badge-hw' : 'badge-na'}`}
+                    title={capabilities.image_features![key]
+                      ? `${label} is supported by this FPGA image`
+                      : `${label} is not reported by this FPGA image`}>
+                    {label}
+                  </span>
+                ))}
               </div>
-            )}
-          </div>
+            </Section>
+          )}
 
-          <div className="card">
-            <div className="card-head">
-              <h3>Capture matrix</h3>
-              <span className="badge badge-soft">hardware + software triggers</span>
-            </div>
+          <Section id="triggers" title={`Trigger types (${capabilities.triggers.length})`}>
+            <p className="hint">Hardware triggers run in the FPGA; the others are applied to the captured data afterwards.</p>
             <div className="trigger-matrix">
               {capabilities.triggers.map((t) => (
                 <span key={t.type}
@@ -196,13 +249,25 @@ export function DevicePage() {
                 </span>
               ))}
             </div>
-          </div>
+          </Section>
 
-          <div className="card">
-            <div className="card-head">
-              <h3>Analog inputs</h3>
-              <span className="badge badge-soft">{capabilities.analog_rate_note || 'Analog capture available'}</span>
+          <Section id="specs" title="More specs">
+            <div className="fact-grid">
+              <div className="fact"><span>BRAM fast depth</span><strong>{formatSamples(capabilities.bram_samples)}</strong></div>
+              <div className="fact"><span>Generator</span><strong>{capabilities.generator_protocols.join(', ') || 'none'}</strong></div>
             </div>
+          </Section>
+
+          {capabilities.notes.length > 0 && (
+            <Section id="notes" title={`Board notes (${capabilities.notes.length})`}>
+              <div className="note-list">
+                {capabilities.notes.map((note) => <div key={note} className="finding info">{note}</div>)}
+              </div>
+            </Section>
+          )}
+
+          <Section id="analog" title={`Analog inputs (${capabilities.analog_pin_map.length})`}>
+            <p className="hint">{capabilities.analog_rate_note || 'Analog capture available'}</p>
             <table className="data-table">
               <thead>
                 <tr><th>ADC</th><th>Board input</th><th>Header</th><th>FPGA pin</th><th>Status</th></tr>
@@ -219,19 +284,22 @@ export function DevicePage() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </Section>
 
-          <div className="card">
-            <div className="card-head">
-              <h3>Digital pin pool</h3>
-              <span className="badge badge-soft">D0-D14, PMOD, sensor bus</span>
-            </div>
+          <label className="field hw-find">
+            <span>Find a pin</span>
+            <input type="search" value={pinFilter} placeholder="D3, J1/12, PIN_H4, PMOD ..."
+              onChange={(e) => setPinFilter(e.target.value)} />
+          </label>
+          <Section id="pins" forceOpen={query !== ''}
+            title={query ? `Digital pin map (${shownPins.length} of ${allPins.length} pins)` : `Digital pin map (${allPins.length} pins)`}>
+            <p className="hint">D0-D14, PMOD, sensor bus</p>
             <table className="data-table">
               <thead>
                 <tr><th>Pin</th><th>Board input</th><th>Header</th><th>FPGA pin</th></tr>
               </thead>
               <tbody>
-                {capabilities.digital_pin_map.map((p) => (
+                {shownPins.map((p) => (
                   <tr key={`pin-${p.pin_index}`}>
                     <td className="mono">{p.pin_index}</td>
                     <td>{p.board_label}</td>
@@ -239,9 +307,10 @@ export function DevicePage() {
                     <td className="mono">{p.fpga_pin || '—'}</td>
                   </tr>
                 ))}
+                {shownPins.length === 0 && <tr><td colSpan={4}>No pin matches "{pinFilter.trim()}".</td></tr>}
               </tbody>
             </table>
-          </div>
+          </Section>
         </div>
       )}
 

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { DevicePage } from './DevicePage';
 import { useApp } from '../state/appStore';
+import { clientId } from '../api/client';
 
 const devices = [
   { id: 'hardware', name: 'MAX1000', driver: 'ftdi', connection: 'USB', available: true, mock: false, detail: 'attached' },
@@ -169,8 +170,134 @@ it('renders mock/known-protocol/free-control metadata and a failed self-test', a
   expect(await screen.findByText('MAX1000 (mock)')).toBeTruthy();
   expect(screen.getByText('protocol v3')).toBeTruthy();
   expect(screen.getAllByText('none')).toHaveLength(2);
-  expect(screen.getByText('free')).toBeTruthy();
+  expect(screen.getByText('Free')).toBeTruthy();
+  expect(screen.getByText(/Only the mock device is connected/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Run self-test' }));
   expect(await screen.findByText('FAIL')).toBeTruthy();
   expect(screen.getByText(/loopback absent/)).toBeTruthy();
+});
+
+const sectionOf = (id: string) => document.querySelector(`details[data-section="${id}"]`) as HTMLDetailsElement;
+const pinCaps = { ...caps, digital_pin_map: [
+  { pin_index: 3, board_label: 'D3', header: 'J1 / 12', fpga_pin: 'PIN_H4' },
+  { pin_index: 13, board_label: 'D13', header: 'J2 / 8', fpga_pin: 'PIN_H13' },
+  { pin_index: 15, board_label: 'PIO_01' },
+] };
+
+function renderConnected(extra: Record<string, unknown> = {}, statusPatch: Record<string, unknown> = {}) {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ devices })));
+  useApp.setState({ status: { ...status, ...statusPatch } as never, capabilities: { ...pinCaps, ...extra } as never });
+  return render(<DevicePage />);
+}
+
+it('opens with an at-a-glance summary in plain words, ahead of the reference sections', () => {
+  renderConnected({ image_generation: 11 }, { uptime_s: 3725 });
+  const glance = document.querySelector('.at-a-glance')!;
+  const fact = (label: string) => screen.getByText(label, { selector: '.fact span' }).nextElementSibling!.textContent;
+  expect(glance.textContent).toContain('At a glance');
+  expect(fact('Board')).toBe('MAX1000');
+  expect(fact('Firmware')).toBe('3');
+  expect(fact('FPGA image')).toBe('generation 11');
+  expect(fact('Control')).toBe('Held by Browser');
+  expect(fact('Connected clients')).toBe('2');
+  expect(fact('Backend uptime')).toBe('1 h 2 min');
+  expect(fact('Digital inputs')).toBe('16');
+  expect(fact('Analog inputs')).toBe('8');
+  expect(fact('Max sample rate')).toBe('200.0 MHz');
+  expect(fact('Capture depth')).toBe('4,194,304 samples');
+  expect(screen.queryByText(/Only the mock device/)).toBeNull();
+  // The device cards stay first and the glance comes straight after them.
+  expect(document.querySelector('.device-grid')!.nextElementSibling).toBe(glance);
+});
+
+it('says who holds control and formats short uptimes', () => {
+  const { rerender } = renderConnected({}, { control: { ...status.control, holder: clientId() }, uptime_s: 125 });
+  const fact = (label: string) => screen.getByText(label, { selector: '.fact span' }).nextElementSibling!.textContent;
+  expect(fact('Control')).toBe('You have control');
+  expect(fact('Backend uptime')).toBe('2 min 5 s');
+  useApp.setState({ status: { ...status, control: undefined, uptime_s: 12.9 } as never });
+  rerender(<DevicePage />);
+  expect(fact('Control')).toBe('Free');
+  expect(fact('Backend uptime')).toBe('12 s');
+  useApp.setState({ capabilities: null });
+  rerender(<DevicePage />);
+  expect(screen.queryByText('Digital inputs')).toBeNull();
+  expect(fact('Board')).toBe('MAX1000');
+});
+
+it('keeps the long reference material in closed sections with counts in the summaries', () => {
+  renderConnected({ image_features: { has_true_read_data: true } });
+  const titles = Array.from(document.querySelectorAll('details.hw-section > summary')).map((el) => el.textContent);
+  expect(titles).toEqual(['Capabilities (9)', 'Trigger types (3)', 'More specs', 'Board notes (1)',
+    'Analog inputs (3)', 'Digital pin map (3 pins)']);
+  expect(Array.from(document.querySelectorAll('details.hw-section')).every((d) => !(d as HTMLDetailsElement).open)).toBe(true);
+  // Nothing was removed: the content is still on the page for the MCP agent and tests.
+  expect(screen.getByText('True read data').className).toContain('badge-hw');
+  expect(screen.getByText('exact board metadata')).toBeTruthy();
+  expect(screen.getByText('BRAM fast depth')).toBeTruthy();
+});
+
+it('leaves out capabilities and notes the board does not report', () => {
+  renderConnected({ notes: [] });
+  const titles = Array.from(document.querySelectorAll('details.hw-section > summary')).map((el) => el.textContent);
+  expect(titles).not.toContain('Capabilities (9)');
+  expect(titles.some((t) => t!.startsWith('Board notes'))).toBe(false);
+});
+
+it('remembers which sections are open, per section', () => {
+  const view = renderConnected();
+  const triggers = sectionOf('triggers');
+  expect(triggers.open).toBe(false);
+  triggers.open = true; fireEvent(triggers, new Event('toggle'));
+  expect(JSON.parse(localStorage.getItem('max1000.hardware.sections')!)).toEqual({ triggers: true });
+  const analog = sectionOf('analog');
+  analog.open = true; fireEvent(analog, new Event('toggle'));
+  triggers.open = false; fireEvent(triggers, new Event('toggle'));
+  expect(JSON.parse(localStorage.getItem('max1000.hardware.sections')!)).toEqual({ triggers: false, analog: true });
+  view.unmount();
+  render(<DevicePage />);
+  expect(sectionOf('triggers').open).toBe(false);
+  expect(sectionOf('analog').open).toBe(true);
+  expect(sectionOf('pins').open).toBe(false);
+});
+
+it('survives unreadable or unwritable section storage', () => {
+  localStorage.setItem('max1000.hardware.sections', '{not json');
+  const view = renderConnected();
+  expect(sectionOf('analog').open).toBe(false);
+  view.unmount();
+  localStorage.setItem('max1000.hardware.sections', 'null');
+  const second = renderConnected();
+  expect(sectionOf('analog').open).toBe(false);
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
+  const analog = sectionOf('analog');
+  analog.open = true; fireEvent(analog, new Event('toggle'));
+  expect(sectionOf('analog').open).toBe(true);
+  second.unmount();
+  vi.restoreAllMocks();
+});
+
+it('finds a pin by number, board input, header or FPGA pin and opens the pin map while filtering', () => {
+  renderConnected();
+  const find = screen.getByLabelText('Find a pin') as HTMLInputElement;
+  const rows = () => Array.from(document.querySelectorAll('details[data-section="pins"] tbody tr')).map((r) => r.textContent);
+  expect(rows()).toHaveLength(3);
+  fireEvent.change(find, { target: { value: 'd3' } });
+  expect(sectionOf('pins').open).toBe(true);
+  expect(sectionOf('pins').querySelector('summary')!.textContent).toBe('Digital pin map (1 of 3 pins)');
+  expect(rows()).toEqual(['3D3J1 / 12PIN_H4']);
+  fireEvent.change(find, { target: { value: ' j2 / 8 ' } });
+  expect(rows()).toEqual(['13D13J2 / 8PIN_H13']);
+  fireEvent.change(find, { target: { value: 'pin_h4' } });
+  expect(rows()).toEqual(['3D3J1 / 12PIN_H4']);
+  fireEvent.change(find, { target: { value: '15' } });
+  expect(rows()).toEqual(['15PIO_01——']);
+  fireEvent.change(find, { target: { value: 'zzz' } });
+  expect(rows()).toEqual(['No pin matches "zzz".']);
+  // Closing it while a filter is typed is not remembered; clearing the filter closes it again.
+  const pins = sectionOf('pins');
+  pins.open = false; fireEvent(pins, new Event('toggle'));
+  expect(localStorage.getItem('max1000.hardware.sections')).toBeNull();
+  fireEvent.change(find, { target: { value: '' } });
+  expect(sectionOf('pins').open).toBe(false);
 });

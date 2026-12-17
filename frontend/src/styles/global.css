@@ -865,6 +865,12 @@ input[type="checkbox"] { accent-color: var(--accent); }
 }
 .fact span { display: block; font-size: 11px; color: var(--text-dim); margin-bottom: 4px; }
 .fact strong { font-size: 14px; }
+/* Hardware page: reference sections stay closed until asked for. */
+.at-a-glance { margin-bottom: 12px; }
+.hw-section { padding: 0; gap: 0; }
+.hw-section > summary { cursor: pointer; padding: 10px 14px; font-weight: 600; color: var(--accent); }
+.hw-section-body { display: flex; flex-direction: column; gap: 8px; padding: 0 14px 14px; }
+.hw-find { max-width: 360px; }
 .note-list { display: flex; flex-direction: column; gap: 6px; }
 .device-stack { display: flex; flex-direction: column; gap: 12px; margin-bottom: 12px; }
 
