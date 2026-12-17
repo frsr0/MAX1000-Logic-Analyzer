@@ -31,7 +31,9 @@ it('formats user-facing times and frequencies across every unit threshold', () =
   expect([fmtTime(-2), fmtTime(0.002), fmtTime(2e-6), fmtTime(2e-9)])
     .toEqual(['-2.000 s', '2.000 ms', '2.000 µs', '2.0 ns']);
   expect([fmtFreq(2e6), fmtFreq(2000), fmtFreq(2)])
-    .toEqual(['2.0000 MHz', '2.0000 kHz', '2.00 Hz']);
+    .toEqual(['2 MHz', '2 kHz', '2 Hz']);
+  expect([fmtFreq(37735.849), fmtFreq(115200), fmtFreq(1e6), fmtFreq(9600), fmtFreq(13.8889), fmtFreq(999960)])
+    .toEqual(['37.74 kHz', '115.2 kHz', '1 MHz', '9.6 kHz', '13.89 Hz', '1 MHz']);
 });
 
 it('builds enabled row and decoder geometry and maps sample/pixel coordinates reversibly', () => {

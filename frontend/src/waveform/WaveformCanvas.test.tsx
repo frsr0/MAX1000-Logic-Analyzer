@@ -486,6 +486,71 @@ it('drops a late or failed backend lookup and a pointer that has left', async ()
   vi.useRealTimers();
 });
 
+const lodPayload = (and: number[], or: number[], spb: number) => ({
+  header: { mode: 'lod', start: 0, bin_start: 0, samples_per_bin: spb },
+  arrays: new Map([['digital_and', Uint16Array.from(and)], ['digital_or', Uint16Array.from(or)]]),
+}) as never;
+
+it('measures exactly from the backend when the loaded bins hide the edges, and says so while it waits', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const edges = vi.spyOn(api, 'edges').mockImplementation(async (_id, _ch, _kind, _start, _end, _limit, last) =>
+    ({ edges: last ? [100, 124] : [140, 164] }) as never);
+  const valueAt = vi.spyOn(api, 'valueAt').mockResolvedValue({ values: { d0: 1 } } as never);
+  waveformView.payload = lodPayload(new Array(20).fill(0), new Array(20).fill(1), 16);
+  const { container } = render(<WaveformCanvas channels={channels} />); flushFrame();
+  const canvas = container.querySelector('canvas')!;
+  fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 130, clientY: 20 });
+  expect(hoverInfo(container)).toBe('#130  time:0.13  d0 measuring…');
+  await act(async () => { await vi.advanceTimersByTimeAsync(130); });
+  expect(valueAt).toHaveBeenCalledWith('s', 130, ['d0']);
+  expect(edges).toHaveBeenCalledWith('s', 'd0', 'any', 131, -1, 2, false);
+  expect(hoverInfo(container)).toMatch(/^#130 {2}time:0\.13 {2}d0 high time:0\.016 · period time:0\.04/);
+
+  // a low level reads as 0
+  valueAt.mockResolvedValue({ values: { d0: 0 } } as never);
+  fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 131, clientY: 20 });
+  await act(async () => { await vi.advanceTimersByTimeAsync(130); });
+  expect(hoverInfo(container)).toMatch(/d0 low /);
+
+  // a failed lookup falls back to asking for a zoom
+  edges.mockRejectedValue(new Error('offline'));
+  fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 132, clientY: 20 });
+  await act(async () => { await vi.advanceTimersByTimeAsync(130); });
+  expect(hoverInfo(container)).toBe('#132  time:0.132  d0 zoom in to measure');
+  expect(waveformView.hoverMeasure).toBe('d0 zoom in to measure');
+
+  // a failure that arrives after the pointer moved on is ignored
+  let fail!: (e: Error) => void;
+  edges.mockImplementation(() => new Promise((_r, reject) => { fail = reject; }));
+  fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 133, clientY: 20 });
+  await act(async () => { await vi.advanceTimersByTimeAsync(130); });
+  fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 133, clientY: 60 });
+  await act(async () => { fail(new Error('late')); await vi.advanceTimersByTimeAsync(1); });
+  expect(hoverInfo(container)).toBe('#133  time:0.133');
+  vi.useRealTimers();
+});
+
+it('clears the hover line, measurement and pending lookup when another session is opened', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const edges = vi.spyOn(api, 'edges').mockResolvedValue({ edges: [] } as never);
+  waveformView.payload = rawPayload(squareWave);
+  const { container } = render(<WaveformCanvas channels={channels} />); flushFrame();
+  const canvas = container.querySelector('canvas')!;
+  fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 130, clientY: 20 });
+  expect(hoverInfo(container)).toContain('d0 low');
+  expect(waveformView.hoverMeasure).not.toBeNull();
+  waveformView.payload = rawPayload(new Array(100).fill(1));
+  fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 130, clientY: 20 });
+  edges.mockClear();
+  act(() => useApp.setState({ activeSession: session('other', { num_samples: 1000, channels }) }));
+  expect(hoverInfo(container)).toBe('');
+  expect(waveformView.hoverMeasure).toBeNull();
+  await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+  expect(edges).not.toHaveBeenCalled();
+  expect(hoverInfo(container)).toBe('');
+  vi.useRealTimers();
+});
+
 it('shows 1/Δt next to the cursor spacing', () => {
   waveformView.cursorA = 100; waveformView.cursorB = 110;
   render(<WaveformCanvas channels={channels} />); flushFrame();

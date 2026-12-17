@@ -300,25 +300,42 @@ export function WaveformCanvas({ channels, onSelectRegion }: Props) {
       return;
     }
     const scan = scanPulse(v.payload, ch, sample, v.numSamples);
-    const text = describePulse(ch.id, measurePulse(scan), v.sampleRate);
+    const lookup = !!scan && !!activeSession && needsEdges(scan);
+    const text = describePulse(ch.id, measurePulse(scan), v.sampleRate, lookup);
     v.setHoverMeasure(text || null);
     setHoverInfo(text ? `${base}  ${text}` : base);
-    // Edges beyond the loaded window: ask the backend once the pointer rests.
-    if (scan && activeSession && needsEdges(scan)) {
+    // Edges beyond the loaded window, or hidden inside reduced bins: ask the
+    // backend once the pointer rests.
+    if (scan && activeSession && lookup) {
       hoverTimer.current = setTimeout(async () => {
         try {
           const refined = await refinePulse(scan, sample, v.numSamples, async (s, e, n, last) =>
-            (await api.edges(activeSession.id, ch.id, 'any', s, e, n, last)).edges);
+            (await api.edges(activeSession.id, ch.id, 'any', s, e, n, last)).edges,
+          async () => ((await api.valueAt(activeSession.id, sample, [ch.id])).values[ch.id] ? 1 : 0));
           if (token !== hoverToken.current) return;
           const full = describePulse(ch.id, measurePulse(refined), v.sampleRate);
           v.setHoverMeasure(full);
           setHoverInfo(`${base}  ${full}`);
-        } catch { /* keep the lower bound already shown */ }
+        } catch {
+          if (token !== hoverToken.current) return;
+          const text = describePulse(ch.id, measurePulse(scan), v.sampleRate);
+          v.setHoverMeasure(text);
+          setHoverInfo(`${base}  ${text}`);
+        }
       }, 120);
     }
   };
 
   useEffect(() => () => clearTimeout(hoverTimer.current), []);
+
+  // A different session must not keep the previous capture's measurement.
+  const sessionId = activeSession?.id;
+  useEffect(() => {
+    hoverToken.current++;
+    clearTimeout(hoverTimer.current);
+    waveformView.setHoverMeasure(null);
+    setHoverInfo('');
+  }, [sessionId]);
 
   // keyboard shortcuts
   useEffect(() => {

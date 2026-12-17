@@ -101,31 +101,41 @@ export function scanPulse(payload: WaveformPayload | null, ch: ChannelInfo, p: n
   }, and.length, h.bin_start ?? h.start, h.samples_per_bin, p, numSamples);
 }
 
-/** True when an edge beyond the loaded data could change the answer. */
+const unsure = (side: PulseSide) => side.end === 'window' || side.end === 'mixed';
+
+/**
+ * True when the loaded data cannot settle the answer: the pointer is in a
+ * reduced bin that holds a transition, or a side ran out of loaded data or
+ * reached such a bin before two edges were found.
+ */
 export function needsEdges(scan: PulseScan): boolean {
-  return scan.level !== null && (scan.left.end === 'window' || scan.right.end === 'window');
+  return scan.level === null || unsure(scan.left) || unsure(scan.right);
 }
 
 /**
- * Replace the sides that ran out of loaded data with the backend's answer.
+ * Replace the sides that ran out of loaded data (or reached a reduced bin
+ * with a hidden transition) with the backend's exact answer.
  * `fetchEdges(start, end, limit, last)` has the shape of the /edges endpoint
- * and returns ascending sample indices.
+ * and returns ascending sample indices; `fetchLevel()` returns the level at
+ * the pointer and is only called when the loaded data could not tell.
  */
 export async function refinePulse(
   scan: PulseScan, p: number, numSamples: number,
   fetchEdges: (start: number, end: number, limit: number, last: boolean) => Promise<number[]>,
+  fetchLevel: () => Promise<0 | 1>,
 ): Promise<PulseScan> {
-  const [left, right] = await Promise.all([
-    scan.left.end === 'window'
+  const [level, left, right] = await Promise.all([
+    scan.level === null ? fetchLevel() : scan.level,
+    unsure(scan.left)
       ? fetchEdges(0, p + 1, 2, true).then((e): PulseSide => ({
         found: [...e].reverse(), end: e.length >= 2 ? 'done' : 'capture', bound: 0 }))
       : scan.left,
-    scan.right.end === 'window'
+    unsure(scan.right)
       ? fetchEdges(p + 1, -1, 2, false).then((e): PulseSide => ({
         found: e, end: e.length >= 2 ? 'done' : 'capture', bound: numSamples }))
       : scan.right,
   ]);
-  return { level: scan.level, left, right };
+  return { level, left, right };
 }
 
 export interface PulseMeasure {
@@ -168,9 +178,10 @@ export function measurePulse(scan: PulseScan | null): PulseMeasure | null {
 }
 
 /** "d3 high 104.2 µs · period 208.4 µs · 4.8000 kHz · duty 50%". */
-export function describePulse(id: string, m: PulseMeasure | null, sampleRate: number): string {
+export function describePulse(id: string, m: PulseMeasure | null, sampleRate: number,
+                              pending = false): string {
   if (!m) return '';
-  if (m.zoom) return `${id} zoom in to measure`;
+  if (m.zoom) return pending ? `${id} measuring…` : `${id} zoom in to measure`;
   const lvl = m.level ? 'high' : 'low';
   if (m.noEdges) return `${id} ${lvl}, no edges in capture`;
   const parts = [m.open

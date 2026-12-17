@@ -96,10 +96,12 @@ export function fmtTime(t: number): string {
   return `${(t * 1e9).toFixed(1)} ns`;
 }
 
+/** Frequency to at most four significant figures, trailing zeros trimmed. */
 export function fmtFreq(f: number): string {
-  if (f >= 1e6) return `${(f / 1e6).toFixed(4)} MHz`;
-  if (f >= 1e3) return `${(f / 1e3).toFixed(4)} kHz`;
-  return `${f.toFixed(2)} Hz`;
+  // Round first so 999.96 kHz reads 1 MHz rather than 1000 kHz.
+  const r = Number(f.toPrecision(4));
+  const [v, unit] = r >= 1e6 ? [r / 1e6, 'MHz'] : r >= 1e3 ? [r / 1e3, 'kHz'] : [r, 'Hz'];
+  return `${Number(v.toPrecision(4))} ${unit}`;
 }
 
 export function render(ctx: CanvasRenderingContext2D, view: WaveformView,
