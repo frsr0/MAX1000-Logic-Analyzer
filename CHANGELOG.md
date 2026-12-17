@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-17 - Protocol detection and decoder suggestions
+
+- The backend finds which protocol a capture holds (I²C, SPI with chip select
+  and mode, UART with a standard baud, RS-485 on two analog channels, CAN,
+  1-Wire, PWM) and verifies each candidate by test-decoding it:
+  `GET /api/sessions/{id}/decoder-suggestions` and the MCP tool
+  `suggest_decoders`.
+- A one-line banner above the waveform ("Looks like UART at 9600 Bd on d3") and
+  the Decoders tab offer Add and decode; the old frontend heuristic is gone.
+- Space and the command palette keep the open session's decoders for the next
+  capture, like the Capture button.
+
 ## 2026-12-16 - FPGA generation 12: a finishing pass and a FIFO write never collide
 
 In `Bit_Engine`, the finish-at-end-of-pass FIFO clear now goes through the

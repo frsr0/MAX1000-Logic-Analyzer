@@ -162,6 +162,35 @@ class DecoderService:
 | Modbus RTU | `modbus_uart` | `uart` | `modbus_frame` |
 | RS-485 | `rs485` | — | `rs485_byte` |
 
+## Protocol detection
+
+`decoders/detect.py` answers "which decoder fits this capture?" with
+`suggest_decoders(session, wf)`: up to four `{decoder_id, name, channels,
+settings, confidence, reason}` entries, strongest first, never raising (odd data
+gives `[]`).
+
+- It analyses a window of at most 200,000 samples around the busiest part of the
+  capture, so it stays under a second on multi-million-sample captures.
+- Candidates are generated cheaply per line or pair of lines, then **verified by
+  running the real decoder** from the registry on that window; a candidate whose
+  test decode is mostly errors is dropped. That is what separates UART from CAN
+  from PWM (a plain clock decodes as nothing but a clock).
+- Detected: I²C (START/STOP conditions plus acknowledged addresses), SPI (regular
+  clock bursts, data steady at the sampling edge, so CPOL and CPHA, a chip select
+  held through the bursts, word size), UART (baud measured and snapped to a
+  standard rate within 4%, idle level), RS-485 on two analog channels
+  (anti-correlated swings, baud from the thresholded difference, polarity left on
+  auto), CAN (125k, 250k, 500k, 1M; a frame with a valid CRC), 1-Wire (reset,
+  presence, short slot lows) and PWM (steady period, only for a line nothing else
+  claimed). Stages run in that strength order and a line a stronger protocol
+  explains is not offered again.
+- Only the lanes the capture enabled are considered, and a decoder the session
+  already has on the same channels is not suggested again.
+
+`GET /api/sessions/{id}/decoder-suggestions` returns `{"suggestions": [...]}`
+(404 for an unknown session, an empty list with no waveform). The MCP tool
+`suggest_decoders(session_id)` returns the same.
+
 ## Dependencies
 
 | Module | File |

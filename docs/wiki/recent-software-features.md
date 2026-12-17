@@ -23,6 +23,11 @@ Each of these has its own page; the [CHANGELOG](../../CHANGELOG.md) has the deta
 - **Triggers** on the board start at the trigger (no pre-trigger history) and
   report "No trigger" after 10 s ([Triggers](backend/triggers.md)).
 - **Sessions** can be deleted in bulk by search, after confirming the count.
+- **Decoder suggestions**: the backend test-decodes a capture to find its
+  protocol (I²C, SPI, UART with baud, RS-485, CAN, 1-Wire, PWM); a one-line
+  banner above the waveform and the Decoders tab offer Add and decode; the MCP
+  tool `suggest_decoders` returns the same
+  ([Decoder UI](frontend/decoder-ui.md), [Decoder Framework](backend/decoder-framework.md)).
 
 ## Expanded decoder catalog
 

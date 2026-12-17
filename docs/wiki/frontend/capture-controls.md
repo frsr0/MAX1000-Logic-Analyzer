@@ -84,7 +84,7 @@ about 35 ms). The sessions it made are shown here:
 
 ## Decoders carry over
 
-**Keep decoders for the next capture** (More options, on by default, remembered in `msa_keep_decoders`) sends `copy_decoders_from` with the open session's id when it has decoders. The backend re-creates them on the new session (new ids, no region, counts reset) and runs them; a decoder is skipped, with a warning in the session diagnostics, when a channel it maps is missing, and a stacked decoder only follows its upstream decoder. Single captures only, including repeats and background runs; Live keeps its own decoders. The MCP `capture` tool takes the same `copy_decoders_from`.
+**Keep decoders for the next capture** (More options, on by default, remembered in `msa_keep_decoders`) sends `copy_decoders_from` with the open session's id when it has decoders. The backend re-creates them on the new session (new ids, no region, counts reset) and runs them; a decoder is skipped, with a warning in the session diagnostics, when a channel it maps is missing, and a stacked decoder only follows its upstream decoder. Single captures only, including repeats and background runs; Live keeps its own decoders. Space and the command palette's "Start or stop capture" follow the same setting as the Capture button (`state/keepDecoders.ts`). The MCP `capture` tool takes the same `copy_decoders_from`.
 
 ## State
 
