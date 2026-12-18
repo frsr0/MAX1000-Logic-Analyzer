@@ -864,7 +864,10 @@ input[type="checkbox"] { accent-color: var(--accent); }
   border: 1px solid var(--border-soft);
 }
 .fact span { display: block; font-size: 11px; color: var(--text-dim); margin-bottom: 4px; }
-.fact strong { font-size: 14px; }
+/* A long unbroken value (a firmware id) wraps inside its tile instead of
+   running into the next one. */
+.fact { min-width: 0; }
+.fact strong { display: block; font-size: 14px; overflow-wrap: anywhere; }
 /* Hardware page: reference sections stay closed until asked for. */
 .at-a-glance { margin-bottom: 12px; }
 .hw-section { padding: 0; gap: 0; }
