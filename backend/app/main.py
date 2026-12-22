@@ -16,7 +16,6 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
-from fastapi.staticfiles import StaticFiles
 
 from .api import (capture, decoders, devices, diagnostics, exports, generator,
                   measurements, mil, serial, sessions, status, ui, validation,
@@ -33,6 +32,7 @@ from .security import TOKEN_FILE, AccessGuard, extra_origins, pairing_url
 from .mil.rs485_bridge import rs485_bridge
 from .mil.rs485_monitor import rs485_monitor
 from .serial import virtual_com_manager
+from .static_assets import hashed_assets
 from .websocket import status_ws
 from .websocket.manager import manager
 
@@ -153,7 +153,7 @@ if MCP_SERVER is not None:
 # Serve the built frontend (frontend/dist) when present; SPA fallback to
 # index.html so client-side routes work on refresh.
 if FRONTEND_DIST.exists():
-    app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"),
+    app.mount("/assets", hashed_assets(FRONTEND_DIST / "assets"),
               name="assets")
 
     @app.get("/{path:path}", include_in_schema=False)

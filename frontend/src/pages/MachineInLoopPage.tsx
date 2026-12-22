@@ -2,6 +2,7 @@
 // mounted and is only hidden while it is not open, so the accelerometer's
 // waveform worker, a running MAX6675 logger and the emulator poll survive
 // opening and closing apps (and switching pages, see AppShell).
+import { Suspense } from 'react';
 import { MIL_APPS, findMilApp } from '../mil/apps';
 import { useApp } from '../state/appStore';
 
@@ -42,7 +43,9 @@ export function MachineInLoopPage() {
         <div key={app.id} data-app={app.id}
           className={open?.id === app.id ? 'mil-app' : 'mil-app mil-app-hidden'}
           aria-hidden={open?.id !== app.id} inert={open?.id !== app.id}>
-          <app.Component />
+          <Suspense fallback={<p className="hint">Loading...</p>}>
+            <app.Component />
+          </Suspense>
         </div>
       ))}
     </div>

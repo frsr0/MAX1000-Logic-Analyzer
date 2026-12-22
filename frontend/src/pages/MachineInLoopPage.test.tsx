@@ -9,6 +9,7 @@ import { MachineInLoopPage } from './MachineInLoopPage';
 vi.mock('../components/MilAccelerometerCard', () => ({ MilAccelerometerCard: () => <section>accelerometer body</section> }));
 vi.mock('../components/MilMcp4725Card', () => ({ MilMcp4725Card: () => <section>mcp4725 body</section> }));
 vi.mock('../components/MilGp8600Card', () => ({ MilGp8600Card: () => <section>gp8600 body</section> }));
+vi.mock('../components/MilRs485Card', () => ({ MilRs485Card: () => <section>rs485 body</section> }));
 vi.mock('../components/MilMax6675Card', () => ({
   MilMax6675Card: () => <section><input aria-label="Interval" /></section>,
 }));
@@ -47,13 +48,17 @@ it('opens an app from its tile, shows the title bar and returns with Apps', () =
   expect(screen.getByRole('heading', { name: 'Hardware lab' })).toBeTruthy();
 });
 
-it('keeps every app mounted and hides the inactive ones', () => {
+it('keeps every app mounted and hides the inactive ones', async () => {
   render(<MachineInLoopPage />);
   for (const app of MIL_APPS) {
     expect(wrapperOf(app.id).classList.contains('mil-app-hidden')).toBe(true);
     expect(wrapperOf(app.id).getAttribute('aria-hidden')).toBe('true');
   }
-  const input = screen.getByLabelText('Interval', { selector: 'input' }) as HTMLInputElement;
+  const input = await screen.findByLabelText('Interval', { selector: 'input' }) as HTMLInputElement;
+  // Every app loads with the page, opened or not.
+  for (const body of ['accelerometer', 'mcp4725', 'gp8600', 'rs485', 'emulator']) {
+    expect(await screen.findByText(`${body} body`)).toBeTruthy();
+  }
   fireEvent.change(input, { target: { value: 'typed' } });
   fireEvent.click(screen.getByRole('button', { name: /MAX6675/ }));
   expect(wrapperOf('max6675').classList.contains('mil-app-hidden')).toBe(false);
