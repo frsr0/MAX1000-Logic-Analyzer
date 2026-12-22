@@ -2,12 +2,14 @@
 
 ## 2026-12-22 - Fast Live: 16 channels up to 5 MHz
 
-An opt-in tick box in Capture setup (`fast_live` in the capture settings) reads
-Live back run-length compressed at 2, 2.5, 4 or 5 MHz. Quiet signals are kept in
-full up to 4 MHz; 5 MHz is at the USB link's limit and gaps now and then. Busy
-signals fall behind sooner. Skipped stretches are flagged and counted. The
-default Live is unchanged: uncompressed, up to 1.25 MHz, every sample kept. No
-FPGA change.
+- An opt-in tick box in Capture setup (`fast_live` in the capture settings) reads
+  Live back run-length compressed at 2, 2.5, 4 or 5 MHz, without gaps.
+- Signals too busy to compress make Live go on at 1.25 MHz uncompressed, which
+  keeps every sample. That is decided before the first samples are shown; signals
+  that turn busy later cost one flagged gap.
+- The driver queues the requests of a long compressed read back to back: 7.5 MS/s
+  instead of 5.2.
+- The default Live is unchanged: uncompressed, up to 1.25 MHz. No FPGA change.
 
 ## 2026-12-22 - Efficiency pass: backend, Live view, loading and FPGA generation 13
 

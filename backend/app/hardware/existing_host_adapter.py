@@ -90,15 +90,22 @@ from ..triggers.software_trigger import project_generic_pattern_for_hardware
 LIVE_DIGITAL_MAX_RATE_HZ = 1_250_000.0
 LIVE_NARROW_MAX_RATE_HZ = 20_000_000.0
 # Fast Live (CaptureSettings.fast_live) reads the same 16-channel ring back RLE
-# compressed. On the board (2026-12-22) the link carried 5.1-5.3 MS/s with one
-# line toggling at up to 100 kHz, so 5 MHz can still gap now and then, and
-# about 2.5 MS/s at 500 kHz: a signal that changes nearly every sample takes
-# more bytes compressed than raw. So it is opt-in, and used only above the
-# rate raw readback can keep.
+# compressed, with the requests queued on the wire. On the board (2026-12-22) that
+# carried 7.5 MS/s of quiet signals. Each change of any line costs 4 bytes, so
+# busy signals can still need more than the link has, at every compressed rate
+# alike: the stream then moves to raw readback at LIVE_DIGITAL_MAX_RATE_HZ, which
+# keeps every sample of any signal.
 LIVE_FAST_MAX_RATE_HZ = 5_000_000.0
 # Fast Live chunks still cover about 50 ms. At the 65,536 cap a 4 Mi-sample
 # window was copied 76 times a second, and the reader fell behind.
 LIVE_FAST_WINDOW_MAX = 262_144
+# What compressed readback costs, measured on the board: the link moves 3.33 MB/s,
+# a sample takes at least 0.435 bytes (the FPGA's encoding speed) and a run of
+# equal samples 4 bytes, plus about 5% for the read budget and request framing.
+LIVE_FAST_LINK_BYTES_S = 3_330_000.0
+LIVE_FAST_MIN_BYTES_PER_SAMPLE = 0.435
+# Unread samples (half the ring) at which a busy fast Live stream gives up.
+LIVE_FAST_BACKLOG_MAX = 2_097_152
 # Live ring-stream window in samples (words; frames for analog): about 50 ms of
 # data, never below 1024 and never above 65536 (each chunk carries a fixed
 # session save and event cost, so small windows make the stream lossy),
@@ -852,14 +859,42 @@ class ExistingHostAdapter(HardwareDevice):
             LIVE_WINDOW_MIN, int(rate_per_second * LIVE_WINDOW_SECONDS)))
         return frames * multiple
 
+    @staticmethod
+    def _too_busy_to_compress(digital: np.ndarray, sample_rate: float) -> bool:
+        """True when RLE readback of such samples needs more than the link has."""
+        runs = 1 + int(np.count_nonzero(digital[1:] != digital[:-1]))
+        per_sample = max(LIVE_FAST_MIN_BYTES_PER_SAMPLE,
+                         4.0 * runs / max(1, len(digital)))
+        return per_sample * 1.05 * sample_rate > LIVE_FAST_LINK_BYTES_S
+
     def stream_capture(self, settings: CaptureSettings,
                        progress: Optional[ProgressCb] = None,
                        stop_evt: Optional[threading.Event] = None):
         """Stream the SDRAM ring as a sequence of gap-free CaptureResult chunks.
 
+        Fast Live starts compressed. When the signals are too busy for that it
+        goes on at LIVE_DIGITAL_MAX_RATE_HZ, uncompressed, until it is stopped.
+        """
+        handover: dict = {}
+        yield from self._stream_ring(settings, progress, stop_evt, handover)
+        if handover:
+            yield from self._stream_ring(
+                settings.model_copy(update={
+                    "fast_live": False, "sample_rate": LIVE_DIGITAL_MAX_RATE_HZ}),
+                progress, stop_evt, handover)
+
+    def _stream_ring(self, settings: CaptureSettings,
+                     progress: Optional[ProgressCb],
+                     stop_evt: Optional[threading.Event], handover: dict):
+        """One ring stream at one rate and codec.
+
         Raw readback, except fast Live above the raw ceiling, which is RLE.
         16-channel digital, one-channel narrow digital, one-channel analog and
         mixed digital+analog are decoded with numpy.
+
+        A compressed stream that the link cannot carry ends early and fills
+        *handover*; the stream started with a filled one accounts for the time
+        between the two.
         """
         mode = settings.mode
         if mode not in self.STREAM_MODES:
@@ -1013,7 +1048,7 @@ class ExistingHostAdapter(HardwareDevice):
                 include_cursor=True)
         previous_dropped: Optional[int] = None
         previous_overrun = 0
-        fell_behind = False
+        first_chunk = True
         # Real time each chunk covers, from the ring cursor: the previous
         # chunk's end to this chunk's end, so samples skipped in a lap (a
         # gap) count as covered but not kept. Kept / covered is then exactly
@@ -1048,6 +1083,15 @@ class ExistingHostAdapter(HardwareDevice):
                 digital, analog = decode(data, window_samp, new_gap)
                 length = (len(digital) if digital is not None
                           else len(next(iter(analog.values()))))
+                if compressed and self._too_busy_to_compress(digital, result_rate):
+                    backlog = int(item[5].get("source_backlog_samples", 0))
+                    if first_chunk or new_gap or backlog >= LIVE_FAST_BACKLOG_MAX:
+                        # Before the first chunk is shown nothing is lost yet.
+                        handover.update(
+                            rate=result_rate, at=time.monotonic(),
+                            lost=(None if first_chunk
+                                  else (length + backlog) / result_rate))
+                        break
                 if covered is not None:
                     if words_per_s is not None:
                         pending_span += covered / words_per_s
@@ -1065,16 +1109,16 @@ class ExistingHostAdapter(HardwareDevice):
                 # each rewrite) without bound and starved a long narrow stream.
                 chunk_warnings = list(warnings)
                 warnings = []
-                if new_gap and compressed:
-                    # Said once: a busy signal can gap for as long as it runs,
-                    # and the health counters carry the running total.
-                    if not fell_behind:
-                        chunk_warnings.append(
-                            "Fast Live fell behind and skipped samples. Lower "
-                            "the rate: 5 MHz is at the USB link's limit, and "
-                            "busy signals need less. 1.25 MHz or below keeps "
-                            "every sample")
-                    fell_behind = True
+                if first_chunk and handover:
+                    chunk_warnings.append(
+                        "These signals change too often for "
+                        f"{handover['rate'] / 1_000_000:.3g} MHz, so Live runs at "
+                        f"{result_rate / 1_000_000:g} MHz, which keeps every sample")
+                    if handover["lost"] is not None:
+                        new_gap = True
+                        pending_span += handover["lost"] + max(
+                            0.0, time.monotonic() - handover["at"]
+                            - length / result_rate)
                 elif new_gap:
                     chunk_warnings.append(
                         f"Streaming ring overrun count is {overrun}")
@@ -1097,6 +1141,7 @@ class ExistingHostAdapter(HardwareDevice):
                     span_seconds=(pending_span if previous_end is not None
                                   else None))
                 pending_span = 0.0
+                first_chunk = False
         finally:
             with self._lock:
                 try:

@@ -73,7 +73,8 @@ readback is uncompressed, whatever is selected, because RLE throughput
 depends on the signal.
 
 "Fast Live (up to 5 MHz)" (`fast_live`, 16-channel Live only, off by default)
-reads back RLE above 1.25 MHz. Ticking it starts at 2.5 MHz; unticking it,
+reads back RLE above 1.25 MHz. Ticking it starts at 5 MHz. When the signals
+are too busy to compress, the backend goes on at 1.25 MHz and says so. Unticking it,
 choosing a source or acquisition, or turning on packed transfer goes back to the
 Live that keeps every sample.
 

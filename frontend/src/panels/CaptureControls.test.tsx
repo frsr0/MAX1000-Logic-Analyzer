@@ -524,12 +524,12 @@ it('unlocks compressed Live up to 5 MHz only when fast Live is ticked', () => {
   expect(box().checked).toBe(false);
 
   fireEvent.click(box());
-  expect(useApp.getState().captureSettings).toMatchObject({ fast_live: true, sample_rate: 2.5e6 });
+  expect(useApp.getState().captureSettings).toMatchObject({ fast_live: true, sample_rate: 5e6 });
   expect(seconds()).toBeCloseTo(before);
   expect(rateLabels()).toEqual([
     '10 kHz', '100 kHz', '500 kHz', '1 MHz', '1.25 MHz', '2 MHz', '2.5 MHz', '4 MHz', '5 MHz']);
   expect(screen.getByText(/Fast Live streams the SDRAM ring compressed/)).toBeTruthy();
-  expect(screen.getByText(/Every sample is kept only while/)).toBeTruthy();
+  expect(screen.getByText(/turn too busy while it runs cost one flagged gap/)).toBeTruthy();
   expect(screen.getByText(/Fast Live reads back run-length compressed/)).toBeTruthy();
 
   // at a rate uncompressed readback can carry, nothing is compressed

@@ -20,13 +20,11 @@ const DIGITAL_RATES = [10e3, 100e3, 500e3, 1e6, 1.25e6, 2e6, 2.5e6, 5e6, 10e6, 1
 // samples of 1, 2, 4 or 8 adjacent channels, so 20, 10, 5 or 2.5 MS/s.
 const DIGITAL_LIVE_MAX_RATE = 1.25e6;
 const DIGITAL_LIVE_RATES = DIGITAL_RATES.filter((rate) => rate <= DIGITAL_LIVE_MAX_RATE);
-// Fast Live compresses the 16-channel readback. It can reach 5 MS/s, but only
-// while the signals are quiet; the backend flags what a busy signal skips.
+// Fast Live compresses the 16-channel readback. The backend goes on at 1.25 MHz
+// uncompressed when the signals are too busy for that.
 const FAST_LIVE_MAX_RATE = 5e6;
-// 4 MHz is offered only here: the link carries just over 5 MS/s compressed, so
-// 5 MHz gaps now and then even on quiet signals.
+// 4 MHz is offered only here.
 const FAST_LIVE_RATES = [...DIGITAL_RATES.filter((rate) => rate < 4e6), 4e6, FAST_LIVE_MAX_RATE];
-const FAST_LIVE_START_RATE = 2.5e6;
 const NARROW_LIVE_MAX_RATE = 20e6;
 const NARROW_LANE_COUNTS = [1, 2, 4, 8];
 
@@ -520,7 +518,7 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
   // duration, as the rate list does.
   const setFastLive = (fast_live: boolean) => {
     const sample_rate = fast_live
-      ? FAST_LIVE_START_RATE
+      ? FAST_LIVE_MAX_RATE
       : Math.min(captureSettings.sample_rate, DIGITAL_LIVE_MAX_RATE);
     const seconds = nearestWindowSecondsForDuration(
       activeWindowSeconds, sample_rate, captureSettings.mode as CaptureMode);
@@ -813,8 +811,8 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
             <span>Fast Live (up to 5 MHz)</span>
           </label>
           <span className="mode-detail">
-            Compresses the data to go faster. Busy signals can make it skip samples, and 5 MHz is at the USB
-            link's limit; skipped stretches count as gaps.
+            Compresses the data to go faster. If the signals are too busy for that, Live goes on at 1.25 MHz,
+            which keeps every sample.
           </span>
         </div>
       )}
@@ -827,8 +825,7 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
             {' '}
             <span>
               {compressedLive
-                ? 'Every sample is kept only while the signals change slowly enough to compress. '
-                  + 'At 1.25 MHz or below nothing is skipped.'
+                ? 'Signals that turn too busy while it runs cost one flagged gap, then Live runs at 1.25 MHz.'
                 : 'Live keeps every sample: 16 channels up to 1.25 MHz; 8, 4, 2 or 1 packed channels '
                   + 'up to 2.5, 5, 10 or 20 MHz. Use Single for faster rates.'}
             </span>

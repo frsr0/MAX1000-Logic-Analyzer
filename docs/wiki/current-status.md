@@ -281,7 +281,7 @@ be rebuilt and re-swept before it inherits this timing claim.
 |---|---|---|
 | Digital deep | Single | 10 kHz-200 MHz, 16 channels, up to 4,194,304 samples |
 | Digital deep | Live | 10 kHz-1.25 MHz, gap-free ring stream, uncompressed readback |
-| Digital deep | Fast Live (opt-in) | up to 5 MHz, RLE readback; gap-free only while the signals compress, gaps flagged |
+| Digital deep | Fast Live (opt-in) | up to 5 MHz, RLE readback, gap-free; signals too busy to compress run at 1.25 MHz uncompressed |
 | Packed narrow | Capture | 1, 2, 4 or 8 adjacent channels at 200.4 MHz; 16 / L x the SDRAM logical depth |
 | Packed narrow | Live | 1, 2, 4 or 8 channels up to 20, 10, 5 or 2.5 MHz, gap-free ring stream |
 | Analog fast | Single/live | One physical ADC lane, ADC-paced at 992.08 kS/s (generation 7; 99.4 kS/s before), lower rates by decimation; Live is a gap-free ring stream at the full rate |

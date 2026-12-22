@@ -877,25 +877,35 @@ window cap is 65,536 samples, about 50 ms).
 
 ### Fast Live (2026-12-22, generation 13)
 
-`fast_live` raises 16-channel Live to 5 MHz with RLE readback. Measured with the
-FPGA's debug square wave on CH0, the other channels steady:
+`fast_live` raises 16-channel Live to 5 MHz with RLE readback. A long read is
+split into 16,384-sample requests that are queued in the FTDI chip, so the wire
+does not wait for the host between them. That raised what the driver carries from
+5.2 to 7.5 MS/s; the FPGA encodes about 8.6 MS/s, which is now the next limit.
 
-| Run | Result |
+Each run of equal samples costs 4 bytes and the link moves 3.33 MB/s, so one
+change of any line costs the same at every compressed rate. Signals with more than
+about 790,000 changes/s in total do not fit (one line at 300 kHz fits, at 500 kHz
+does not). Live then goes on at 1.25 MHz uncompressed, which keeps every sample of
+any signal: at once when the first chunk is already too busy, otherwise when half
+the ring is waiting, with one flagged gap. It stays there until it is stopped.
+
+Measured with the FPGA's debug square wave on CH0, the other channels steady; every
+CH0 run length in the saved window was checked in the backend runs:
+
+| Run at 5 MHz | Result |
 | --- | --- |
-| Driver only, asked for 9 MS/s | carries 5.26 MS/s (10 kHz source), 5.13 (100 kHz) |
-| Backend, 2.5 and 5 MHz, 100 ms window, 5-6 s, 10 and 100 kHz sources | 0 gaps; every CH0 run length right |
-| Backend, 5 MHz, 4,194,304-sample window, 15 s | 0 gaps at 10 kHz, 1 gap at 100 kHz |
-| Backend, 5 MHz, 500 kHz source | 51% kept, gaps flagged |
-| Browser open, 2.5 MHz, 15 s, 10 and 100 kHz | 0 gaps |
-| Browser open, 4 MHz, 20 s, 10 and 100 kHz | 0 gaps |
-| Browser open, 5 MHz, 15 s, 10 and 100 kHz | 1 gap each, 96% kept |
-| Browser open, 4 MHz, 20 s, 300 kHz | 63% kept, 13 gaps flagged |
+| Backend, 10 and 300 kHz, 100 ms window, 6-8 s | 0 gaps, 100% kept |
+| Backend, 100 kHz, 4,194,304-sample window, 15 s | 0 gaps, 100% kept |
+| Backend, 500 kHz | 1.25 MHz from the start, 0 gaps, 100% kept |
+| Backend, 10 kHz turning into 500 kHz | 1 gap, then 1.25 MHz |
+| Browser open, 10 kHz and 500 kHz, 20 s each | 0 gaps, 100% kept |
+| Browser open, 300 kHz, 20 s and twice 40 s | 0 gaps, 100% kept |
 
-5 MHz is within about 5% of what the link carries, so it gaps now and then even on
-quiet signals; 4 MHz has room. Larger stream requests (32,768 and 65,000 samples)
-and smaller USB chunks (1,024 to 4,096 bytes) were slower than the current 16,384
-samples and 8,192 bytes. Several busy channels were not measured; they compress
-worse than one.
+With the queued driver the full hardware suite passed 429/429 (13 skipped), the codec
+suite 46/46 and the cut-short probe 100 iterations without a difference.
+
+Several toggling channels were not measured; their changes add up unless they fall
+on the same sample.
 
 ### Live throughput limits
 

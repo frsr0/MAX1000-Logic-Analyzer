@@ -897,6 +897,15 @@ class CaptureManager:
                          result: CaptureResult, max_samples: int) -> WaveformData:
         wf = WaveformData(sample_rate=result.sample_rate)
         max_samples = max(1, int(max_samples))
+        if current is not None and current.sample_rate != result.sample_rate:
+            # One window has one time base. Samples taken at another rate go,
+            # but the stream position goes on, so no cached zoom data fits.
+            current = WaveformData(
+                sample_rate=result.sample_rate,
+                digital=(None if current.digital is None else current.digital[:0]),
+                analog={key: old[:0] for key, old in current.analog.items()},
+                origin=(None if current.origin is None
+                        else current.origin + current.num_samples))
         if result.digital is not None:
             prev = current.digital if current and current.digital is not None else None
             wf.digital = (result.digital if prev is None
@@ -942,7 +951,11 @@ class CaptureManager:
             wf = None
         else:
             wf = self.store.load_waveform(session.id)
-        wf = self._append_waveform(wf, result, settings.num_samples)
+        keep = settings.num_samples
+        if settings.fast_live and result.sample_rate < 0.99 * settings.sample_rate:
+            # Fast Live moved to the lower rate: same window duration.
+            keep = round(keep * result.sample_rate / settings.sample_rate)
+        wf = self._append_waveform(wf, result, keep)
         session.settings = settings
         session.sample_rate = result.sample_rate
         session.divider = result.divider

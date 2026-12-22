@@ -7,7 +7,7 @@ import pytest
 from app.capture import capture_manager as capture_manager_module
 from app.capture.capture_manager import CaptureManager
 from app.capture.sample_format import adc_to_volts
-from app.capture.session import CaptureSettings
+from app.capture.session import CaptureSettings, DeviceMetadata
 from app.capture.session_store import SessionStore
 from app.hardware.adc_rates import ADC_LEGACY_FRAME_RATE_HZ
 from app.hardware.base import CaptureResult, HardwareError
@@ -345,7 +345,7 @@ def test_chunk_dropped_deltas_are_reported_for_every_stream_mode():
 
 @pytest.mark.parametrize("mode", ["rolling", "continuous"])
 def test_fast_live_reads_back_rle_above_the_raw_ceiling_then_restores_raw(mode):
-    words = np.arange(500, dtype="<u2")
+    words = (np.arange(500) // 50).astype("<u2")
     seen = {}
     adapter, dev = _adapter([(words.tobytes(), 500, 500, 0)], seen=seen)
     results = list(adapter.stream_capture(CaptureSettings(
@@ -369,14 +369,61 @@ def test_fast_live_stays_raw_wherever_raw_keeps_every_sample(settings):
     assert seen["window_samples"] <= 65_536
 
 
-def test_fast_live_counts_every_gap_but_explains_it_once():
-    word = b"\x01\x00"
-    adapter, _ = _adapter([(word, 1, 1, o) for o in (0, 1, 1, 2)])
-    results = list(adapter.stream_capture(CaptureSettings(
+def _busy(n=1000):
+    return (np.arange(n) % 2).astype("<u2").tobytes()
+
+
+def _item(data, start, overrun=0, backlog=0):
+    n = len(data) // 2
+    return (data, start + n, n, overrun, start, {"source_backlog_samples": backlog})
+
+
+def _fast(adapter):
+    return list(adapter.stream_capture(CaptureSettings(
         mode="rolling", auto_rearm=True, sample_rate=5_000_000, fast_live=True)))
-    assert [r.gaps for r in results] == [0, 1, 0, 1]
-    assert [bool(r.warnings) for r in results] == [False, True, False, False]
-    assert "Fast Live fell behind" in results[1].warnings[0]
+
+
+def _two_streams(first, second):
+    adapter, dev = _adapter([])
+    dev.stream_ring_capture = Mock(side_effect=[iter(first), iter(second)])
+    return adapter, dev
+
+
+def test_fast_live_goes_uncompressed_before_showing_signals_it_cannot_carry():
+    quiet = bytes(2000)
+    adapter, dev = _two_streams([_item(_busy(), 0)], [_item(_busy(), 0), _item(quiet, 1000)])
+    results = _fast(adapter)
+    assert [r.sample_rate for r in results] == [1_250_000, 1_250_000]
+    assert [r.gaps for r in results] == [0, 0]       # nothing was shown, nothing lost
+    assert [bool(r.warnings) for r in results] == [True, False]
+    assert "Live runs at 1.25 MHz, which keeps every sample" in results[0].warnings[0]
+    assert results[0].span_seconds == pytest.approx(1000 / 1_250_000)
+    assert [c.args for c in dev.set_readback_compression.call_args_list] == [
+        ("rle",), ("raw",), ("raw",)]
+
+
+@pytest.mark.parametrize("overrun,backlog", [(0, 3_000_000), (1, 0)])
+def test_fast_live_moves_on_once_when_signals_turn_busy(overrun, backlog):
+    quiet = bytes(2000)
+    adapter, _ = _two_streams(
+        [_item(quiet, 0), _item(_busy(), 1000), _item(_busy(), 2000, overrun, backlog),
+         _item(quiet, 3000)],
+        [_item(_busy(), 0)])
+    results = _fast(adapter)
+    # a busy moment the ring can absorb is kept
+    assert [r.sample_rate for r in results] == [5_000_000, 5_000_000, 1_250_000]
+    assert [r.gaps for r in results] == [0, 0, 1]
+    # the samples left behind count as time that was not recorded
+    assert results[2].span_seconds >= (1000 + backlog) / 5_000_000
+
+
+def test_fast_live_flags_a_gap_on_quiet_signals_and_stays_compressed():
+    quiet = bytes(2000)
+    adapter, dev = _adapter([_item(quiet, 0), _item(quiet, 1000, overrun=1)])
+    results = _fast(adapter)
+    assert [r.gaps for r in results] == [0, 1]
+    assert "overrun count is 1" in results[1].warnings[0]
+    dev.stream_ring_capture.assert_called_once()
 
 
 def test_fast_live_restores_raw_readback_when_the_stream_fails():
@@ -626,3 +673,35 @@ def test_stopping_a_live_stream_tells_every_screen(tmp_path, monkeypatch):
 
     # Sent last, once the state is already settled, so a refresh reads it.
     assert events[-1] == ("capture", "capture_cancelled", "cancelled")
+
+
+def test_a_live_window_restarts_when_the_rate_changes(tmp_path):
+    manager = CaptureManager(SessionStore(tmp_path / "rate-change"))
+    settings = CaptureSettings(mode="rolling", auto_rearm=True, fast_live=True,
+                               sample_rate=5_000_000, num_samples=400)
+
+    def chunk(rate, value, n=300):
+        return CaptureResult(sample_rate=rate, digital=np.full(n, value, np.uint16),
+                             analog={}, divider=1)
+
+    wf = manager._append_waveform(None, chunk(5e6, 1), 400)
+    slower = manager._append_waveform(wf, chunk(1.25e6, 2), 400)
+    assert slower.sample_rate == 1.25e6
+    assert slower.digital.tolist() == [2] * 300
+    # the stream position moves past everything recorded at the old rate
+    assert slower.origin == 300
+    wf.origin = None
+    assert manager._append_waveform(wf, chunk(1.25e6, 2), 400).origin is None
+
+    # the window keeps its duration, so it holds fewer samples
+    manager.device = _MetaDevice()
+    session = manager._result_to_live_session(settings, chunk(5e6, 1), "n", 1, None)
+    for run in (2, 3):
+        session = manager._result_to_live_session(
+            settings, chunk(1.25e6, 2), "n", run, session)
+    assert session.sample_rate == 1.25e6 and session.num_samples == 100
+
+
+class _MetaDevice:
+    def get_metadata(self):
+        return DeviceMetadata(driver="mock", device_name="MAX1000")

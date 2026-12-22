@@ -39,7 +39,7 @@ This repository is currently verified for:
   the skipped stretches flagged. The web Live view is capped at 1.25 MHz
   (16 channels) and, for 1, 2, 4 or 8 packed channels, 20, 10, 5 or 2.5 MHz so
   it stays gap-free. The opt-in Fast Live compresses the 16-channel stream for
-  up to 5 MHz and flags what it skips when signals are too busy
+  up to 5 MHz and goes on at 1.25 MHz when signals are too busy for that
 - Mixed capture with 16 digital bits plus the reduced two-result ADC frame
 - Analog-fast capture of 1 ADC lane at up to 992.08 kS/s (generation 7; 99.4 kS/s
   on older images); Live runs at the full rate

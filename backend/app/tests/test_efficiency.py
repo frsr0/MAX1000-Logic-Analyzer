@@ -335,3 +335,7 @@ def test_a_live_capture_that_cannot_be_saved_ends_in_error(tmp_path, monkeypatch
         CaptureSettings(mode="rolling", num_samples=256, auto_rearm=True), "live")
     assert manager.capture_state == "error"
     assert "disk full" in manager.last_error
+
+
+def test_threshold_with_hysteresis_of_an_empty_signal_is_empty():
+    assert threshold_to_digital(np.zeros(0), 0.2, 0.5).tolist() == []
