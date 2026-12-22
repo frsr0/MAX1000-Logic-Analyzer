@@ -17,15 +17,32 @@ def lowpass(sig: np.ndarray, cutoff_hz: float, sample_rate: float) -> np.ndarray
     """Single-pole IIR low-pass."""
     if cutoff_hz <= 0 or cutoff_hz >= sample_rate / 2:
         return sig.copy()
+    n = len(sig)
+    if n == 0:
+        return sig.copy()
     dt = 1.0 / sample_rate
     rc = 1.0 / (2 * np.pi * cutoff_hz)
     alpha = dt / (rc + dt)
-    out = np.empty_like(sig)
-    acc = float(sig[0]) if len(sig) else 0.0
-    for i in range(len(sig)):
-        acc += alpha * (float(sig[i]) - acc)
-        out[i] = acc
-    return out
+    keep = 1.0 - alpha
+    # acc[i] = keep * acc[i-1] + alpha * sig[i], starting from sig[0]. The
+    # signal is cut into about sqrt(n) blocks which are filtered side by side
+    # from zero, one column at a time; the value carried in from the previous
+    # block then adds a decaying term. 2*sqrt(n) steps instead of n.
+    width = max(1, int(np.sqrt(n)))
+    blocks = -(-n // width)
+    padded = np.zeros(width * blocks, dtype=np.float64)
+    padded[:n] = sig
+    x = padded.reshape(blocks, width).T * alpha  # rows: time within a block
+    for row in range(1, width):
+        x[row] += keep * x[row - 1]
+    carry = np.empty(blocks, dtype=np.float64)
+    acc = float(sig[0])
+    block_decay = keep ** width
+    for block, last in enumerate(x[-1].tolist()):
+        carry[block] = acc
+        acc = last + block_decay * acc
+    x += keep ** np.arange(1, width + 1)[:, None] * carry
+    return x.T.reshape(-1)[:n].astype(sig.dtype)
 
 
 def highpass(sig: np.ndarray, cutoff_hz: float, sample_rate: float) -> np.ndarray:
@@ -62,16 +79,14 @@ def threshold_to_digital(sig: np.ndarray, level: float,
         return (sig > level).astype(np.uint8)
     hi = level + hysteresis / 2
     lo = level - hysteresis / 2
-    out = np.zeros(len(sig), dtype=np.uint8)
-    state = 1 if (len(sig) and sig[0] > level) else 0
+    if len(sig) == 0:
+        return np.zeros(0, dtype=np.uint8)
+    # Each sample takes the state set by the last one outside the band.
     above = sig > hi
-    below = sig < lo
-    for i in range(len(sig)):
-        if state == 0 and above[i]:
-            state = 1
-        elif state == 1 and below[i]:
-            state = 0
-        out[i] = state
+    last = np.where(above | (sig < lo), np.arange(len(sig)), -1)
+    np.maximum.accumulate(last, out=last)
+    out = above[last].astype(np.uint8)
+    out[last < 0] = 1 if sig[0] > level else 0
     return out
 
 
@@ -139,19 +154,27 @@ def cross_correlation_delay(a: np.ndarray, b: np.ndarray,
         return {"delay_s": None, "correlation": None}
     aa = a[:n].astype(np.float64) - float(np.mean(a[:n]))
     bb = b[:n].astype(np.float64) - float(np.mean(b[:n]))
-    corr = np.correlate(aa, bb, mode="full")
+    # np.correlate(aa, bb, "full") through the FFT: a direct correlation is
+    # O(n^2), over ten seconds for 100k samples.
+    size = 1 << (2 * n - 1).bit_length()
+    corr = np.fft.irfft(np.fft.rfft(aa, size) * np.conj(np.fft.rfft(bb, size)),
+                        size)
+    corr = np.concatenate((corr[size - (n - 1):], corr[:n]))
     # Periodic signals can produce mathematically tied correlation peaks.
     # Different NumPy/BLAS builds may round those peaks differently, making
     # plain argmax select a different lag on CI than on a developer machine.
     # Treat machine-precision ties as equivalent and prefer the widest lag;
     # this keeps the reported delay deterministic without changing a unique
     # correlation peak.
+    # The FFT's rounding error scales with the two signals' energy, not with
+    # the peak, so the tolerance does too.
     peak = float(corr.max())
-    tie_tol = max(abs(peak) * 1e-12, 1e-12)
-    candidates = np.flatnonzero(corr >= peak - tie_tol)
-    lag_index = max(candidates, key=lambda i: abs(int(i) - (n - 1)))
-    lag = int(lag_index) - (n - 1)
     denom = float(np.linalg.norm(aa) * np.linalg.norm(bb))
+    tie_tol = max(denom * 1e-12, 1e-12)
+    candidates = np.flatnonzero(corr >= peak - tie_tol)
+    # argmax takes the first of two equally wide lags (the negative one).
+    lags = candidates - (n - 1)
+    lag = int(lags[np.argmax(np.abs(lags))])
     return {"delay_s": float(lag / sample_rate),
             "lag_samples": lag,
             "correlation": float(corr.max() / denom) if denom else 0.0}

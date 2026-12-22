@@ -22,36 +22,28 @@ def debounce(bits: np.ndarray, hold: int) -> np.ndarray:
     host glitch_filter semantics)."""
     if hold <= 1 or len(bits) == 0:
         return bits.copy()
-    out = np.empty_like(bits)
-    stable = int(bits[0])
-    cnt = 0
-    for i in range(len(bits)):
-        if bits[i] == stable:
-            cnt = 0
-        else:
-            cnt += 1
-            if cnt >= hold:
-                stable = int(bits[i])
-                cnt = 0
-        out[i] = stable
-    return out
+    # A run of equal samples is accepted at its hold-th sample if it gets that
+    # far; between acceptances the output keeps the last accepted level.
+    starts = np.concatenate(([0], np.flatnonzero(bits[1:] != bits[:-1]) + 1))
+    lengths = np.diff(np.append(starts, len(bits)))
+    accepted = starts[lengths >= hold]
+    accepted_at = np.concatenate(([0], accepted + hold - 1, [len(bits)]))
+    levels = np.concatenate((bits[:1], bits[accepted]))
+    return np.repeat(levels, np.diff(accepted_at))
 
 
 def min_pulse_filter(bits: np.ndarray, min_width: int) -> np.ndarray:
     """Remove pulses narrower than min_width samples (both polarities)."""
     if min_width <= 1 or len(bits) == 0:
         return bits.copy()
-    out = bits.copy()
-    d = np.diff(out.astype(np.int8))
-    edges = np.nonzero(d != 0)[0] + 1
-    if len(edges) == 0:
-        return out
-    bounds = np.concatenate(([0], edges, [len(out)]))
-    for i in range(1, len(bounds) - 1):
-        a, b = int(bounds[i]), int(bounds[i + 1])
-        if b - a < min_width:
-            out[a:b] = out[a - 1]
-    return out
+    starts = np.concatenate(([0], np.flatnonzero(bits[1:] != bits[:-1]) + 1))
+    lengths = np.diff(np.append(starts, len(bits)))
+    # A narrow run takes the level of the last run kept before it; the first
+    # run has nothing before it and always stays.
+    kept = lengths >= min_width
+    kept[0] = True
+    source = np.maximum.accumulate(np.where(kept, np.arange(len(starts)), 0))
+    return np.repeat(bits[starts[source]], lengths)
 
 
 def glitch_suppress(bits: np.ndarray, max_glitch: int) -> np.ndarray:

@@ -56,14 +56,9 @@ def _pulse_widths(ctx, channels, level: int) -> np.ndarray:
     end_kind = "falling" if level == 1 else "rising"
     starts = find_edges(bits, start_kind)
     ends = find_edges(bits, end_kind)
-    widths = []
-    j = 0
-    for s in starts:
-        while j < len(ends) and ends[j] <= s:
-            j += 1
-        if j < len(ends):
-            widths.append(ends[j] - s)
-    return np.array(widths) / ctx.sample_rate
+    nxt = np.searchsorted(ends, starts, side="right")   # first end after each start
+    closed = nxt < len(ends)
+    return (ends[nxt[closed]] - starts[closed]) / ctx.sample_rate
 
 
 def m_duty(ctx, channels):
@@ -201,16 +196,17 @@ def m_setup_hold(ctx, channels):
     clock_edges = find_edges(clock, "rising")
     if len(data_edges) == 0 or len(clock_edges) == 0:
         return {"value": None, "note": "no data/clock edges"}
-    setup, hold = [], []
-    for edge in clock_edges:
-        before = data_edges[data_edges < edge]
-        after = data_edges[data_edges > edge]
-        if len(before): setup.append((edge - before[-1]) / ctx.sample_rate)
-        if len(after): hold.append((after[0] - edge) / ctx.sample_rate)
-    values = setup + hold
-    return {"value": float(min(values)) if values else None,
-            "min_setup": float(min(setup)) if setup else None,
-            "min_hold": float(min(hold)) if hold else None,
+    before = np.searchsorted(data_edges, clock_edges, side="left") - 1
+    after = np.searchsorted(data_edges, clock_edges, side="right")
+    has_before, has_after = before >= 0, after < len(data_edges)
+    setup = clock_edges[has_before] - data_edges[before[has_before]]
+    hold = data_edges[after[has_after]] - clock_edges[has_after]
+    min_setup = float(setup.min() / ctx.sample_rate) if len(setup) else None
+    min_hold = float(hold.min() / ctx.sample_rate) if len(hold) else None
+    return {"value": min((v for v in (min_setup, min_hold) if v is not None),
+                         default=None),
+            "min_setup": min_setup,
+            "min_hold": min_hold,
             "clock_edges": int(len(clock_edges))}
 
 
@@ -222,12 +218,11 @@ def m_channel_skew(ctx, channels):
     if len(a) == 0 or len(b) == 0:
         return {"value": None, "note": "fewer than 1 rising edge on both channels"}
     tolerance = max(1, int(ctx.sample_rate * 1e-3))
-    nearest = []
-    for x in a:
-        distances = np.abs(b.astype(np.int64) - int(x))
-        if len(distances) and int(np.min(distances)) <= tolerance:
-            nearest.append(int(np.min(distances)))
-    if not nearest:
+    after = np.searchsorted(b, a)
+    distance = np.minimum(np.abs(a - b[np.maximum(after - 1, 0)]),
+                          np.abs(b[np.minimum(after, len(b) - 1)] - a))
+    nearest = distance[distance <= tolerance]
+    if len(nearest) == 0:
         return {"value": None, "note": "no corresponding edges"}
     return {"value": float(np.mean(nearest)) / ctx.sample_rate,
             "min": float(np.min(nearest)) / ctx.sample_rate,

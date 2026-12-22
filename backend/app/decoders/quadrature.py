@@ -30,10 +30,9 @@ class QuadratureDecoder(Decoder):
         position = 0
         valid = {(0, 1): 1, (1, 3): 1, (3, 2): 1, (2, 0): 1,
                  (0, 2): -1, (2, 3): -1, (3, 1): -1, (1, 0): -1}
-        for sample in range(1, n):
+        changed = (a[1:n] != a[:n - 1]) | (b[1:n] != b[:n - 1])
+        for sample in (np.flatnonzero(changed) + 1).tolist():
             new_state = (int(a[sample]) << 1) | int(b[sample])
-            if new_state == state:
-                continue
             step = valid.get((state, new_state), 0)
             if settings.get("invert"):
                 step = -step

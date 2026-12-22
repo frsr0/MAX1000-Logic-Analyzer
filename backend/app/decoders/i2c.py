@@ -8,6 +8,7 @@ from typing import Any, Dict, List
 
 import numpy as np
 
+from ..waveform.digital import debounce
 from .base import (ChannelRole, DecodeContext, Decoder, DecoderResult,
                    SettingField)
 
@@ -15,23 +16,7 @@ from .base import (ChannelRole, DecodeContext, Decoder, DecoderResult,
 def _glitch_filter(signal: np.ndarray, threshold: int) -> np.ndarray:
     """Same semantics as the legacy host glitch_filter (require `threshold`
     consecutive flipped samples before accepting a transition)."""
-    if threshold <= 0 or len(signal) == 0:
-        return signal
-    out = signal.copy()
-    stable = int(signal[0])
-    cnt = 0
-    sig = signal
-    for i in range(len(sig)):
-        if sig[i] == stable:
-            cnt = 0
-            out[i] = stable
-        else:
-            cnt += 1
-            if cnt >= threshold:
-                stable = int(sig[i])
-                cnt = 0
-            out[i] = stable
-    return out
+    return debounce(signal, threshold)
 
 
 class I2cDecoder(Decoder):

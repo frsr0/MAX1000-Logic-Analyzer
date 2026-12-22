@@ -26,7 +26,7 @@ import numpy as np
 
 from ..config import MAX_RAW_POINTS
 from .chunk_store import clamp_window
-from .downsample import downsample_analog, downsample_digital, edge_density
+from .downsample import activity_density, downsample_analog, downsample_digital
 from .lod import LodPyramid
 from .sample_format import WaveformData
 
@@ -147,11 +147,7 @@ def overview_payload(session_id: str, wf: WaveformData,
         arrays.append(("digital_and", "u2", and_m))
         arrays.append(("digital_or", "u2", or_m))
         # combined activity density across all channels for the minimap
-        density = np.zeros(min(bins, max(1, n)), dtype=np.uint32)
-        for c in range(16):
-            density += edge_density((wf.digital >> c & 1).astype(np.uint8),
-                                    len(density))
-        arrays.append(("activity", "u4", density))
+        arrays.append(("activity", "u4", activity_density(wf.digital, bins)))
     for name, arr in wf.analog.items():
         vmin, vmax = downsample_analog(arr, bins)
         arrays.append((f"analog_min:{name}", "f4", vmin))

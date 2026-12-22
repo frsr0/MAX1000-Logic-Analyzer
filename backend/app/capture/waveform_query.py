@@ -10,7 +10,7 @@ import numpy as np
 
 from ..config import MAX_RAW_POINTS
 from .chunk_store import clamp_window
-from .downsample import downsample_analog, downsample_digital, edge_density
+from .downsample import activity_density, downsample_analog, downsample_digital
 from .lod import LodPyramid
 from .sample_format import WaveformData
 from .waveform_store import _encode
@@ -93,8 +93,8 @@ class WaveformQuery:
             and_m, or_m = downsample_digital(self.wf.digital, bins)
             arrays.append(("digital_and", "u2", and_m))
             arrays.append(("digital_or", "u2", or_m))
-            density = self._activity_density(bins)
-            arrays.append(("activity", "u4", density))
+            arrays.append(("activity", "u4",
+                           activity_density(self.wf.digital, bins)))
         for name, arr in self.wf.analog.items():
             vmin, vmax = downsample_analog(arr, bins)
             arrays.append((f"analog_min:{name}", "f4", vmin))
@@ -171,11 +171,3 @@ class WaveformQuery:
             arrays.append((f"derived_and:{name}", "u2", and_m))
             arrays.append((f"derived_or:{name}", "u2", or_m))
         return _encode(header, arrays)
-
-    def _activity_density(self, bins: int) -> np.ndarray:
-        n = self.wf.num_samples
-        density = np.zeros(min(bins, max(1, n)), dtype=np.uint32)
-        for c in range(16):
-            density += edge_density(
-                (self.wf.digital >> c & 1).astype(np.uint8), len(density))
-        return density
