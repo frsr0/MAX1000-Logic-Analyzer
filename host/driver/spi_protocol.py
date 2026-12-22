@@ -127,6 +127,8 @@ GEN_FLAG_REPEAT    = 0x04  # bit 2: replay the loaded Bit_Engine pattern forever
 GEN_FLAG_RS485_PAIR = 0x08  # bit 3: UART TX on B, inverted TX on A/SCL pin
 GEN_FLAG_FINISH    = 0x20  # bit 5: stop a repeating pattern at the end of its pass
 GEN_FINISH_MIN_GENERATION = 11   # the first image with that bit
+# First image where a REG_DIVIDER write changes the rate of a running capture.
+RATE_CHANGE_MIN_GENERATION = 14
 
 # Status codes
 ST_OK            = 0x00
@@ -1559,6 +1561,9 @@ class SPIDevice:
 
         A reply whose byte budget was too small for its samples is completed
         with an ordinary request afterwards; the samples are still in the ring.
+        So is every reply queued behind it: the FPGA is still clearing the cut
+        stream when the next request arrives, and that reply decodes to the
+        right number of samples but starts with leftovers.
         """
         spans = [(start_sample + off, min(per, sample_count - off))
                  for off in range(0, sample_count, per)]
@@ -1574,6 +1579,7 @@ class SPIDevice:
                     budget * count // per + 64)
 
         producer = oldest = largest = 0
+        cut = False
         parts = []
         replies = self.spi.stream_commands_queued(
             commands(), ack_pad=max(self._default_ack_pad(), 96),
@@ -1581,13 +1587,19 @@ class SPIDevice:
         try:
             for index, reply in enumerate(replies):
                 found = self._find_stream_ack(bytearray(reply), seqs[index])
-                if found is None:
+                if found is None or cut:
+                    cut = True
                     parts.append(b'')
                     continue
                 producer, oldest, end = found
                 count = spans[index][1]
                 data, used = decode_rle_reply(reply[end:], count)
                 parts.append(data)
+                have = len(data) // 2
+                if have < count:
+                    cut = True
+                    # what the whole reply would have taken
+                    used = used * count // max(1, have)
                 if count == per:   # a short last request says little
                     largest = max(largest, used)
         finally:
@@ -1599,7 +1611,8 @@ class SPIDevice:
             have = len(data) // 2
             if have < count:
                 # Too small a budget, or a lost ack: a bad guess must not repeat.
-                self._rle_queue_bytes = min(RLE_QUEUE_MAX_BYTES, budget * 2)
+                self._rle_queue_bytes = min(
+                    RLE_QUEUE_MAX_BYTES, max(self._rle_queue_bytes, budget * 2))
                 producer, oldest, rest = self._start_rle_stream_words(
                     start + have, count - have, stop_evt=stop_evt)
                 parts[index] = data + rest

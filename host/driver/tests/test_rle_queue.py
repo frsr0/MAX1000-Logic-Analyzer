@@ -117,7 +117,33 @@ def test_a_reply_without_an_ack_is_read_again(current_image):
         side_effect=lambda start, n, stop_evt=None: (9, 8, memory[start:start + n].tobytes()))
     _, _, data = device.start_rle_stream_read(0, 3 * PER)
     assert data == memory.tobytes()
-    device._start_rle_stream_words.assert_called_once_with(PER, PER, stop_evt=None)
+    # the reply behind the bad one is not trusted either
+    assert [c.args for c in device._start_rle_stream_words.call_args_list] == [
+        (PER, PER), (2 * PER, PER)]
+
+
+def test_replies_behind_a_cut_one_are_read_again(current_image):
+    """The FPGA is still clearing a cut stream when the next queued request
+    arrives; that reply has the right length and wrong first samples (seen on
+    the board with 0.5 to 2.4 MHz signals)."""
+    memory = _memory(run=5)
+
+    def leftovers(index, reply):
+        if index == 0:
+            return reply
+        bad = bytearray(reply)
+        first = reply.index(SYNC_RSP) + 16       # the first (count, value) pair
+        bad[first + 2] ^= 0x01
+        return bytes(bad)
+
+    spi = QueueSpi(memory, edit=leftovers)
+    device = SPIDevice(spi)
+    device._rle_queue_bytes = 12_500             # just short of what one takes
+    device._start_rle_stream_words = MagicMock(
+        side_effect=lambda start, n, stop_evt=None: (9, 8, memory[start:start + n].tobytes()))
+    assert device.start_rle_stream_read(0, 3 * PER)[2] == memory.tobytes()
+    # the next guess comes from the cut reply, so it is large enough
+    assert device._rle_queue_bytes >= 4 * PER // 5
 
 
 def test_a_stop_keeps_only_contiguous_samples(current_image):
