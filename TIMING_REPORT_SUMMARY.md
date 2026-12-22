@@ -1,7 +1,7 @@
 # Timing Report Summary
 ## Current status (2026-12-22)
 
-| Slow 1200 mV 85 C setup | Generation 13, seed 3 (built, not flashed) | Generation 12, seed 2 (last verified on the board) |
+| Slow 1200 mV 85 C setup | Generation 13, seed 3 (flashed) | Generation 12, seed 2 (superseded) |
 | --- | --- | --- |
 | `sdram_core_clk` (167.0 MHz) | +0.257 ns | +0.068 ns |
 | `fast_clk` (200.4 MHz) | +0.350 ns | +0.085 ns |

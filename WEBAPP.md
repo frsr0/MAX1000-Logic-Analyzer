@@ -403,7 +403,7 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
   deep capture now completes and reads back clean at every rate up to the full
   200 MHz sample clock (covered by the hardware regression: 449/449 on the
   2026-11-26 seed-6 image with 0 isolated dropped samples, 18–200 MHz, full
-  4,194,304-word depth; 429/429 on the current generation-12 image).
+  4,194,304-word depth; 429/429 on the current generation-13 image).
 - `CMD_GEN_CAPTURE` UART, RS-485, and SPI loopback routes are covered by the
   smoke/API tests; I²C is additionally validated against the on-board LIS3DH
   accelerometer in the full host validation suite. The UART loopback path is decoded through
@@ -466,9 +466,9 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
 - Mixed/analog/digital recovery is validated by back-to-back hardware tests;
   each capture setup writes the complete mode state.
 - Continuous `Rate_Div=1` startup is covered by HDL and hardware validation.
-- FPGA utilization on the current image (generation 12, fitter seed 2,
-  2026-12-16) is 7,692/8,064 LEs (95%). Worst slow 1200 mV 85 C setup slack
-  is +0.068 ns on sdram_core_clk (fast_clk +0.085 ns, sys_clk +0.353 ns). Planned: trim duplicate
+- FPGA utilization on the current image (generation 13, fitter seed 3,
+  2026-12-22) is 7,566/8,064 LEs (94%). Worst slow 1200 mV 85 C setup slack
+  is +0.257 ns on sdram_core_clk (fast_clk +0.350 ns, sys_clk +0.605 ns). Planned: trim duplicate
   debug/test mux logic guided by synthesis reports; do not block feature fixes
   on logic cleanup unless compile fails.
 

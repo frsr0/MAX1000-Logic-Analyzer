@@ -115,10 +115,10 @@ graph TB
 - Per-install access token on every API, WebSocket and MCP request; phones on
   the same network pair through a QR code
 - Built with Quartus 25.1, targeting Intel MAX 10 `10M08SAU169C8G`, FAST_SPEED build
-- The board runs the generation-12 image (2026-12-16, fitter **seed 2**; POF
-  SHA-256 `2F929237…D8AD14`, Programmer checksum `0x01D86F32`). Slow-85C
-  setup slack is `sdram_core_clk +0.068 ns`, `fast_clk +0.085 ns` and
-  `sys_clk +0.353 ns`; 7,692/8,064 LEs. On it the full hardware suite passed
+- The board runs the generation-13 image (2026-12-22, fitter **seed 3**; POF
+  SHA-256 `80AA0B8B…FE6C9D`, Programmer checksum `0x01D38C38`). Slow-85C
+  setup slack is `sdram_core_clk +0.257 ns`, `fast_clk +0.350 ns` and
+  `sys_clk +0.605 ns`; 7,566/8,064 LEs. On it the full hardware suite passed
   429/429 (13 skipped for fixtures not fitted) and the codec suite three times.
   Every image, current and superseded, is in
   [docs/fpga-images.md](../fpga-images.md).

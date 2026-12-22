@@ -119,7 +119,7 @@ The 2026-12-15 backend gate passes **1,438** tests, with one additional
 hardware-gated test skipped unless `MAX1000_LIVE_BACKLOG_TEST=1` is set. The
 coverage report contains 15,171 statements and 4,538 branches at 100%, with no
 partial branches. Its real-hardware adapter is also exercised by the 10/10
-smoke test, the connected-board suite (429/429 on the current generation-12
+smoke test, the connected-board suite (429/429 on the current generation-13
 image; 436/436 on the 2026-09-09 seed-10 reference), and the focused live-backlog
 watch. Source coverage and attached-board evidence remain separate claims; see
 [Verification and Change Traceability](../verification-traceability.md).

@@ -1,4 +1,16 @@
-The board now runs the 2026-12-16 generation-12 image (fitter seed **2**; POF
+The board now runs the 2026-12-22 generation-13 image (fitter seed **3**; POF
+SHA-256 `80AA0B8BBD6E1B440C56BDD501866B9FBB56543AD1B57619B3D57BDDC8FE6C9D`,
+Programmer checksum `0x01D38C38`, metadata byte 11 `0x0D`). The plain configuration registers now read back from a block-RAM copy of what was written instead of through the read multiplexer; an out-of-range value reads back as written, not as clamped. No host change was needed.
+It uses 7,566/8,064 logic elements (94%); slow 85 C setup slack is
+`sdram_core_clk` +0.257 ns, `fast_clk` +0.350 ns, `sys_clk` +0.605 ns
+(6 of 12 seeds closed). Board evidence (2026-12-22, GP8600 on PMOD 1-2, no
+jumper, no MAX6675 wired), through `flash_and_verify.ps1`: flash PASS,
+cut-short probe PASS, codec suite PASS three times, full suite 429/429 with 13
+skipped for bench fixtures not fitted. The GP8600 5, 6, 10 and 12 V sweeps and
+0-10 V loops also passed. In the browser, `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1` and `PLAYWRIGHT_JUMPER_TX_PIN=none` passed 5/5 and `hardware.spec.ts` passed 53/53 (its live tests plus those that use mock fixtures). The launchpad test that failed on generation 12 has since been changed to accept a "No sensor" reading when no MAX6675 is wired.
+Software gates: 85 GHDL testbenches, backend 1,641, frontend 1,072.
+
+Before it, the board ran the 2026-12-16 generation-12 image (fitter seed **2**; POF
 SHA-256 `2F9292372A17602027D4117F6E123BB951656BEA66D64DB24C9BAF4894D8AD14`,
 Programmer checksum `0x01D86F32`, metadata byte 11 `0x0C`). It changes only the
 generator. The finish-at-end-of-pass FIFO clear in `Bit_Engine` now goes through

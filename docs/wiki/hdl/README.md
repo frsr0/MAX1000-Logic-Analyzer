@@ -100,7 +100,7 @@ slow-85C setup with `fast_clk` **+0.174 ns**, `sdram_core_clk` **+0.360 ns**, an
 | FPGA | Intel MAX 10 10M08SAU169C8G |
 | Speed grade | C8 |
 | Build profile | FAST_SPEED (200 MHz sample clock) |
-| Toolchain / seed | Quartus Prime Lite 25.1 / seed 2 |
-| Current board validation | Generation 12, 2026-12-16; POF SHA-256 `2F929237…D8AD14`, checksum `0x01D86F32`; full suite 429/429 (13 skipped for fixtures not fitted), codec suite 46/46 three times, GHDL 85. The two-channel and four-channel 300 s Live soaks (0 gaps) were run on generation 8. Every image: [docs/fpga-images.md](../../fpga-images.md) |
-| Utilisation | 7,692/8,064 LEs (95%) |
+| Toolchain / seed | Quartus Prime Lite 25.1 / seed 3 |
+| Current board validation | Generation 13, 2026-12-22; POF SHA-256 `80AA0B8B…FE6C9D`, checksum `0x01D38C38`; full suite 429/429 (13 skipped for fixtures not fitted), codec suite three times, GHDL 85. The two-channel and four-channel 300 s Live soaks (0 gaps) were run on generation 8. Every image: [docs/fpga-images.md](../../fpga-images.md) |
+| Utilisation | 7,566/8,064 LEs (94%) |
 | Historical reference | 2026-09-09, seed 10, SOF `0x0050492F`: 7,713 LEs (96%), 4,802 registers; unplug/replug full suite 436/436, browser hardware 5/5 and 34/34 |

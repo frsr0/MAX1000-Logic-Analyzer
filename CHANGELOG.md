@@ -16,8 +16,8 @@ No feature was removed.
   hash). The six Hardware lab apps load just after the first screen, from files
   of their own.
 - FPGA generation 13 (seed 3): configuration registers read back from block
-  RAM, 7,692 to 7,566 LEs, worst setup slack +0.068 to +0.257 ns. **Built and
-  simulated, not yet flashed**; see [docs/fpga-images.md](docs/fpga-images.md).
+  RAM, 7,692 to 7,566 LEs, worst setup slack +0.068 to +0.257 ns. Flashed and
+  verified (checksum `0x01D38C38`, full hardware suite 429/429); see [docs/fpga-images.md](docs/fpga-images.md).
 
 ## 2026-12-17 - Protocol detection and decoder suggestions
 

@@ -1,6 +1,6 @@
 # FPGA Image History
 
-This page keeps the history of each FPGA image and is the full record for each one: builds up to 2026-11-23 are listed oldest first, and from 2026-11-24 on newest first, so the newest image is the first of those (generation 13 is built but not yet flashed; the last image verified on the board is generation 12). The README and the wiki only summarise the current image. Each section gives the build date, the Quartus seed, and the timing, resource, hash and validation results for that image. Each image is rebuilt with `.\compile.ps1 -Seed <n>` from `hdl\proj`.
+This page keeps the history of each FPGA image and is the full record for each one: builds up to 2026-11-23 are listed oldest first, and from 2026-11-24 on newest first, so the current image is the first of those. The README and the wiki only summarise the current image. Each section gives the build date, the Quartus seed, and the timing, resource, hash and validation results for that image. Each image is rebuilt with `.\compile.ps1 -Seed <n>` from `hdl\proj`.
 
 ## 2026-09-28 final build (seed 7)
 
@@ -182,11 +182,7 @@ times in a row (rle readback 5.06-5.33 MS/s against raw 1.18 MS/s; no live case
 stalled in 396), the hardware validation suite 431/431 (8 jumper checks
 skipped), and the 75-testbench GHDL regression.
 
-## 2026-12-22 build (seed 3, generation 13, not yet flashed)
-
-**Built and simulated only.** No board was connected on 2026-12-22, so this
-image has had no hardware test; the last image verified on the board is
-generation 12 below.
+## 2026-12-22 build (seed 3, generation 13)
 
 The 17 plain configuration registers (divider, counts, trigger, pattern
 trigger and generator pin/baud/capture settings) now answer `CMD_READ_REG` from
@@ -209,7 +205,20 @@ sweep's seed-3 image (`seed_sweep_best.pof`). The SOF SHA-256 is
 SHA-256 is
 `80AA0B8BBD6E1B440C56BDD501866B9FBB56543AD1B57619B3D57BDDC8FE6C9D`.
 
-To flash and verify it once a board is connected:
+It was flashed and verified on 2026-12-22 (POF programming checksum
+`0x01D38C38`); the board reported `CMD_GET_METADATA` payload
+`10 10 00 f0 01 d0 0e 03 00 0f bf 0d`. Through `flash_and_verify.ps1`: flash
+PASS, cut-short probe PASS, codec suite PASS three times, and the full hardware
+validation suite 429/429 with 13 skipped for bench fixtures not fitted. The
+bench had the GP8600 on PMOD 1-2, no jumper and no MAX6675. On top of the gate:
+13 configuration registers written and read back 50 times with no mismatch (the
+pin, protocol and pattern-control registers were left to the simulation), Live
+at 1 and 1.25 MHz (the second with a 4,194,304-sample window) with no dropped
+samples or gaps, GP8600 sweeps of the 5, 6, 10 and 12 V ranges all within
+limits on AIN3, and 0-10 V loops at 2 and 50 Hz that returned to zero when
+stopped. In the browser, `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1` and `PLAYWRIGHT_JUMPER_TX_PIN=none` passed 5/5 and `hardware.spec.ts` passed 53/53 (its live tests plus those that use mock fixtures). The launchpad test that failed on generation 12 has since been changed to accept a "No sensor" reading when no MAX6675 is wired.
+
+To repeat that check:
 
 ```powershell
 cd hdl\proj

@@ -10,9 +10,32 @@ they are in git history at commit `8213838`, for example
 `git show 8213838:host/debug/hwt_test_compression_matrix.py`. Only
 `host/debug/live_rle_cut_short_probe.py` is still in the tree.
 
-## Current exact-image result — 2026-12-16 (fitter seed 2, generation 12)
+## Current exact-image result — 2026-12-22 (fitter seed 3, generation 13)
 
-The board runs the finish-edge image (RTL commit 1c4546f), built and flashed
+Built with Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed `3`,
+and flashed 2026-12-22. POF SHA-256
+`80AA0B8BBD6E1B440C56BDD501866B9FBB56543AD1B57619B3D57BDDC8FE6C9D`; SOF
+SHA-256 `6D3E53A7898C2A0B0268F135E2269FB8F9854156BF0DC7BD7B2A5BC6128EAC9E`;
+Programmer checksum `0x01D38C38`. Utilisation is 7,566/8,064 logic elements
+(94%). Slow 85 C setup slack is `sdram_core_clk` +0.257 ns, `fast_clk` +0.350 ns, `sys_clk` +0.605 ns;
+all 66 timing checks pass (of 12 seeds swept, 3, 4, 12, 8, 2 and 11 closed). The
+board reported `CMD_GET_METADATA` payload `10 10 00 f0 01 d0 0e 03 00 0f bf 0d`.
+The plain configuration registers now read back from a block-RAM copy of what was written instead of through the read multiplexer; an out-of-range value reads back as written, not as clamped. No host change was needed.
+
+| Check | Result |
+|---|---|
+| GHDL | 85 testbenches pass; `tb_spi_rsp_bytes` checks the defaults and read-back of all 17 registers |
+| `flash_and_verify.ps1` | flash PASS; cut-short probe PASS |
+| `python -m app.hw_validation codec` | PASS, three times |
+| Full board suite (GP8600 on PMOD 1-2, no jumper, no MAX6675 wired) | 429/429 passed, 13 skipped for bench fixtures that were not fitted |
+| Register read-back | 13 registers written and read back 50 times, no mismatch |
+| Live | 1 MHz, and 1.25 MHz with a 4,194,304-sample window: no dropped samples or gaps |
+| GP8600 | 5, 6, 10 and 12 V sweeps within limits on AIN3; 0-10 V loops at 2 and 50 Hz, back to zero when stopped |
+| Browser hardware suites | In the browser, `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1` and `PLAYWRIGHT_JUMPER_TX_PIN=none` passed 5/5 and `hardware.spec.ts` passed 53/53 (its live tests plus those that use mock fixtures). The launchpad test that failed on generation 12 has since been changed to accept a "No sensor" reading when no MAX6675 is wired. |
+
+## Previous exact-image result — 2026-12-16 (fitter seed 2, generation 12, superseded)
+
+The board ran the finish-edge image (RTL commit 1c4546f), built and flashed
 2026-12-16 with Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed
 `2`. POF SHA-256
 `2F9292372A17602027D4117F6E123BB951656BEA66D64DB24C9BAF4894D8AD14`; SOF

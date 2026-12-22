@@ -7,8 +7,8 @@ param(
     # Keep the old direct PLL c4 forward instead of the DDIO clock forward.
     [switch]$LegacyClkForward,
     # Current seed under Quartus 25.1: 3 (image generation 13, 2026-12-22:
-    # configuration registers read back from block RAM). Built, not yet run
-    # on a board. 6 of 12 seeds swept closed (3 +0.257, 4 +0.145, 12 +0.124,
+    # configuration registers read back from block RAM). Flashed and
+    # verified. 6 of 12 seeds swept closed (3 +0.257, 4 +0.145, 12 +0.124,
     # 8 +0.116, 2 +0.092, 11 +0.045); seed 3 slow-85C setup slack sys_clk
     # +0.605, fast_clk +0.350, sdram_core_clk +0.257, 7,566 LEs (94%).
     # Before that, generation 12 used seed 2 (image generation

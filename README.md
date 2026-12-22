@@ -18,7 +18,7 @@ current repository includes:
 - An MCP server that reaches everything the app can do, including the
   buttons and fields that exist only in the window (see [WEBAPP.md](WEBAPP.md#ai--mcp-integration))
 
-The board runs the generation-12 image (seed 2, flashed 2026-12-16); every
+The board runs the generation-13 image (seed 3, flashed 2026-12-22); every
 image's build and board results are in [docs/fpga-images.md](docs/fpga-images.md).
 See [Rebuilding The FPGA Image](#rebuilding-the-fpga-image).
 
@@ -53,6 +53,10 @@ This repository is currently verified for:
 - MCP4725 voltage checks and 0.25–2 Hz stepped waveforms with selectable I²C pins and analogue input
 - GP8600 output set, swept and looped as a six-value pattern (0.1-396 Hz) that
   always finishes its pass before it stops (generation 11)
+
+Generation 13 (2026-12-22) saves logic and gains timing margin. The plain configuration registers now read back from a block-RAM copy of what was written instead of through the read multiplexer; an out-of-range value reads back as written, not as clamped. No host change was needed. On it the full
+hardware suite passed 429/429 (13 checks skipped for bench fixtures that were
+not fitted) and the codec suite passed three times. In the browser, `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1` and `PLAYWRIGHT_JUMPER_TX_PIN=none` passed 5/5 and `hardware.spec.ts` passed 53/53 (its live tests plus those that use mock fixtures). The launchpad test that failed on generation 12 has since been changed to accept a "No sensor" reading when no MAX6675 is wired.
 
 Generation 12 (2026-12-16) changed only the generator: a finishing pass no
 longer lets a TX FIFO write on its last clock leave a stale count, and
@@ -455,13 +459,16 @@ python -m app.hw_validation
 
 ## Rebuilding The FPGA Image
 
-The current image is seed `2`, generation 12, built and flashed on 2026-12-16: in `Bit_Engine`, the finish-at-end-of-pass FIFO clear now goes through the single net count update, so a TX FIFO write landing on that exact clock is dropped (as in a Clear) instead of leaving a stale count, and `REG_GEN_DATA` readback returns bit 5 (Finish). Its `CMD_GET_METADATA` byte 11 is `0x0C`. Slow 85 °C post-fit setup slack is `sdram_core_clk` +0.068 ns, `fast_clk` +0.085 ns, `sys_clk` +0.353 ns; it uses 7,692 of 8,064 logic elements (95%). Its POF SHA-256 is `2F9292372A17602027D4117F6E123BB951656BEA66D64DB24C9BAF4894D8AD14` (Programmer checksum `0x01D86F32`). Of 9 seeds swept, 3 closed timing (2, 8 and 7). See [docs/fpga-images.md](docs/fpga-images.md). Before it, seed `4`, generation 11, built and flashed on 2026-12-14, let a repeating generator pattern finish its pass before stopping (`REG_GEN_DATA` flag bit 5; `CMD_GET_METADATA` byte 11 `0x0B`). Its slow 85 °C post-fit setup slack was `sdram_core_clk` +0.193 ns, `fast_clk` +0.277 ns, `sys_clk` +0.546 ns; it used 7,690 of 8,064 logic elements (95%). Its POF SHA-256 was `B503A6974B27DE5B62E3D66D1311815551EC3FA1462A8C6CFBFE4DA1AEEEDC5F` (Programmer checksum `0x01D76A6F`). Of 9 seeds swept, 4 closed timing (4, 11, 6 and 8). Before that, seed `3`, generation 10, built and flashed on 2026-11-28, carried fixes from a code review: the `Bit_Engine` FIFO counts stay exact when the host reads or writes during a burst, `spi_packet_rx` checks LEN before storing it, `capture_compressor` never accepts a sample it would drop, and `spi_packet_tx` keeps a build request that arrives as a send ends. Its `CMD_GET_METADATA` bytes 10/11 were `BF 0A`. Slow 85 °C post-fit setup slack is `sys_clk` +0.308 ns, `fast_clk` +0.143 ns, `sdram_core_clk` +0.344 ns. It uses 7,736 of 8,064 logic elements (96%). Its POF SHA-256 is `73D7D1A1D4BDFE3418BEFC7865CF5515F759B2E4BDECF34ED1B0A4C26E9CD7B5` (Programmer checksum `0x01D501DB`). Of 7 seeds swept, 2 closed timing (3 and 8); `compile.ps1` then defaulted to seed 3 (before that, 5); it then defaulted to seed 4 (generation 11) and now defaults to seed 2. Generation 9 made the level trigger compare one real sample (`level_match_cdc`); generation 8 added two-channel analog.
+The current image is seed `3`, generation 13, built and flashed on 2026-12-22. The plain configuration registers now read back from a block-RAM copy of what was written instead of through the read multiplexer; an out-of-range value reads back as written, not as clamped. No host change was needed. Its `CMD_GET_METADATA` byte 11 is `0x0D`. Slow 85 °C post-fit setup slack is `sdram_core_clk` +0.257 ns, `fast_clk` +0.350 ns, `sys_clk` +0.605 ns; it uses 7,566 of 8,064 logic elements (94%). Its POF SHA-256 is `80AA0B8BBD6E1B440C56BDD501866B9FBB56543AD1B57619B3D57BDDC8FE6C9D` (Programmer checksum `0x01D38C38`). Of 12 seeds swept, 6 closed timing (3, 4, 12, 8, 2 and 11). See [docs/fpga-images.md](docs/fpga-images.md). Before it, seed `2`, generation 12, built and flashed on 2026-12-16: in `Bit_Engine`, the finish-at-end-of-pass FIFO clear now goes through the single net count update, so a TX FIFO write landing on that exact clock is dropped (as in a Clear) instead of leaving a stale count, and `REG_GEN_DATA` readback returns bit 5 (Finish). Its `CMD_GET_METADATA` byte 11 is `0x0C`. Slow 85 °C post-fit setup slack is `sdram_core_clk` +0.068 ns, `fast_clk` +0.085 ns, `sys_clk` +0.353 ns; it uses 7,692 of 8,064 logic elements (95%). Its POF SHA-256 is `2F9292372A17602027D4117F6E123BB951656BEA66D64DB24C9BAF4894D8AD14` (Programmer checksum `0x01D86F32`). Of 9 seeds swept, 3 closed timing (2, 8 and 7). See [docs/fpga-images.md](docs/fpga-images.md). Before it, seed `4`, generation 11, built and flashed on 2026-12-14, let a repeating generator pattern finish its pass before stopping (`REG_GEN_DATA` flag bit 5; `CMD_GET_METADATA` byte 11 `0x0B`). Its slow 85 °C post-fit setup slack was `sdram_core_clk` +0.193 ns, `fast_clk` +0.277 ns, `sys_clk` +0.546 ns; it used 7,690 of 8,064 logic elements (95%). Its POF SHA-256 was `B503A6974B27DE5B62E3D66D1311815551EC3FA1462A8C6CFBFE4DA1AEEEDC5F` (Programmer checksum `0x01D76A6F`). Of 9 seeds swept, 4 closed timing (4, 11, 6 and 8). Before that, seed `3`, generation 10, built and flashed on 2026-11-28, carried fixes from a code review: the `Bit_Engine` FIFO counts stay exact when the host reads or writes during a burst, `spi_packet_rx` checks LEN before storing it, `capture_compressor` never accepts a sample it would drop, and `spi_packet_tx` keeps a build request that arrives as a send ends. Its `CMD_GET_METADATA` bytes 10/11 were `BF 0A`. Slow 85 °C post-fit setup slack is `sys_clk` +0.308 ns, `fast_clk` +0.143 ns, `sdram_core_clk` +0.344 ns. It uses 7,736 of 8,064 logic elements (96%). Its POF SHA-256 is `73D7D1A1D4BDFE3418BEFC7865CF5515F759B2E4BDECF34ED1B0A4C26E9CD7B5` (Programmer checksum `0x01D501DB`). Of 7 seeds swept, 2 closed timing (3 and 8); `compile.ps1` then defaulted to seed 3 (before that, 5); it then defaulted to seed 4 (generation 11) then seed 2 (generation 12), and now defaults to seed 3. Generation 9 made the level trigger compare one real sample (`level_match_cdc`); generation 8 added two-channel analog.
 
 ```powershell
 cd hdl\proj
-.\compile.ps1          # default seed 2
-.\flash_and_verify.ps1 -ExpectedChecksum 0x01D86F32
+.\compile.ps1          # default seed 3
+.\flash_and_verify.ps1
 ```
+
+To flash the seed sweep's own seed-3 image, the one verified above, use
+`-Pof seed_sweep_best.pof -ExpectedChecksum 0x01D38C38`.
 
 `flash_and_verify.ps1` first runs `host\debug\live_rle_cut_short_probe.py`; it
 was missing when generation 11 was flashed and has since been restored.

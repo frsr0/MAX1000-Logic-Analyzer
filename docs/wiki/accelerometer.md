@@ -209,7 +209,7 @@ clear; it does not prove that a browser transport queue is empty.
 
 The 2026-09-09 persistent seed-10 image (SOF `0x0050492F`) passed the on-board
 accelerometer checks as part of the **436/436** connected-board regression.
-The 2026-11-26 seed-6 image also passed them (accel mode 6/6), within the 449/449 full suite, and they run in every full-suite pass since (429/429 on the current generation-12 image).
+The 2026-11-26 seed-6 image also passed them (accel mode 6/6), within the 449/449 full suite, and they run in every full-suite pass since (429/429 on the current generation-13 image).
 The persistent 2026-08-27 image retains its historical **383/383** evidence.
 The test covers:
 
