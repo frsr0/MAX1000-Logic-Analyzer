@@ -97,6 +97,7 @@ async def lifespan(app: FastAPI):
     rs485_monitor.stop()
     virtual_com_manager.stop()
     capture_manager.disconnect()
+    capture_manager.store.flush_live()
     log.info("Backend stopped")
 
 

@@ -715,7 +715,7 @@ class CaptureManager:
                                                 "repeat": run,
                                                 "rolling": True})
                     self.schedule_live_decode(session.id)
-                self._end_run()
+                self._end_run(live_session)
                 return
             while run < repeat and not self._stop_evt.is_set():
                 run += 1
@@ -789,7 +789,7 @@ class CaptureManager:
                     break
                 if not settings.auto_rearm and settings.mode in SINGLE_MODES:
                     break
-            self._end_run()
+            self._end_run(live_session)
         except HardwareError as e:
             # A live capture is intentionally stopped while the worker is
             # between chunks.  The underlying driver reports the interrupted
@@ -815,11 +815,27 @@ class CaptureManager:
             log.exception("Capture crashed")
             manager.publish_threadsafe("capture", "capture_error",
                                        {"message": str(e)})
+        finally:
+            if live_session is not None:
+                self._finish_live_session(live_session)
 
-    def _end_run(self) -> None:
+    def _finish_live_session(self, session: Session) -> None:
+        """Write the last Live window to disk (see SessionStore.save_live)."""
+        try:
+            self.store.finish_live(session.id)
+        except Exception as e:  # noqa: BLE001 - reported like a crashed capture
+            self.capture_state = "error"
+            self.last_error = f"Saving the Live session failed: {e}"
+            log.exception("Saving the Live session failed")
+            manager.publish_threadsafe("capture", "capture_error",
+                                       {"message": self.last_error})
+
+    def _end_run(self, live_session: Optional[Session] = None) -> None:
         """Settle the state when a capture loop exits without raising. A
         stopped run has to be announced, or every open screen stays on
-        "capturing"."""
+        "capturing". A Live window is on disk before the run counts as over."""
+        if live_session is not None:
+            self.store.finish_live(live_session.id)
         if not self._stop_evt.is_set():
             self.capture_state = "done"
             return
@@ -898,6 +914,20 @@ class CaptureManager:
                 wf.analog[key] = new[-max_samples:]
             else:
                 wf.analog[key] = np.concatenate((old, new))[-max_samples:]
+        # Where this window starts in the stream. Unknown (None) once a chunk
+        # did not extend every channel alike: the shift is then not one number.
+        added = self._result_num_samples(result)
+        before = current.num_samples if current is not None else 0
+        start = current.origin if current is not None else 0
+        lengths = {len(a) for a in result.analog.values()}
+        if result.digital is not None:
+            lengths.add(len(result.digital))
+        same_channels = current is None or (
+            set(current.analog) == set(result.analog)
+            and (current.digital is None) == (result.digital is None)
+            and all(len(a) == before for a in current.analog.values()))
+        if start is not None and same_channels and len(lengths) == 1:
+            wf.origin = start + before + added - wf.num_samples
         return wf
 
     def _result_to_live_session(self, settings: CaptureSettings,
@@ -922,8 +952,7 @@ class CaptureManager:
             session.diagnostics.append({"level": "warning", "message": w,
                                         "ts": time.time()})
             manager.publish_threadsafe("capture", "warning", {"message": w})
-        self.store.save(session)
-        self.store.save_waveform(session.id, wf)
+        self.store.save_live(session, wf)
         return session
 
     def _result_to_session(self, settings: CaptureSettings,

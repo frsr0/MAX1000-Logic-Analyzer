@@ -30,6 +30,10 @@ class WaveformData:
     digital: Optional[np.ndarray] = None            # uint16, packed 16 channels
     analog: Dict[str, np.ndarray] = field(default_factory=dict)  # name -> f32 volts
     derived_digital: Dict[str, np.ndarray] = field(default_factory=dict)  # name -> u8 0/1
+    # Live windows only: how many samples of the stream came before sample 0.
+    # Two windows of one stream then say how far they are shifted against each
+    # other, which lets the LOD be extended instead of rebuilt.
+    origin: Optional[int] = None
 
     @property
     def num_samples(self) -> int:

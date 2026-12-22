@@ -57,6 +57,10 @@ def safe_id(kind: str, value: str) -> str:
     return value
 
 
+# How long a Live chunk may stay in memory only (see SessionStore.save_live).
+LIVE_PERSIST_S = 1.0
+
+
 class SessionStore:
     """Owns session metadata persistence and an LRU cache of waveform data."""
 
@@ -68,6 +72,15 @@ class SessionStore:
         self._wf_cache: "OrderedDict[str, WaveformData]" = OrderedDict()
         self._lod_cache: "OrderedDict[str, LodPyramid]" = OrderedDict()
         self._cache_size = cache_size
+        # Live sessions: the newest window, held outside the LRU cache because
+        # the file may be up to LIVE_PERSIST_S behind it.
+        self._live: Dict[str, WaveformData] = {}
+        self._live_dirty: set[str] = set()
+        self._live_timer: Optional[threading.Timer] = None
+        self._live_error: Optional[Exception] = None
+        # Serialises waveform file writes and deletes. Always taken before
+        # _lock, never while holding it.
+        self._write_lock = threading.RLock()
         self._load_all()
 
     # ── metadata ─────────────────────────────────────────────────────
@@ -106,26 +119,32 @@ class SessionStore:
         with self._lock:
             session.touch()
             self._sessions[session.id] = session
-            d = self._dir(session.id)
-            d.mkdir(parents=True, exist_ok=True)
-            text = session.model_dump_json(indent=2).encode("utf-8")
-            _atomic_write(d / "session.json", lambda f: f.write(text))
+            self._write_session(session)
+
+    def _write_session(self, session: Session) -> None:
+        d = self._dir(session.id)
+        d.mkdir(parents=True, exist_ok=True)
+        text = session.model_dump_json(indent=2).encode("utf-8")
+        _atomic_write(d / "session.json", lambda f: f.write(text))
 
     def delete(self, session_id: str) -> bool:
-        with self._lock:
+        with self._write_lock, self._lock:
             if session_id not in self._sessions:
                 return False
             del self._sessions[session_id]
+            self._live.pop(session_id, None)
+            self._live_dirty.discard(session_id)
             self._wf_cache.pop(session_id, None)
             self._lod_cache.pop(session_id, None)
             shutil.rmtree(self._dir(session_id), ignore_errors=True)
             return True
 
     def duplicate(self, session_id: str) -> Optional[Session]:
-        with self._lock:
+        with self._write_lock, self._lock:
             src = self._sessions.get(session_id)
             if src is None:
                 return None
+            self._persist_live(session_id)     # the copy below reads the file
             copy = src.model_copy(deep=True)
             copy.id = new_id("ses")
             copy.name = f"{src.name} (copy)"
@@ -141,6 +160,82 @@ class SessionStore:
     # ── waveform data ────────────────────────────────────────────────
 
     def save_waveform(self, session_id: str, wf: WaveformData) -> None:
+        with self._write_lock:
+            self._write_waveform(session_id, wf)
+            with self._lock:
+                if session_id in self._live:
+                    self._live[session_id] = wf
+                    self._live_dirty.discard(session_id)
+                self._cache_put(self._wf_cache, session_id, wf)
+                self._lod_cache.pop(session_id, None)
+
+    def save_live(self, session: Session, wf: WaveformData) -> None:
+        """Publish the newest window of a running Live capture.
+
+        Readers see it at once; the files follow within LIVE_PERSIST_S, so a
+        long window is not rewritten for each of some 20 chunks a second. A
+        crash loses at most that much. The capture ends with finish_live().
+        A failed background write is raised by the next call.
+        """
+        with self._lock:
+            error, self._live_error = self._live_error, None
+            if error is not None:
+                raise error
+            session.touch()
+            self._sessions[session.id] = session
+            self._live[session.id] = wf
+            self._live_dirty.add(session.id)
+            if self._live_timer is None:
+                self._live_timer = threading.Timer(LIVE_PERSIST_S,
+                                                   self._persist_all_live)
+                self._live_timer.daemon = True
+                self._live_timer.start()
+
+    def finish_live(self, session_id: str) -> None:
+        """Write what save_live() still holds back and end the Live session."""
+        with self._write_lock:
+            self._persist_live(session_id)
+            with self._lock:
+                wf = self._live.pop(session_id, None)
+                if wf is not None:
+                    self._cache_put(self._wf_cache, session_id, wf)
+
+    def flush_live(self) -> None:
+        """Write every held-back Live window (the server is stopping)."""
+        with self._lock:
+            pending = list(self._live_dirty)
+        for session_id in pending:
+            self._persist_live(session_id)
+
+    def _persist_all_live(self) -> None:
+        with self._lock:
+            self._live_timer = None
+        try:
+            self.flush_live()
+        except Exception as exc:  # noqa: BLE001 - raised by the next save_live
+            log.exception("Saving a Live session failed")
+            with self._lock:
+                self._live_error = exc
+
+    def _persist_live(self, session_id: str) -> None:
+        with self._write_lock:
+            with self._lock:
+                session = self._sessions.get(session_id)
+                if session is None or session_id not in self._live_dirty:
+                    return
+                self._live_dirty.discard(session_id)
+                wf = self._live[session_id]
+            try:
+                self._write_waveform(session_id, wf)
+                with self._lock:
+                    self._write_session(session)
+            except Exception:
+                with self._lock:
+                    if session_id in self._live:
+                        self._live_dirty.add(session_id)
+                raise
+
+    def _write_waveform(self, session_id: str, wf: WaveformData) -> None:
         d = self._dir(session_id)
         d.mkdir(parents=True, exist_ok=True)
         arrays = {"sample_rate": np.array([wf.sample_rate])}
@@ -152,17 +247,13 @@ class SessionStore:
             arrays[f"derived__{name}"] = arr
         # Uncompressed npz: digital samples are effectively incompressible at
         # live rates, and savez_compressed costs ~150 ms on a 2.5M-sample
-        # window per chunk — slower than the chunk cadence itself, stalling
-        # live rolling captures (and starving LOD rebuilds, which made the
-        # frontend's live window fetches never complete). Plain savez writes
-        # the same bytes in ~5% of the time.
+        # window. Plain savez writes the same bytes in ~5% of the time.
         _atomic_write(d / "waveform.npz", lambda f: np.savez(f, **arrays))
-        with self._lock:
-            self._cache_put(self._wf_cache, session_id, wf)
-            self._lod_cache.pop(session_id, None)
 
     def load_waveform(self, session_id: str) -> Optional[WaveformData]:
         with self._lock:
+            if session_id in self._live:
+                return self._live[session_id]
             if session_id in self._wf_cache:
                 self._wf_cache.move_to_end(session_id)
                 return self._wf_cache[session_id]
@@ -183,16 +274,22 @@ class SessionStore:
         return wf
 
     def get_lod(self, session_id: str) -> Optional[LodPyramid]:
-        with self._lock:
-            if session_id in self._lod_cache:
-                self._lod_cache.move_to_end(session_id)
-                return self._lod_cache[session_id]
         wf = self.load_waveform(session_id)
         if wf is None:
             return None
-        lod = LodPyramid(wf)
         with self._lock:
-            self._cache_put(self._lod_cache, session_id, lod)
+            cached = self._lod_cache.get(session_id)
+            # save_waveform() drops the entry; a Live window moves on instead
+            if (cached is not None and cached.origin == wf.origin
+                    and cached.num_samples == wf.num_samples):
+                self._lod_cache.move_to_end(session_id)
+                return cached
+        lod = LodPyramid(wf, previous=cached)
+        with self._lock:
+            # Not if the waveform was replaced while this was being built.
+            current = self._live.get(session_id, self._wf_cache.get(session_id))
+            if current is wf:
+                self._cache_put(self._lod_cache, session_id, lod)
         return lod
 
     def invalidate_lod(self, session_id: str) -> None:

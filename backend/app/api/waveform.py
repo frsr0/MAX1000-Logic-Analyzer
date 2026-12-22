@@ -54,10 +54,12 @@ def waveform_window(session_id: str,
                     channels: Optional[str] = None):
     get_session_or_404(session_id)
     wf = get_waveform_or_404(session_id)
-    lod = store.get_lod(session_id)
     if end < 0:
         end = wf.num_samples
-    query = WaveformQuery(wf, lod)
+    first, last = clamp_window(wf, start, end)
+    # A window short enough to be sent raw needs no LOD.
+    raw = last - first <= (resolution or MAX_RAW_POINTS)
+    query = WaveformQuery(wf, None if raw else store.get_lod(session_id))
     payload = query.window(session_id, start, end,
                            max_points=resolution or 0,
                            channels=_channels_param(channels))
@@ -81,7 +83,7 @@ def waveform_raw(session_id: str, start: int = 0, end: int = -1,
 def waveform_overview(session_id: str, bins: int = Query(default=1024, le=8192)):
     get_session_or_404(session_id)
     wf = get_waveform_or_404(session_id)
-    query = WaveformQuery(wf, store.get_lod(session_id))
+    query = WaveformQuery(wf)
     return Response(content=query.overview(session_id, bins),
                     media_type=BINARY)
 
