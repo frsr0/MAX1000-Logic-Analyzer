@@ -341,6 +341,66 @@ def test_chunk_dropped_deltas_are_reported_for_every_stream_mode():
     assert [r.dropped_samples for r in results] == [5, 4, 2]
 
 
+# ── fast Live: compressed 16-channel readback above the raw ceiling ──
+
+@pytest.mark.parametrize("mode", ["rolling", "continuous"])
+def test_fast_live_reads_back_rle_above_the_raw_ceiling_then_restores_raw(mode):
+    words = np.arange(500, dtype="<u2")
+    seen = {}
+    adapter, dev = _adapter([(words.tobytes(), 500, 500, 0)], seen=seen)
+    results = list(adapter.stream_capture(CaptureSettings(
+        mode=mode, auto_rearm=True, sample_rate=5_000_000, fast_live=True)))
+    assert dev.set_readback_compression.call_args_list == [call("rle"), call("raw")]
+    assert seen["window_samples"] == 250_000     # 50 ms, above the raw cap
+    assert results[0].digital.tolist() == words.tolist()
+
+
+@pytest.mark.parametrize("settings", [
+    dict(mode="rolling", sample_rate=1_250_000),
+    dict(mode="digital_narrow", sample_rate=20_000_000, enabled_digital=[0]),
+    dict(mode="analog_continuous", sample_rate=2_000_000),
+])
+def test_fast_live_stays_raw_wherever_raw_keeps_every_sample(settings):
+    seen = {}
+    adapter, dev = _adapter([], seen=seen)
+    list(adapter.stream_capture(CaptureSettings(
+        auto_rearm=True, fast_live=True, **settings)))
+    dev.set_readback_compression.assert_called_once_with("raw")
+    assert seen["window_samples"] <= 65_536
+
+
+def test_fast_live_counts_every_gap_but_explains_it_once():
+    word = b"\x01\x00"
+    adapter, _ = _adapter([(word, 1, 1, o) for o in (0, 1, 1, 2)])
+    results = list(adapter.stream_capture(CaptureSettings(
+        mode="rolling", auto_rearm=True, sample_rate=5_000_000, fast_live=True)))
+    assert [r.gaps for r in results] == [0, 1, 0, 1]
+    assert [bool(r.warnings) for r in results] == [False, True, False, False]
+    assert "Fast Live fell behind" in results[1].warnings[0]
+
+
+def test_fast_live_restores_raw_readback_when_the_stream_fails():
+    def boom(dev):
+        raise RuntimeError("link lost")
+
+    adapter, dev = _adapter([boom])
+    with pytest.raises(RuntimeError, match="link lost"):
+        list(adapter.stream_capture(CaptureSettings(
+            mode="rolling", auto_rearm=True, sample_rate=2_500_000, fast_live=True)))
+    assert dev.set_readback_compression.call_args_list[-1] == call("raw")
+
+
+def test_fast_live_validates_up_to_five_megahertz():
+    adapter, _ = _adapter([])
+    ok = CaptureSettings(mode="rolling", auto_rearm=True, fast_live=True,
+                         sample_rate=5_000_000, num_samples=1024)
+    assert not [f for f in adapter.validate_settings(ok) if f["level"] == "error"]
+    errors = [f["message"] for f in adapter.validate_settings(
+        ok.model_copy(update={"sample_rate": 10_000_000})) if f["level"] == "error"]
+    assert len(errors) == 1
+    assert "exceeds the 5 MHz limit for fast (compressed)" in errors[0]
+
+
 # ── rejection, unsupported modes, teardown on failure ────────────────
 
 @pytest.mark.parametrize("settings,limit", [

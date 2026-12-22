@@ -511,6 +511,56 @@ it('offers only lossless rates in live digital modes and every rate for one capt
     '12.5 MHz', '20 MHz', '50 MHz', '100 MHz', '200 MHz']);
 });
 
+it('unlocks compressed Live up to 5 MHz only when fast Live is ticked', () => {
+  render(<CaptureControls />);
+  expect(screen.queryByLabelText(/Fast Live/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Live' }));
+  const seconds = () => {
+    const s = useApp.getState().captureSettings;
+    return s.num_samples / s.sample_rate;
+  };
+  const before = seconds();
+  const box = () => screen.getByLabelText(/Fast Live/) as HTMLInputElement;
+  expect(box().checked).toBe(false);
+
+  fireEvent.click(box());
+  expect(useApp.getState().captureSettings).toMatchObject({ fast_live: true, sample_rate: 2.5e6 });
+  expect(seconds()).toBeCloseTo(before);
+  expect(rateLabels()).toEqual([
+    '10 kHz', '100 kHz', '500 kHz', '1 MHz', '1.25 MHz', '2 MHz', '2.5 MHz', '4 MHz', '5 MHz']);
+  expect(screen.getByText(/Fast Live streams the SDRAM ring compressed/)).toBeTruthy();
+  expect(screen.getByText(/Every sample is kept only while/)).toBeTruthy();
+  expect(screen.getByText(/Fast Live reads back run-length compressed/)).toBeTruthy();
+
+  // at a rate uncompressed readback can carry, nothing is compressed
+  fireEvent.change(screen.getByLabelText('Sample rate'), { target: { value: '1000000' } });
+  expect(useApp.getState().captureSettings.fast_live).toBe(true);
+  expect(screen.getByText(/uncompressed and keeps every sample/)).toBeTruthy();
+
+  fireEvent.change(screen.getByLabelText('Sample rate'), { target: { value: '5000000' } });
+  fireEvent.click(box());
+  expect(useApp.getState().captureSettings).toMatchObject({ fast_live: false, sample_rate: 1.25e6 });
+  expect(rateLabels()).not.toContain('5 MHz');
+
+  // choosing a mode afresh goes back to the Live that keeps every sample
+  fireEvent.click(box());
+  fireEvent.click(screen.getByRole('button', { name: 'Single' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Live' }));
+  expect(useApp.getState().captureSettings).toMatchObject({ fast_live: false, sample_rate: 1.25e6 });
+});
+
+it('turns fast Live off when packed transfer is chosen', () => {
+  useApp.setState({ captureSettings: settings({
+    mode: 'rolling', auto_rearm: true, fast_live: true, sample_rate: 5e6, num_samples: 500_000 }) });
+  render(<CaptureControls />);
+  fireEvent.click(screen.getByLabelText('Use packed rolling transfer'));
+  expect(useApp.getState().captureSettings).toMatchObject({
+    packed_mode: true, fast_live: false, sample_rate: 1.25e6, num_samples: 125_000 });
+  expect((screen.getByLabelText(/Fast Live/) as HTMLInputElement).disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText('Use packed rolling transfer'));
+  expect(useApp.getState().captureSettings.packed_mode).toBe(false);
+});
+
 it('offers only the measured ADC frame rates for one-channel analog and mixed', () => {
   const { rerender } = render(<CaptureControls />);
   const cases: [Partial<CaptureSettings>, string][] = [
@@ -537,7 +587,7 @@ it('hides the codec choice in live modes and sends uncompressed readback', async
   const { rerender } = render(<CaptureControls />);
   fireEvent.click(screen.getByText('More options'));
   expect(screen.queryByRole('group', { name: 'Digital readback compression' })).toBeNull();
-  expect(screen.getByText(/Live view always reads back uncompressed/)).toBeTruthy();
+  expect(screen.getByText(/Live view reads back uncompressed/)).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: 'Capture' }));
   await waitFor(() => expect(start).toHaveBeenCalledWith(

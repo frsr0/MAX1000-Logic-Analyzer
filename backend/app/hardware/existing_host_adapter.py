@@ -89,6 +89,16 @@ from ..triggers.software_trigger import project_generic_pattern_for_hardware
 # on four and 2.5 MS/s on eight. Faster rates must use single-shot capture.
 LIVE_DIGITAL_MAX_RATE_HZ = 1_250_000.0
 LIVE_NARROW_MAX_RATE_HZ = 20_000_000.0
+# Fast Live (CaptureSettings.fast_live) reads the same 16-channel ring back RLE
+# compressed. On the board (2026-12-22) the link carried 5.1-5.3 MS/s with one
+# line toggling at up to 100 kHz, so 5 MHz can still gap now and then, and
+# about 2.5 MS/s at 500 kHz: a signal that changes nearly every sample takes
+# more bytes compressed than raw. So it is opt-in, and used only above the
+# rate raw readback can keep.
+LIVE_FAST_MAX_RATE_HZ = 5_000_000.0
+# Fast Live chunks still cover about 50 ms. At the 65,536 cap a 4 Mi-sample
+# window was copied 76 times a second, and the reader fell behind.
+LIVE_FAST_WINDOW_MAX = 262_144
 # Live ring-stream window in samples (words; frames for analog): about 50 ms of
 # data, never below 1024 and never above 65536 (each chunk carries a fixed
 # session save and event cost, so small windows make the stream lossy),
@@ -700,6 +710,12 @@ class ExistingHostAdapter(HardwareDevice):
             lanes = round(LIVE_NARROW_MAX_RATE_HZ / ceiling)
             what = ("one-channel narrow digital" if lanes == 1
                     else f"{lanes}-channel packed digital")
+        elif settings.fast_live:
+            return (
+                f"Live capture at {rate / 1_000_000:g} MHz exceeds the "
+                f"{ceiling / 1_000_000:g} MHz limit for fast (compressed) "
+                "16-channel live mode. Lower the live rate or use single-shot "
+                "capture for faster rates.")
         else:
             what = "16-channel digital"
         return (
@@ -708,8 +724,10 @@ class ExistingHostAdapter(HardwareDevice):
             " live mode, which keeps every sample (16 channels up to "
             f"{LIVE_DIGITAL_MAX_RATE_HZ / 1_000_000:g} MHz; 8, 4, 2 or 1 packed "
             "channels up to 2.5, 5, 10 or "
-            f"{LIVE_NARROW_MAX_RATE_HZ / 1_000_000:g} MHz). Lower the live rate "
-            "or use single-shot capture for faster rates.")
+            f"{LIVE_NARROW_MAX_RATE_HZ / 1_000_000:g} MHz). Lower the live rate, "
+            "turn on fast Live (16 channels up to "
+            f"{LIVE_FAST_MAX_RATE_HZ / 1_000_000:g} MHz while the signals "
+            "compress well), or use single-shot capture for faster rates.")
 
     def _digital_readback_compression(self, settings: CaptureSettings) -> str:
         # Packed capture produces compressed data in SDRAM — readback must
@@ -822,14 +840,15 @@ class ExistingHostAdapter(HardwareDevice):
         return bool(getattr(self._dev, "packed_analog_only", False))
 
     @staticmethod
-    def _stream_window(rate_per_second: float, multiple: int = 1) -> int:
+    def _stream_window(rate_per_second: float, multiple: int = 1,
+                       largest: int = LIVE_WINDOW_MAX) -> int:
         """Window in samples (words; frames * *multiple* for mixed).
 
-        About 50 ms of data, clamped to 1024..16384, and deliberately
+        About 50 ms of data, clamped to 1024..*largest*, and deliberately
         independent of the retention window: tiny windows add per-chunk
         overhead that makes the stream lossy.
         """
-        frames = min(LIVE_WINDOW_MAX, max(
+        frames = min(largest, max(
             LIVE_WINDOW_MIN, int(rate_per_second * LIVE_WINDOW_SECONDS)))
         return frames * multiple
 
@@ -838,8 +857,9 @@ class ExistingHostAdapter(HardwareDevice):
                        stop_evt: Optional[threading.Event] = None):
         """Stream the SDRAM ring as a sequence of gap-free CaptureResult chunks.
 
-        Always raw readback. 16-channel digital, one-channel narrow digital,
-        one-channel analog and mixed digital+analog are decoded with numpy.
+        Raw readback, except fast Live above the raw ceiling, which is RLE.
+        16-channel digital, one-channel narrow digital, one-channel analog and
+        mixed digital+analog are decoded with numpy.
         """
         mode = settings.mode
         if mode not in self.STREAM_MODES:
@@ -857,7 +877,7 @@ class ExistingHostAdapter(HardwareDevice):
                 raise HardwareError("Device not connected")
             dev = self._dev
             if mode in ("rolling", "continuous"):
-                ceiling = LIVE_DIGITAL_MAX_RATE_HZ
+                ceiling = self._live_digital_ceiling(settings)
             else:
                 ceiling = self._live_rate_ceiling(settings)
             if ceiling is not None and self._live_rate(settings) > ceiling:
@@ -866,9 +886,13 @@ class ExistingHostAdapter(HardwareDevice):
             old_flags = getattr(dev, "_raw_flags", 0)
             old_analog = getattr(dev, "analog_mode", 0)
             old_channel = getattr(dev, "analog_channel", None)
-            # Live readback is always raw: RLE throughput is data dependent
-            # (as low as 0.6 MS/s on busy signals) and would drop samples.
-            dev.set_readback_compression("raw")
+            # RLE throughput is data dependent (as low as 0.6 MS/s on busy
+            # signals), so Live reads back raw whenever raw keeps up and
+            # compresses only where the user chose fast Live above that.
+            compressed = (mode in ("rolling", "continuous")
+                          and settings.fast_live
+                          and float(settings.sample_rate) > LIVE_DIGITAL_MAX_RATE_HZ)
+            dev.set_readback_compression("rle" if compressed else "raw")
             digital_flags = (old_flags & ~NARROW_FLAGS_MASK & ~MODE_PACKED_MSO
                              & ~REG_FLAGS_PACKED_ANALOG_ONLY_MASK
                              & ~REG_FLAGS_PACKED_PAIR_MASK
@@ -910,7 +934,9 @@ class ExistingHostAdapter(HardwareDevice):
                 divider, result_rate = self._actual_sample_rate(
                     dev, float(settings.sample_rate))
                 rate_hz = float(settings.sample_rate)
-                window_samples = self._stream_window(rate_hz)
+                window_samples = self._stream_window(
+                    rate_hz, largest=(LIVE_FAST_WINDOW_MAX if compressed
+                                      else LIVE_WINDOW_MAX))
                 words_per_s = result_rate
                 dev._raw_flags = digital_flags
                 dev.set_analog_config(0)
@@ -987,6 +1013,7 @@ class ExistingHostAdapter(HardwareDevice):
                 include_cursor=True)
         previous_dropped: Optional[int] = None
         previous_overrun = 0
+        fell_behind = False
         # Real time each chunk covers, from the ring cursor: the previous
         # chunk's end to this chunk's end, so samples skipped in a lap (a
         # gap) count as covered but not kept. Kept / covered is then exactly
@@ -1038,7 +1065,17 @@ class ExistingHostAdapter(HardwareDevice):
                 # each rewrite) without bound and starved a long narrow stream.
                 chunk_warnings = list(warnings)
                 warnings = []
-                if new_gap:
+                if new_gap and compressed:
+                    # Said once: a busy signal can gap for as long as it runs,
+                    # and the health counters carry the running total.
+                    if not fell_behind:
+                        chunk_warnings.append(
+                            "Fast Live fell behind and skipped samples. Lower "
+                            "the rate: 5 MHz is at the USB link's limit, and "
+                            "busy signals need less. 1.25 MHz or below keeps "
+                            "every sample")
+                    fell_behind = True
+                elif new_gap:
                     chunk_warnings.append(
                         f"Streaming ring overrun count is {overrun}")
                 dropped = getattr(dev, "dropped_samples", None)
@@ -1069,6 +1106,9 @@ class ExistingHostAdapter(HardwareDevice):
                 finally:
                     dev._raw_flags = old_flags
                     dev.set_analog_config(old_analog, adc_channel=old_channel)
+                    if compressed:
+                        # what every other Live run leaves behind
+                        dev.set_readback_compression("raw")
 
     @staticmethod
     def _actual_sample_rate(dev, requested_rate: float) -> tuple[int, float]:
@@ -1076,8 +1116,16 @@ class ExistingHostAdapter(HardwareDevice):
         return divider, float(dev.sample_clk) / float(divider + 1)
 
     @staticmethod
-    def _live_rate_ceiling(settings: CaptureSettings) -> Optional[float]:
-        """Highest rate at which this Live request keeps every sample.
+    def _live_digital_ceiling(settings: CaptureSettings) -> float:
+        return (LIVE_FAST_MAX_RATE_HZ if settings.fast_live
+                else LIVE_DIGITAL_MAX_RATE_HZ)
+
+    @classmethod
+    def _live_rate_ceiling(cls, settings: CaptureSettings) -> Optional[float]:
+        """Highest rate this Live request may run at.
+
+        Every sample is kept up to it, except with fast Live, where that
+        depends on how well the signals compress.
 
         None for anything that is not a rate-limited digital Live mode:
         single-shot captures are clean to the full sample clock, packed MSO
@@ -1092,7 +1140,7 @@ class ExistingHostAdapter(HardwareDevice):
             return LIVE_NARROW_MAX_RATE_HZ / lanes
         if (settings.mode in ("continuous", "rolling") and settings.auto_rearm
                 and not settings.packed_mode):
-            return LIVE_DIGITAL_MAX_RATE_HZ
+            return cls._live_digital_ceiling(settings)
         # Analog frames: one word per one-channel frame, three per mixed
         # frame, against the same ~1.25 M words/s link budget. One-channel
         # analog at the full ADC rate fits; full-rate mixed does not.

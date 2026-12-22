@@ -875,6 +875,28 @@ note was attached to every chunk, so the session diagnostics and the per-chunk
 session JSON rewrite grew without bound (now the first chunk only; the Live
 window cap is 65,536 samples, about 50 ms).
 
+### Fast Live (2026-12-22, generation 13)
+
+`fast_live` raises 16-channel Live to 5 MHz with RLE readback. Measured with the
+FPGA's debug square wave on CH0, the other channels steady:
+
+| Run | Result |
+| --- | --- |
+| Driver only, asked for 9 MS/s | carries 5.26 MS/s (10 kHz source), 5.13 (100 kHz) |
+| Backend, 2.5 and 5 MHz, 100 ms window, 5-6 s, 10 and 100 kHz sources | 0 gaps; every CH0 run length right |
+| Backend, 5 MHz, 4,194,304-sample window, 15 s | 0 gaps at 10 kHz, 1 gap at 100 kHz |
+| Backend, 5 MHz, 500 kHz source | 51% kept, gaps flagged |
+| Browser open, 2.5 MHz, 15 s, 10 and 100 kHz | 0 gaps |
+| Browser open, 4 MHz, 20 s, 10 and 100 kHz | 0 gaps |
+| Browser open, 5 MHz, 15 s, 10 and 100 kHz | 1 gap each, 96% kept |
+| Browser open, 4 MHz, 20 s, 300 kHz | 63% kept, 13 gaps flagged |
+
+5 MHz is within about 5% of what the link carries, so it gaps now and then even on
+quiet signals; 4 MHz has room. Larger stream requests (32,768 and 65,000 samples)
+and smaller USB chunks (1,024 to 4,096 bytes) were slower than the current 16,384
+samples and 8,192 bytes. Several busy channels were not measured; they compress
+worse than one.
+
 ### Live throughput limits
 
 Live (auto-rearm) capture streams the SDRAM ring through
@@ -896,7 +918,8 @@ Basis, measured 2026-11-26/27:
   is lossless to 1.0 MS/s with 4,096-word windows (the Test 35 figure) and to
   about 1.4 MS/s with large windows; narrow raw is lossless to 20 MS/s.
 - RLE readback is data dependent (5 MS/s lossless on a slow 100 kHz signal,
-  about 0.6 MS/s on a busy one), so Live always reads back uncompressed.
+  about 0.6 MS/s on a busy one), so Live reads back uncompressed unless fast
+  Live is chosen (next section).
 - The held-CS raw stream path (1.44 M words/s) is not used. When its FIFO runs
   dry the SPI shifter repeats the last byte (no idle framing, no flow control),
   so samples shift silently; seen as 3-word shifts against a block re-read of

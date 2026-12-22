@@ -122,6 +122,9 @@ export interface CaptureSettings {
   repeat_count: number;
   auto_save: boolean;
   readback_compression: 'raw' | 'delta_rle' | 'delta' | 'rle';
+  // 16-channel Live above 1.25 MHz (up to 5 MHz) over compressed readback;
+  // gaps are flagged when the signals are too busy to compress.
+  fast_live: boolean;
   mock_scenario?: string | null;
   packed_mode: boolean;
 }
@@ -876,6 +879,7 @@ export const defaultCaptureSettings = (): CaptureSettings => ({
   repeat_count: 1,
   auto_save: false,
   readback_compression: 'rle',
+  fast_live: false,
   packed_mode: false,
   mock_scenario: 'demo_mixed',
 });

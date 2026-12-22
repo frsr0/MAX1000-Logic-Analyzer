@@ -30,6 +30,7 @@ type Acquisition = 'single' | 'live';
 |---|---|
 | Digital | 10k–200 MHz (14 steps) |
 | Live Rolling | 10k–1.25 MHz (filtered; the backend rejects a Live start above it) |
+| Fast Live (ticked) | adds 2, 2.5, 4 and 5 MHz to Live Rolling; 4 MHz is offered only here |
 | Live Narrow | only the gap-free rates for the chosen group: up to 20 MHz (1 channel), 10 MHz (2), 5 MHz (4) or 2.5 MHz (8); the backend rejects a Live start above it |
 | Mixed | `fast_adc` image (generation 7): 49.604, 124.01, 248.02, 496.04 kHz (Live: up to 248.02 kHz); older images 49.7 kHz only |
 | Analog Fast | `fast_adc` image: 99.208, 248.02, 496.04, 992.08 kHz (fastest is the default); older images 99.4 kHz only |
@@ -68,8 +69,13 @@ logical depth.
 
 Digital modes: raw, direct `rle`, or packed-delta-plus-RLE `delta_rle`.
 `delta` remains a spelling for `delta_rle`. Mixed/analog: raw only. Live
-readback is always uncompressed, whatever is selected, because RLE throughput
+readback is uncompressed, whatever is selected, because RLE throughput
 depends on the signal.
+
+"Fast Live (up to 5 MHz)" (`fast_live`, 16-channel Live only, off by default)
+reads back RLE above 1.25 MHz. Ticking it starts at 2.5 MHz; unticking it,
+choosing a source or acquisition, or turning on packed transfer goes back to the
+Live that keeps every sample.
 
 The live browser suite's compression sweep captures the same waveform raw and
 with `delta_rle` at 1 MHz and 10 MHz and records each stage's timing in

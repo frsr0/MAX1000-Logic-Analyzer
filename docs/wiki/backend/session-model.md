@@ -73,7 +73,8 @@ class CaptureSettings(BaseModel):
     auto_rearm: bool = False
     repeat_count: int = 1
     auto_save: bool = False
-    readback_compression: Literal["raw", "delta_rle", "delta", "rle"] = "raw"
+    readback_compression: Literal["raw", "delta_rle", "delta", "rle"] = "rle"
+    fast_live: bool = False   # 16-channel Live up to 5 MHz over RLE readback
     packed_mode: bool = False
     mock_scenario: str | None = None
 ```

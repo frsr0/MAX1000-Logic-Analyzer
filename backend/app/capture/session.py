@@ -119,6 +119,10 @@ class CaptureSettings(BaseModel):
     repeat_count: int = Field(default=1, ge=0, le=MAX_REPEAT_COUNT)
     auto_save: bool = False
     readback_compression: ReadbackCompression = "rle"
+    # 16-channel Live above 1.25 MHz, up to 5 MHz: the ring is read back run-
+    # length compressed. It keeps every sample only while the signals are
+    # quiet enough to compress; otherwise Live skips ahead and counts a gap.
+    fast_live: bool = False
     packed_mode: bool = False
     mock_scenario: Optional[str] = None   # mock device only
 

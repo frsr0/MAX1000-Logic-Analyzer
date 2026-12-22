@@ -66,8 +66,12 @@ decode instead of repeating finite captures, so no time is lost reading each
 chunk back. Modes: 16-channel digital (`rolling`/`continuous`), packed narrow
 digital for 1, 2, 4 or 8 channels (`digital_narrow`), one-channel analog (`analog_continuous`) and mixed
 (`mixed_continuous`). Rates above `LIVE_DIGITAL_MAX_RATE_HZ` or
-`LIVE_NARROW_MAX_RATE_HZ` / lanes are rejected; readback is always uncompressed (RLE
-throughput is data dependent). Four-channel analog (`analog_all_continuous`)
+`LIVE_NARROW_MAX_RATE_HZ` / lanes are rejected; readback is uncompressed (RLE
+throughput is data dependent). The exception is `settings.fast_live` on
+`rolling`/`continuous`: the ceiling becomes `LIVE_FAST_MAX_RATE_HZ` (5 MHz) and
+above 1.25 MHz the ring is read back `rle` in chunks of up to
+`LIVE_FAST_WINDOW_MAX` samples; readback returns to raw when it ends. Every gap is
+counted, the warning is given once. Four-channel analog (`analog_all_continuous`)
 streams the ring on a generation-6 image: it sets the packed and packed-analog-only
 flags (`REG_FLAGS` bit 23, so the digital RLE packets are dropped in the FPGA)
 and decodes the analog blocks with `PackedAnalogStream` into lanes a1-a4. The

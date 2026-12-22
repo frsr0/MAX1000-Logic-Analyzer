@@ -20,6 +20,13 @@ const DIGITAL_RATES = [10e3, 100e3, 500e3, 1e6, 1.25e6, 2e6, 2.5e6, 5e6, 10e6, 1
 // samples of 1, 2, 4 or 8 adjacent channels, so 20, 10, 5 or 2.5 MS/s.
 const DIGITAL_LIVE_MAX_RATE = 1.25e6;
 const DIGITAL_LIVE_RATES = DIGITAL_RATES.filter((rate) => rate <= DIGITAL_LIVE_MAX_RATE);
+// Fast Live compresses the 16-channel readback. It can reach 5 MS/s, but only
+// while the signals are quiet; the backend flags what a busy signal skips.
+const FAST_LIVE_MAX_RATE = 5e6;
+// 4 MHz is offered only here: the link carries just over 5 MS/s compressed, so
+// 5 MHz gaps now and then even on quiet signals.
+const FAST_LIVE_RATES = [...DIGITAL_RATES.filter((rate) => rate < 4e6), 4e6, FAST_LIVE_MAX_RATE];
+const FAST_LIVE_START_RATE = 2.5e6;
 const NARROW_LIVE_MAX_RATE = 20e6;
 const NARROW_LANE_COUNTS = [1, 2, 4, 8];
 
@@ -215,7 +222,7 @@ function nearestWindowSecondsForDuration(durationSeconds: number, sampleRate: nu
 }
 
 // `fastAdc`: the image converts at 992 kS/s and decimates (generation 7).
-function rateOptionsForMode(mode: CaptureMode, lanes = 1, fastAdc = false) {
+function rateOptionsForMode(mode: CaptureMode, lanes = 1, fastAdc = false, fastLive = false) {
   if (mode === 'analog_fast' || mode === 'analog' || mode === 'analog_continuous') {
     return fastAdc ? FAST_ANALOG_FAST_RATES : ANALOG_FAST_RATES;
   }
@@ -226,7 +233,7 @@ function rateOptionsForMode(mode: CaptureMode, lanes = 1, fastAdc = false) {
   if (mode === 'mixed') return fastAdc ? FAST_MIXED_RATES : MIXED_RATES;
   if (mode === 'mixed_continuous') return fastAdc ? FAST_MIXED_LIVE_RATES : MIXED_RATES;
   if (mode === 'digital_narrow') return DIGITAL_RATES.filter((rate) => rate <= NARROW_LIVE_MAX_RATE / lanes);
-  if (LIVE_MODES.includes(mode)) return DIGITAL_LIVE_RATES;
+  if (LIVE_MODES.includes(mode)) return fastLive ? FAST_LIVE_RATES : DIGITAL_LIVE_RATES;
   return DIGITAL_RATES;
 }
 
@@ -250,13 +257,15 @@ function labelForMode(mode: CaptureMode) {
 
 // `packedStream`: the image can stream four-channel analog Live gap-free
 // (generation 6); older images repeat short captures.
-function hardwareSummary(mode: CaptureMode, packedStream = false) {
+function hardwareSummary(mode: CaptureMode, packedStream = false, compressed = false) {
   switch (mode) {
     case 'single':
       return 'Deep digital capture uses the full 16-channel probe pool and SDRAM readback.';
     case 'rolling':
     case 'continuous':
-      return 'Live digital capture streams the SDRAM ring uncompressed and keeps every sample, up to 1.25 MHz on 16 channels.';
+      return compressed
+        ? 'Fast Live streams the SDRAM ring compressed, up to 5 MHz on 16 channels.'
+        : 'Live digital capture streams the SDRAM ring uncompressed and keeps every sample, up to 1.25 MHz on 16 channels.';
     case 'digital_narrow':
       return 'Packed narrow mode streams 1, 2, 4 or 8 adjacent lines live without gaps, up to 20, 10, 5 or 2.5 MHz.';
     case 'mixed':
@@ -317,9 +326,13 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
   const narrowMode = captureSettings.mode === 'digital_narrow';
   const narrowSelection = narrowMode ? narrowGroup(captureSettings.enabled_digital) : null;
   const lanes = narrowMode ? narrowLanes(captureSettings.enabled_digital) : 1;
+  // Only 16-channel Live has a fast option; above 1.25 MHz it reads compressed.
+  const wideLive = captureSettings.mode === 'rolling' || captureSettings.mode === 'continuous';
+  const fastLive = wideLive && captureSettings.fast_live;
+  const compressedLive = fastLive && captureSettings.sample_rate > DIGITAL_LIVE_MAX_RATE;
   const rateOptions = useMemo(
-    () => rateOptionsForMode(captureSettings.mode as CaptureMode, lanes, fastAdc),
-    [captureSettings.mode, lanes, fastAdc],
+    () => rateOptionsForMode(captureSettings.mode as CaptureMode, lanes, fastAdc, fastLive),
+    [captureSettings.mode, lanes, fastAdc, fastLive],
   );
   const depthOptions = depthOptionsForMode(captureSettings.mode as CaptureMode);
   const windowOptions = useMemo(
@@ -331,8 +344,8 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
   const digitalCompressionMode = !analogMode
     && captureSettings.mode !== 'mixed'
     && captureSettings.mode !== 'mixed_continuous';
-  // Live readback is always uncompressed (RLE throughput depends on the
-  // signal and would drop samples), whatever codec Single has selected.
+  // Live ignores the codec Single has selected: the backend reads it back
+  // uncompressed, or RLE for fast Live, which has its own setting.
   // The stored choice is kept so switching back to Single restores it.
   const effectiveSettings = useMemo(
     () => (rollingMode && captureSettings.readback_compression !== 'raw'
@@ -485,6 +498,7 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
       enabled_digital: isAnalogOnly ? NO_DIGITAL : isNarrow ? [0] : ALL_DIGITAL,
       sample_rate: maxRate,
       num_samples: numSamples,
+      fast_live: false,
       readback_compression: sourceForMode(mode) === 'digital' || mode === 'digital_narrow'
         ? captureSettings.readback_compression
         : 'raw',
@@ -501,6 +515,18 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
   };
   const selectAcquisition = (acq: Acquisition) => {
     setMode(modeForSource(currentSource, acq));
+  };
+  // Both ways move to a rate the new choice is meant for and keep the window's
+  // duration, as the rate list does.
+  const setFastLive = (fast_live: boolean) => {
+    const sample_rate = fast_live
+      ? FAST_LIVE_START_RATE
+      : Math.min(captureSettings.sample_rate, DIGITAL_LIVE_MAX_RATE);
+    const seconds = nearestWindowSecondsForDuration(
+      activeWindowSeconds, sample_rate, captureSettings.mode as CaptureMode);
+    setCaptureSettings({
+      fast_live, sample_rate, num_samples: samplesForWindow(sample_rate, seconds),
+    });
   };
   // Packed narrow group: fewer lanes allow a higher gap-free live rate. Keep
   // the current rate when the new group still allows it, else take its max.
@@ -779,15 +805,32 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
         )}
       </div>
 
+      {wideLive && (
+        <div className="field">
+          <label className="checkbox-label">
+            <input type="checkbox" checked={fastLive} disabled={!controlMode || captureSettings.packed_mode}
+              onChange={(e) => setFastLive(e.target.checked)} />
+            <span>Fast Live (up to 5 MHz)</span>
+          </label>
+          <span className="mode-detail">
+            Compresses the data to go faster. Busy signals can make it skip samples, and 5 MHz is at the USB
+            link's limit; skipped stretches count as gaps.
+          </span>
+        </div>
+      )}
+
       <div className="mode-note">
         <strong>{activeModeLabel}</strong>{' '}
-        <span>{hardwareSummary(captureSettings.mode as CaptureMode, packedStream)}</span>
+        <span>{hardwareSummary(captureSettings.mode as CaptureMode, packedStream, compressedLive)}</span>
         {rollingMode && !analogMode && (
           <>
             {' '}
             <span>
-              Live keeps every sample: 16 channels up to 1.25 MHz; 8, 4, 2 or 1 packed channels
-              up to 2.5, 5, 10 or 20 MHz. Use Single for faster rates.
+              {compressedLive
+                ? 'Every sample is kept only while the signals change slowly enough to compress. '
+                  + 'At 1.25 MHz or below nothing is skipped.'
+                : 'Live keeps every sample: 16 channels up to 1.25 MHz; 8, 4, 2 or 1 packed channels '
+                  + 'up to 2.5, 5, 10 or 20 MHz. Use Single for faster rates.'}
             </span>
           </>
         )}
@@ -873,8 +916,10 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
             <span>Transfer optimization</span>
             {rollingMode && digitalCompressionMode ? (
               <span className="mode-detail">
-                Live view always reads back uncompressed so every sample keeps up
-                with the link. RLE and Delta are available for Single.
+                {compressedLive
+                  ? 'Fast Live reads back run-length compressed.'
+                  : 'Live view reads back uncompressed so every sample keeps up with the link.'}
+                {' '}RLE and Delta are available for Single.
               </span>
             ) : digitalCompressionMode ? (
               <div className="seg-toggle" role="group" aria-label="Digital readback compression">
@@ -899,7 +944,11 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
             <label className="checkbox-label">
               <input type="checkbox"
                 checked={captureSettings.packed_mode}
-                onChange={(e) => setCaptureSettings({ packed_mode: e.target.checked })}
+                onChange={(e) => {
+                  // Packed Live repeats short captures, so fast Live has nothing to stream.
+                  if (e.target.checked && fastLive) setFastLive(false);
+                  setCaptureSettings({ packed_mode: e.target.checked });
+                }}
                 disabled={!controlMode || analogMode}
               />
               <span>Use packed rolling transfer</span>

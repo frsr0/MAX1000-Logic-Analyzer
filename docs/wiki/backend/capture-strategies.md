@@ -85,7 +85,8 @@ class CaptureStrategy(ABC):
 - Configures: `MODE_DIGITAL`, set divider, sample count, trigger
 - Handles: single-shot captures; Live (rolling/continuous with auto-rearm)
   streams the SDRAM ring through `ExistingHostAdapter.stream_capture` (raw
-  readback, up to 1.25 MHz) rather than repeating finite captures
+  readback, up to 1.25 MHz; RLE up to 5 MHz with `fast_live`) rather than
+  repeating finite captures
 - Readback: `raw`, direct `rle`, or packed-delta-plus-RLE `delta_rle`
 - BRAM fast path for ≤1024 samples
 

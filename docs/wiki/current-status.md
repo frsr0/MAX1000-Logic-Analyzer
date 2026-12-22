@@ -281,6 +281,7 @@ be rebuilt and re-swept before it inherits this timing claim.
 |---|---|---|
 | Digital deep | Single | 10 kHz-200 MHz, 16 channels, up to 4,194,304 samples |
 | Digital deep | Live | 10 kHz-1.25 MHz, gap-free ring stream, uncompressed readback |
+| Digital deep | Fast Live (opt-in) | up to 5 MHz, RLE readback; gap-free only while the signals compress, gaps flagged |
 | Packed narrow | Capture | 1, 2, 4 or 8 adjacent channels at 200.4 MHz; 16 / L x the SDRAM logical depth |
 | Packed narrow | Live | 1, 2, 4 or 8 channels up to 20, 10, 5 or 2.5 MHz, gap-free ring stream |
 | Analog fast | Single/live | One physical ADC lane, ADC-paced at 992.08 kS/s (generation 7; 99.4 kS/s before), lower rates by decimation; Live is a gap-free ring stream at the full rate |
@@ -499,8 +500,8 @@ on-board FTDI JTAG interface. See [Build Flow](hdl/build-flow.md).
   bytes instead of all-`0xFF`.
 - Live readback capacity depends on USB transport (about 1.41 M 16-bit words/s
   for raw block reads); Live is capped at 1.25 MHz (16-channel) and 20 MHz
-  (narrow) and always reads back uncompressed, because RLE throughput depends
-  on the signal. The ring still reports overwrite loss if the reader falls
+  (narrow) and reads back uncompressed, because RLE throughput depends
+  on the signal. The opt-in fast Live reads back RLE, up to 5 MHz. The ring still reports overwrite loss if the reader falls
   behind.
 - Packed-live and the on-board generator share the FPGA Bit Engine/capture-arm
   state, so a driven packed-live electrical test needs an independent external
