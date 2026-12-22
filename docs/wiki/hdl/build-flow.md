@@ -11,7 +11,7 @@
 | Speed grade | C8 |
 | Toolchain | Quartus Prime Lite 25.1 |
 | Default profile | `FAST_SPEED=true`, `FAST_RAW_BUILD=false` |
-| Fitter seed (current 2026-12-16 image) | 2 (generation 12; generation 11 used seed 4, generation 10 used seed 3, generation 9 seed 5, generation 8 seed 4, generation 7 seed 8, and the 2026-11-26 image seed 6; seed 24 built the superseded 2026-11-26 second-pass image; seed 55 the superseded 2026-11-26 first-pass image; seed 7 the superseded 2026-11-25 image; seed 52 the 2026-11-24 image; seed 1 the 2026-11-23 image; the earlier 2026-11-23 image used seed 42) |
+| Fitter seed (2026-12-22 image, built, not yet flashed) | 3 (generation 13; generation 12, the last verified on the board, used seed 2, generation 11 used seed 4, generation 10 used seed 3, generation 9 seed 5, generation 8 seed 4, generation 7 seed 8, and the 2026-11-26 image seed 6; seed 24 built the superseded 2026-11-26 second-pass image; seed 55 the superseded 2026-11-26 first-pass image; seed 7 the superseded 2026-11-25 image; seed 52 the 2026-11-24 image; seed 1 the 2026-11-23 image; the earlier 2026-11-23 image used seed 42) |
 | Logic use | 7,676/8,064 LEs (95%) |
 | Registers / memory | 4,573 registers; 111,455/387,072 memory bits (29%) |
 
@@ -35,7 +35,7 @@
 
 ```powershell
 cd hdl\proj
-.\compile.ps1 -NoFlash          # default seed 2
+.\compile.ps1 -NoFlash          # default seed 3
 .\compile.ps1 -Flash
 ```
 
@@ -43,7 +43,7 @@ Parameters:
 
 | Parameter | Meaning |
 |---|---|
-| `-Seed` | Fitter seed; default 4 (of 9 seeds swept on the current RTL, 4, 11, 6 and 8 closed timing) |
+| `-Seed` | Fitter seed; default 3 (of 12 seeds swept on the current RTL, 3, 4, 12, 8, 2 and 11 closed timing) |
 | `-NoFlash` | Compile without programming |
 | `-Flash` | Program `output_files\OLS_Logic_Analyzer.pof` into CFM |
 | `-RawOnly` | Set `FAST_RAW_BUILD=true` and omit the packed MSO pipeline |
@@ -57,7 +57,10 @@ Arrow USB Programmer2.
 
 ## Timing gate
 
-The current 2026-12-16 image (fitter seed 2, generation 12) has slow 1200 mV,
+The 2026-12-22 image (fitter seed 3, generation 13, built but not yet flashed)
+has slow 1200 mV, 85 C setup slack `sdram_core_clk` +0.257 ns, `fast_clk`
++0.350 ns and `sys_clk` +0.605 ns (6 of 12 seeds closed; 7,566/8,064 LEs).
+The 2026-12-16 image (fitter seed 2, generation 12) has slow 1200 mV,
 85 C setup slack `sdram_core_clk` +0.068 ns, `fast_clk` +0.085 ns and
 `sys_clk` +0.353 ns (3 of 9 seeds closed: 2, 8 and 7; 7,692/8,064 LEs). The
 2026-12-14 generation-11 image (seed 4) had +0.193 ns, +0.277 ns and +0.546 ns

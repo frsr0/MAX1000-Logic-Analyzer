@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-12-22 - Efficiency pass: backend, Live view, loading and FPGA generation 13
+
+No feature was removed.
+
+- Correlation, setup/hold and skew, the minimap, and the debounce, glitch,
+  threshold and low-pass filters no longer loop over samples in Python. Results
+  match the old code (low-pass to float32 rounding). numpy 2.0 or later is now
+  required.
+- A Live capture writes its window to disk about once a second instead of on
+  every chunk, and extends its zoom data instead of rebuilding it. The full
+  window is written when the capture ends and at shutdown; a crash can lose
+  about the last second.
+- `/assets` is served gzipped and cached for good (the names carry a content
+  hash). The six Hardware lab apps load just after the first screen, from files
+  of their own.
+- FPGA generation 13 (seed 3): configuration registers read back from block
+  RAM, 7,692 to 7,566 LEs, worst setup slack +0.068 to +0.257 ns. **Built and
+  simulated, not yet flashed**; see [docs/fpga-images.md](docs/fpga-images.md).
+
 ## 2026-12-17 - Protocol detection and decoder suggestions
 
 - The backend finds which protocol a capture holds (I²C, SPI with chip select

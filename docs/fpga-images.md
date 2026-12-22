@@ -1,6 +1,6 @@
 # FPGA Image History
 
-This page keeps the history of each FPGA image and is the full record for each one: builds up to 2026-11-23 are listed oldest first, and from 2026-11-24 on newest first, so the current image is the first of those. The README and the wiki only summarise the current image. Each section gives the build date, the Quartus seed, and the timing, resource, hash and validation results for that image. Each image is rebuilt with `.\compile.ps1 -Seed <n>` from `hdl\proj`.
+This page keeps the history of each FPGA image and is the full record for each one: builds up to 2026-11-23 are listed oldest first, and from 2026-11-24 on newest first, so the newest image is the first of those (generation 13 is built but not yet flashed; the last image verified on the board is generation 12). The README and the wiki only summarise the current image. Each section gives the build date, the Quartus seed, and the timing, resource, hash and validation results for that image. Each image is rebuilt with `.\compile.ps1 -Seed <n>` from `hdl\proj`.
 
 ## 2026-09-28 final build (seed 7)
 
@@ -181,6 +181,40 @@ hdl/proj/flash_and_verify.ps1 with the host at 7dcb8b7 (read-ahead and the
 times in a row (rle readback 5.06-5.33 MS/s against raw 1.18 MS/s; no live case
 stalled in 396), the hardware validation suite 431/431 (8 jumper checks
 skipped), and the 75-testbench GHDL regression.
+
+## 2026-12-22 build (seed 3, generation 13, not yet flashed)
+
+**Built and simulated only.** No board was connected on 2026-12-22, so this
+image has had no hardware test; the last image verified on the board is
+generation 12 below.
+
+The 17 plain configuration registers (divider, counts, trigger, pattern
+trigger and generator pin/baud/capture settings) now answer `CMD_READ_REG` from
+a 128 x 32 block-RAM copy of what was written, instead of each having a leg in
+the read multiplexer. Values in range read back exactly as before; an
+out-of-range value now reads back as written, not as clamped. Status registers,
+`REG_FLAGS`, `REG_CONT_MODE`, `REG_GEN_DATA` and `REG_GEN_RX_DATA` are still
+read live. `CMD_GET_METADATA` byte 11 is `0x0D`. No host change is needed.
+`tb_spi_rsp_bytes` now checks the power-up defaults, a write and read-back of
+all 17 registers, and that pin-map writes and addresses above `0x7F` do not
+disturb the copy; 85/85 benches pass.
+
+It uses 7,566 of 8,064 logic elements (94%, 126 fewer than generation 12) and
+115,563 memory bits. All 66 timing checks pass; slow 85 °C post-fit setup slack
+is `sdram_core_clk` +0.257 ns, `fast_clk` +0.350 ns and `sys_clk` +0.605 ns.
+Six of 12 seeds swept closed: 3 (+0.257 ns), 4 (+0.145), 12 (+0.124), 8
+(+0.116), 2 (+0.092) and 11 (+0.045). These figures and hashes are for the
+sweep's seed-3 image (`seed_sweep_best.pof`). The SOF SHA-256 is
+`6D3E53A7898C2A0B0268F135E2269FB8F9854156BF0DC7BD7B2A5BC6128EAC9E` and the POF
+SHA-256 is
+`80AA0B8BBD6E1B440C56BDD501866B9FBB56543AD1B57619B3D57BDDC8FE6C9D`.
+
+To flash and verify it once a board is connected:
+
+```powershell
+cd hdl\proj
+.\flash_and_verify.ps1 -Pof seed_sweep_best.pof
+```
 
 ## 2026-12-16 build (seed 2, generation 12)
 

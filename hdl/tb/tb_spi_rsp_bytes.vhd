@@ -148,6 +148,33 @@ architecture bench of tb_spi_rsp_bytes is
       severity failure;
   end procedure;
 
+  -- Configuration registers read back from the block-RAM copy, with a
+  -- different in-range value for each (GEN_PINS and PATTERN_BAUD are reused by
+  -- the aliasing checks below).
+  type reg_write_t is record
+    addr  : std_logic_vector(7 downto 0);
+    value : std_logic_vector(31 downto 0);
+  end record;
+  type reg_write_array is array (natural range <>) of reg_write_t;
+  constant CFG_REGS : reg_write_array(0 to 16) := (
+    (REG_DIVIDER,              x"00123456"),
+    (REG_SAMPLE_COUNT,         x"000004D2"),
+    (REG_DELAY_COUNT,          x"00000333"),
+    (REG_TRIGGER_MASK,         x"A1B2C3D4"),
+    (REG_TRIGGER_VALUE,        x"5E6F7081"),
+    (REG_PATTERN_CTRL,         x"00080001"),
+    (REG_PATTERN_CHANNELS,     x"76543210"),
+    (REG_PATTERN_VALUE,        x"DEADBEEF"),
+    (REG_PATTERN_MASK,         x"0F1E2D3C"),
+    (REG_PATTERN_BAUD,         x"00001234"),
+    (REG_GEN_PROTO,            x"00000001"),
+    (REG_GEN_BAUD,             x"00ABCDEF"),
+    (REG_GEN_PINS,             x"00000A07"),
+    (REG_GEN_AUX_PINS,         x"00262524"),
+    (REG_GEN_CAPTURE_TX_CHAN,  x"00000009"),
+    (REG_GEN_CAPTURE_SCL_CHAN, x"0000000C"),
+    (REG_GEN_CAPTURE_AUX,      x"00001615"));
+
   -- Compare a received payload against the expected byte list.
   procedure check_payload(
     constant what : in string;
@@ -192,6 +219,32 @@ begin
     variable pay     : byte_array(0 to 63);
     variable plen    : natural;
     variable regadr  : byte_array(0 to 0);
+
+    procedure write_reg(constant addr  : in std_logic_vector(7 downto 0);
+                        constant value : in std_logic_vector(31 downto 0)) is
+    begin
+      rsp_xfer(spi_cs, spi_sck, spi_mosi, spi_miso, "WRITE_REG 0x" & to_hstring(addr),
+               CMD_WRITE_REG, (addr, value(7 downto 0), value(15 downto 8),
+                               value(23 downto 16), value(31 downto 24)), 5,
+               st, sq, pay, plen);
+      assert st = ST_OK
+        report "WRITE_REG 0x" & to_hstring(addr) & ": status 0x" & to_hstring(st)
+        severity failure;
+    end procedure;
+
+    procedure read_reg_is(constant what : in string;
+                          constant addr : in std_logic_vector(7 downto 0);
+                          constant want : in std_logic_vector(31 downto 0)) is
+    begin
+      regadr(0) := addr;
+      rsp_xfer(spi_cs, spi_sck, spi_mosi, spi_miso, "READ_REG " & what,
+               CMD_READ_REG, regadr, 1, st, sq, pay, plen);
+      assert st = ST_OK
+        report "READ_REG " & what & ": status 0x" & to_hstring(st) severity failure;
+      check_payload("READ_REG " & what, pay, plen,
+                    (want(7 downto 0), want(15 downto 8),
+                     want(23 downto 16), want(31 downto 24)));
+    end procedure;
   begin
     -- Let the interface reach its idle state.
     wait for 20 us;
@@ -232,7 +285,7 @@ begin
        x"40", x"0D", x"03", x"00",   -- 200000 kHz, little-endian
        x"0F",                        -- transport feature flags
        x"BF",                        -- IMAGE_FEATURES2
-       x"0C"));                      -- IMAGE_GENERATION
+       x"0D"));                      -- IMAGE_GENERATION
 
     -- ── READ_REG: 4 bytes little-endian, two distinct sources ──────────
     regadr(0) := REG_PRODUCER_INDEX;
@@ -273,6 +326,36 @@ begin
       report "READ_REG gen data: status 0x" & to_hstring(st) severity failure;
     check_payload("READ_REG gen data", pay, plen,
                   (x"20", x"00", x"01", x"00"));
+
+    -- Configuration registers answer from a block-RAM copy of the writes.
+    -- Power-up defaults first, before anything has written them.
+    read_reg_is("PATTERN_BAUD default", REG_PATTERN_BAUD, x"00000001");
+    read_reg_is("GEN_PINS default", REG_GEN_PINS, x"00000103");
+    read_reg_is("GEN_CAPTURE_SCL_CHAN default", REG_GEN_CAPTURE_SCL_CHAN, x"00000001");
+    read_reg_is("GEN_CAPTURE_AUX default", REG_GEN_CAPTURE_AUX, x"00000100");
+    read_reg_is("DIVIDER default", REG_DIVIDER, x"00000000");
+
+    -- Write every one, each with its own value, then read them all back, so
+    -- crossed addresses or a stale RAM output cannot pass.
+    for i in CFG_REGS'range loop
+      write_reg(CFG_REGS(i).addr, CFG_REGS(i).value);
+    end loop;
+    for i in CFG_REGS'range loop
+      read_reg_is("config 0x" & to_hstring(CFG_REGS(i).addr),
+                  CFG_REGS(i).addr, CFG_REGS(i).value);
+    end loop;
+
+    -- A pin-map write shares REG_GEN_PINS but must not replace the pins, and
+    -- an address above 0x7F must not alias onto a copied register.
+    write_reg(REG_GEN_PINS, x"80000502");
+    read_reg_is("GEN_PINS after pin map", REG_GEN_PINS, x"00000A07");
+    write_reg(REG_PATTERN_BAUD or x"80", x"0000FFFF");
+    read_reg_is("PATTERN_BAUD after alias write", REG_PATTERN_BAUD, x"00001234");
+
+    -- Registers left on the live mux are unaffected by the copy.
+    write_reg(REG_FLAGS, x"00000004");
+    read_reg_is("FLAGS", REG_FLAGS, x"00000004");
+    read_reg_is("PRODUCER_INDEX again", REG_PRODUCER_INDEX, producer_index);
 
     report "=== TB PASSED: SPI response bytes pinned ===" severity note;
     finish;

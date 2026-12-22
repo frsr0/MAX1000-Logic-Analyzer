@@ -403,6 +403,9 @@ ARCHITECTURE BEHAVIORAL OF OLS_Interface IS
   CONSTANT SAMPLE_CLK_KHZ_SLV : STD_LOGIC_VECTOR(31 downto 0) :=
     STD_LOGIC_VECTOR(TO_UNSIGNED(SAMPLE_CLK_HZ / 1000, 32));
   -- Image identification returned by CMD_GET_METADATA bytes 10 and 11.
+  -- Generation 13: the plain configuration registers read back from a block
+  -- RAM copy of what was written (no feature flag: the values the host writes
+  -- read back unchanged).
   -- Generation 4: read-timing fix (bit0), dropped-sample counter (bit1), RLE
   -- stream flush fix (bit2), continuous capture runs between host reads (bit3),
   -- narrow 200 MHz loses no samples (bit4), generator capture has no fixed
@@ -427,7 +430,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_Interface IS
   -- (bit7, REG_FLAGS bits 22:21). Bit6 is reserved for the host's
   -- chained-delta readback flag and stays clear on this image.
   CONSTANT IMAGE_FEATURES2 : STD_LOGIC_VECTOR(7 downto 0) := x"BF";
-  CONSTANT IMAGE_GENERATION : STD_LOGIC_VECTOR(7 downto 0) := x"0C";
+  CONSTANT IMAGE_GENERATION : STD_LOGIC_VECTOR(7 downto 0) := x"0D";
   -- Shared watchdog tick: one free-running prescaler in the CLK domain. The
   -- software timeouts that can tolerate a 16-cycle quantum count these ticks
   -- instead of CLK cycles, so they need no second (sub)counter and their
@@ -486,6 +489,20 @@ SIGNAL blk_rsp_words : INTEGER range 0 to 512 := BLOCK_SAMPLES;
   ATTRIBUTE ramstyle : string;
   ATTRIBUTE ramstyle OF block_buf : SIGNAL IS "M9K, no_rw_check";
   ATTRIBUTE ramstyle OF raw_comp_fifo : SIGNAL IS "M9K, no_rw_check";
+  -- Read-back copy of the plain configuration registers. Every CMD_WRITE_REG
+  -- also lands here, and CMD_READ_REG answers from it, so those registers need
+  -- no leg in the read mux (about 300 LEs for 4 kbit of spare block RAM). They
+  -- therefore read back as written, not as clamped or masked by the decode.
+  -- Status registers and those built from several writes (FLAGS, CONT_MODE,
+  -- GEN_DATA, GEN_RX_DATA) stay on the live mux.
+  -- The initial values repeat the power-up defaults of the registers.
+  TYPE cfg_shadow_t IS ARRAY(0 TO 127) OF STD_LOGIC_VECTOR(31 downto 0);
+  SIGNAL cfg_shadow : cfg_shadow_t := (
+    16#16# => x"00000001", 16#32# => x"00000103",
+    16#41# => x"00000001", 16#45# => x"00000100",
+    others => (others => '0'));
+  SIGNAL cfg_shadow_q : STD_LOGIC_VECTOR(31 downto 0) := (others => '0');
+  ATTRIBUTE ramstyle OF cfg_shadow : SIGNAL IS "M9K, no_rw_check";
   COMPONENT spi_packet_rx IS
   PORT (
     clk         : IN  STD_LOGIC;
@@ -694,6 +711,21 @@ BEGIN
       Bit_Order         => pattern_ctrl(5),
       Trigger           => pattern_trigger
     );
+
+  -- The register address is the first payload byte, stable for the rest of the
+  -- frame (value, CRC), so the one-cycle RAM read is always settled in EXEC.
+  -- A GEN_PINS write with bit 31 set is a pin-map write, not new generator
+  -- pins, so it leaves the copy alone.
+  cfg_shadow_proc : PROCESS (CLK)
+  BEGIN
+    IF RISING_EDGE(CLK) THEN
+      IF disp_reg_write = '1' AND disp_reg_addr(7) = '0'
+         AND NOT (disp_reg_addr = REG_GEN_PINS AND disp_reg_wdata(31) = '1') THEN
+        cfg_shadow(TO_INTEGER(UNSIGNED(disp_reg_addr(6 downto 0)))) <= disp_reg_wdata;
+      END IF;
+      cfg_shadow_q <= cfg_shadow(TO_INTEGER(UNSIGNED(rx_payload_header(0)(6 downto 0))));
+    END IF;
+  END PROCESS;
 
   -- Free-running watchdog tick (see WD_TICK_DIV). Every tick-consuming
   -- timeout advances on wd_tick, so the phase offset is at most 15 cycles and
@@ -2123,26 +2155,14 @@ BEGIN
               if rx_header_len >= 1 then
                 reg_val := (others => '0');
                 case rx_payload_header(0) is
-                  when REG_DIVIDER =>
-                    reg_val(23 downto 0) := std_logic_vector(to_unsigned(Divider, 24));
-                  when REG_SAMPLE_COUNT =>
-                    reg_val(29 downto 0) := std_logic_vector(to_unsigned(Read_Count, 30));
-                  when REG_DELAY_COUNT =>
-                    reg_val(29 downto 0) := std_logic_vector(to_unsigned(Delay_Count, 30));
-                  when REG_TRIGGER_MASK =>
-                    reg_val := Trigger_Mask;
-                  when REG_TRIGGER_VALUE =>
-                    reg_val := Trigger_Values;
-                  when REG_PATTERN_CTRL =>
-                    reg_val := pattern_ctrl;
-                  when REG_PATTERN_CHANNELS =>
-                    reg_val := pattern_channels;
-                  when REG_PATTERN_VALUE =>
-                    reg_val := pattern_value;
-                  when REG_PATTERN_MASK =>
-                    reg_val := pattern_mask;
-                  when REG_PATTERN_BAUD =>
-                    reg_val := std_logic_vector(to_unsigned(pattern_baud, 32));
+                  when REG_DIVIDER | REG_SAMPLE_COUNT | REG_DELAY_COUNT
+                     | REG_TRIGGER_MASK | REG_TRIGGER_VALUE
+                     | REG_PATTERN_CTRL | REG_PATTERN_CHANNELS | REG_PATTERN_VALUE
+                     | REG_PATTERN_MASK | REG_PATTERN_BAUD
+                     | REG_GEN_PROTO | REG_GEN_BAUD | REG_GEN_PINS | REG_GEN_AUX_PINS
+                     | REG_GEN_CAPTURE_TX_CHAN | REG_GEN_CAPTURE_SCL_CHAN
+                     | REG_GEN_CAPTURE_AUX =>
+                    reg_val := cfg_shadow_q;
                   when REG_FLAGS | REG_FAST_MODE =>
                     reg_val(0) := fast_mode_i;
                     reg_val(1) := continuous_mode_i;
@@ -2161,20 +2181,6 @@ BEGIN
                     reg_val(31 downto 24) := std_logic_vector(to_unsigned(analog_decimation_i, 8));
                   when REG_CONT_MODE =>
                     reg_val(0) := continuous_mode_i;
-                  when REG_GEN_PROTO =>
-                    reg_val(0) := gen_proto_int;
-                  when REG_GEN_BAUD =>
-                    reg_val(23 downto 0) := gen_baud_div_int;
-                  when REG_GEN_PINS =>
-                    reg_val(4 downto 0) := std_logic_vector(to_unsigned(gen_tx_pin_int, 5));
-                    reg_val(12 downto 8) := std_logic_vector(to_unsigned(gen_scl_pin_int, 5));
-                  when REG_GEN_AUX_PINS =>
-                    reg_val(4 downto 0) := std_logic_vector(to_unsigned(gen_de_pin_int, 5));
-                    reg_val(5) := gen_de_enable_int;
-                    reg_val(12 downto 8) := std_logic_vector(to_unsigned(gen_cs_pin_int, 5));
-                    reg_val(13) := gen_cs_enable_int;
-                    reg_val(20 downto 16) := std_logic_vector(to_unsigned(gen_miso_pin_int, 5));
-                    reg_val(21) := gen_miso_enable_int;
                   when REG_GEN_DATA =>
                     reg_val(0) := gen_i2c_test_int;
                     reg_val(1) := gen_spi_test_int;
@@ -2187,15 +2193,6 @@ BEGIN
                   when REG_GEN_RX_DATA =>
                     reg_val(7 downto 0)  := Gen_RX_Data;
                     reg_val(15 downto 8) := Gen_RX_Used;
-                  when REG_GEN_CAPTURE_TX_CHAN =>
-                    reg_val(3 downto 0) := std_logic_vector(to_unsigned(gen_capture_tx_channel_i, 4));
-                  when REG_GEN_CAPTURE_SCL_CHAN =>
-                    reg_val(3 downto 0) := std_logic_vector(to_unsigned(gen_capture_scl_channel_i, 4));
-                  when REG_GEN_CAPTURE_AUX =>
-                    reg_val(3 downto 0) := std_logic_vector(to_unsigned(gen_capture_cs_channel_i, 4));
-                    reg_val(4) := gen_capture_cs_enable_i;
-                    reg_val(11 downto 8) := std_logic_vector(to_unsigned(gen_capture_miso_channel_i, 4));
-                    reg_val(12) := gen_capture_miso_enable_i;
                   when REG_CAPTURE_SEQ =>
                     reg_val := capture_seq;
                   when REG_PRODUCER_INDEX =>

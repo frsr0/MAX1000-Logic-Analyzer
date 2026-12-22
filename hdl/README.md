@@ -115,7 +115,8 @@ bench must terminate explicitly rather than timing out at `--stop-time`.
 ## Notes
 
 - The generated wrapper in `proj/` is overwritten by `compile.ps1`.
-- The current image is generation 12 (2026-12-16, fitter seed 2).
+- The current RTL is generation 13 (2026-12-22, fitter seed 3), built but not
+  yet flashed; the last image verified on the board is generation 12 (seed 2).
   [docs/fpga-images.md](../docs/fpga-images.md) is the record
   of its timing, hashes and board results, and of every earlier image.
   `compile.ps1` defaults to the current seed; re-sweep with

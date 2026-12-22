@@ -244,7 +244,7 @@ Tier 1 total: about **560-830 LEs** (roughly 35-50 LABs), before overlap.
 
 | Change | Est. LEs | What changes |
 |---|---|---|
-| Config shadow RAM for READ_REG (M9K instead of the 40:1 mux) | 190-250 | Write-only config regs read back as written, not clamped |
+| **Done in generation 13 (126 LEs after fitting):** config shadow RAM for READ_REG (M9K instead of the 40:1 mux) | 190-250 | Write-only config regs read back as written, not clamped |
 | Compile-time slim images (generator off about 700, analog off about 1,000) | per image | New feature bits; second image to maintain |
 | Dropping an unused live transport, if a host audit finds one | 100-200 | Transport removed |
 

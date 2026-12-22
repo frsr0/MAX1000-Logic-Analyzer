@@ -1,7 +1,21 @@
 # Timing Report Summary
-## Current status (2026-11-26)
+## Current status (2026-12-22)
 
-The flashed image is built with fitter seed 6 on 2026-11-26 (QSF `SEED 6`,
+| Slow 1200 mV 85 C setup | Generation 13, seed 3 (built, not flashed) | Generation 12, seed 2 (last verified on the board) |
+| --- | --- | --- |
+| `sdram_core_clk` (167.0 MHz) | +0.257 ns | +0.068 ns |
+| `fast_clk` (200.4 MHz) | +0.350 ns | +0.085 ns |
+| `sys_clk` (100.2 MHz) | +0.605 ns | +0.353 ns |
+| Logic elements | 7,566 / 8,064 (94 %) | 7,692 / 8,064 (95 %) |
+| Seeds closed | 6 of 12 | 3 of 9 |
+
+Both pass all 66 timing checks; the smallest slack of any check on generation
+13 is +0.089 ns. [docs/fpga-images.md](docs/fpga-images.md) has the record of
+every image, including those between the sections here.
+
+## Earlier status (2026-11-26)
+
+The image flashed then was built with fitter seed 6 on 2026-11-26 (QSF `SEED 6`,
 `compile.ps1` default) from the block-RAM pass (d83086e, 7e9416c, 3389102; no
 host-visible change; see docs/fpga-images.md). It is timing-clean at every
 corner: all 66 setup/hold/recovery/removal/pulse checks pass.
