@@ -4,6 +4,7 @@ Fixed MPSSE driver: batched writes, 0x87, correct init, drain.
 """
 import threading
 import time
+from collections import deque
 from queue import Empty, Full, Queue
 
 try:
@@ -69,6 +70,11 @@ STREAM_PIPELINE_DEPTH = 32
 # expressed in individual quanta, so batching two commands can overshoot the
 # bounded handoff queue before the reader has drained the first response.
 STREAM_COMMAND_BATCH_DEPTH = 1
+
+# Queued streams: CS stays high between two transactions for as long as these
+# repeated pin writes take. One clock-in command carries at most 64 KiB.
+QUEUED_CS_HIGH_REPEATS = 4
+QUEUED_STREAM_MAX_BYTES = 65_536
 
 
 class OLS:
@@ -702,6 +708,59 @@ class OLS:
             return
         self.dev.write(bytes([0x87, 0x80, GPIO_CS_HI, PIN_DIR, 0x87]))
         self._stream_open = False
+
+    def stream_commands_queued(self, commands, ack_pad=96, stop_evt=None, depth=3):
+        """Yield the whole reply of each ``(request, n_bytes)`` in turn.
+
+        Each command is one CS-framed transaction that clocks ``n_bytes`` after
+        the request and its pad. Up to ``depth`` of them wait in the FTDI chip,
+        so the wire goes from one straight to the next while the caller is
+        still busy with an earlier reply. The body is clocked in only (0x20),
+        which keeps the queued writes small. When the caller stops early, or
+        ``stop_evt`` fires, the replies already on their way are read and
+        dropped.
+        """
+        self._drain()
+        commands = iter(commands)
+        queued: deque[int] = deque()
+        cs_lo = bytes([0x80, GPIO_CS_LO, PIN_DIR])
+        cs_hi = bytes([0x80, GPIO_CS_HI, PIN_DIR]) * QUEUED_CS_HIGH_REPEATS
+
+        def refill():
+            while len(queued) < depth and not (
+                    stop_evt is not None and stop_evt.is_set()):
+                command = next(commands, None)
+                if command is None:
+                    return
+                request, n_bytes = command
+                n_bytes = max(1, min(int(n_bytes), QUEUED_STREAM_MAX_BYTES))
+                prefix = bytes(request) + b"\xff" * int(ack_pad)
+                self.dev.write(
+                    cs_lo + self._mpsse_clock_out(prefix)
+                    + bytes([0x20, (n_bytes - 1) & 0xFF, (n_bytes - 1) >> 8])
+                    + cs_hi + b"\x87")
+                queued.append(len(prefix) + n_bytes)
+
+        def read_next():
+            n = queued.popleft()
+            return n, self._read_n(n, timeout=STREAM_CHUNK_READ_TIMEOUT_S
+                                   + n * (depth + 1) / max(self.speed_hz / 8, 1))
+
+        try:
+            refill()
+            while queued:
+                n, reply = read_next()
+                if len(reply) < n:
+                    raise LinkReadError(
+                        f"queued stream reply cut short: {len(reply)} of {n} bytes")
+                refill()
+                yield reply
+        finally:
+            try:
+                while queued:
+                    read_next()
+            except LinkReadError:
+                queued.clear()   # the link is already failing; _drain() is next
 
     def stream_command_chunks(self, request, ack_pad=96, chunk_bytes=4096,
                               stop_evt=None, overlap_io=False,

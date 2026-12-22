@@ -20,9 +20,12 @@ Response (FPGA → host):
 
 import functools
 import logging
+import re
 import struct
 import threading
 import time
+
+import numpy as np
 
 log = logging.getLogger(__name__)
 
@@ -275,6 +278,43 @@ RLE_STREAM_CHUNK_BYTES = 1024
 RLE_STREAM_CHUNK_BYTES_MAX = 8192
 
 
+# A long RLE read is split into requests of the per-request cap and queued, so
+# the wire never waits for the host between them. The FPGA encodes about
+# 8.6 MS/s, so a quiet full request takes about 7,120 bytes of wire time (mostly
+# filler). The budget follows what the last read used.
+RLE_QUEUE_START_BYTES = 7424
+RLE_QUEUE_MAX_BYTES = 65_536
+# One (count, value) pair after any filler words. A count is never 0x0000.
+_RLE_PAIR = re.compile(rb"(?:\x00\x00)*((?!\x00\x00)....)", re.DOTALL)
+
+
+def decode_rle_reply(wire, sample_count):
+    """``(samples, wire bytes used)`` of one RLE stream reply after its ack.
+
+    Same format as SPIDevice._decode_rle_into, decoded without a Python step
+    per word. Returns fewer than ``sample_count`` samples when the reply ends
+    early; those it does return are good.
+    """
+    wire = bytes(wire[:len(wire) & ~1])
+    # Before the first pair, skip words that cannot be a count.
+    start = 0
+    while start < len(wire):
+        word = wire[start] | (wire[start + 1] << 8)
+        if 0 < word <= sample_count:
+            break
+        start += 2
+    # Only a few zero bytes can belong to the last pair; without the rest the
+    # pattern never scans a long run of filler for a pair that is not there.
+    body = wire[start:].rstrip(b"\x00")
+    body = wire[start:start + len(body) + 4 + (len(body) & 1)]
+    pairs = np.frombuffer(b"".join(_RLE_PAIR.findall(body)), "<u2").reshape(-1, 2)
+    ends = np.cumsum(pairs[:, 0], dtype=np.int64)
+    # Idle bytes after the last pair read as an impossible count.
+    pairs = pairs[:np.searchsorted(ends, sample_count, side="right")]
+    used = min(len(wire), len(wire.rstrip(b"\x00\xff")) + 4)
+    return np.repeat(pairs[:, 1], pairs[:, 0]).tobytes(), used
+
+
 def rle_stream_chunk_bytes(sample_count):
     """Chunk size for an RLE stream of ``sample_count`` source samples.
 
@@ -391,6 +431,7 @@ class SPIDevice:
 
     def __init__(self, spi_port):
         self.spi = spi_port
+        self._rle_queue_bytes = RLE_QUEUE_START_BYTES
         self._seq = 0
         self._rx_buf = b''
         # Bytes between the end of a CMD_READ_CAPTURE request and the start of
@@ -1496,6 +1537,10 @@ class SPIDevice:
         lead = SDRAM_READ_LEAD_WORDS
         guard = RLE_STREAM_TAIL_GUARD
         per = min(MAX_RAW_STREAM_SAMPLES, MAX_RLE_STREAM_SAMPLES) - lead - guard
+        if (sample_count > per and not lead and not guard and ack_pad is None
+                and hasattr(self.spi, "stream_commands_queued")):
+            return self._rle_streams_queued(
+                int(start_sample), sample_count, per, stop_evt)
         producer = oldest = 0
         data = bytearray()
         done = 0
@@ -1507,6 +1552,62 @@ class SPIDevice:
             data.extend(chunk[lead * 2:])
             done += take
         return producer, oldest, bytes(data)
+
+    @_serialised
+    def _rle_streams_queued(self, start_sample, sample_count, per, stop_evt):
+        """start_rle_stream_read for more than one request: queue them all.
+
+        A reply whose byte budget was too small for its samples is completed
+        with an ordinary request afterwards; the samples are still in the ring.
+        """
+        spans = [(start_sample + off, min(per, sample_count - off))
+                 for off in range(0, sample_count, per)]
+        budget = self._rle_queue_bytes
+        seqs = []
+
+        def commands():
+            for start, count in spans:
+                seqs.append(self._next_seq())
+                yield (build_packet(
+                    CMD_START_RAW_STREAM, seqs[-1],
+                    struct.pack('<II', _ring_byte_address(start), count)),
+                    budget * count // per + 64)
+
+        producer = oldest = largest = 0
+        parts = []
+        replies = self.spi.stream_commands_queued(
+            commands(), ack_pad=max(self._default_ack_pad(), 96),
+            stop_evt=stop_evt)
+        try:
+            for index, reply in enumerate(replies):
+                found = self._find_stream_ack(bytearray(reply), seqs[index])
+                if found is None:
+                    parts.append(b'')
+                    continue
+                producer, oldest, end = found
+                count = spans[index][1]
+                data, used = decode_rle_reply(reply[end:], count)
+                parts.append(data)
+                if count == per:   # a short last request says little
+                    largest = max(largest, used)
+        finally:
+            replies.close()
+        self._rle_queue_bytes = min(
+            RLE_QUEUE_MAX_BYTES, largest + largest // 16 or RLE_QUEUE_START_BYTES)
+        for index, data in enumerate(parts):
+            start, count = spans[index]
+            have = len(data) // 2
+            if have < count:
+                # Too small a budget, or a lost ack: a bad guess must not repeat.
+                self._rle_queue_bytes = min(RLE_QUEUE_MAX_BYTES, budget * 2)
+                producer, oldest, rest = self._start_rle_stream_words(
+                    start + have, count - have, stop_evt=stop_evt)
+                parts[index] = data + rest
+                if len(parts[index]) < count * 2:
+                    # stopped part way: what follows would not be contiguous
+                    del parts[index + 1:]
+                    break
+        return producer, oldest, b''.join(parts)
 
     @_serialised
     def _start_rle_stream_words(self, start_sample: int, sample_count: int,
