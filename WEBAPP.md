@@ -436,7 +436,7 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
   so the FPGA can produce a 200 MHz rolling stream with much lower
   memory/readback pressure than 16-channel full-width digital. Live is gap-free
   up to 20, 10, 5 or 2.5 MHz for 1, 2, 4 or 8 channels (16 channels: 1.25 MHz, or up to 5 MHz
-  with the opt-in Fast Live, which goes on at 1.25 MHz when signals are too busy).
+  with the opt-in Fast Live, which slows to about 1.25 MHz when signals are too busy).
   More than one channel needs FPGA image generation 5.
 - Generator protocols on hardware: UART, RS-485, I2C, SPI (send + capture
   only — loops MOSI/SCLK into the capture stream with optional GPIO CS/MISO), SWD transaction
@@ -467,9 +467,9 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
 - Mixed/analog/digital recovery is validated by back-to-back hardware tests;
   each capture setup writes the complete mode state.
 - Continuous `Rate_Div=1` startup is covered by HDL and hardware validation.
-- FPGA utilization on the current image (generation 13, fitter seed 3,
-  2026-12-22) is 7,566/8,064 LEs (94%). Worst slow 1200 mV 85 C setup slack
-  is +0.257 ns on sdram_core_clk (fast_clk +0.350 ns, sys_clk +0.605 ns). Planned: trim duplicate
+- FPGA utilization on the current image (generation 14, fitter seed 13,
+  2026-12-22) is 7,565/8,064 LEs (94%). Worst slow 1200 mV 85 C setup slack
+  is +0.118 ns on fast_clk (sdram_core_clk +0.506 ns, sys_clk +0.632 ns). Planned: trim duplicate
   debug/test mux logic guided by synthesis reports; do not block feature fixes
   on logic cleanup unless compile fails.
 

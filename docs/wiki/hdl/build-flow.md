@@ -11,7 +11,7 @@
 | Speed grade | C8 |
 | Toolchain | Quartus Prime Lite 25.1 |
 | Default profile | `FAST_SPEED=true`, `FAST_RAW_BUILD=false` |
-| Fitter seed (current 2026-12-22 image) | 3 (generation 13; generation 12 used seed 2, generation 11 used seed 4, generation 10 used seed 3, generation 9 seed 5, generation 8 seed 4, generation 7 seed 8, and the 2026-11-26 image seed 6; seed 24 built the superseded 2026-11-26 second-pass image; seed 55 the superseded 2026-11-26 first-pass image; seed 7 the superseded 2026-11-25 image; seed 52 the 2026-11-24 image; seed 1 the 2026-11-23 image; the earlier 2026-11-23 image used seed 42) |
+| Fitter seed (current 2026-12-22 image) | 13 (generation 14; generation 13 used seed 3, generation 12 used seed 2, generation 11 used seed 4, generation 10 used seed 3, generation 9 seed 5, generation 8 seed 4, generation 7 seed 8, and the 2026-11-26 image seed 6; seed 24 built the superseded 2026-11-26 second-pass image; seed 55 the superseded 2026-11-26 first-pass image; seed 7 the superseded 2026-11-25 image; seed 52 the 2026-11-24 image; seed 1 the 2026-11-23 image; the earlier 2026-11-23 image used seed 42) |
 | Logic use | 7,676/8,064 LEs (95%) |
 | Registers / memory | 4,573 registers; 111,455/387,072 memory bits (29%) |
 
@@ -57,7 +57,10 @@ Arrow USB Programmer2.
 
 ## Timing gate
 
-The 2026-12-22 image (fitter seed 3, generation 13)
+The current 2026-12-22 image (fitter seed 13, generation 14) has slow 1200 mV,
+85 C setup slack `fast_clk` +0.118 ns, `sdram_core_clk` +0.506 ns and `sys_clk`
++0.632 ns (5 of 15 seeds closed; 7,565/8,064 LEs).
+The earlier 2026-12-22 image (fitter seed 3, generation 13)
 has slow 1200 mV, 85 C setup slack `sdram_core_clk` +0.257 ns, `fast_clk`
 +0.350 ns and `sys_clk` +0.605 ns (6 of 12 seeds closed; 7,566/8,064 LEs).
 The 2026-12-16 image (fitter seed 2, generation 12) has slow 1200 mV,
@@ -135,7 +138,7 @@ The signoff artifacts are under `hdl/proj/output_files/`:
 | `OLS_Logic_Analyzer.sof` | Volatile SRAM image |
 | `OLS_Logic_Analyzer.pof` | Persistent CFM image |
 
-The current (2026-12-22, seed 3, generation 13) build's Programmer (POF) checksum is `0x01D38C38` (generation 12, seed 2, was `0x01D86F32`; generation 11, seed 4, was `0x01D76A6F`; generation 10, seed 3, was `0x01D501DB`; the seed-4 generation-8 build was `0x01DA86D2`, the seed-8 generation-7 build `0x01D7AB13`, the seed-4 generation-6 build `0x01D469FE`, the generation-5 seed-8 build `0x01D3A01A` and the seed-6 build `0x01D61500`; the
+The current (2026-12-22, seed 13, generation 14) build's Programmer (POF) checksum is `0x01D2C159` (generation 13, seed 3, was `0x01D38C38`; generation 12, seed 2, was `0x01D86F32`; generation 11, seed 4, was `0x01D76A6F`; generation 10, seed 3, was `0x01D501DB`; the seed-4 generation-8 build was `0x01DA86D2`, the seed-8 generation-7 build `0x01D7AB13`, the seed-4 generation-6 build `0x01D469FE`, the generation-5 seed-8 build `0x01D3A01A` and the seed-6 build `0x01D61500`; the
 2026-09-09 seed-10 reference SOF was `0x0050492F`). A checksum identifies a build for bench
 records; it is not a cryptographic integrity proof. The current SOF and POF
 SHA-256 hashes are recorded in [FPGA Image History](../../fpga-images.md).

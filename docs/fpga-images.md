@@ -182,6 +182,40 @@ times in a row (rle readback 5.06-5.33 MS/s against raw 1.18 MS/s; no live case
 stalled in 396), the hardware validation suite 431/431 (8 jumper checks
 skipped), and the 75-testbench GHDL regression.
 
+## 2026-12-22 build (seed 13, generation 14)
+
+A `REG_DIVIDER` write now changes the sample rate of a running capture without a restart or a lost sample; Fast Live uses it to slow down when signals turn too busy. A
+write used to wait for the next run. `OLS_Interface` toggles `Rate_Tog` once
+`Rate_Div` holds the write; the capture core copies the divider into its sample
+clock domain and uses it from the next sample on, so the interval in progress is
+neither cut short nor stretched. `CMD_GET_METADATA` byte 11 is `0x0E`. Older
+hosts are unaffected: none wrote the divider during a capture.
+`tb_live_rate_change` is new: every step between stored samples is the old
+divider up to one sample and the new one after it, in both directions and at
+several clock phases; 86/86 benches pass.
+
+It uses 7,565 of 8,064 logic elements (94%) and 115,563 memory bits. All 66
+timing checks pass; slow 85 °C post-fit setup slack is `fast_clk` +0.118 ns,
+`sdram_core_clk` +0.506 ns and `sys_clk` +0.632 ns. Five of 15 seeds swept
+closed: 13 (+0.118 ns), 11 (+0.084), 4 and 9 (+0.082) and 2 (+0.029). The SOF
+SHA-256 is
+`C67E0609974870DF249B9861403BB04D7AE302563FE997DE2128BD02348890CB` and the POF
+SHA-256 is
+`AD7113429B7DBBBAD1C7B94013C94AB55699106A84BC2C4497DB0B408BC53018`.
+
+It was flashed and verified on 2026-12-22 (POF programming checksum
+`0x01D2C159`) through `flash_and_verify.ps1`: flash PASS, cut-short probe PASS,
+codec suite PASS three times, full hardware validation suite 429/429 with 13
+skipped for bench fixtures not fitted. The rate change itself is measured in
+"Fast Live" in [hardware-validation.md](wiki/hardware-validation.md).
+
+To repeat that check:
+
+```powershell
+cd hdl\proj
+.\flash_and_verify.ps1 -Pof seed_sweep_best.pof
+```
+
 ## 2026-12-22 build (seed 3, generation 13)
 
 The 17 plain configuration registers (divider, counts, trigger, pattern
@@ -200,7 +234,7 @@ It uses 7,566 of 8,064 logic elements (94%, 126 fewer than generation 12) and
 is `sdram_core_clk` +0.257 ns, `fast_clk` +0.350 ns and `sys_clk` +0.605 ns.
 Six of 12 seeds swept closed: 3 (+0.257 ns), 4 (+0.145), 12 (+0.124), 8
 (+0.116), 2 (+0.092) and 11 (+0.045). These figures and hashes are for the
-sweep's seed-3 image (`seed_sweep_best.pof`). The SOF SHA-256 is
+sweep's seed-3 image. The SOF SHA-256 is
 `6D3E53A7898C2A0B0268F135E2269FB8F9854156BF0DC7BD7B2A5BC6128EAC9E` and the POF
 SHA-256 is
 `80AA0B8BBD6E1B440C56BDD501866B9FBB56543AD1B57619B3D57BDDC8FE6C9D`.
@@ -217,13 +251,6 @@ at 1 and 1.25 MHz (the second with a 4,194,304-sample window) with no dropped
 samples or gaps, GP8600 sweeps of the 5, 6, 10 and 12 V ranges all within
 limits on AIN3, and 0-10 V loops at 2 and 50 Hz that returned to zero when
 stopped. In the browser, `hardware-features.spec.ts` with `PLAYWRIGHT_HARDWARE_MATRIX=1` and `PLAYWRIGHT_JUMPER_TX_PIN=none` passed 5/5 and `hardware.spec.ts` passed 53/53 (its live tests plus those that use mock fixtures). The launchpad test that failed on generation 12 has since been changed to accept a "No sensor" reading when no MAX6675 is wired.
-
-To repeat that check:
-
-```powershell
-cd hdl\proj
-.\flash_and_verify.ps1 -Pof seed_sweep_best.pof
-```
 
 ## 2026-12-16 build (seed 2, generation 12)
 

@@ -1,4 +1,14 @@
-The board now runs the 2026-12-22 generation-13 image (fitter seed **3**; POF
+The board now runs the 2026-12-22 generation-14 image (fitter seed **13**; POF
+SHA-256 `AD7113429B7DBBBAD1C7B94013C94AB55699106A84BC2C4497DB0B408BC53018`,
+Programmer checksum `0x01D2C159`, metadata byte 11 `0x0E`). A `REG_DIVIDER` write now changes the sample rate of a running capture without a restart or a lost sample; Fast Live uses it to slow down when signals turn too busy.
+It uses 7,565/8,064 logic elements (94%); slow 85 C setup slack is `fast_clk`
++0.118 ns, `sdram_core_clk` +0.506 ns, `sys_clk` +0.632 ns (5 of 15 seeds
+closed). Board evidence (GP8600 on PMOD 1-2, no jumper, no MAX6675 wired),
+through `flash_and_verify.ps1`: flash PASS, cut-short probe PASS, codec suite
+PASS three times, full suite 429/429 with 13 skipped for bench fixtures not
+fitted. Software gates: 86 GHDL testbenches, backend 1,668, host 1,441, frontend 1,074.
+
+Before it, the board ran the 2026-12-22 generation-13 image (fitter seed **3**; POF
 SHA-256 `80AA0B8BBD6E1B440C56BDD501866B9FBB56543AD1B57619B3D57BDDC8FE6C9D`,
 Programmer checksum `0x01D38C38`, metadata byte 11 `0x0D`). The plain configuration registers now read back from a block-RAM copy of what was written instead of through the read multiplexer; an out-of-range value reads back as written, not as clamped. No host change was needed.
 It uses 7,566/8,064 logic elements (94%); slow 85 C setup slack is
@@ -281,7 +291,7 @@ be rebuilt and re-swept before it inherits this timing claim.
 |---|---|---|
 | Digital deep | Single | 10 kHz-200 MHz, 16 channels, up to 4,194,304 samples |
 | Digital deep | Live | 10 kHz-1.25 MHz, gap-free ring stream, uncompressed readback |
-| Digital deep | Fast Live (opt-in) | up to 5 MHz, RLE readback, gap-free; signals too busy to compress run at 1.25 MHz uncompressed |
+| Digital deep | Fast Live (opt-in) | up to 5 MHz, RLE readback, gap-free; sampling slows to about 1.25 MHz when signals are too busy to compress |
 | Packed narrow | Capture | 1, 2, 4 or 8 adjacent channels at 200.4 MHz; 16 / L x the SDRAM logical depth |
 | Packed narrow | Live | 1, 2, 4 or 8 channels up to 20, 10, 5 or 2.5 MHz, gap-free ring stream |
 | Analog fast | Single/live | One physical ADC lane, ADC-paced at 992.08 kS/s (generation 7; 99.4 kS/s before), lower rates by decimation; Live is a gap-free ring stream at the full rate |
@@ -333,7 +343,7 @@ recorded at commit `31c858e` on 2026-12-15 and have not been recounted):
 | Backend | **1,482 passed** | 15,171 statements and 4,538 branches at 2026-12-15; 100% |
 | Host | **1,412 passed** | 9,087 statements and 2,850 branches at 2026-12-15; 100% |
 | Frontend | **771 unit tests passed** | 6,498 statements, 4,940 branches, 1,805 functions, 5,513 lines at 2026-12-15; 100% in every metric |
-| GHDL | **85 testbenches** | every `hdl/tb/tb_*.vhd` |
+| GHDL | **86 testbenches** | every `hdl/tb/tb_*.vhd` |
 
 ### Software baseline — 2026-09-16 (historical)
 

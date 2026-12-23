@@ -93,7 +93,9 @@ Generation 11 adds `tb_bit_engine_finish`: a repeating two-byte pattern runs thr
 
 Generation 12 adds `tb_bit_engine_finish_edge`: a TX FIFO write landing on the exact clear cycle of a finishing pass must be dropped (it failed on the generation-11 RTL with `TX_Used` = 3), and a finish with a full 256-byte FIFO must leave it empty. `tb_spi_rsp_bytes` checks the bit-5 readback of `REG_GEN_DATA` and expected generation byte `0x0C` then. The GHDL suite was 85 passed.
 
-Generation 13 extends `tb_spi_rsp_bytes`: the configuration registers' power-up defaults, a write and read-back of all 17, and that a pin-map write or an address above `0x7F` leaves the block-RAM copy alone. It expects generation byte `0x0D`. The GHDL suite is 85 passed.
+Generation 13 extends `tb_spi_rsp_bytes`: the configuration registers' power-up defaults, a write and read-back of all 17, and that a pin-map write or an address above `0x7F` leaves the block-RAM copy alone. It expected generation byte `0x0D` then; the GHDL suite was 85 passed.
+
+Generation 14 adds `tb_live_rate_change`: a divider write during a FAST_SPEED capture of a counter that steps every FAST_CLK. The step between stored samples must be the old divider up to one sample and the new one from there on, with none lost, repeated or odd. Generics move the change across clock phases and try both directions. `tb_spi_rsp_bytes` expects generation byte `0x0E`. The GHDL suite is 86 passed.
 
 `tb_adc_controller` Test 4 runs against a modular-ADC model that follows the IP handshake (acknowledge at conversion end, results one conversion late, slow path when no command waits; channel-tagged data through `adc_model_tagged` in `sim_pkg`). It checks 400 conversions in 400 slots with every result on its channel and none lost.
 

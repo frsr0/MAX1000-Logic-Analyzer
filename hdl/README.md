@@ -108,14 +108,14 @@ The HDL simulation suite covers:
 
 Use GHDL from `hdl/` or run the focused regression scripts in `hdl/tb/`.
 
-The current GHDL 6.0 gate runs all **85/85** `tb_*.vhd` benches as required
+The current GHDL 6.0 gate runs all **86/86** `tb_*.vhd` benches as required
 tests. There are no excluded benches, XFAILs, or XPASSes, and every passing
 bench must terminate explicitly rather than timing out at `--stop-time`.
 
 ## Notes
 
 - The generated wrapper in `proj/` is overwritten by `compile.ps1`.
-- The current image is generation 13 (2026-12-22, fitter seed 3).
+- The current image is generation 14 (2026-12-22, fitter seed 13).
   [docs/fpga-images.md](../docs/fpga-images.md) is the record
   of its timing, hashes and board results, and of every earlier image.
   `compile.ps1` defaults to the current seed; re-sweep with

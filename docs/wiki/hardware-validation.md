@@ -10,7 +10,26 @@ they are in git history at commit `8213838`, for example
 `git show 8213838:host/debug/hwt_test_compression_matrix.py`. Only
 `host/debug/live_rle_cut_short_probe.py` is still in the tree.
 
-## Current exact-image result — 2026-12-22 (fitter seed 3, generation 13)
+## Current exact-image result — 2026-12-22 (fitter seed 13, generation 14)
+
+Built with Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed `13`,
+and flashed 2026-12-22. POF SHA-256
+`AD7113429B7DBBBAD1C7B94013C94AB55699106A84BC2C4497DB0B408BC53018`; SOF
+SHA-256 `C67E0609974870DF249B9861403BB04D7AE302563FE997DE2128BD02348890CB`;
+Programmer checksum `0x01D2C159`. Utilisation is 7,565/8,064 logic elements
+(94%). Slow 85 C setup slack is `fast_clk` +0.118 ns, `sdram_core_clk` +0.506 ns,
+`sys_clk` +0.632 ns; all 66 timing checks pass (of 15 seeds swept, 13, 11, 4, 9
+and 2 closed). A `REG_DIVIDER` write now changes the sample rate of a running capture without a restart or a lost sample; Fast Live uses it to slow down when signals turn too busy.
+
+| Check | Result |
+|---|---|
+| GHDL | 86 testbenches pass; `tb_live_rate_change` is new |
+| `flash_and_verify.ps1` | flash PASS; cut-short probe PASS |
+| `python -m app.hw_validation codec` | PASS, three times |
+| Full board suite (GP8600 on PMOD 1-2, no jumper, no MAX6675 wired) | 429/429 passed, 13 skipped for bench fixtures that were not fitted |
+| Rate change of a running capture | see "Fast Live" below |
+
+## Previous exact-image result — 2026-12-22 (fitter seed 3, generation 13, superseded)
 
 Built with Quartus Prime Lite 25.1, full mixed-signal profile, fitter seed `3`,
 and flashed 2026-12-22. POF SHA-256
@@ -875,7 +894,7 @@ note was attached to every chunk, so the session diagnostics and the per-chunk
 session JSON rewrite grew without bound (now the first chunk only; the Live
 window cap is 65,536 samples, about 50 ms).
 
-### Fast Live (2026-12-22, generation 13)
+### Fast Live (2026-12-22, generation 14)
 
 `fast_live` raises 16-channel Live to 5 MHz with RLE readback. A long read is
 split into 16,384-sample requests that are queued in the FTDI chip, so the wire
@@ -885,9 +904,31 @@ does not wait for the host between them. That raised what the driver carries fro
 Each run of equal samples costs 4 bytes and the link moves 3.33 MB/s, so one
 change of any line costs the same at every compressed rate. Signals with more than
 about 790,000 changes/s in total do not fit (one line at 300 kHz fits, at 500 kHz
-does not). Live then goes on at 1.25 MHz uncompressed, which keeps every sample of
-any signal: at once when the first chunk is already too busy, otherwise when half
-the ring is waiting, with one flagged gap. It stays there until it is stopped.
+does not). There are two answers to that, and neither loses a sample:
+
+- When the first chunk is already too busy, Live runs at 1.25 MHz uncompressed,
+  which carries any signal, before anything is shown.
+- When signals turn busy later, the driver lets a quarter of the ring fill and then
+  writes a lower sample rate (1/4 of 4 and 5 MHz, 1/2 of 2 and 2.5 MHz) into the
+  running capture. What waits in the ring is still read, compressed or raw,
+  whichever is faster for those samples. The Live window keeps its first rate:
+  each slower sample is held for as long as it lasted. Live stays there until it
+  is stopped, and says so. A computer that pauses gets the same treatment at three
+  eighths of the ring (about 0.3 s at 5 MHz).
+
+The driver places the change from the producer index read 48 bytes behind the write.
+On the board that was right to about 3 samples of 5 MHz (0.6 us), so a time measured
+across the change can be off by that much; the samples themselves are all there.
+
+What can still cost samples is a computer that stops reading for longer than the
+ring lasts: about 0.7 s at 5 MHz, 3 s at 1.25 MHz. That is flagged as a gap.
+An image before generation 14 cannot change a running rate, and restarts at
+1.25 MHz with one flagged gap.
+
+Until driver commit 62f44f2 a compressed reply queued behind one that got too few
+bytes began with leftovers of it: 0.5 to 2.4 MHz signals lost their shape for about
+30 samples per 16,384, without a flagged gap. Such replies are now read again; 346
+queued reads with mostly too small budgets matched raw reads of the same samples.
 
 Measured with the FPGA's debug square wave on CH0, the other channels steady; every
 CH0 run length in the saved window was checked in the backend runs:
@@ -897,7 +938,10 @@ CH0 run length in the saved window was checked in the backend runs:
 | Backend, 10 and 300 kHz, 100 ms window, 6-8 s | 0 gaps, 100% kept |
 | Backend, 100 kHz, 4,194,304-sample window, 15 s | 0 gaps, 100% kept |
 | Backend, 500 kHz | 1.25 MHz from the start, 0 gaps, 100% kept |
-| Backend, 10 kHz turning into 500 kHz | 1 gap, then 1.25 MHz |
+| Backend, 10 kHz turning into 500 kHz, 2 MHz or 2.4 MHz; 100 kHz into 1 MHz | 0 gaps, 100% kept, 1.25 MHz from there on |
+| Backend at 4, 2.5 and 2 MHz, 10 kHz turning into 2, 1.2 and 1 MHz | 0 gaps, 100% kept |
+| Driver, 10 kHz turning into 0.5, 1, 2 and 2.4 MHz | every sample index once; the signal stays exactly periodic on both sides of the change |
+| Browser open, 10 kHz turning into 500 kHz and 2.4 MHz, 24 s each | 0 gaps, 100% kept |
 | Browser open, 10 kHz and 500 kHz, 20 s each | 0 gaps, 100% kept |
 | Browser open, 300 kHz, 20 s and twice 40 s | 0 gaps, 100% kept |
 

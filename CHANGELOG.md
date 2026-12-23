@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-22 - Fast Live never drops samples when signals turn busy
+
+- FPGA generation 14 (seed 13): a sample-rate write takes effect in a running
+  capture, without a restart or a lost sample. 7,565 LEs, worst setup slack
+  +0.118 ns. Flashed and verified (checksum `0x01D2C159`, full hardware suite
+  429/429); see [docs/fpga-images.md](docs/fpga-images.md).
+- Fast Live uses it: when signals turn too busy to compress, or the computer
+  pauses, sampling slows to about 1.25 MHz and everything already captured is
+  still read. It used to restart with one flagged gap, and still does on older
+  images. The window keeps its time base.
+- Fixed: compressed Live reads of 0.5 to 2.4 MHz signals could garble about 30
+  samples in 16,384 without flagging it.
+
 ## 2026-12-22 - Fast Live: 16 channels up to 5 MHz
 
 - An opt-in tick box in Capture setup (`fast_live` in the capture settings) reads

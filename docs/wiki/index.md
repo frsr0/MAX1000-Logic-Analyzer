@@ -115,15 +115,15 @@ graph TB
 - Per-install access token on every API, WebSocket and MCP request; phones on
   the same network pair through a QR code
 - Built with Quartus 25.1, targeting Intel MAX 10 `10M08SAU169C8G`, FAST_SPEED build
-- The board runs the generation-13 image (2026-12-22, fitter **seed 3**; POF
-  SHA-256 `80AA0B8B…FE6C9D`, Programmer checksum `0x01D38C38`). Slow-85C
-  setup slack is `sdram_core_clk +0.257 ns`, `fast_clk +0.350 ns` and
-  `sys_clk +0.605 ns`; 7,566/8,064 LEs. On it the full hardware suite passed
+- The board runs the generation-14 image (2026-12-22, fitter **seed 13**; POF
+  SHA-256 `AD711342…C53018`, Programmer checksum `0x01D2C159`). Slow-85C
+  setup slack is `fast_clk +0.118 ns`, `sdram_core_clk +0.506 ns` and
+  `sys_clk +0.632 ns`; 7,565/8,064 LEs. On it the full hardware suite passed
   429/429 (13 skipped for fixtures not fitted) and the codec suite three times.
   Every image, current and superseded, is in
   [docs/fpga-images.md](../fpga-images.md).
-- Software gates (2026-12-16): backend 1,482, host 1,412 and frontend 771
-  unit tests, each at 100% coverage; GHDL 85 testbenches.
+- Software gates (2026-12-22): backend 1,668, host 1,441 and frontend 1,074
+  unit tests; GHDL 86 testbenches.
 
 For the distinction between source coverage, simulation, build/timing evidence,
 and exact-image board validation, see

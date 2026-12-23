@@ -6,9 +6,13 @@ param(
     [switch]$RawOnly,
     # Keep the old direct PLL c4 forward instead of the DDIO clock forward.
     [switch]$LegacyClkForward,
-    # Current seed under Quartus 25.1: 3 (image generation 13, 2026-12-22:
-    # configuration registers read back from block RAM). Flashed and
-    # verified. 6 of 12 seeds swept closed (3 +0.257, 4 +0.145, 12 +0.124,
+    # Current seed under Quartus 25.1: 13 (image generation 14, 2026-12-22: a
+    # divider write changes the rate of a running capture). Flashed and
+    # verified. 5 of 15 seeds swept closed (13 +0.118, 11 +0.084, 4 +0.082,
+    # 9 +0.082, 2 +0.029); seed 13 slow-85C setup slack sys_clk +0.632,
+    # fast_clk +0.118, sdram_core_clk +0.506, 7,565 LEs (94%).
+    # Before that, generation 13 used seed 3 (2026-12-22: configuration
+    # registers read back from block RAM). 6 of 12 seeds swept closed (3 +0.257, 4 +0.145, 12 +0.124,
     # 8 +0.116, 2 +0.092, 11 +0.045); seed 3 slow-85C setup slack sys_clk
     # +0.605, fast_clk +0.350, sdram_core_clk +0.257, 7,566 LEs (94%).
     # Before that, generation 12 used seed 2 (image generation
@@ -66,7 +70,7 @@ param(
     # This is a dense, fitter-seed-sensitive build: at 99% occupancy every seed
     # gives a different slack mix, and some RTL changes need 505 of the 504
     # LABs, so re-sweep (seed_sweep_parallel.ps1) after any RTL or pin change.
-    [int]$Seed = 3
+    [int]$Seed = 13
 )
 
 # Every path below is relative to this script's folder (the wrapper and QSF are

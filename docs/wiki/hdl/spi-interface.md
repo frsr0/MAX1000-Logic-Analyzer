@@ -76,7 +76,7 @@ The SPI dispatch process decodes `pkt_cmd_active` and routes to sub-handlers:
 
 ### 3. Register Read/Write
 
-- `REG_DIVIDER` (0x00): sample rate divider (field: 24-bit)
+- `REG_DIVIDER` (0x00): sample rate divider (field: 24-bit); from image generation 14 a write during a capture changes its rate at the next sample, before that it waited for the next run
 - `REG_SAMPLE_COUNT` (0x01): number of samples
 - `REG_DELAY_COUNT` (0x02): post-trigger delay
 - `REG_TRIGGER_MASK` (0x10): trigger channel mask (bits 15:0); bits 31:30 pick level (00), rising (01) or falling (10)

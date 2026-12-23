@@ -71,8 +71,11 @@ throughput is data dependent). The exception is `settings.fast_live` on
 `rolling`/`continuous`: the ceiling becomes `LIVE_FAST_MAX_RATE_HZ` (5 MHz) and
 above 1.25 MHz the ring is read back `rle` in chunks of up to
 `LIVE_FAST_WINDOW_MAX` samples; readback returns to raw when it ends. When the
-signals need more than the link has, the stream restarts raw at 1.25 MHz, and the
-Live window restarts with it, keeping its duration. Four-channel analog (`analog_all_continuous`)
+first chunk needs more than the link has, the stream restarts raw at 1.25 MHz
+before it is shown. Later the driver slows the running capture instead
+(`slow_factor`, image generation 14): chunks keep the first sample rate, and each
+sample from `slow_from` on is held `slow_factor` long. Older images restart raw
+with one flagged gap. Four-channel analog (`analog_all_continuous`)
 streams the ring on a generation-6 image: it sets the packed and packed-analog-only
 flags (`REG_FLAGS` bit 23, so the digital RLE packets are dropped in the FPGA)
 and decodes the analog blocks with `PackedAnalogStream` into lanes a1-a4. The

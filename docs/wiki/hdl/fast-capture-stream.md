@@ -57,11 +57,15 @@ A later timing pass (2026-07-23) registered the Packed_Ready five-term AND
   reported **+0.253 ns** slow-85C FAST setup slack and **+0.178 ns** for the
   SDRAM core on the 2026-09-09 seed-10 image. The 2026-11-26 seed-6 image
   reported **+0.395 ns** on `fast_clk` and **+0.464 ns** on `sdram_core_clk`;
-  the current generation-13 image reports **+0.350 ns** and **+0.257 ns**.
+  the current generation-14 image reports **+0.118 ns** and **+0.506 ns**.
+- From generation 14 a `REG_DIVIDER` write during a run takes effect at the next
+  sample: `Rate_Tog` (CLK) toggles once `Rate_Div` holds the write, the pclk
+  config latch reloads `cfg_rate_reload` and toggles `cfg_reload_toggle`, and
+  FAST_CLK copies it into `cfg_rate_reload_f`, which the divider reloads from.
   See [Capture Engine](capture-engine.md) for the detailed stages.
 
 The most recent board validation of the full image is the 2026-12-22
-generation-13 image, which passed 429/429 on the connected-board suite (13
+generation-14 image, which passed 429/429 on the connected-board suite (13
 skipped for fixtures not fitted); the 2026-11-26 seed-6 image passed 449/449
 (0 skipped, jumper fitted). The
 2026-09-09 seed-10 image (SOF checksum `0x0050492F`), the 2026-11-24 seed-52 image
