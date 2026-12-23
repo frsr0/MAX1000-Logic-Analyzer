@@ -121,7 +121,7 @@ class CaptureSettings(BaseModel):
     readback_compression: ReadbackCompression = "rle"
     # 16-channel Live above 1.5 MHz, up to 5 MHz: the ring is read back run-
     # length compressed. When the signals are too busy for that, Live goes on
-    # at 1.25 MHz uncompressed (the session's sample_rate says so).
+    # at 1.5 MHz uncompressed (the session's sample_rate says so).
     fast_live: bool = False
     packed_mode: bool = False
     mock_scenario: Optional[str] = None   # mock device only
