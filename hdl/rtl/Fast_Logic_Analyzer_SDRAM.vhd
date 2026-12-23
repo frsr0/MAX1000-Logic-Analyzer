@@ -38,6 +38,9 @@ port (
   SDRAM_CLK_IN : in  std_logic := '0';
   CLK_150      : out std_logic;
   Rate_Div     : in  natural range 1 to 500000000 := 12;
+  -- Toggles once Rate_Div holds a newly written divider (CLK domain). A running
+  -- FAST_SPEED capture then samples on at the new rate without a restart.
+  Rate_Tog     : in  std_logic := '0';
   Samples      : in  natural range 1 to Max_Samples := Max_Samples;
   Start_Offset : in  natural range 0 to Max_Samples := 0;
   Run          : in  std_logic := '0';
@@ -200,6 +203,11 @@ architecture rtl of Fast_Logic_Analyzer_SDRAM is
   -- 200 MHz divider fits in a timing-clean 16-bit counter.
   constant FAST_MAX_RATE_DIV : natural := 65535;
   signal cfg_rate_reload : natural range 0 to FAST_MAX_RATE_DIV := 11;
+  -- Rate change while running: CLK toggle -> pclk reload -> FAST_CLK copy.
+  signal rate_tog_s1, rate_tog_s2, rate_tog_s3 : std_logic := '0';
+  signal cfg_reload_toggle : std_logic := '0';
+  signal cfg_reload_s1, cfg_reload_s2 : std_logic := '0';
+  signal cfg_rate_reload_f : natural range 0 to FAST_MAX_RATE_DIV := 11;
   signal cfg_samples   : natural range 1 to Max_Samples := Max_Samples;
   signal cfg_valid_toggle : std_logic := '0';
   -- Config handshake: FAST_CLK domain
@@ -835,13 +843,22 @@ begin
         producer_done_q <= '1';
       end if;
       single_count_load_q <= '0';
-      if run_edge_r = '1' and run_start_r = '1' then
-        cfg_rate_div  <= Rate_Div;
+      rate_tog_s1 <= Rate_Tog;
+      rate_tog_s2 <= rate_tog_s1;
+      rate_tog_s3 <= rate_tog_s2;
+      if (run_edge_r = '1' and run_start_r = '1')
+         or rate_tog_s2 /= rate_tog_s3 then
         if Rate_Div > FAST_MAX_RATE_DIV then
           cfg_rate_reload <= FAST_MAX_RATE_DIV;
         else
           cfg_rate_reload <= Rate_Div - 1;
         end if;
+      end if;
+      if rate_tog_s2 /= rate_tog_s3 then
+        cfg_reload_toggle <= not cfg_reload_toggle;
+      end if;
+      if run_edge_r = '1' and run_start_r = '1' then
+        cfg_rate_div  <= Rate_Div;
         cfg_samples   <= Samples;
         cfg_valid_toggle <= not cfg_valid_toggle;
         single_count_load_q <= '1';
@@ -956,7 +973,7 @@ begin
   -- Speed mode (200 MHz): 3-stage pipeline, no divider, no flush
   -- ============================================================
   gen_fast_speed : if FAST_SPEED generate
-    -- The divider reloads from cfg_rate_reload (see its declaration). The
+    -- The divider reloads from cfg_rate_reload_f, a copy of cfg_rate_reload. The
     -- normal/ring path retains the wider divider in its non-fast domain.
     signal sample_word_r  : std_logic_vector(Channels-1 downto 0) := (others => '0');
     signal capture_en_r   : std_logic := '0';
@@ -1106,6 +1123,20 @@ begin
       end if;
     end process;
 
+    -- FAST_CLK copy of the divider reload. cfg_rate_reload is a pclk register,
+    -- stable from the cycle that flips either toggle, and is read two or three
+    -- FAST_CLK cycles after that (the clock groups leave the path untimed).
+    process(FAST_CLK)
+    begin
+      if rising_edge(FAST_CLK) then
+        cfg_reload_s1 <= cfg_reload_toggle;
+        cfg_reload_s2 <= cfg_reload_s1;
+        if cfg_valid_edge = '1' or cfg_reload_s1 /= cfg_reload_s2 then
+          cfg_rate_reload_f <= cfg_rate_reload;
+        end if;
+      end if;
+    end process;
+
     -- Stage 2a: rate divider counter (free-running while Run is active).
     -- This clock/tap cadence must not inherit pump_live_f: that signal is the
     -- SDRAM writer's backpressure/flush state, not the live capture clock.
@@ -1120,16 +1151,9 @@ begin
           sample_due_r <= '0';
         elsif run_f_level = '1' and sample_rem_nonzero_r = '1' then
           if sample_div_cnt_r = 0 then
-            -- cfg_rate_reload is a pclk register read here without a
-            -- synchroniser (the clock groups leave the path untimed). It only
-            -- changes on a run-start edge, in the same pclk cycle that flips
-            -- cfg_valid_toggle, and the resulting cfg_valid_edge clears this
-            -- counter two or three FAST_CLK cycles later. A reload that
-            -- catches it mid-change can only mis-time ticks inside that
-            -- window, which still belongs to the previous configuration (the
-            -- old divider ran there before too); from cfg_valid_edge on the
-            -- value is static for the whole run.
-            sample_div_cnt_r <= cfg_rate_reload;
+            -- A rate change takes effect here, at a sample: the interval in
+            -- progress ends first, so none is cut short or stretched.
+            sample_div_cnt_r <= cfg_rate_reload_f;
             sample_due_r <= '1';
           else
             sample_div_cnt_r <= sample_div_cnt_r - 1;

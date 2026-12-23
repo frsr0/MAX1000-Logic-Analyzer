@@ -115,6 +115,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_Logic_Analyzer IS
 
   CONSTANT sub_steps    : NATURAL := 16 / Channels;
   SIGNAL OLS_Interface_Rate_Div      : NATURAL          range 1 to 500000000 := 12;
+  SIGNAL OLS_Interface_Rate_Tog      : STD_LOGIC := '0';
   SIGNAL OLS_Interface_Samples       : NATURAL          range 1 to Max_Samples := Max_Samples;
   SIGNAL OLS_Interface_Start_Offset  : NATURAL          range 0 to Max_Samples := 0;
   SIGNAL OLS_Interface_Run           : STD_LOGIC := '0';
@@ -225,6 +226,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_Logic_Analyzer IS
     Interface_Mode : OUT STD_LOGIC := '1';
     Inputs       : IN  STD_LOGIC_VECTOR(31 downto 0) := (others => '0');  
     Rate_Div     : BUFFER NATURAL range 1 to 500000000 := 12; 
+    Rate_Tog     : OUT STD_LOGIC := '0';
     Samples      : BUFFER NATURAL range 1 to Max_Samples   := Max_Samples;  
     Start_Offset : BUFFER NATURAL range 0 to Max_Samples   := 0;  
     Run          : BUFFER STD_LOGIC := '0'; 
@@ -329,6 +331,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_Logic_Analyzer IS
     SDRAM_CLK_IN  : IN STD_LOGIC := '0';
     CLK_150     : OUT STD_LOGIC;
     Rate_Div     : IN  NATURAL range 1 to 500000000 := 12; 
+    Rate_Tog     : IN  STD_LOGIC := '0';
     Samples      : IN  NATURAL range 1 to Max_Samples   := Max_Samples;  
     Start_Offset : IN  NATURAL range 0 to Max_Samples   := 0;  
     Run         : IN  STD_LOGIC := '0'; 
@@ -465,7 +468,7 @@ BEGIN
     FAST_CLK      => FAST_CLK,
     Live_Stream_Data  => live_stream_data_i,
     Live_Stream_Valid => live_stream_valid_i,
-    SPI_CS        => SPI_CS,SPI_SCK       => SPI_SCK,SPI_MOSI      => SPI_MOSI,SPI_MISO      => SPI_MISO,Interface_Mode=> Interface_Mode,Inputs        => OLS_Interface_Inputs,Rate_Div      => OLS_Interface_Rate_Div,Samples       => OLS_Interface_Samples,Start_Offset  => OLS_Interface_Start_Offset,Run           => OLS_Interface_Run,Full          => OLS_Interface_Full,Address       => OLS_Interface_Address,Outputs       => OLS_Interface_Outputs,
+    SPI_CS        => SPI_CS,SPI_SCK       => SPI_SCK,SPI_MOSI      => SPI_MOSI,SPI_MISO      => SPI_MISO,Interface_Mode=> Interface_Mode,Inputs        => OLS_Interface_Inputs,Rate_Div      => OLS_Interface_Rate_Div,Rate_Tog      => OLS_Interface_Rate_Tog,Samples       => OLS_Interface_Samples,Start_Offset  => OLS_Interface_Start_Offset,Run           => OLS_Interface_Run,Full          => OLS_Interface_Full,Address       => OLS_Interface_Address,Outputs       => OLS_Interface_Outputs,
     Gen_Load_Byte => Gen_Load_Byte_i,Gen_Load_We   => Gen_Load_We_i,Gen_Start     => Gen_Start_i,Gen_Baud_Div  => Gen_Baud_Div_i,Gen_Busy      => Gen_Busy_i,Gen_Fifo_Count => Gen_Fifo_Count,Gen_Proto     => Gen_Proto_i,
     Gen_TX_Pin    => Gen_TX_Pin_i,Gen_SCL_Pin   => Gen_SCL_Pin_i,
     Gen_DE_Pin    => Gen_DE_Pin_i,Gen_DE_Enable => Gen_DE_Enable_i,
@@ -541,7 +544,7 @@ BEGIN
   ) PORT MAP (
     CLK => CLK,
     SDRAM_CLK_IN => SDRAM_CLK_IN,
-    CLK_150      => open,Rate_Div     => OLS_Interface_Rate_Div,Samples      => OLS_Interface_Samples,Start_Offset => fla_start_offset,Run          => OLS_Interface_Run,Full         => OLS_Interface_Full,Inputs       => Inputs_Fast,Address      => LA_Address,Outputs      => LA_Out,sdram_addr   => sdram_addr,sdram_ba     => sdram_ba,sdram_cas_n  => sdram_cas_n,sdram_dq     => sdram_dq,sdram_dqm    => sdram_dqm,sdram_ras_n  => sdram_ras_n,sdram_we_n   => sdram_we_n,    sdram_cke    => sdram_cke,sdram_cs_n   => sdram_cs_n,sdram_clk    => sdram_clk,
+    CLK_150      => open,Rate_Div     => OLS_Interface_Rate_Div,Rate_Tog     => OLS_Interface_Rate_Tog,Samples      => OLS_Interface_Samples,Start_Offset => fla_start_offset,Run          => OLS_Interface_Run,Full         => OLS_Interface_Full,Inputs       => Inputs_Fast,Address      => LA_Address,Outputs      => LA_Out,sdram_addr   => sdram_addr,sdram_ba     => sdram_ba,sdram_cas_n  => sdram_cas_n,sdram_dq     => sdram_dq,sdram_dqm    => sdram_dqm,sdram_ras_n  => sdram_ras_n,sdram_we_n   => sdram_we_n,    sdram_cke    => sdram_cke,sdram_cs_n   => sdram_cs_n,sdram_clk    => sdram_clk,
     Status       => fla_status,
     Armed        => armed_i,
     Fast_Mode    => fast_mode_i,

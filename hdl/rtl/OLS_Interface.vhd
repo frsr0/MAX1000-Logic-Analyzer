@@ -34,6 +34,7 @@ PORT (
   -- The same pins as one coherent FAST_CLK word (capture_data_fast).
   Inputs_Fast  : IN  STD_LOGIC_VECTOR(15 downto 0) := (others => '0');
   Rate_Div     : BUFFER NATURAL range 1 to 500000000 := 12; 
+  Rate_Tog     : OUT STD_LOGIC := '0';  -- toggles after Rate_Div took a write
   Samples      : BUFFER NATURAL range 1 to Max_Samples   := Max_Samples;  
   Start_Offset : BUFFER NATURAL range 0 to Max_Samples   := 0;  
   Run          : BUFFER STD_LOGIC := '0'; 
@@ -148,6 +149,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_Interface IS
   SIGNAL level_match_fast : STD_LOGIC := '0';  -- sys_clk, from level_match_cdc
   SIGNAL level_match      : STD_LOGIC := '0';
   SIGNAL Divider : NATURAL range 0 to 16777215 := 0;
+  SIGNAL divider_wr_q, divider_wr_q2, rate_tog_i : STD_LOGIC := '0';
   -- Count registers only ever need to represent values up to 2*Max_Samples-1
   -- (larger writes saturate); a constrained range keeps them ~23 bits wide
   -- instead of 31 and shrinks the compare/subtract logic below.
@@ -420,6 +422,8 @@ ARCHITECTURE BEHAVIORAL OF OLS_Interface IS
   -- steps over 1023 codes decode exactly (they saturated before), and
   -- REG_FLAGS bit 7 sweeps two packed lanes (bits 9:8, 11:10) at half the
   -- ADC rate each.
+  -- Generation 14: a REG_DIVIDER write during a capture changes its sample
+  -- rate without a restart (it used to wait for the next one).
   -- Generation 7: the ADC converts back to back at 992 kS/s (pipelined
   -- commands, 9.92 MHz clock, divide by 10; was 99.4 kS/s), and REG_FLAGS
   -- bits 31:24 keep one ADC frame in every (value + 1).
@@ -430,7 +434,7 @@ ARCHITECTURE BEHAVIORAL OF OLS_Interface IS
   -- (bit7, REG_FLAGS bits 22:21). Bit6 is reserved for the host's
   -- chained-delta readback flag and stays clear on this image.
   CONSTANT IMAGE_FEATURES2 : STD_LOGIC_VECTOR(7 downto 0) := x"BF";
-  CONSTANT IMAGE_GENERATION : STD_LOGIC_VECTOR(7 downto 0) := x"0D";
+  CONSTANT IMAGE_GENERATION : STD_LOGIC_VECTOR(7 downto 0) := x"0E";
   -- Shared watchdog tick: one free-running prescaler in the CLK domain. The
   -- software timeouts that can tolerate a 16-cycle quantum count these ticks
   -- instead of CLK cycles, so they need no second (sub)counter and their
@@ -916,6 +920,15 @@ BEGIN
       END CASE;
     END IF;
 
+    -- Divider holds the write one cycle later and Rate_Div two.
+    divider_wr_q <= '0';
+    IF disp_reg_write = '1' AND disp_reg_addr = REG_DIVIDER THEN
+      divider_wr_q <= '1';
+    END IF;
+    divider_wr_q2 <= divider_wr_q;
+    IF divider_wr_q2 = '1' THEN
+      rate_tog_i <= NOT rate_tog_i;
+    END IF;
     IF (Divider < SAMPLE_CLK_HZ) THEN
       Rate_Div <= Divider + 1;
     ELSE
@@ -1458,6 +1471,7 @@ BEGIN
   Analog_Decimation <= analog_decimation_i;
   Buffer_Ack      <= (others => '0');  -- FLA frees its own continuous buffers
   Armed          <= Run_OLS;
+  Rate_Tog       <= rate_tog_i;
   Gen_Capture_Tx_Channel <= gen_capture_tx_channel_i;
   Gen_Capture_Scl_Channel <= gen_capture_scl_channel_i;
   Gen_Capture_CS_Channel <= gen_capture_cs_channel_i;
