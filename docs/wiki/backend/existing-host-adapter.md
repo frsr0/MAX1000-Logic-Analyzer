@@ -16,8 +16,9 @@ feature additions must update the shared driver contract as well as the adapter.
 |---|---|---|
 | `adc_rates.ADC_LEGACY_FRAME_RATE_HZ` | 99,400.0 | One-channel ADC frame rate before generation 7 (11.93 MHz / 120); mixed is half (49,700) and packed four-channel a quarter per lane (24,850) |
 | `adc_rates.ADC_FAST_FRAME_RATE_HZ` | 992,080.0 | One-channel ADC frame rate on generation 7 (9.92 MHz clock, ADC IP divide-by-10); `adc_frame_rate_hz`, `scan_frame_rate_hz` and `packed_lane_rate_hz` pick the connected image's rates (mixed 496,040, four-channel 248,020 per lane) |
-| `LIVE_DIGITAL_MAX_RATE_HZ` | 1,250,000.0 | Gap-free Live ceiling for 16-channel digital; a Live start above it is rejected |
-| `LIVE_NARROW_MAX_RATE_HZ` | 20,000,000.0 | Gap-free Live ceiling for one-channel narrow digital; with L packed channels the ceiling is this value / L (20, 10, 5, 2.5 MHz for 1, 2, 4, 8) |
+| `LIVE_DIGITAL_MAX_RATE_HZ` | 1,500,000.0 | Gap-free Live ceiling for 16-channel digital; a Live start above it is rejected |
+| `LIVE_NARROW_MAX_RATE_HZ` | 24,000,000.0 | Gap-free Live ceiling for one-channel narrow digital; with L packed channels the ceiling is this value / L (24, 12, 6, 3 MHz for 1, 2, 4, 8) |
+| `LIVE_READ_AHEAD` / `LIVE_READ_AHEAD_MIN_WORDS_S` | 4 / 1,300,000.0 | Above this many ring words per second a thread reads up to 4 windows ahead, so the link carries the next window while this one is unpacked and stored |
 | `LIVE_WINDOW_MIN` / `LIVE_WINDOW_MAX` / `LIVE_WINDOW_SECONDS` | 1,024 / 65,536 / 0.05 | Live window size bounds in samples and target window length (about 50 ms) |
 | `DIGITAL_FAST_BRAM_SAMPLES` | 1,024 | BRAM fast capture depth |
 | `DIGITAL_SDRAM_WORDS` | 4,194,304 | Full SDRAM depth (hardware-validated) |
@@ -69,9 +70,9 @@ digital for 1, 2, 4 or 8 channels (`digital_narrow`), one-channel analog (`analo
 `LIVE_NARROW_MAX_RATE_HZ` / lanes are rejected; readback is uncompressed (RLE
 throughput is data dependent). The exception is `settings.fast_live` on
 `rolling`/`continuous`: the ceiling becomes `LIVE_FAST_MAX_RATE_HZ` (5 MHz) and
-above 1.25 MHz the ring is read back `rle` in chunks of up to
+above 1.5 MHz the ring is read back `rle` in chunks of up to
 `LIVE_FAST_WINDOW_MAX` samples; readback returns to raw when it ends. When the
-first chunk needs more than the link has, the stream restarts raw at 1.25 MHz
+first chunk needs more than the link has, the stream restarts raw at 1.5 MHz
 before it is shown. Later the driver slows the running capture instead
 (`slow_factor`, image generation 14): chunks keep the first sample rate, and each
 sample from `slow_from` on is held `slow_factor` long. Older images restart raw

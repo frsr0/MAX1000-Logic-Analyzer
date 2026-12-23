@@ -85,8 +85,8 @@ class CaptureStrategy(ABC):
 - Configures: `MODE_DIGITAL`, set divider, sample count, trigger
 - Handles: single-shot captures; Live (rolling/continuous with auto-rearm)
   streams the SDRAM ring through `ExistingHostAdapter.stream_capture` (raw
-  readback, up to 1.25 MHz; RLE up to 5 MHz with `fast_live`,
-  slowed to about 1.25 MHz for signals too busy to compress) rather than
+  readback, up to 1.5 MHz; RLE up to 5 MHz with `fast_live`,
+  slowed to 1.25 to 1.5 MHz for signals too busy to compress) rather than
   repeating finite captures
 - Readback: `raw`, direct `rle`, or packed-delta-plus-RLE `delta_rle`
 - BRAM fast path for ≤1024 samples
@@ -103,8 +103,7 @@ after RLE; `rle` expands full words directly. Mixed/analog readback remains raw.
   is mapped to a decimation K (`REG_FLAGS` bits 31:24) and the capture is stamped
   full / K
 - Live streams the ring through `stream_capture`. A mixed frame is three words, so
-  the link (1.25 M words/s) limits Live to 416.7 kHz; the full 496 kHz scan needs
-  K >= 2, and the Live mixed maximum is 248.02 kHz
+  the full 496 kHz scan is 1.488 M words/s, just inside the link budget (1.5 M)
 - Readback: raw (no compression on analog frames)
 
 ### `AnalogCaptureStrategy` (analog.py)
@@ -172,7 +171,7 @@ after RLE; `rle` expands full words directly. Mixed/analog readback remains raw.
 - Validation: channels spanning both halves are rejected, and so is more than
   one lane on an image without `narrow_lanes` ("needs FPGA image generation 5")
 - Live streams the ring through `stream_capture` (raw readback, numpy decode),
-  gap-free up to `LIVE_NARROW_MAX_RATE_HZ` / lanes: 20, 10, 5 and 2.5 MHz for 1,
+  gap-free up to `LIVE_NARROW_MAX_RATE_HZ` / lanes: 24, 12, 6 and 3 MHz for 1,
   2, 4 and 8 channels
 - Readback: raw
 

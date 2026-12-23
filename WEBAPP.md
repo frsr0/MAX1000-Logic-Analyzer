@@ -435,8 +435,8 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
   with the "Packed channels" select) into 16-bit words, 16 / L samples per word,
   so the FPGA can produce a 200 MHz rolling stream with much lower
   memory/readback pressure than 16-channel full-width digital. Live is gap-free
-  up to 20, 10, 5 or 2.5 MHz for 1, 2, 4 or 8 channels (16 channels: 1.25 MHz, or up to 5 MHz
-  with the opt-in Fast Live, which slows to about 1.25 MHz when signals are too busy).
+  up to 24, 12, 6 or 3 MHz for 1, 2, 4 or 8 channels (16 channels: 1.5 MHz, or up to 5 MHz
+  with the opt-in Fast Live, which slows to 1.25 to 1.5 MHz when signals are too busy).
   More than one channel needs FPGA image generation 5.
 - Generator protocols on hardware: UART, RS-485, I2C, SPI (send + capture
   only — loops MOSI/SCLK into the capture stream with optional GPIO CS/MISO), SWD transaction

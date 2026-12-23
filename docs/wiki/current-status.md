@@ -125,7 +125,7 @@ Live capture (2026-11-26/27, same image, commits 6085e36 to 4210d63, backend and
 front end only): Live now streams the SDRAM ring through
 `ExistingHostAdapter.stream_capture` for 16-channel digital, one-channel narrow,
 one-channel analog and mixed, so it is gap-free up to the measured USB readback
-limit (16-channel 1.25 MHz, narrow 20 MHz; the UI offers nothing higher and the
+limit (then 16-channel 1.25 MHz, narrow 20 MHz; 1.5 and 24 MHz since 2026-12-23; the UI offers nothing higher and the
 backend rejects it). Analog frames are ADC-paced, so the time base was then 99.4
 kS/s (one channel) and 49.7 kframes/s (mixed); the generation-7 image runs 992.08 kS/s and 496.04 kframes/s. The backend soak, 600 s each at
 16-channel 1.25 MHz and narrow 20 MHz, had 0 gaps, 0 dropped and at least 99.3%
@@ -290,14 +290,14 @@ be rebuilt and re-swept before it inherits this timing claim.
 | UI source | Acquisition | Validated rate and scope |
 |---|---|---|
 | Digital deep | Single | 10 kHz-200 MHz, 16 channels, up to 4,194,304 samples |
-| Digital deep | Live | 10 kHz-1.25 MHz, gap-free ring stream, uncompressed readback |
-| Digital deep | Fast Live (opt-in) | up to 5 MHz, RLE readback, gap-free; sampling slows to about 1.25 MHz when signals are too busy to compress |
+| Digital deep | Live | 10 kHz-1.5 MHz, gap-free ring stream, uncompressed readback |
+| Digital deep | Fast Live (opt-in) | up to 5 MHz, RLE readback, gap-free; sampling slows to 1.25 to 1.5 MHz when signals are too busy to compress |
 | Packed narrow | Capture | 1, 2, 4 or 8 adjacent channels at 200.4 MHz; 16 / L x the SDRAM logical depth |
-| Packed narrow | Live | 1, 2, 4 or 8 channels up to 20, 10, 5 or 2.5 MHz, gap-free ring stream |
+| Packed narrow | Live | 1, 2, 4 or 8 channels up to 24, 12, 6 or 3 MHz, gap-free ring stream |
 | Analog fast | Single/live | One physical ADC lane, ADC-paced at 992.08 kS/s (generation 7; 99.4 kS/s before), lower rates by decimation; Live is a gap-free ring stream at the full rate |
 | Two-channel analog | Single/live | Any two different inputs of `AIN3`, `AIN1`, `AIN4`, `AIN6` at 496.04 kS/s per channel (generation 8; `packed_pair`); Live is a gap-free ring stream |
 | Maximum analog | Single/live | Four physical lanes (`AIN3`, `AIN1`, `AIN4`, `AIN6`) at 248.02 kS/s per lane (24.85 before generation 7); Live is a gap-free ring stream on a generation-6 image (older images repeat finite captures) |
-| Mixed scan | Single/live | 16 digital plus physical ADC1/ADC2 results (`a1`/`a2`, AIN3/AIN1) at 496.04 kframes/s (49.7 before generation 7); Live is a gap-free ring stream up to 248.02 kHz |
+| Mixed scan | Single/live | 16 digital plus physical ADC1/ADC2 results (`a1`/`a2`, AIN3/AIN1) at 496.04 kframes/s (49.7 before generation 7); Live is a gap-free ring stream at the full rate |
 
 Digital readback supports `raw`, direct full-word `rle`, and packed
 `delta_rle` (`delta` remains a compatibility spelling). Analog and mixed
@@ -508,8 +508,8 @@ on-board FTDI JTAG interface. See [Build Flow](hdl/build-flow.md).
   `test_accelerometer_whoami` run from the armed `0x35=0x300000` state passes
   and disarms the register itself; a FIFO burst drain shows `…0x33` dialogue
   bytes instead of all-`0xFF`.
-- Live readback capacity depends on USB transport (about 1.41 M 16-bit words/s
-  for raw block reads); Live is capped at 1.25 MHz (16-channel) and 20 MHz
+- Live readback capacity depends on USB transport (about 1.66 M 16-bit words/s
+  for queued raw reads); Live is capped at 1.5 MHz (16-channel) and 24 MHz
   (narrow) and reads back uncompressed, because RLE throughput depends
   on the signal. The opt-in fast Live reads back RLE, up to 5 MHz. The ring still reports overwrite loss if the reader falls
   behind.

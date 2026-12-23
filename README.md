@@ -35,15 +35,15 @@ This repository is currently verified for:
 - Continuous (live) capture that keeps storing every sample while the host
   reads, up to 100.2 MS/s on 16 channels and 200 MHz on 1, 2, 4 or 8 packed channels, with a
   dropped-sample counter the host can read. The USB link delivers about
-  1.4 M 16-bit words/s to the host, so faster live streams are sampled, with
-  the skipped stretches flagged. The web Live view is capped at 1.25 MHz
-  (16 channels) and, for 1, 2, 4 or 8 packed channels, 20, 10, 5 or 2.5 MHz so
+  1.6 M 16-bit words/s to the host, so faster live streams are sampled, with
+  the skipped stretches flagged. The web Live view is capped at 1.5 MHz
+  (16 channels) and, for 1, 2, 4 or 8 packed channels, 24, 12, 6 or 3 MHz so
   it stays gap-free. The opt-in Fast Live compresses the 16-channel stream for
-  up to 5 MHz and slows to about 1.25 MHz, without a gap, when signals are too busy for that
+  up to 5 MHz and slows to 1.25 to 1.5 MHz, without a gap, when signals are too busy for that
 - Mixed capture with 16 digital bits plus the reduced two-result ADC frame
 - Analog-fast capture of 1 ADC lane at up to 992.08 kS/s (generation 7; 99.4 kS/s
   on older images); Live runs at the full rate
-- Mixed analog capture at 496.04 kframes/s (Live up to 248.02 kHz)
+- Mixed analog capture at 496.04 kframes/s, Live too
 - Maximum-analog capture of 4 physical analog inputs, at 248.02 kS/s per lane;
   four-channel Live streams the ring without gaps on image generation 6 and
   later (older images repeat short captures)

@@ -559,7 +559,8 @@ four-channel 248.02 kS/s per lane (a quarter). Backend (15e8e29): new
 the requested rate to a decimation K and stamp full / K. Live one-channel analog
 fits the link at the full rate (992 k words/s); Live mixed is three words per
 frame, limited to 1.25 M words/s / 3 = 416.7 kHz, so the full 496 kHz scan needs
-K >= 2 (Live mixed maximum 248.02 kHz). Frontend (a350345): one-channel analog
+K >= 2 (Live mixed maximum 248.02 kHz; the full scan rate since 2026-12-23, when
+the driver began to queue raw reads). Frontend (a350345): one-channel analog
 offers 99.208, 248.02, 496.04 and 992.08 kHz; mixed 49.604, 124.01, 248.02 and
 496.04 kHz; four-channel analog 248.02 kHz per lane; older images keep 99.4 /
 49.7 / 24.85 kHz.
@@ -607,7 +608,7 @@ packed MSO capture (`REG_FLAGS` bit 20) interleaves analog blocks with digital
 RLE packets, and every digital slice emits a packet at least every 512 fast
 clocks, so idle pins alone produced about 1.6 M words/s (1,626,627 words/s
 measured; 96% of the packed ring was digital packets). That is more than the
-FTDI link carries (about 1.41 M words/s sustained), so four-channel analog Live
+FTDI link carries (about 1.41 M words/s sustained at the time), so four-channel analog Live
 could only repeat short captures and recorded about 1.4% of real time.
 `REG_FLAGS` bit 23, "packed analog only", makes `mso_capture` accept and discard
 the digital RLE packets (the encoder keeps running, so it cannot back up). The

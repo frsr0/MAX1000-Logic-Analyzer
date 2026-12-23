@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-23 - Uncompressed Live is 20% faster
+
+- 16-channel Live keeps every sample up to 1.5 MHz (was 1.25); 1, 2, 4 or 8 packed
+  channels up to 24, 12, 6 or 3 MHz (was 20, 10, 5 or 2.5).
+- Live digital + analog runs at the full 496.04 kHz scan rate (was 248.02).
+- Fast Live slows to 1.34 MHz from 4 MHz and to 1.5 from 3 (both 1.25 or not offered
+  before), and starts at 1.5 MHz when signals are too busy from the outset.
+- How: the driver queues uncompressed reads back to back, 1.66 instead of 1.46 M
+  samples/s, and the backend reads the next window while it stores this one. No FPGA
+  change.
+
 ## 2026-12-22 - Fast Live never drops samples when signals turn busy
 
 - FPGA generation 14 (seed 13): a sample-rate write takes effect in a running

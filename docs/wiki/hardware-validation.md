@@ -906,10 +906,10 @@ change of any line costs the same at every compressed rate. Signals with more th
 about 790,000 changes/s in total do not fit (one line at 300 kHz fits, at 500 kHz
 does not). There are two answers to that, and neither loses a sample:
 
-- When the first chunk is already too busy, Live runs at 1.25 MHz uncompressed,
+- When the first chunk is already too busy, Live runs at 1.5 MHz uncompressed,
   which carries any signal, before anything is shown.
 - When signals turn busy later, the driver lets a quarter of the ring fill and then
-  writes a lower sample rate (1/4 of 4 and 5 MHz, 1/2 of 2 and 2.5 MHz) into the
+  writes a lower sample rate (1/4 of 5 MHz, 1/3 of 4, 1/2 of 2, 2.5 and 3) into the
   running capture. What waits in the ring is still read, compressed or raw,
   whichever is faster for those samples. The Live window keeps its first rate:
   each slower sample is held for as long as it lasted. Live stays there until it
@@ -923,14 +923,15 @@ across the change can be off by that much; the samples themselves are all there.
 What can still cost samples is a computer that stops reading for longer than the
 ring lasts: about 0.7 s at 5 MHz, 3 s at 1.25 MHz. That is flagged as a gap.
 An image before generation 14 cannot change a running rate, and restarts at
-1.25 MHz with one flagged gap.
+1.5 MHz with one flagged gap.
 
 Until driver commit 62f44f2 a compressed reply queued behind one that got too few
 bytes began with leftovers of it: 0.5 to 2.4 MHz signals lost their shape for about
 30 samples per 16,384, without a flagged gap. Such replies are now read again; 346
 queued reads with mostly too small budgets matched raw reads of the same samples.
 
-Measured with the FPGA's debug square wave on CH0, the other channels steady; every
+Measured with the uncompressed ceiling still at 1.25 MHz and
+the FPGA's debug square wave on CH0, the other channels steady; every
 CH0 run length in the saved window was checked in the backend runs:
 
 | Run at 5 MHz | Result |
@@ -951,30 +952,68 @@ suite 46/46 and the cut-short probe 100 iterations without a difference.
 Several toggling channels were not measured; their changes add up unless they fall
 on the same sample.
 
+### Uncompressed Live at 1.5 MHz (2026-12-23, generation 14)
+
+Two waits were taken out of the raw path; the FPGA image did not change.
+
+- The driver queues the 16,384-sample requests of a long raw read in the FTDI chip,
+  as it already did for RLE: 1.66 MS/s instead of 1.46, the link's own speed.
+- Above 1.3 M words/s the backend reads the next window in a thread while it unpacks
+  and stores this one. Without that, narrow Live at 12 and 24 MHz had no gap in 20 s
+  but fell further behind all the time.
+
+Ceilings went from 1.25 to 1.5 M words/s: 16 channels 1.5 MHz, narrow 24, 12, 6 and
+3 MHz (24 MHz really samples at 25.05, the nearest divider), mixed the full
+496.04 kHz scan. RS-485 Live keeps its old limit: a read-ahead thread could delay
+the moment a send lets go of the bus.
+
+Measured through the capture manager, test square wave on CH0. "Waiting" is what
+the ring (4,194,304 words) held when the driver looked; it levelled off in each run.
+
+| Live mode | Real rate | Result | Waiting, most |
+| --- | --- | --- | --- |
+| 16 channels, 4,194,304-sample window, 7 s | 1.4955 MHz | 0 gaps, 100% kept | 137,423 |
+| 1, 2, 4 and 8 packed channels, 7 s each | 25.05, 11.79, 6.07, 2.99 MHz | 0 gaps, 100% kept | 185,831 |
+| Mixed, 7 s | 496.04 kHz | 0 gaps, 100% kept | 150,693 |
+| Browser open, 16 channels, 16 s | 1.4955 MHz | 0 gaps, 100% kept | 165,037 |
+| Browser open, 1 channel, 80 s | 25.05 MHz | 0 gaps, 100% kept | 328,045 |
+| Fast Live turning busy at 5, 4, 3 and 2.5 MHz | - | 0 gaps, 100% kept | - |
+
+The square wave in each saved digital window stayed exactly periodic (largest phase
+step 0.001 periods; a lost sample would be 0.04 or more).
+
+A raw stream has no checksum, and the FPGA repeats a byte if its read FIFO runs dry.
+300 queued reads of 98,304 samples, 60 at each of five running captures (16 channels
+at 1.5, 5 and 20 MHz, 1 channel at 25 MHz, 2 at 11.8 MHz), matched CRC-checked block
+reads of the same samples.
+
+Suites: host 1,448 and backend 1,678 tests at 100% coverage, frontend 1,074, full hardware
+suite 429/429 (13 skipped).
+
 ### Live throughput limits
 
 Live (auto-rearm) capture streams the SDRAM ring through
 `ExistingHostAdapter.stream_capture` (raw readback, numpy decode) for 16-channel
 digital, narrow digital (1, 2, 4 or 8 packed channels), one-channel analog and
 mixed. The backend rejects a Live start above `LIVE_DIGITAL_MAX_RATE_HZ`
-(1.25 MHz) or, in narrow mode, `LIVE_NARROW_MAX_RATE_HZ` / lanes (20, 10, 5 and
-2.5 MHz for 1, 2, 4 and 8 channels), and the UI offers only rates up to these.
-The narrow ceiling is a word-rate limit: rate x lanes / 16 words/s stays at or
-below 1.25 M, the same as the 1-lane 20 MHz case (measured 1.25 M words/s at
-every lane count).
-Basis, measured 2026-11-26/27:
+(1.5 MHz) or, in narrow mode, `LIVE_NARROW_MAX_RATE_HZ` / lanes (24, 12, 6 and
+3 MHz for 1, 2, 4 and 8 channels), and the UI offers only rates up to these.
+The narrow ceiling is a word-rate limit: rate x lanes / 16 words/s stays at about
+1.5 M at every lane count.
+Basis, measured 2026-11-26/27, before raw reads were queued:
 
 - The FTDI MPSSE link at 30 MHz SCK delivers 3.32 MB/s, 1.66 M 16-bit words/s.
 - Raw block reads of large windows sustain about 1.41 M words/s. A 20 s
   continuity run is clean at 1.10-1.40 MS/s; at 1.45 MS/s the reader delivered
-  1.415 MS/s and fell behind. The caps are about 12% below that.
+  1.415 MS/s and fell behind. The caps were about 12% below that.
 - Driver only (`stream_ring_capture`, 16,384-word windows): the raw block path
   is lossless to 1.0 MS/s with 4,096-word windows (the Test 35 figure) and to
   about 1.4 MS/s with large windows; narrow raw is lossless to 20 MS/s.
 - RLE readback is data dependent (5 MS/s lossless on a slow 100 kHz signal,
   about 0.6 MS/s on a busy one), so Live reads back uncompressed unless fast
   Live is chosen (next section).
-- The held-CS raw stream path (1.44 M words/s) is not used. When its FIFO runs
+- The held-CS raw stream path was not used for Live then; it is now (previous
+  section). When its FIFO runs
   dry the SPI shifter repeats the last byte (no idle framing, no flow control),
   so samples shift silently; seen as 3-word shifts against a block re-read of
   the same region. Fixing it needs FPGA framing work (length-prefixed blocks
@@ -988,9 +1027,8 @@ words/s measured). `REG_FLAGS` bits 31:24 keep one ADC frame in every K, so a
 requested rate becomes exactly the full rate / K, and the backend stamps full /
 K (`backend/app/hardware/adc_rates.py` holds the connected image's rate). Live
 limits: one-channel analog fits the link at the full rate (992 k words/s, below
-the 1.25 M words/s ceiling); mixed is three words per frame, so 1.25 M / 3 =
-416.7 kHz would be the limit, and since the mixed rates are 496.04 kHz / K the
-full scan does not fit and Live mixed tops out at 248.02 kHz (K = 2).
+the 1.5 M words/s ceiling); mixed is three words per frame, so its full 496.04 kHz
+scan is 1.488 M words/s and fits too (up to 248.02 kHz before 2026-12-23).
 
 Before generation 7 the ADC ran at 99,400 conversions/s (11.93 MHz / 120):
 99,400 frames/s one channel and 49,700 frames/s mixed (stamped as
