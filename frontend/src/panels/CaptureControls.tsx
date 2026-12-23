@@ -15,17 +15,19 @@ const DIGITAL_FAST_DEPTH = 1024;
 const DIGITAL_SDRAM_DEPTH = 4_194_304;
 const DIGITAL_RATES = [10e3, 100e3, 500e3, 1e6, 1.25e6, 2e6, 2.5e6, 5e6, 10e6, 12.5e6, 20e6, 50e6, 100e6, 200e6];
 // Live capture streams the SDRAM ring with uncompressed readback and keeps
-// every sample only while the host link keeps up: about 1.25 M words/s.
-// 16-channel words carry 1.25 MS/s; packed narrow words carry 16 / lanes
-// samples of 1, 2, 4 or 8 adjacent channels, so 20, 10, 5 or 2.5 MS/s.
-const DIGITAL_LIVE_MAX_RATE = 1.25e6;
-const DIGITAL_LIVE_RATES = DIGITAL_RATES.filter((rate) => rate <= DIGITAL_LIVE_MAX_RATE);
-// Fast Live compresses the 16-channel readback. The backend goes on at 1.25 MHz
-// uncompressed when the signals are too busy for that.
+// every sample only while the host link keeps up: about 1.5 M words/s.
+// 16-channel words carry 1.5 MS/s; packed narrow words carry 16 / lanes
+// samples of 1, 2, 4 or 8 adjacent channels, so 24, 12, 6 or 3 MS/s.
+const DIGITAL_LIVE_MAX_RATE = 1.5e6;
+// Those ceilings are offered only in Live.
+const LIVE_RATES = [...DIGITAL_RATES, 1.5e6, 3e6, 6e6, 12e6, 24e6].sort((a, b) => a - b);
+const DIGITAL_LIVE_RATES = LIVE_RATES.filter((rate) => rate <= DIGITAL_LIVE_MAX_RATE);
+// Fast Live compresses the 16-channel readback. The backend samples at 1.25 to
+// 1.5 MHz when the signals are too busy for that.
 const FAST_LIVE_MAX_RATE = 5e6;
 // 4 MHz is offered only here.
-const FAST_LIVE_RATES = [...DIGITAL_RATES.filter((rate) => rate < 4e6), 4e6, FAST_LIVE_MAX_RATE];
-const NARROW_LIVE_MAX_RATE = 20e6;
+const FAST_LIVE_RATES = [...LIVE_RATES.filter((rate) => rate < 4e6), 4e6, FAST_LIVE_MAX_RATE];
+const NARROW_LIVE_MAX_RATE = 24e6;
 const NARROW_LANE_COUNTS = [1, 2, 4, 8];
 
 // Smallest aligned group of 1, 2, 4 or 8 channels holding every channel
@@ -67,9 +69,8 @@ const FAST_ADC_RATE = 992_080;
 // Ascending, like every rate list here: the last entry is the default.
 const FAST_ANALOG_FAST_RATES = [10, 4, 2, 1].map((n) => FAST_ADC_RATE / n);
 const FAST_MIXED_RATES = [20, 8, 4, 2].map((n) => FAST_ADC_RATE / n);
-// Live mixed carries three words per frame, so the full scan rate (1.49 M
-// words/s) is past the ~1.25 M words/s gap-free link budget.
-const FAST_MIXED_LIVE_RATES = FAST_MIXED_RATES.filter((rate) => rate * 3 <= 1.25e6);
+// Live mixed carries three words per frame, so the full scan rate is 1.49 M
+// words/s, just inside the 1.5 M words/s gap-free link budget.
 const FAST_ANALOG_ALL_RATES = [FAST_ADC_RATE / 4];
 // Two-channel analog (generation 8, image feature packed_pair): the packed
 // sweep converts the two inputs alternately, half the ADC rate each.
@@ -228,9 +229,8 @@ function rateOptionsForMode(mode: CaptureMode, lanes = 1, fastAdc = false, fastL
     return fastAdc ? FAST_ANALOG_ALL_RATES : ANALOG_ALL_RATES;
   }
   if (mode === 'analog_pair' || mode === 'analog_pair_continuous') return PAIR_RATES;
-  if (mode === 'mixed') return fastAdc ? FAST_MIXED_RATES : MIXED_RATES;
-  if (mode === 'mixed_continuous') return fastAdc ? FAST_MIXED_LIVE_RATES : MIXED_RATES;
-  if (mode === 'digital_narrow') return DIGITAL_RATES.filter((rate) => rate <= NARROW_LIVE_MAX_RATE / lanes);
+  if (mode === 'mixed' || mode === 'mixed_continuous') return fastAdc ? FAST_MIXED_RATES : MIXED_RATES;
+  if (mode === 'digital_narrow') return LIVE_RATES.filter((rate) => rate <= NARROW_LIVE_MAX_RATE / lanes);
   if (LIVE_MODES.includes(mode)) return fastLive ? FAST_LIVE_RATES : DIGITAL_LIVE_RATES;
   return DIGITAL_RATES;
 }
@@ -263,9 +263,9 @@ function hardwareSummary(mode: CaptureMode, packedStream = false, compressed = f
     case 'continuous':
       return compressed
         ? 'Fast Live streams the SDRAM ring compressed, up to 5 MHz on 16 channels.'
-        : 'Live digital capture streams the SDRAM ring uncompressed and keeps every sample, up to 1.25 MHz on 16 channels.';
+        : 'Live digital capture streams the SDRAM ring uncompressed and keeps every sample, up to 1.5 MHz on 16 channels.';
     case 'digital_narrow':
-      return 'Packed narrow mode streams 1, 2, 4 or 8 adjacent lines live without gaps, up to 20, 10, 5 or 2.5 MHz.';
+      return 'Packed narrow mode streams 1, 2, 4 or 8 adjacent lines live without gaps, up to 24, 12, 6 or 3 MHz.';
     case 'mixed':
     case 'mixed_continuous':
       return 'Mixed mode captures 16 digital bits plus ADC1/AIN3 and ADC2/AIN1, sampled together at a shared scan frame rate.';
@@ -324,7 +324,7 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
   const narrowMode = captureSettings.mode === 'digital_narrow';
   const narrowSelection = narrowMode ? narrowGroup(captureSettings.enabled_digital) : null;
   const lanes = narrowMode ? narrowLanes(captureSettings.enabled_digital) : 1;
-  // Only 16-channel Live has a fast option; above 1.25 MHz it reads compressed.
+  // Only 16-channel Live has a fast option; above 1.5 MHz it reads compressed.
   const wideLive = captureSettings.mode === 'rolling' || captureSettings.mode === 'continuous';
   const fastLive = wideLive && captureSettings.fast_live;
   const compressedLive = fastLive && captureSettings.sample_rate > DIGITAL_LIVE_MAX_RATE;
@@ -814,8 +814,8 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
             <span>Fast Live (up to 5 MHz)</span>
           </label>
           <span className="mode-detail">
-            Compresses the data to go faster. If the signals are too busy for that, sampling slows to about
-            1.25 MHz, without a gap.
+            Compresses the data to go faster. If the signals are too busy for that, sampling slows to
+            1.25 to 1.5 MHz, without a gap.
           </span>
         </div>
       )}
@@ -828,9 +828,9 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
             {' '}
             <span>
               {compressedLive
-                ? 'If the signals turn too busy while it runs, sampling slows to about 1.25 MHz without a gap.'
-                : 'Live keeps every sample: 16 channels up to 1.25 MHz; 8, 4, 2 or 1 packed channels '
-                  + 'up to 2.5, 5, 10 or 20 MHz. Use Single for faster rates.'}
+                ? 'If the signals turn too busy while it runs, sampling slows to 1.25 to 1.5 MHz without a gap.'
+                : 'Live keeps every sample: 16 channels up to 1.5 MHz; 8, 4, 2 or 1 packed channels '
+                  + 'up to 3, 6, 12 or 24 MHz. Use Single for faster rates.'}
             </span>
           </>
         )}

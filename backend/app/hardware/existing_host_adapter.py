@@ -11,6 +11,7 @@ are reported as 'device unavailable' rather than crashing the server.
 from __future__ import annotations
 
 import math
+import queue
 import threading
 import time
 from typing import Any, Callable, Dict, List, Optional
@@ -82,14 +83,14 @@ from ..triggers.software_trigger import project_generic_pattern_for_hardware
 
 # Analog frame rates are ADC-paced and depend on the image: see adc_rates.
 # Live (auto-rearm) capture streams the SDRAM ring with raw readback and keeps
-# every sample only while the host link keeps up. Raw block reads of 16384-word
-# windows sustain about 1.41 M words/s on the board (FTDI link ceiling 1.66 M),
-# so 16-channel Live is capped at 1.25 MS/s, about 12% below that. Narrow
+# every sample only while the host link keeps up. Queued raw reads sustain
+# 1.66 M words/s on the board, the FTDI link's own ceiling, so 16-channel Live
+# is capped at 1.5 MS/s, about 10% below that. Narrow
 # mode packs 16 / lanes samples of 1, 2, 4 or 8 channels per word, so the
-# same 1.25 M words/s carry 20 MS/s on one channel, 10 MS/s on two, 5 MS/s
-# on four and 2.5 MS/s on eight. Faster rates must use single-shot capture.
-LIVE_DIGITAL_MAX_RATE_HZ = 1_250_000.0
-LIVE_NARROW_MAX_RATE_HZ = 20_000_000.0
+# same 1.5 M words/s carry 24 MS/s on one channel, 12 MS/s on two, 6 MS/s
+# on four and 3 MS/s on eight. Faster rates must use single-shot capture.
+LIVE_DIGITAL_MAX_RATE_HZ = 1_500_000.0
+LIVE_NARROW_MAX_RATE_HZ = 24_000_000.0
 # Fast Live (CaptureSettings.fast_live) reads the same 16-channel ring back RLE
 # compressed, with the requests queued on the wire. On the board (2026-12-22) that
 # carried 7.5 MS/s of quiet signals. Each change of any line costs 4 bytes, so
@@ -105,6 +106,11 @@ LIVE_FAST_WINDOW_MAX = 262_144
 # equal samples 4 bytes, plus about 5% for the read budget and request framing.
 LIVE_FAST_LINK_BYTES_S = 3_330_000.0
 LIVE_FAST_MIN_BYTES_PER_SAMPLE = 0.435
+# Windows read from the ring before the consumer asks for them, and the ring
+# words per second above which that is done. Slower streams leave the link idle
+# long enough to unpack and store a window, and keep the device lock free then.
+LIVE_READ_AHEAD = 4
+LIVE_READ_AHEAD_MIN_WORDS_S = 1_300_000.0
 # Unread samples (half the ring) at which a busy fast Live stream gives up.
 LIVE_FAST_BACKLOG_MAX = 2_097_152
 # Live ring-stream window in samples (words; frames for analog): about 50 ms of
@@ -254,6 +260,47 @@ def hardware_available() -> bool:
         return bool(ols_spi_device.find_spi_device())
     except Exception:
         return False
+
+
+def _read_ahead(step, depth: int = LIVE_READ_AHEAD):
+    """Yield what *step* returns, up to None, while a thread runs the next step.
+
+    The link then carries the next window while the consumer unpacks and stores
+    this one. Up to *depth* results wait. The device belongs to the thread until
+    this generator is closed.
+    """
+    results: queue.Queue = queue.Queue(depth)
+    closed = threading.Event()
+
+    def run() -> None:
+        try:
+            while not closed.is_set():
+                result = step()
+                results.put((result, None))
+                if result is None:
+                    return
+                # Other callers wait for the device lock step() just released.
+                time.sleep(0.001)
+        except BaseException as exc:   # noqa: BLE001 - raised by the consumer
+            results.put((None, exc))
+
+    thread = threading.Thread(target=run, name="live-read-ahead", daemon=True)
+    thread.start()
+    try:
+        while True:
+            result, error = results.get()
+            if error is not None:
+                raise error
+            if result is None:
+                return
+            yield result
+    finally:
+        closed.set()
+        while thread.is_alive():
+            try:                       # make room for a blocked put()
+                results.get(timeout=0.01)
+            except queue.Empty:
+                pass
 
 
 class ExistingHostAdapter(HardwareDevice):
@@ -731,7 +778,7 @@ class ExistingHostAdapter(HardwareDevice):
             f"the {ceiling / 1_000_000:g} MHz limit for {what}"
             " live mode, which keeps every sample (16 channels up to "
             f"{LIVE_DIGITAL_MAX_RATE_HZ / 1_000_000:g} MHz; 8, 4, 2 or 1 packed "
-            "channels up to 2.5, 5, 10 or "
+            "channels up to 3, 6, 12 or "
             f"{LIVE_NARROW_MAX_RATE_HZ / 1_000_000:g} MHz). Lower the live rate, "
             "turn on fast Live (16 channels up to "
             f"{LIVE_FAST_MAX_RATE_HZ / 1_000_000:g} MHz while the signals "
@@ -876,7 +923,7 @@ class ExistingHostAdapter(HardwareDevice):
         """
         if getattr(dev, "running_rate_change", False) is not True:
             return 1
-        # 1% over, because the dividers round 1.25 MHz up to 1.2525 MHz.
+        # 1% over, because dividers can round a rate up a little.
         return math.ceil(rate / (LIVE_DIGITAL_MAX_RATE_HZ * 1.01))
 
     def stream_capture(self, settings: CaptureSettings,
@@ -917,6 +964,7 @@ class ExistingHostAdapter(HardwareDevice):
                 "stream_capture is only implemented for digital_narrow, "
                 "rolling, continuous, analog_continuous, mixed_continuous, "
                 "analog_all_continuous and analog_pair_continuous")
+        # Fast streams are advanced by a thread of their own (_read_ahead).
         # The adapter lock is held only while the driver advances the stream
         # (and for setup/teardown), never while a chunk is handed to the
         # consumer: holding it for the whole stream blocked every other
@@ -1080,19 +1128,27 @@ class ExistingHostAdapter(HardwareDevice):
         # stream's observed seconds per word.
         kept_words = 0
         kept_seconds = 0.0
+
+        def read_window():
+            nonlocal previous_overrun
+            with self._lock:
+                item = next(stream, None)
+                if item is None:
+                    return None
+                # A NEW discontinuity: the driver flags it, and its
+                # cumulative overrun count rises. ``overrun`` alone stays
+                # non-zero for the rest of the stream.
+                new_gap = (bool(dev.consume_stream_gap())
+                           or item[3] > previous_overrun)
+                previous_overrun = item[3]
+                return item, new_gap
+
+        windows = (_read_ahead(read_window)
+                   if (words_per_s or 0.0) > LIVE_READ_AHEAD_MIN_WORDS_S
+                   else (window for window in iter(read_window, None)))
         try:
-            while True:
-                with self._lock:
-                    try:
-                        item = next(stream)
-                    except StopIteration:
-                        break
-                    data, total, window_samp, overrun = item[:4]
-                    # A NEW discontinuity: the driver flags it, and its
-                    # cumulative overrun count rises. ``overrun`` alone stays
-                    # non-zero for the rest of the stream.
-                    new_gap = bool(dev.consume_stream_gap()) or overrun > previous_overrun
-                    previous_overrun = overrun
+            for item, new_gap in windows:
+                data, total, window_samp, overrun = item[:4]
                 words = len(data) // 2
                 covered: Optional[int] = None
                 if len(item) > 4 and item[4] is not None:
@@ -1157,7 +1213,7 @@ class ExistingHostAdapter(HardwareDevice):
                     chunk_warnings.append(
                         "These signals change too often for "
                         f"{handover['rate'] / 1_000_000:.3g} MHz, so Live runs at "
-                        f"{result_rate / 1_000_000:g} MHz, which keeps every sample")
+                        f"{result_rate / 1_000_000:.3g} MHz, which keeps every sample")
                     if handover["lost"] is not None:
                         new_gap = True
                         pending_span += handover["lost"] + max(
@@ -1189,6 +1245,7 @@ class ExistingHostAdapter(HardwareDevice):
                 pending_span = 0.0
                 first_chunk = False
         finally:
+            windows.close()            # the reader lets go of the device first
             with self._lock:
                 try:
                     close = getattr(stream, "close", None)
@@ -1233,8 +1290,8 @@ class ExistingHostAdapter(HardwareDevice):
                 and not settings.packed_mode):
             return cls._live_digital_ceiling(settings)
         # Analog frames: one word per one-channel frame, three per mixed
-        # frame, against the same ~1.25 M words/s link budget. One-channel
-        # analog at the full ADC rate fits; full-rate mixed does not.
+        # frame, against the same 1.5 M words/s link budget. Both fit
+        # at the full ADC rate (full-rate mixed is 1.488 M words/s).
         if settings.mode == "analog_continuous":
             return LIVE_DIGITAL_MAX_RATE_HZ
         if settings.mode == "mixed_continuous":

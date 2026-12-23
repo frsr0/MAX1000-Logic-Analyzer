@@ -131,7 +131,9 @@ class OLS:
             if not isinstance(chunk, (bytes, bytearray)) or not chunk:
                 break
 
-    def _read_n(self, n, timeout=0.5):
+    def _read_n(self, n, timeout=0.5, relaxed=False):
+        # relaxed: more requests wait in the chip, so sleeping costs no wire
+        # time and leaves the processor to the rest of the program.
         raw = b''
         deadline = time.time() + timeout
         while len(raw) < n and time.time() < deadline:
@@ -150,7 +152,7 @@ class OLS:
                 if isinstance(chunk, (bytes, bytearray)):
                     raw += bytes(chunk)
                     continue
-            elif not raw:
+            elif relaxed or not raw:
                 time.sleep(0.0003)
         return raw
 
@@ -744,7 +746,8 @@ class OLS:
         def read_next():
             n = queued.popleft()
             return n, self._read_n(n, timeout=STREAM_CHUNK_READ_TIMEOUT_S
-                                   + n * (depth + 1) / max(self.speed_hz / 8, 1))
+                                   + n * (depth + 1) / max(self.speed_hz / 8, 1),
+                                   relaxed=bool(queued))
 
         try:
             refill()

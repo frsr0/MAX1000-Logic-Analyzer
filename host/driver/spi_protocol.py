@@ -285,6 +285,8 @@ RLE_STREAM_CHUNK_BYTES_MAX = 8192
 # 8.6 MS/s, so a quiet full request takes about 7,120 bytes of wire time (mostly
 # filler). The budget follows what the last read used.
 RLE_QUEUE_START_BYTES = 7424
+# Queued raw requests: bytes clocked beyond the samples, for a later ack.
+RAW_QUEUE_SLACK_BYTES = 64
 RLE_QUEUE_MAX_BYTES = 65_536
 # One (count, value) pair after any filler words. A count is never 0x0000.
 _RLE_PAIR = re.compile(rb"(?:\x00\x00)*((?!\x00\x00)....)", re.DOTALL)
@@ -1186,6 +1188,10 @@ class SPIDevice:
             return 0, 0, b''
         lead = SDRAM_READ_LEAD_WORDS
         per = MAX_RAW_STREAM_SAMPLES - lead
+        if (sample_count > per and not lead and ack_pad is None
+                and hasattr(self.spi, "stream_commands_queued")):
+            return self._raw_streams_queued(
+                int(start_sample), sample_count, per, stop_evt)
         producer = oldest = 0
         data = bytearray()
         done = 0
@@ -1197,6 +1203,51 @@ class SPIDevice:
             data.extend(chunk[lead * 2:])
             done += take
         return producer, oldest, bytes(data)
+
+    @_serialised
+    def _raw_streams_queued(self, start_sample, sample_count, per, stop_evt):
+        """start_raw_stream_read for more than one request: queue them all.
+
+        The wire then never waits for the host between requests: 1.66 against
+        1.46 MS/s on the board (2026-12-23). A reply without an ack, or whose
+        ack came so late that its samples are cut, is read again with an
+        ordinary request, and so is every reply queued behind it: the FPGA may
+        still have been clearing the cut stream when the next request arrived.
+        """
+        spans = [(start_sample + off, min(per, sample_count - off))
+                 for off in range(0, sample_count, per)]
+        seqs = []
+
+        def commands():
+            for start, count in spans:
+                seqs.append(self._next_seq())
+                yield (build_packet(
+                    CMD_START_RAW_STREAM, seqs[-1],
+                    struct.pack('<II', _ring_byte_address(start), count)),
+                    count * 2 + RAW_QUEUE_SLACK_BYTES)
+
+        producer = oldest = 0
+        parts = []
+        replies = self.spi.stream_commands_queued(
+            commands(), ack_pad=max(self._default_ack_pad(), 96),
+            stop_evt=stop_evt)
+        try:
+            for index, reply in enumerate(replies):
+                found = self._find_stream_ack(bytearray(reply), seqs[index])
+                n_bytes = spans[index][1] * 2
+                if found is None or len(reply) < found[2] + n_bytes:
+                    break
+                producer, oldest, end = found
+                parts.append(reply[end:end + n_bytes])
+        finally:
+            replies.close()
+        for start, count in spans[len(parts):]:
+            if stop_evt is not None and stop_evt.is_set():
+                raise RuntimeError("start_raw_stream_read failed: stopped")
+            producer, oldest, data = self._start_raw_stream_words(
+                start, count, stop_evt=stop_evt)
+            parts.append(data)
+        return producer, oldest, b''.join(parts)
 
     @_serialised
     def _start_raw_stream_words(self, start_sample: int, sample_count: int,

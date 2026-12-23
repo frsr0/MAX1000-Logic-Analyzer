@@ -4,6 +4,7 @@ import pytest
 
 from app.capture.session import CaptureSettings
 from app.hardware import adc_rates
+from app.hardware import existing_host_adapter as host_adapter
 from app.hardware.base import HardwareError
 from app.hardware.existing_host_adapter import ExistingHostAdapter
 from app.tests.test_existing_host_adapter import FakeHostDevice
@@ -132,7 +133,19 @@ def test_live_one_channel_and_mixed_decimate_on_a_fast_image():
     assert seen["rate_hz"] == pytest.approx(FULL / 4 * 3)
 
 
-def test_live_mixed_at_the_full_scan_rate_is_too_fast_for_the_link():
+def test_live_mixed_runs_at_the_full_scan_rate():
+    seen = {}
+    adapter, dev = _adapter([], seen=seen)
+    _fast(dev)
+    settings = _analog("mixed_continuous", FULL / 2, auto_rearm=True)
+    assert not [f for f in adapter.validate_settings(settings) if f["level"] == "error"]
+    list(adapter.stream_capture(settings))
+    assert seen["flags"] & MASK == 0          # every scan is kept
+    assert seen["rate_hz"] == pytest.approx(FULL / 2 * 3)
+
+
+def test_live_mixed_faster_than_the_link_is_refused(monkeypatch):
+    monkeypatch.setattr(host_adapter, "LIVE_DIGITAL_MAX_RATE_HZ", 1_250_000.0)
     adapter, dev = _adapter([])
     _fast(dev)
     settings = _analog("mixed_continuous", FULL / 2, auto_rearm=True)

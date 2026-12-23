@@ -90,7 +90,7 @@ class Board:
         p, o = self.producer, max(0, self.producer - RING_SAMPLE_COUNT)
         assert o <= start and start + count <= p
         per = self.bytes_per_sample(start, self.rate)
-        self.now += 0.0008 + (count / 1.41e6 if codec == "raw"
+        self.now += 0.0008 + (count / 1.65e6 if codec == "raw"
                               else count * max(0.435, per) / 3.33e6)
         self.overwritten |= start < self.producer - RING_SAMPLE_COUNT
         index = np.arange(start, start + count)

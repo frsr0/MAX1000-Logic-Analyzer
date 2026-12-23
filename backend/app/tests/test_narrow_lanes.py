@@ -43,7 +43,7 @@ def test_layout_and_mask_follow_the_enabled_channels():
 
 
 @pytest.mark.parametrize("channels, ceiling", [
-    ([3], 20e6), ([2, 3], 10e6), ([4, 5, 6, 7], 5e6), (list(range(8, 16)), 2.5e6),
+    ([3], 24e6), ([2, 3], 12e6), ([4, 5, 6, 7], 6e6), (list(range(8, 16)), 3e6),
 ])
 def test_live_ceiling_divides_by_the_lane_count(channels, ceiling):
     adapter = ExistingHostAdapter()
@@ -55,7 +55,7 @@ def test_live_ceiling_divides_by_the_lane_count(channels, ceiling):
     lanes = len(channels)
     if lanes > 1:
         assert f"{lanes}-channel packed digital" in errors[0]
-    assert "8, 4, 2 or 1 packed channels up to 2.5, 5, 10 or 20 MHz" in errors[0]
+    assert "8, 4, 2 or 1 packed channels up to 3, 6, 12 or 24 MHz" in errors[0]
 
 
 def test_validation_rejects_groups_spanning_both_halves():

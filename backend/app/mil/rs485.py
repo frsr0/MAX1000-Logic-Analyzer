@@ -36,7 +36,6 @@ from ..decoders.base import DecodeContext
 from ..hardware.adc_rates import (PACKED_PAIR_MIN_GENERATION, decimation_for,
                                   pair_rate_hz, scan_frame_rate_hz)
 from ..hardware.base import HardwareError
-from ..hardware.existing_host_adapter import LIVE_DIGITAL_MAX_RATE_HZ
 from ..hardware.max1000_board import DIGITAL_PIN_MAP, analog_channel_info
 from .uart_format import (UartFormat, format_words, frame_symbols,
                           parse_words)
@@ -58,6 +57,9 @@ HOLD_SYMBOL_RATE = 1_000_000
 GEN_FIFO_SYMBOLS = 1024
 HOLD_SYMBOLS = 8
 OVERSAMPLE = 16
+# Mixed Live could go on to the full scan rate, but there a thread reads ahead
+# and holds the device most of the time, and a send must let go of the bus on time.
+LIVE_MIXED_MAX_FRAMES_S = 1_250_000 / 3
 MIN_SAMPLES_PER_BIT = 4.0
 # The first analog samples of a capture have not settled (seen on the board:
 # a 1.2 V blip that hid a flat bus), so they are dropped from every channel.
@@ -364,7 +366,7 @@ def _live_plan(device, request: Rs485ModuleRequest):
     if {request.a_adc, request.b_adc} == {1, 2}:
         full = scan_frame_rate_hz(caps)
         keep = max(decimation_for(caps, full, float(request.baud * OVERSAMPLE)),
-                   math.ceil(full / (LIVE_DIGITAL_MAX_RATE_HZ / 3)))
+                   math.ceil(full / LIVE_MIXED_MAX_FRAMES_S))
         if full / keep / request.baud >= MIN_SAMPLES_PER_BIT:
             mode, rate = "mixed_continuous", full / keep
     if rate is None:

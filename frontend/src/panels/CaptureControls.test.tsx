@@ -32,13 +32,13 @@ it('maps every hardware source across single and live acquisition', () => {
   expect(screen.getByText(/full 16-channel probe pool/)).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: 'Live' }));
-  expect(useApp.getState().captureSettings).toMatchObject({ mode: 'rolling', auto_rearm: true, sample_rate: 1.25e6 });
+  expect(useApp.getState().captureSettings).toMatchObject({ mode: 'rolling', auto_rearm: true, sample_rate: 1.5e6 });
   expect(screen.getByText(/SDRAM ring/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Single' }));
   expect(useApp.getState().captureSettings.mode).toBe('single');
 
   fireEvent.click(screen.getByRole('button', { name: /High-speed few channels/ }));
-  expect(useApp.getState().captureSettings).toMatchObject({ mode: 'digital_narrow', enabled_digital: [0], sample_rate: 20e6 });
+  expect(useApp.getState().captureSettings).toMatchObject({ mode: 'digital_narrow', enabled_digital: [0], sample_rate: 24e6 });
   expect(screen.getByText(/High-speed packed capture runs continuously/)).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Single' }).hasAttribute('disabled')).toBe(true);
 
@@ -312,7 +312,7 @@ it('describes legacy modes', () => {
   const { rerender } = render(<CaptureControls />);
   useApp.setState({ captureSettings: settings({ mode: 'continuous', sample_rate: 1e6,
     num_samples: 100_000, auto_rearm: true }) }); rerender(<CaptureControls />);
-  expect(screen.getByText(/keeps every sample, up to 1.25 MHz on 16 channels/)).toBeTruthy();
+  expect(screen.getByText(/keeps every sample, up to 1.5 MHz on 16 channels/)).toBeTruthy();
 
   useApp.setState({ captureSettings: settings({ mode: 'triggered' }) }); rerender(<CaptureControls />);
   expect(screen.getByText('This mode is selected by the MAX1000 hardware profile.')).toBeTruthy();
@@ -338,7 +338,7 @@ it('shows live dropped samples, gaps and observed share without alarming at zero
   expect(screen.getByText(/Flagged gaps: 2/)).toBeTruthy();
   expect(screen.getByText(/10.0% of real time/)).toBeTruthy();
   expect(screen.queryByText(/Sampling slowed/)).toBeNull();
-    expect(screen.getByText(/Live keeps every sample: 16 channels up to 1.25 MHz; 8, 4, 2 or 1 packed channels up to 2\.5, 5, 10 or 20 MHz/)).toBeTruthy();
+    expect(screen.getByText(/Live keeps every sample: 16 channels up to 1.5 MHz; 8, 4, 2 or 1 packed channels up to 3, 6, 12 or 24 MHz/)).toBeTruthy();
   expect(screen.queryByText(/host receives about/)).toBeNull();
   expect(screen.getByRole('status').className).toContain('finding warning');
 
@@ -472,8 +472,8 @@ it('normalizes every invalid hardware-setting dimension and clears findings on d
   }) }));
   expect(useApp.getState().captureSettings.num_samples).toBeLessThanOrEqual(4_194_304);
   expect(useApp.getState().captureSettings.enabled_digital).toHaveLength(16);
-  // a saved 50 MHz live rate is no longer offered and snaps to the 1.25 MHz ceiling
-  expect(useApp.getState().captureSettings.sample_rate).toBe(1.25e6);
+  // a saved 50 MHz live rate is no longer offered and snaps to the 1.5 MHz ceiling
+  expect(useApp.getState().captureSettings.sample_rate).toBe(1.5e6);
 
   act(() => useApp.setState({ captureSettings: settings({ mode: 'single', num_samples: 12_345 }) }));
   expect(useApp.getState().captureSettings.num_samples).toBe(10_000);
@@ -499,18 +499,18 @@ const rateLabels = () => screen.getAllByRole('option')
 it('offers only lossless rates in live digital modes and every rate for one capture', () => {
   useApp.setState({ captureSettings: settings({ mode: 'rolling', auto_rearm: true, sample_rate: 1e6 }) });
   const { rerender } = render(<CaptureControls />);
-  expect(rateLabels()).toEqual(['10 kHz', '100 kHz', '500 kHz', '1 MHz', '1.25 MHz']);
+  expect(rateLabels()).toEqual(['10 kHz', '100 kHz', '500 kHz', '1 MHz', '1.25 MHz', '1.5 MHz']);
 
   useApp.setState({ captureSettings: settings({ mode: 'continuous', auto_rearm: true, sample_rate: 1e6 }) });
   rerender(<CaptureControls />);
-  expect(rateLabels()).toEqual(['10 kHz', '100 kHz', '500 kHz', '1 MHz', '1.25 MHz']);
+  expect(rateLabels()).toEqual(['10 kHz', '100 kHz', '500 kHz', '1 MHz', '1.25 MHz', '1.5 MHz']);
 
   useApp.setState({ captureSettings: settings({
     mode: 'digital_narrow', auto_rearm: true, sample_rate: 10e6, enabled_digital: [0] }) });
   rerender(<CaptureControls />);
   expect(rateLabels()).toEqual([
-    '10 kHz', '100 kHz', '500 kHz', '1 MHz', '1.25 MHz', '2 MHz', '2.5 MHz', '5 MHz', '10 MHz',
-    '12.5 MHz', '20 MHz']);
+    '10 kHz', '100 kHz', '500 kHz', '1 MHz', '1.25 MHz', '1.5 MHz', '2 MHz', '2.5 MHz', '3 MHz',
+    '5 MHz', '6 MHz', '10 MHz', '12 MHz', '12.5 MHz', '20 MHz', '24 MHz']);
 
   useApp.setState({ captureSettings: settings({ mode: 'single', sample_rate: 200e6 }) });
   rerender(<CaptureControls />);
@@ -535,9 +535,10 @@ it('unlocks compressed Live up to 5 MHz only when fast Live is ticked', () => {
   expect(useApp.getState().captureSettings).toMatchObject({ fast_live: true, sample_rate: 5e6 });
   expect(seconds()).toBeCloseTo(before);
   expect(rateLabels()).toEqual([
-    '10 kHz', '100 kHz', '500 kHz', '1 MHz', '1.25 MHz', '2 MHz', '2.5 MHz', '4 MHz', '5 MHz']);
+    '10 kHz', '100 kHz', '500 kHz', '1 MHz', '1.25 MHz', '1.5 MHz', '2 MHz', '2.5 MHz', '3 MHz',
+    '4 MHz', '5 MHz']);
   expect(screen.getByText(/Fast Live streams the SDRAM ring compressed/)).toBeTruthy();
-  expect(screen.getByText(/sampling slows to about 1.25 MHz without a gap/)).toBeTruthy();
+  expect(screen.getByText(/sampling slows to 1.25 to 1.5 MHz without a gap/)).toBeTruthy();
   expect(screen.getByText(/Fast Live reads back run-length compressed/)).toBeTruthy();
 
   // at a rate uncompressed readback can carry, nothing is compressed
@@ -547,14 +548,14 @@ it('unlocks compressed Live up to 5 MHz only when fast Live is ticked', () => {
 
   fireEvent.change(screen.getByLabelText('Sample rate'), { target: { value: '5000000' } });
   fireEvent.click(box());
-  expect(useApp.getState().captureSettings).toMatchObject({ fast_live: false, sample_rate: 1.25e6 });
+  expect(useApp.getState().captureSettings).toMatchObject({ fast_live: false, sample_rate: 1.5e6 });
   expect(rateLabels()).not.toContain('5 MHz');
 
   // choosing a mode afresh goes back to the Live that keeps every sample
   fireEvent.click(box());
   fireEvent.click(screen.getByRole('button', { name: 'Single' }));
   fireEvent.click(screen.getByRole('button', { name: 'Live' }));
-  expect(useApp.getState().captureSettings).toMatchObject({ fast_live: false, sample_rate: 1.25e6 });
+  expect(useApp.getState().captureSettings).toMatchObject({ fast_live: false, sample_rate: 1.5e6 });
 });
 
 it('turns fast Live off when packed transfer is chosen', () => {
@@ -563,7 +564,7 @@ it('turns fast Live off when packed transfer is chosen', () => {
   render(<CaptureControls />);
   fireEvent.click(screen.getByLabelText('Use packed rolling transfer'));
   expect(useApp.getState().captureSettings).toMatchObject({
-    packed_mode: true, fast_live: false, sample_rate: 1.25e6, num_samples: 125_000 });
+    packed_mode: true, fast_live: false, sample_rate: 1.5e6, num_samples: 150_000 });
   expect((screen.getByLabelText(/Fast Live/) as HTMLInputElement).disabled).toBe(true);
   fireEvent.click(screen.getByLabelText('Use packed rolling transfer'));
   expect(useApp.getState().captureSettings.packed_mode).toBe(false);
@@ -628,14 +629,14 @@ it('hides the codec choice in live modes and sends uncompressed readback', async
 it('explains what Live keeps per source', () => {
   useApp.setState({ captureSettings: settings({ mode: 'rolling', auto_rearm: true, sample_rate: 1e6 }) });
   const { rerender } = render(<CaptureControls />);
-  expect(screen.getByText(/Live keeps every sample: 16 channels up to 1.25 MHz; 8, 4, 2 or 1 packed channels up to 2\.5, 5, 10 or 20 MHz\. Use Single for faster rates\./)).toBeTruthy();
+  expect(screen.getByText(/Live keeps every sample: 16 channels up to 1.5 MHz; 8, 4, 2 or 1 packed channels up to 3, 6, 12 or 24 MHz\. Use Single for faster rates\./)).toBeTruthy();
 
   useApp.setState({ captureSettings: settings({
     mode: 'analog_continuous', analog_enabled: true, enabled_digital: [], auto_rearm: true }) });
   rerender(<CaptureControls />);
   expect(screen.getByText(/Live keeps every ADC frame at/).textContent)
     .toContain('99.4 kHz');
-  expect(screen.queryByText(/16 channels up to 1.25 MHz/)).toBeNull();
+  expect(screen.queryByText(/16 channels up to 1.5 MHz/)).toBeNull();
   expect(screen.getByText(/one analog input \(AIN3\)/)).toBeTruthy();
 
   useApp.setState({ captureSettings: settings({
@@ -667,7 +668,7 @@ it('describes the narrow live ceiling in the mode summary', () => {
   useApp.setState({ captureSettings: settings({
     mode: 'digital_narrow', auto_rearm: true, sample_rate: 10e6, enabled_digital: [0] }) });
   render(<CaptureControls />);
-  expect(screen.getByText(/streams 1, 2, 4 or 8 adjacent lines live without gaps, up to 20, 10, 5 or 2.5 MHz/))
+  expect(screen.getByText(/streams 1, 2, 4 or 8 adjacent lines live without gaps, up to 24, 12, 6 or 3 MHz/))
     .toBeTruthy();
 });
 
@@ -675,21 +676,21 @@ const packedSelect = () => screen.getByLabelText('Packed channels') as HTMLSelec
 
 it('picks a packed narrow group and caps the live rate by its lane count', () => {
   useApp.setState({ captureSettings: settings({
-    mode: 'digital_narrow', auto_rearm: true, sample_rate: 20e6, enabled_digital: [0],
-    num_samples: 20_000 }) });
+    mode: 'digital_narrow', auto_rearm: true, sample_rate: 24e6, enabled_digital: [0],
+    num_samples: 24_000 }) });
   render(<CaptureControls />);
   expect(packedSelect().value).toBe('0:1');
   // every aligned group is offered: 16 + 8 + 4 + 2
   expect(within(packedSelect()).getAllByRole('option')).toHaveLength(30);
   expect(within(packedSelect()).getByRole('option', { name: 'D8–D15' })).toBeTruthy();
-  expect(screen.getByRole('group', { name: '4 channels, live up to 5 MHz' })).toBeTruthy();
+  expect(screen.getByRole('group', { name: '4 channels, live up to 6 MHz' })).toBeTruthy();
 
-  // four lanes: 20 MHz is no longer gap-free, so the rate drops to 5 MHz
+  // four lanes: 24 MHz is no longer gap-free, so the rate drops to 6 MHz
   fireEvent.change(packedSelect(), { target: { value: '4:4' } });
   expect(useApp.getState().captureSettings).toMatchObject({
-    enabled_digital: [4, 5, 6, 7], sample_rate: 5e6, num_samples: 5_000 });
-  expect(rateLabels()).toEqual(['10 kHz', '100 kHz', '500 kHz', '1 MHz', '1.25 MHz', '2 MHz',
-    '2.5 MHz', '5 MHz']);
+    enabled_digital: [4, 5, 6, 7], sample_rate: 6e6, num_samples: 6_000 });
+  expect(rateLabels()).toEqual(['10 kHz', '100 kHz', '500 kHz', '1 MHz', '1.25 MHz', '1.5 MHz',
+    '2 MHz', '2.5 MHz', '3 MHz', '5 MHz', '6 MHz']);
   expect(packedSelect().value).toBe('4:4');
 
   // a lower rate the new group still allows is kept
@@ -697,7 +698,7 @@ it('picks a packed narrow group and caps the live rate by its lane count', () =>
   fireEvent.change(packedSelect(), { target: { value: '8:8' } });
   expect(useApp.getState().captureSettings).toMatchObject({
     enabled_digital: [8, 9, 10, 11, 12, 13, 14, 15], sample_rate: 1e6 });
-  expect(rateLabels().slice(-1)).toEqual(['2.5 MHz']);
+  expect(rateLabels().slice(-1)).toEqual(['3 MHz']);
 });
 
 it.each([[[3, 12]], [[]]])('falls back to D0 when the narrow selection is %j', (enabled) => {
@@ -767,13 +768,12 @@ it('offers decimated analog rates on an image with the 992 kS/s ADC', () => {
   rerender(<CaptureControls />);
   expect(rateLabels()).toEqual(['49.604 kHz', '124.01 kHz', '248.02 kHz', '496.04 kHz']);
 
-  // Live mixed: three words per frame, so the full scan rate is not offered
+  // Live mixed keeps up with the full scan rate too
   useApp.setState({ captureSettings: settings({ mode: 'mixed_continuous', analog_enabled: true,
     auto_rearm: true, sample_rate: 496_040 }) });
   rerender(<CaptureControls />);
-  expect(rateLabels()).toEqual(['49.604 kHz', '124.01 kHz', '248.02 kHz']);
-  // the fastest rate Live can stream becomes the setting
-  expect(useApp.getState().captureSettings.sample_rate).toBe(992_080 / 4);
+  expect(rateLabels()).toEqual(['49.604 kHz', '124.01 kHz', '248.02 kHz', '496.04 kHz']);
+  expect(useApp.getState().captureSettings.sample_rate).toBe(992_080 / 2);
 
   useApp.setState({ captureSettings: settings({ mode: 'analog_all_continuous', analog_enabled: true,
     enabled_digital: [], auto_rearm: true, sample_rate: 248_020 }) });

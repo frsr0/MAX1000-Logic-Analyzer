@@ -119,7 +119,7 @@ class CaptureSettings(BaseModel):
     repeat_count: int = Field(default=1, ge=0, le=MAX_REPEAT_COUNT)
     auto_save: bool = False
     readback_compression: ReadbackCompression = "rle"
-    # 16-channel Live above 1.25 MHz, up to 5 MHz: the ring is read back run-
+    # 16-channel Live above 1.5 MHz, up to 5 MHz: the ring is read back run-
     # length compressed. When the signals are too busy for that, Live goes on
     # at 1.25 MHz uncompressed (the session's sample_rate says so).
     fast_live: bool = False

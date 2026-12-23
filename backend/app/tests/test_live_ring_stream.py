@@ -1,4 +1,5 @@
 """Live ring streaming: vectorised decode, per-mode setup, gaps and routing."""
+import threading
 from unittest.mock import Mock, call
 
 import numpy as np
@@ -9,11 +10,10 @@ from app.capture.capture_manager import CaptureManager
 from app.capture.sample_format import adc_to_volts
 from app.capture.session import CaptureSettings, DeviceMetadata
 from app.capture.session_store import SessionStore
+from app.hardware import existing_host_adapter as host_adapter
 from app.hardware.adc_rates import ADC_LEGACY_FRAME_RATE_HZ
 from app.hardware.base import CaptureResult, HardwareError
-from app.hardware.existing_host_adapter import (
-    ExistingHostAdapter,
-)
+from app.hardware.existing_host_adapter import ExistingHostAdapter, _read_ahead
 from app.hardware.mock_device import MockDevice
 from app.hardware.stream_decode import (
     MixedStreamDecoder,
@@ -186,6 +186,7 @@ def test_rolling_stream_is_raw_16_channel_and_restores_flags_and_analog():
     (500_000, "rolling", 25_000),
     (1_000_000, "continuous", 50_000),
     (1_250_000, "rolling", 62_500),
+    (1_500_000, "rolling", 65_536),
 ])
 def test_live_digital_window_is_fifty_milliseconds_clamped(rate, mode, window):
     seen = {}
@@ -210,7 +211,7 @@ def test_narrow_stream_counts_words_and_keeps_every_unpacked_sample():
     assert dev._raw_flags == 0
 
 
-def test_narrow_stream_window_at_the_20_mhz_cap_is_fifty_milliseconds():
+def test_narrow_stream_window_at_20_mhz_is_fifty_milliseconds():
     seen = {}
     adapter, _ = _adapter([], seen=seen)
     list(adapter.stream_capture(CaptureSettings(
@@ -393,11 +394,11 @@ def test_fast_live_goes_uncompressed_before_showing_signals_it_cannot_carry():
     quiet = bytes(2000)
     adapter, dev = _two_streams([_item(_busy(), 0)], [_item(_busy(), 0), _item(quiet, 1000)])
     results = _fast(adapter)
-    assert [r.sample_rate for r in results] == [1_250_000, 1_250_000]
+    assert [r.sample_rate for r in results] == pytest.approx([1.5e6] * 2, rel=0.01)
     assert [r.gaps for r in results] == [0, 0]       # nothing was shown, nothing lost
     assert [bool(r.warnings) for r in results] == [True, False]
-    assert "Live runs at 1.25 MHz, which keeps every sample" in results[0].warnings[0]
-    assert results[0].span_seconds == pytest.approx(1000 / 1_250_000)
+    assert "Live runs at 1.5 MHz, which keeps every sample" in results[0].warnings[0]
+    assert results[0].span_seconds == pytest.approx(1000 / 1_500_000, rel=0.01)
     assert [c.args for c in dev.set_readback_compression.call_args_list] == [
         ("rle",), ("raw",), ("raw",)]
 
@@ -411,7 +412,8 @@ def test_fast_live_moves_on_once_when_signals_turn_busy(overrun, backlog):
         [_item(_busy(), 0)])
     results = _fast(adapter)
     # a busy moment the ring can absorb is kept
-    assert [r.sample_rate for r in results] == [5_000_000, 5_000_000, 1_250_000]
+    assert [r.sample_rate for r in results] == pytest.approx(
+        [5e6, 5e6, 1.5e6], rel=0.01)
     assert [r.gaps for r in results] == [0, 0, 1]
     # the samples left behind count as time that was not recorded
     assert results[2].span_seconds >= (1000 + backlog) / 5_000_000
@@ -431,7 +433,7 @@ def _able(items):
 
 
 @pytest.mark.parametrize("rate,factor", [
-    (5_000_000, 4), (4_000_000, 4), (2_500_000, 2), (2_000_000, 2)])
+    (5_000_000, 4), (4_000_000, 3), (3_000_000, 2), (2_500_000, 2), (2_000_000, 2)])
 def test_fast_live_lets_the_driver_slow_a_running_capture(rate, factor):
     adapter, _, seen = _able([])
     list(adapter.stream_capture(CaptureSettings(
@@ -525,10 +527,10 @@ def test_fast_live_validates_up_to_five_megahertz():
 # ── rejection, unsupported modes, teardown on failure ────────────────
 
 @pytest.mark.parametrize("settings,limit", [
-    (dict(mode="rolling", sample_rate=2_000_000), "1.25 MHz"),
-    (dict(mode="continuous", sample_rate=50_000_000), "1.25 MHz"),
+    (dict(mode="rolling", sample_rate=2_000_000), "1.5 MHz"),
+    (dict(mode="continuous", sample_rate=50_000_000), "1.5 MHz"),
     (dict(mode="digital_narrow", sample_rate=25_000_000, enabled_digital=[0]),
-     "20 MHz"),
+     "24 MHz"),
 ])
 def test_stream_capture_rejects_rates_above_the_ceiling(settings, limit):
     adapter, dev = _adapter([])
@@ -779,3 +781,91 @@ def test_a_live_window_restarts_when_the_rate_changes(tmp_path):
 class _MetaDevice:
     def get_metadata(self):
         return DeviceMetadata(driver="mock", device_name="MAX1000")
+
+
+# ── the read-ahead thread ────────────────────────────────────────────
+
+def test_the_next_window_is_read_while_the_consumer_works():
+    reads = iter([1, 2, 3, None])
+    second = threading.Event()
+
+    def step():
+        value = next(reads)
+        if value == 2:
+            second.set()
+        return value
+
+    windows = _read_ahead(step)
+    assert next(windows) == 1
+    assert second.wait(5)            # nobody asked for the second one yet
+    assert list(windows) == [2, 3]
+
+
+def test_a_failed_read_reaches_the_consumer_after_the_good_ones():
+    reads = iter([1, 2])
+
+    def step():
+        try:
+            return next(reads)
+        except StopIteration:
+            raise HardwareError("link lost") from None
+
+    windows = _read_ahead(step)
+    assert [next(windows), next(windows)] == [1, 2]
+    with pytest.raises(HardwareError, match="link lost"):
+        next(windows)
+
+
+def test_closing_ends_a_reader_that_waits_for_room():
+    before = set(threading.enumerate())
+    calls = []
+    full = threading.Event()
+
+    def step():
+        calls.append(1)
+        if len(calls) == 4:          # one handed over, two waiting, one blocked
+            full.set()
+        return len(calls)
+
+    windows = _read_ahead(step, depth=2)
+    assert next(windows) == 1
+    assert full.wait(5)
+    windows.close()
+    assert set(threading.enumerate()) <= before
+
+
+def test_closing_waits_for_the_read_in_progress():
+    release, reading = threading.Event(), threading.Event()
+    finished = []
+
+    def step():
+        if not finished:
+            finished.append("first")
+            return 1
+        reading.set()
+        release.wait(5)
+        finished.append("second")
+        return 2
+
+    windows = _read_ahead(step)
+    assert next(windows) == 1
+    assert reading.wait(5)
+    threading.Timer(0.05, release.set).start()
+    windows.close()                  # the device is free only after this
+    assert finished == ["first", "second"]
+
+
+@pytest.mark.parametrize("rate,threads", [(1_250_000, 0), (1_500_000, 1)])
+def test_only_fast_streams_are_read_ahead(monkeypatch, rate, threads):
+    started = []
+
+    def spy(step, *args):
+        started.append(1)
+        return _read_ahead(step, *args)
+
+    monkeypatch.setattr(host_adapter, "_read_ahead", spy)
+    adapter, _ = _adapter([_item(bytes(20), 0), _item(bytes(20), 10)])
+    results = list(adapter.stream_capture(CaptureSettings(
+        mode="rolling", auto_rearm=True, sample_rate=rate)))
+    assert [len(r.digital) for r in results] == [10, 10]
+    assert len(started) == threads

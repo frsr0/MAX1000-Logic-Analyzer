@@ -437,9 +437,9 @@ SLOW_DOWN_BACKLOG_SAMPLES = RING_SAMPLE_COUNT // 4
 # Signals the link can carry get more room: a computer that paused catches up.
 SLOW_DOWN_BACKLOG_QUIET_SAMPLES = RING_SAMPLE_COUNT * 3 // 8
 RLE_LINK_BYTES_S = 3_330_000.0
-# Bytes per sample above which raw readback beats RLE (1.41 M samples/s raw,
+# Bytes per sample above which raw readback beats RLE (1.66 M samples/s raw,
 # 3.33 MB/s of RLE pairs).
-RLE_WORSE_THAN_RAW_BYTES = 2.3
+RLE_WORSE_THAN_RAW_BYTES = 2.0
 # Live RLE window for the accelerometer repeating I2C ring path. That trace was
 # tuned with 1023-sample RLE windows; larger windows add latency there, so this
 # caller keeps 1023 while other live RLE captures use the image's cap.
@@ -2658,8 +2658,8 @@ class OLSDeviceSPI:
         # has a fair chance to see a compressible window.
         # Raw readback of a larger range goes through held-CS raw streams: one
         # request per 16384 samples pays the response latency once, where
-        # block reads pay it in every 1,228-byte slot. 1.46 vs ~1.0 MS/s on
-        # the board (2026-11-23), byte-identical. Any failure or a short or
+        # block reads pay it in every 1,228-byte slot. 1.66 (requests
+        # queued) vs ~1.0 MS/s on the board, byte-identical. Any failure or a short or
         # odd reply falls back to block reads for this call only.
         raw_stream = getattr(self.pkt, 'start_raw_stream_read', None)
         if (self.raw_stream_readback and codec == 'raw'
@@ -3372,7 +3372,7 @@ class OLSDeviceSPI:
                         f"overrun={overrun_total} pending_samples={pending_samples} "
                         f"rx_buf={len(getattr(self.pkt, '_rx_buf', b''))}")
                 if not use_raw_stream and pending_samples >= window_samples:
-                    data = pending[:window_samples * 2]
+                    data = bytes(pending[:window_samples * 2])
                     pending = pending[window_samples * 2:]
                     pending_samples -= window_samples
                     chunk_timing = (
@@ -3896,7 +3896,9 @@ class OLSDeviceSPI:
                                     continue
                     if pending_samples == 0:
                         pending_start_sample = fetch_start
-                    pending += data
+                    # A view: cutting windows off a long read copies nothing.
+                    pending = memoryview(bytes(pending) + data if pending_samples
+                                         else data)
                     pending_samples += fetched_samples
                     # ``read_capture_range`` can return short at a moving
                     # producer boundary. Advance the logical source cursor
