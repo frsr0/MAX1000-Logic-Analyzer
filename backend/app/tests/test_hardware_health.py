@@ -66,6 +66,16 @@ def test_record_live_result_accumulates_dropped_samples_gaps_and_time(
     assert manager.capture_health["dropped_samples"] == 0xFFFF
 
 
+def test_health_names_the_rate_a_slowed_live_really_samples_at(tmp_path):
+    manager = CaptureManager(SessionStore(tmp_path))
+    live = {"mode": "rolling", "observed_seconds": 0.0, "dropped_samples": None, "gaps": 0}
+    chunk = dict(sample_rate=5e6, digital=np.zeros(8, dtype=np.uint16))
+    manager._record_live_result(live, CaptureResult(**chunk))
+    assert "held_from_rate" not in manager.capture_health
+    manager._record_live_result(live, CaptureResult(**chunk, held_from_rate=1.25e6))
+    assert manager.capture_health["held_from_rate"] == 1.25e6
+
+
 def test_narrow_stream_worker_reports_drop_and_gap_health(tmp_path):
     class StreamDevice:
         def get_metadata(self):

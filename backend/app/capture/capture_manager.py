@@ -424,6 +424,8 @@ class CaptureManager:
             "elapsed_seconds": elapsed,
             "observed_fraction": fraction,
         }
+        if result.held_from_rate is not None:
+            self.capture_health["held_from_rate"] = result.held_from_rate
 
     def start_capture(self, settings: CaptureSettings,
                       name: str = "",

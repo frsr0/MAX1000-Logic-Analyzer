@@ -10,6 +10,7 @@ are reported as 'device unavailable' rather than crashing the server.
 """
 from __future__ import annotations
 
+import math
 import threading
 import time
 from typing import Any, Callable, Dict, List, Optional
@@ -867,13 +868,27 @@ class ExistingHostAdapter(HardwareDevice):
                          4.0 * runs / max(1, len(digital)))
         return per_sample * 1.05 * sample_rate > LIVE_FAST_LINK_BYTES_S
 
+    @staticmethod
+    def _slow_factor(dev, rate: float) -> int:
+        """Whole divisor that takes *rate* to one raw readback can carry.
+
+        1 when the image cannot change the rate of a running capture.
+        """
+        if getattr(dev, "running_rate_change", False) is not True:
+            return 1
+        # 1% over, because the dividers round 1.25 MHz up to 1.2525 MHz.
+        return math.ceil(rate / (LIVE_DIGITAL_MAX_RATE_HZ * 1.01))
+
     def stream_capture(self, settings: CaptureSettings,
                        progress: Optional[ProgressCb] = None,
                        stop_evt: Optional[threading.Event] = None):
         """Stream the SDRAM ring as a sequence of gap-free CaptureResult chunks.
 
-        Fast Live starts compressed. When the signals are too busy for that it
-        goes on at LIVE_DIGITAL_MAX_RATE_HZ, uncompressed, until it is stopped.
+        Fast Live starts compressed. Signals too busy for that from the start
+        run at LIVE_DIGITAL_MAX_RATE_HZ, uncompressed, before anything is
+        shown. Signals that turn busy later slow the sampling down without
+        stopping it; images before generation 14 cannot do that and restart at
+        the lower rate instead, which costs one flagged gap.
         """
         handover: dict = {}
         yield from self._stream_ring(settings, progress, stop_evt, handover)
@@ -1040,12 +1055,17 @@ class ExistingHostAdapter(HardwareDevice):
                     return digital, {"a1": adc_to_volts(adc1),
                                      "a2": adc_to_volts(adc2)}
             driver_progress = _adapt_driver_progress(progress)
+            slow_factor = (self._slow_factor(dev, result_rate)
+                           if compressed else 1)
             stream = dev.stream_ring_capture(
                 rate_hz=rate_hz,
                 window_samples=window_samples,
                 stop_evt=stop_evt or threading.Event(),
                 progress_cb=driver_progress,
-                include_cursor=True)
+                include_cursor=True,
+                **({"slow_factor": slow_factor} if slow_factor > 1 else {}))
+        slowed = False
+        full_rate_left = True     # samples from before a slow-down still come
         previous_dropped: Optional[int] = None
         previous_overrun = 0
         first_chunk = True
@@ -1085,13 +1105,37 @@ class ExistingHostAdapter(HardwareDevice):
                           else len(next(iter(analog.values()))))
                 if compressed and self._too_busy_to_compress(digital, result_rate):
                     backlog = int(item[5].get("source_backlog_samples", 0))
-                    if first_chunk or new_gap or backlog >= LIVE_FAST_BACKLOG_MAX:
+                    if first_chunk or (slow_factor == 1 and (
+                            new_gap or backlog >= LIVE_FAST_BACKLOG_MAX)):
                         # Before the first chunk is shown nothing is lost yet.
                         handover.update(
                             rate=result_rate, at=time.monotonic(),
                             lost=(None if first_chunk
                                   else (length + backlog) / result_rate))
                         break
+                slow_from = item[5].get("slow_from") if slow_factor > 1 else None
+                if slow_from is not None:
+                    # Samples from slow_from on were taken at 1/slow_factor of
+                    # the rate. Holding each that long keeps one time base.
+                    ahead = (slow_from - int(item[4])) & RING_INDEX_MASK
+                    if not full_rate_left or ahead > RING_INDEX_MASK // 2:
+                        ahead = 0
+                    # Remembered: the 32-bit index laps the change in an hour.
+                    full_rate_left = ahead >= words
+                    digital = np.concatenate((
+                        digital[:ahead], np.repeat(digital[ahead:], slow_factor)))
+                    # covered real time in samples of the first rate
+                    covered = len(digital) + (covered - words) * slow_factor
+                    length = len(digital)
+                    if not slowed:
+                        slowed = True
+                        warnings.append(
+                            ("These signals change too often for "
+                             if item[5].get("slow_busy") else
+                             "The computer could not keep up with ")
+                            + f"{result_rate / 1_000_000:.3g} MHz, so Live now "
+                            f"samples at {result_rate / slow_factor / 1e6:.3g} MHz. "
+                            "No samples were lost in the change")
                 if covered is not None:
                     if words_per_s is not None:
                         pending_span += covered / words_per_s
@@ -1139,7 +1183,9 @@ class ExistingHostAdapter(HardwareDevice):
                     dropped_samples=chunk_dropped,
                     gaps=1 if new_gap else 0,
                     span_seconds=(pending_span if previous_end is not None
-                                  else None))
+                                  else None),
+                    held_from_rate=(result_rate / slow_factor if slowed
+                                    else None))
                 pending_span = 0.0
                 first_chunk = False
         finally:

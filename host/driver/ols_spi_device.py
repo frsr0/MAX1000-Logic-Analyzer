@@ -429,6 +429,17 @@ RING_SAMPLE_HALF = RING_SAMPLE_COUNT // 2
 # aged by the time since it was taken.
 RLE_LAP_HEADROOM_SAMPLES = RING_SAMPLE_COUNT // 8
 RLE_LAP_GUARD_S = 0.010
+# Live slow-down (stream_ring_capture slow_factor): once this many samples wait
+# in the ring the reader is not keeping up, and the capture samples on at a
+# lower rate. The rest of the ring is room for the request in progress: 250,000
+# samples that all differ take 0.3 s to read, 1.5 M more samples at 5 MS/s.
+SLOW_DOWN_BACKLOG_SAMPLES = RING_SAMPLE_COUNT // 4
+# Signals the link can carry get more room: a computer that paused catches up.
+SLOW_DOWN_BACKLOG_QUIET_SAMPLES = RING_SAMPLE_COUNT * 3 // 8
+RLE_LINK_BYTES_S = 3_330_000.0
+# Bytes per sample above which raw readback beats RLE (1.41 M samples/s raw,
+# 3.33 MB/s of RLE pairs).
+RLE_WORSE_THAN_RAW_BYTES = 2.3
 # Live RLE window for the accelerometer repeating I2C ring path. That trace was
 # tuned with 1023-sample RLE windows; larger windows add latency there, so this
 # caller keeps 1023 while other live RLE captures use the image's cap.
@@ -1159,6 +1170,37 @@ class OLSDeviceSPI:
         ADC rate each (REG_FLAGS bit 7, image generation 8)."""
         return (int(self.image_generation)
                 >= _mso_packed.PACKED_PAIR_MIN_GENERATION)
+
+    @property
+    def running_rate_change(self):
+        """True when a running capture takes a new sample rate without a
+        restart (image generation 14)."""
+        return (int(self.image_generation)
+                >= _proto.RATE_CHANGE_MIN_GENERATION)
+
+    def change_running_rate(self, div, new_rate):
+        """Write the divider of a running capture; return where it took effect.
+
+        The result is the ring index of the first sample at the new rate, or
+        None when a reply was lost and the position is therefore unknown (the
+        write itself is repeated until it is acknowledged). It comes from the
+        producer index a fixed number of SPI clocks after the write, so it is
+        good to a few samples, not exact.
+        """
+        write = (CMD_WRITE_REG,
+                 bytes([REG_DIVIDER]) + struct.pack('<I', div & 0xFFFFFF))
+        for attempt in range(3):
+            written, status = self.pkt.batch([write, (CMD_GET_STATUS, b'')])
+            if written is None or written[0] != ST_OK:
+                continue
+            producer = self.pkt.parse_status(status).get('producer_index')
+            if attempt or producer is None:
+                return None
+            # write -> status: the padding behind the write, then the request
+            wire_bytes = self.pkt.FAST_REPLY_LEN.get(CMD_WRITE_REG, 8) + 32 + 8
+            since = wire_bytes * 8 / self.spi.speed_hz
+            return _ring_u32(int(producer) - round(since * new_rate))
+        raise RuntimeError("the FPGA did not acknowledge a sample rate change")
 
     @property
     def graceful_stop(self):
@@ -3031,7 +3073,7 @@ class OLSDeviceSPI:
                             fetch_multiplier=32, generator_capture=False,
                             manage_debug_source=True,
                             prefer_raw_stream=False, follow_tail=False,
-                            include_cursor=False):
+                            include_cursor=False, slow_factor=1):
         """Yield raw data chunks from the continuous SDRAM ring (caller must
         configure flags/analog before calling, restore after).
 
@@ -3039,6 +3081,13 @@ class OLSDeviceSPI:
         true sequential SPI stream path; compressed modes keep the batched
         CMD_READ_CAPTURE block-read path. Yields (raw_bytes, valid_count,
         window_samples, overrun_count) per iteration.
+
+        With ``slow_factor`` above 1 (RLE only, needs ``running_rate_change``)
+        a backlog of SLOW_DOWN_BACKLOG_SAMPLES divides the sample rate by it,
+        once, without stopping: what waits in the ring is still delivered.
+        ``timing["slow_from"]`` is then the ring index of the first sample at
+        the lower rate, and ``timing["slow_busy"]`` tells whether the signals
+        (rather than a slow computer) made it necessary.
         """
         self._ensure_open()
         # Over-capacity resyncs and transport timeouts describe the ring rate
@@ -3196,6 +3245,15 @@ class OLSDeviceSPI:
         stream_retry_count = 0
 
         ring_rate_now = self.ring_words_per_second
+        slow_from = None
+        can_slow = slow_factor > 1
+        slow_busy = False
+        rle_bytes = 0.0          # per sample, in the newest data read
+        backlog_limit = RING_SAMPLE_HALF
+        if can_slow:
+            # Should block reads take over, look at the backlog every window:
+            # many busy windows in one read take long enough to be lapped.
+            fetch_multiplier = 1
 
         def mark_gap():
             """Count and flag a discontinuity for the consumer."""
@@ -3283,6 +3341,8 @@ class OLSDeviceSPI:
                 # saturating counter, narrow mode counts 16-sample words);
                 # None = the image has no counter (unknown, not zero).
                 "dropped_samples": self._dropped_samples,
+                "slow_from": slow_from,
+                "slow_busy": slow_busy,
             }
 
         def newest_tail_start():
@@ -3357,7 +3417,7 @@ class OLSDeviceSPI:
                         <= required_now
                         or distance(producer_hint, status_cursor or 0)
                         > (RING_INDEX_HALF if use_raw_stream
-                           else RING_SAMPLE_HALF)):
+                           else backlog_limit)):
                     st = self._get_ring_status()
                     hint_at = time.time()
                     producer_hint = st.get('producer_index')
@@ -3451,8 +3511,34 @@ class OLSDeviceSPI:
                 ring_cursor = (fetch_cursor if not use_raw_stream
                                and fetch_cursor is not None else next_sample)
                 available = distance(producer_hint, ring_cursor)
+                if slow_from is None:
+                    slow_busy = (rle_bytes * 1.05 * ring_rate_now(rate_hz)
+                                 > RLE_LINK_BYTES_S)
+                if (can_slow and slow_from is None and total > 0
+                        and (SLOW_DOWN_BACKLOG_SAMPLES if slow_busy
+                             else SLOW_DOWN_BACKLOG_QUIET_SAMPLES)
+                        < available <= RING_SAMPLE_COUNT):
+                    # Keep the cursor: every waiting sample is still read.
+                    div = (div + 1) * slow_factor - 1
+                    rate_hz = rate_hz / slow_factor
+                    window_samples = max(1, window_samples // slow_factor)
+                    required_available = window_samples
+                    # The block reader may now work through a deep backlog too.
+                    backlog_limit = RING_SAMPLE_COUNT - RLE_LAP_HEADROOM_SAMPLES
+                    slow_from = self.change_running_rate(
+                        div, self.sample_clk / (div + 1))
+                    if slow_from is None:
+                        # Slower, but from an unknown sample on: say so.
+                        mark_gap()
+                        slow_from = cursor(producer_hint)
+                    if not use_rle_stream:
+                        self.set_readback_compression(
+                            'raw', force_hardware=True)
+                    producer_hint = None
+                    oldest_hint = None
+                    continue
                 if available > (RING_INDEX_HALF if use_raw_stream
-                                else RING_SAMPLE_HALF):
+                                else backlog_limit):
                     discard_pending()
                     if use_newest_stream or available > RING_INDEX_HALF:
                         # Newest-tail mode re-anchors itself; a distance
@@ -3539,9 +3625,13 @@ class OLSDeviceSPI:
                             max(1, _proto.MAX_RLE_STREAM_SAMPLES
                                 // window_samples)))
                     if use_rle_stream:
+                        read_stream = (
+                            self.pkt.start_rle_stream_read
+                            if self._readback_codec() == 'rle'
+                            else self.pkt.start_raw_stream_read)
                         try:
                             producer_hint, oldest_hint, data = \
-                                self.pkt.start_rle_stream_read(
+                                read_stream(
                                     next_sample, rle_windows * window_samples,
                                     stop_evt=stop_evt)
                             # The ACK hints predate the reply; date them from
@@ -3554,6 +3644,8 @@ class OLSDeviceSPI:
                             # through block reads while live; propagate errors
                             # if the caller has already stopped the stream.
                             if stop_evt.is_set():
+                                if self._readback_codec() != 'rle':
+                                    break    # a stopped raw read has no reply
                                 raise
                             self._rle_stream_supported = False
                             use_rle_stream = False
@@ -3670,6 +3762,18 @@ class OLSDeviceSPI:
                         pieces = [data]
                     stream_retry_count = 0
                     resync_streak = 0
+                    if can_slow:
+                        words = np.frombuffer(data, dtype='<u2')
+                        rle_bytes = 4.0 * np.count_nonzero(
+                            words[1:] != words[:-1]) / len(words)
+                    if use_rle_stream and slow_from is not None:
+                        # Read the next window whichever way is faster for
+                        # samples like these; raw always carries the low rate.
+                        codec = ('raw' if rle_bytes > RLE_WORSE_THAN_RAW_BYTES
+                                 else 'rle')
+                        if codec != self._readback_codec():
+                            self.set_readback_compression(
+                                codec, force_hardware=True)
                     for piece in pieces:
                         valid_samples = len(piece) // 2
                         chunk_start = next_sample

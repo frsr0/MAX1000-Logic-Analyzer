@@ -35,6 +35,8 @@ class CaptureResult:
     # Real time this chunk covers, kept or not (ring streams only; None =
     # unknown, so live health falls back to wall-clock time).
     span_seconds: Optional[float] = None
+    # Set when the samples were taken at this lower rate and held to sample_rate.
+    held_from_rate: Optional[float] = None
 
 
 class HardwareError(Exception):

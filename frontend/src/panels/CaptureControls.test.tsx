@@ -337,6 +337,7 @@ it('shows live dropped samples, gaps and observed share without alarming at zero
   expect(screen.getByText(/Truncated captures: 0/)).toBeTruthy();
   expect(screen.getByText(/Flagged gaps: 2/)).toBeTruthy();
   expect(screen.getByText(/10.0% of real time/)).toBeTruthy();
+  expect(screen.queryByText(/Sampling slowed/)).toBeNull();
     expect(screen.getByText(/Live keeps every sample: 16 channels up to 1.25 MHz; 8, 4, 2 or 1 packed channels up to 2\.5, 5, 10 or 20 MHz/)).toBeTruthy();
   expect(screen.queryByText(/host receives about/)).toBeNull();
   expect(screen.getByRole('status').className).toContain('finding warning');
@@ -357,6 +358,13 @@ it('shows live dropped samples, gaps and observed share without alarming at zero
   expect(screen.getByText(/Truncated captures: 3/)).toBeTruthy();
   expect(screen.getByText(/Dropped samples: 0/)).toBeTruthy();
   expect(screen.getByRole('status').className).toContain('finding warning');
+
+  // Fast Live that slowed down says what the board really samples at
+  useApp.setState({ status: status({
+    capture_state: 'capturing', capture_health: health({ gaps: 0, held_from_rate: 1_250_000 }),
+  }) as never });
+  rerender(<CaptureControls />);
+  expect(screen.getByText(/Sampling slowed to 1.25 MHz/)).toBeTruthy();
 
   useApp.setState({ status: status({
     capture_state: 'capturing',
@@ -529,7 +537,7 @@ it('unlocks compressed Live up to 5 MHz only when fast Live is ticked', () => {
   expect(rateLabels()).toEqual([
     '10 kHz', '100 kHz', '500 kHz', '1 MHz', '1.25 MHz', '2 MHz', '2.5 MHz', '4 MHz', '5 MHz']);
   expect(screen.getByText(/Fast Live streams the SDRAM ring compressed/)).toBeTruthy();
-  expect(screen.getByText(/turn too busy while it runs cost one flagged gap/)).toBeTruthy();
+  expect(screen.getByText(/sampling slows to about 1.25 MHz without a gap/)).toBeTruthy();
   expect(screen.getByText(/Fast Live reads back run-length compressed/)).toBeTruthy();
 
   // at a rate uncompressed readback can carry, nothing is compressed

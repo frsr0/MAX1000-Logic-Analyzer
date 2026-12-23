@@ -616,6 +616,9 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
           Dropped samples: {formatDroppedSamples(captureHealth.dropped_samples)}<br />
           Truncated captures: {captureHealth.truncated_captures}<br />
           Flagged gaps: {captureHealth.gaps}<br />
+          {captureHealth.held_from_rate !== undefined && (
+            <>Sampling slowed to {formatRate(captureHealth.held_from_rate)}; newer edges are that much coarser<br /></>
+          )}
           {captureHealth.observed_fraction !== null && (
             <>
               Recording {(captureHealth.observed_fraction * 100).toFixed(1)}% of real time
@@ -811,8 +814,8 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
             <span>Fast Live (up to 5 MHz)</span>
           </label>
           <span className="mode-detail">
-            Compresses the data to go faster. If the signals are too busy for that, Live goes on at 1.25 MHz,
-            which keeps every sample.
+            Compresses the data to go faster. If the signals are too busy for that, sampling slows to about
+            1.25 MHz, without a gap.
           </span>
         </div>
       )}
@@ -825,7 +828,7 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
             {' '}
             <span>
               {compressedLive
-                ? 'Signals that turn too busy while it runs cost one flagged gap, then Live runs at 1.25 MHz.'
+                ? 'If the signals turn too busy while it runs, sampling slows to about 1.25 MHz without a gap.'
                 : 'Live keeps every sample: 16 channels up to 1.25 MHz; 8, 4, 2 or 1 packed channels '
                   + 'up to 2.5, 5, 10 or 20 MHz. Use Single for faster rates.'}
             </span>

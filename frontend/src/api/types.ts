@@ -292,6 +292,8 @@ export interface CaptureHealth {
   observed_seconds: number;
   elapsed_seconds: number;
   observed_fraction: number | null;
+  /** Fast Live slowed down: the board samples at this rate, held to the session's. */
+  held_from_rate?: number;
 }
 
 export interface AppBuild {

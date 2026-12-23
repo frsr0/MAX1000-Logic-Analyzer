@@ -339,3 +339,51 @@ def test_a_live_capture_that_cannot_be_saved_ends_in_error(tmp_path, monkeypatch
 
 def test_threshold_with_hysteresis_of_an_empty_signal_is_empty():
     assert threshold_to_digital(np.zeros(0), 0.2, 0.5).tolist() == []
+
+
+def test_a_rebuilt_lod_of_an_unchanged_window_reuses_every_bin():
+    wf = WaveformData(sample_rate=1e6, origin=0,
+                      digital=np.arange(4096, dtype=np.uint16))
+    _assert_same_lod(LodPyramid(wf, previous=LodPyramid(wf)), LodPyramid(wf))
+
+
+def test_an_ordinary_save_replaces_a_live_window(tmp_path):
+    store = SessionStore(tmp_path)
+    session = Session(name="live")
+    store.save_live(session, _window(1))
+    store.save_waveform(session.id, _window(2))
+    assert store.load_waveform(session.id).digital[0] == 2
+    assert not store._live_dirty
+    store.finish_live(session.id)
+    assert _on_disk(tmp_path, session.id).digital[0] == 2
+
+
+def test_a_write_that_fails_after_the_session_ended_is_not_retried(tmp_path, monkeypatch):
+    store = SessionStore(tmp_path)
+    session = Session(name="live")
+    store.save_live(session, _window(1))
+
+    def ended_meanwhile(_sid, _wf):
+        store._live.pop(session.id)
+        raise OSError("disk full")
+
+    monkeypatch.setattr(store, "_write_waveform", ended_meanwhile)
+    with pytest.raises(OSError, match="disk full"):
+        store.flush_live()
+    assert not store._live_dirty
+
+
+def test_a_lod_of_a_window_replaced_meanwhile_is_not_kept(tmp_path, monkeypatch):
+    store = SessionStore(tmp_path)
+    session = Session(name="live")
+    store.save_live(session, _window(1, 4096))
+    build = session_store.LodPyramid
+
+    def replaced_meanwhile(wf, previous=None):
+        store._live[session.id] = _window(2, 4096, origin=64)
+        return build(wf, previous=previous)
+
+    monkeypatch.setattr(session_store, "LodPyramid", replaced_meanwhile)
+    assert store.get_lod(session.id).origin == 0
+    assert session.id not in store._lod_cache
+    store.finish_live(session.id)

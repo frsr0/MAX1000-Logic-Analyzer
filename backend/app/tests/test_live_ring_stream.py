@@ -417,6 +417,80 @@ def test_fast_live_moves_on_once_when_signals_turn_busy(overrun, backlog):
     assert results[2].span_seconds >= (1000 + backlog) / 5_000_000
 
 
+def _slowing_item(data, start, slow_from, overrun=0, slow_busy=True):
+    item = _item(data, start, overrun, 3_000_000)
+    item[5].update(slow_from=slow_from, slow_busy=slow_busy)
+    return item
+
+
+def _able(items):
+    seen = {}
+    adapter, dev = _adapter(items, seen=seen)
+    dev.running_rate_change = True
+    return adapter, dev, seen
+
+
+@pytest.mark.parametrize("rate,factor", [
+    (5_000_000, 4), (4_000_000, 4), (2_500_000, 2), (2_000_000, 2)])
+def test_fast_live_lets_the_driver_slow_a_running_capture(rate, factor):
+    adapter, _, seen = _able([])
+    list(adapter.stream_capture(CaptureSettings(
+        mode="rolling", auto_rearm=True, sample_rate=rate, fast_live=True)))
+    assert seen["slow_factor"] == factor
+
+
+def test_fast_live_without_a_running_rate_change_does_not_ask_for_one():
+    seen = {}
+    adapter, _ = _adapter([], seen=seen)
+    _fast(adapter)
+    assert "slow_factor" not in seen
+
+
+def test_fast_live_slows_down_mid_run_without_a_gap():
+    quiet = bytes(2000)
+    ramp = np.arange(1000, dtype="<u2")
+    adapter, dev, _ = _able([
+        _slowing_item(quiet, 0, None),
+        _slowing_item(_busy(), 1000, 5000),          # still before the change
+        _slowing_item(ramp.tobytes(), 2000, 2400),   # the change is inside
+        _slowing_item(ramp.tobytes(), 3000, 2400)])
+    results = _fast(adapter)
+    assert [r.sample_rate for r in results] == [5_000_000] * 4
+    assert [r.gaps for r in results] == [0] * 4
+    # one time base: samples taken at a quarter of the rate are held four long
+    assert results[1].digital.tolist() == np.frombuffer(_busy(), "<u2").tolist()
+    assert results[2].digital.tolist() == (
+        ramp[:400].tolist() + np.repeat(ramp[400:], 4).tolist())
+    assert results[3].digital.tolist() == np.repeat(ramp, 4).tolist()
+    assert [len(r.digital) / 5e6 for r in results] == pytest.approx(
+        [r.span_seconds for r in results])
+    assert [len(r.warnings) for r in results] == [0, 1, 0, 0]
+    assert [r.held_from_rate for r in results] == [None] + [1_250_000] * 3
+    assert "now samples at 1.25 MHz. No samples were lost" in results[1].warnings[0]
+    dev.stream_ring_capture.assert_called_once()
+
+
+def test_a_slowed_run_outlasts_the_ring_index():
+    n = 1000
+    adapter, _, _ = _able([
+        _slowing_item(bytes(2 * n), start & 0xFFFFFFFF, 0)
+        for start in (0, 2**31 - 5, 2**31 + 5, 2**32 - n, 2**32)])
+    assert [len(r.digital) for r in _fast(adapter)] == [4 * n] * 5
+
+
+def test_a_slow_computer_is_not_blamed_on_the_signals():
+    adapter, _, _ = _able([_slowing_item(bytes(2000), 0, 0, slow_busy=False)])
+    assert "computer could not keep up with 5 MHz" in _fast(adapter)[0].warnings[0]
+
+
+def test_time_missed_after_the_slow_down_counts_at_the_low_rate():
+    adapter, _, _ = _able([_slowing_item(bytes(2000), 1000, 0),
+                           _slowing_item(bytes(2000), 2500, 0, overrun=1)])
+    results = _fast(adapter)
+    assert results[1].gaps == 1
+    assert results[1].span_seconds == pytest.approx(1500 * 4 / 5e6)
+
+
 def test_fast_live_flags_a_gap_on_quiet_signals_and_stays_compressed():
     quiet = bytes(2000)
     adapter, dev = _adapter([_item(quiet, 0), _item(quiet, 1000, overrun=1)])
