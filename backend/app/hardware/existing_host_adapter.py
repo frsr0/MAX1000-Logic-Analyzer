@@ -1228,10 +1228,12 @@ class ExistingHostAdapter(HardwareDevice):
                 result_rate = rate_hz = words_per_s = full / keep
                 window_samples = self._stream_window(rate_hz)
                 dev._raw_flags = digital_flags | decimation_flags(keep)
-                dev.set_analog_config(MODE_ANALOG_FAST, adc_channel=1)
+                channel = int(settings.analog_channel)
+                dev.set_analog_config(MODE_ANALOG_FAST, adc_channel=channel)
 
                 def decode(data, window_samp, gap):
-                    return None, {"a1": adc_to_volts(decode_analog_fast_words(data))}
+                    return None, {f"a{channel}": adc_to_volts(
+                        decode_analog_fast_words(data))}
             else:
                 mixed = MixedStreamDecoder()
                 full = scan_frame_rate_hz(dev)
@@ -2243,22 +2245,26 @@ class ExistingHostAdapter(HardwareDevice):
         """(volts, sample rate) of one input over *duration_s* seconds.
 
         AIN3 and AIN1 use the mixed capture, which can slow its frame rate to
-        cover seconds. The other two inputs only exist in the four-input
-        capture, held here under the about 21 ms one capture lasts.
+        cover seconds. The other two inputs are not in it: an image with frame
+        decimation captures the one input and can slow that the same way; an
+        older one has only the four-input capture, held here under the about
+        21 ms one capture lasts.
         """
         if adc_channel not in (1, 2, 3, 4):
             raise HardwareError("Analog input must use ADC channel 1, 2, 3, or 4")
         with self._lock:
             if self._dev is None:
                 raise HardwareError("Device not connected")
-            if adc_channel <= 2:
-                mode, full = "mixed", scan_frame_rate_hz(self._dev)
+            if adc_channel <= 2 or fast_adc(self._dev):
+                mode, full = (("mixed", scan_frame_rate_hz(self._dev))
+                              if adc_channel <= 2 else
+                              ("analog_fast", adc_frame_rate_hz(self._dev)))
                 rate = full / decimation_for(self._dev, full, 1000.0 / duration_s)
             else:
                 mode, rate = "analog_all", packed_lane_rate_hz(self._dev)
                 duration_s = min(duration_s, 0.02)
             result = self.capture(CaptureSettings(
-                mode=mode, analog_enabled=True,
+                mode=mode, analog_enabled=True, analog_channel=adc_channel,
                 sample_rate=rate, num_samples=max(64, int(duration_s * rate)),
             ))
         samples = result.analog.get(f"a{adc_channel}")

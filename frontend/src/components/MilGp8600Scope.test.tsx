@@ -92,6 +92,14 @@ it('offers only short spans the input can capture', async () => {
   expect(select.value).toBe('10');
 });
 
+it('offers long spans on every input where the image can decimate', () => {
+  useApp.setState({ capabilities: { image_features: { fast_adc: true } } as never });
+  render(<MilGp8600Scope {...props} route={{ ...route, adc_channel: 4 }} analog="AIN6" />);
+  const select = screen.getByLabelText('Time across') as HTMLSelectElement;
+  expect([...select.options].map((option) => option.text))
+    .toEqual(['10 ms', '100 ms', '1 s', '10 s', '60 s']);
+});
+
 it('stops and says why when sampling fails', async () => {
   vi.spyOn(api, 'milGp8600Scope').mockRejectedValue(new Error('The hardware is busy'));
   render(<MilGp8600Scope {...props} />);

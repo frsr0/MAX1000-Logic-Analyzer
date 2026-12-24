@@ -116,6 +116,9 @@ export interface CaptureSettings {
   // Two-channel analog inputs by analog channel number (1..4 = AIN3, AIN1,
   // AIN4, AIN6); the backend defaults to [1, 2].
   analog_pair?: number[];
+  // The input of the one-channel analog modes, numbered the same way; the
+  // backend defaults to 1.
+  analog_channel?: number;
   enabled_digital: number[];
   trigger: TriggerConfig;
   auto_rearm: boolean;

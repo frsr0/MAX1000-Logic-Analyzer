@@ -24,13 +24,14 @@ interface Props {
 }
 
 export function MilGp8600Scope({ route, analog, full, unit, ready, onLive }: Props) {
-  const { toast } = useApp();
+  const { toast, capabilities } = useApp();
   const [on, setOn] = useState(false);
   const [span, setSpan] = useState(10);
   const [trace, setTrace] = useState<Gp8600Trace | null>(null);
   const [points, setPoints] = useState<[number, number][]>([]);   // [seconds ago, value]
-  // AIN4 and AIN6 only come with the four-input capture, about 20 ms long.
-  const short = route.adc_channel > 2;
+  // Without frame decimation (image feature fast_adc) AIN4 and AIN6 only come
+  // with the four-input capture, about 20 ms long.
+  const short = route.adc_channel > 2 && !capabilities?.image_features?.fast_adc;
   const spans = SPANS.filter(([s]) => !short || s === 0.01 || s >= HISTORY_FROM);
   const shown = spans.some(([s]) => s === span) ? span : 10;
   const history = shown >= HISTORY_FROM;

@@ -132,8 +132,8 @@ const SOURCES: {
   {
     source: 'analog_fast',
     label: SOURCE_LABELS.analog_fast,
-    detail: 'One analog input (AIN3) at the highest ADC rate',
-    channels: 'AIN3 (1 lane)',
+    detail: 'One analog input of your choice at the highest ADC rate',
+    channels: '1 of AIN3, AIN1, AIN4, AIN6',
   },
   {
     source: 'analog_pair',
@@ -268,7 +268,7 @@ function hardwareSummary(mode: CaptureMode, packedStream = false, compressed = f
     case 'analog':
     case 'analog_fast':
     case 'analog_continuous':
-      return 'High-speed analog captures one analog input (AIN3) at the best ADC rate.';
+      return 'High-speed analog captures the chosen analog input at the best ADC rate.';
     case 'analog_all':
       return 'Maximum analog captures the physical MAX1000 analog profile: AIN3, AIN1, AIN4, and AIN6.';
     case 'analog_pair':
@@ -707,6 +707,18 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
                   <option key={base} value={`${base}:${n}`}>{narrowGroupLabel(base, n)}</option>
                 ))}
               </optgroup>
+            ))}
+          </select>
+        </label>
+      )}
+
+      {currentSource === 'analog_fast' && (
+        <label className="field">
+          <span>Analog input</span>
+          <select value={captureSettings.analog_channel ?? 1}
+            onChange={(e) => setCaptureSettings({ analog_channel: Number(e.target.value) })}>
+            {PAIR_INPUTS.map((input) => (
+              <option key={input.channel} value={input.channel}>{input.label}</option>
             ))}
           </select>
         </label>

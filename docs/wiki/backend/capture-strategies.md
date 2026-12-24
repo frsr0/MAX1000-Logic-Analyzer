@@ -109,6 +109,10 @@ after RLE; `rle` expands full words directly. Mixed/analog readback remains raw.
 ### `AnalogCaptureStrategy` (analog.py)
 
 - Configures: `MODE_ANALOG_FAST`, one ADC lane
+- Input: `settings.analog_channel` 1-4 (AIN3, AIN1, AIN4, AIN6; default 1),
+  written to `REG_FLAGS` bits 12:8. The result is keyed `a<n>`, and the retry
+  after a failed attempt selects the same input. The other modes write
+  `REG_FLAGS` without this select, so it does not carry over to them
 - Captures: single analog channel, one frame per conversion at the image's ADC
   rate from `adc_rates.py`: 992,080 Hz on generation 7, 99,400 Hz before
   (`adc_frame_rate_hz`; the generation-7 constant is `ADC_FAST_FRAME_RATE_HZ` in

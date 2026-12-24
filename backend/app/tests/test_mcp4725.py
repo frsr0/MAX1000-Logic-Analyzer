@@ -365,6 +365,7 @@ class Mcp4725Tests(unittest.TestCase):
             self.assertEqual(result["sda"], "PIO_08 (PMOD/10)")
             self.assertTrue(session.device.mock)
             self.assertEqual(session.channels[0].id, "a3")
+            self.assertEqual(session.settings.analog_channel, 3)
             self.assertEqual(len(scope.analog["a3"]), 128)
             self.assertAlmostEqual(float(scope.analog["a3"][0]), 0, places=3)
             self.assertAlmostEqual(float(scope.analog["a3"][40]), 3.3, places=2)

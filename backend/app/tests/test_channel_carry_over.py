@@ -3,6 +3,9 @@ from __future__ import annotations
 
 from unittest.mock import Mock
 
+import pytest
+from pydantic import ValidationError
+
 from app.api import capture as capture_api
 from app.capture.capture_manager import CaptureManager
 from app.capture.session import (CaptureSettings, ChannelInfo, Session,
@@ -210,3 +213,47 @@ def test_queued_job_and_api_forward_copy_channels_from(tmp_path, monkeypatch):
     capture_api.submit_capture_job(req, "c")
     api_manager.submit_capture_job.assert_called_once_with(
         req.settings, "n", copy_decoders_from=None, copy_channels_from="s1")
+
+
+@pytest.mark.parametrize("mode,auto_rearm", [
+    ("analog", False), ("analog_fast", False), ("analog_continuous", True)])
+def test_one_channel_analog_names_the_chosen_input(tmp_path, mode, auto_rearm):
+    """Id, name and pins follow analog_channel, in the mock as on hardware."""
+    manager = _manager(tmp_path)
+    settings = CaptureSettings(mode=mode, num_samples=64, analog_channel=3,
+                               auto_rearm=auto_rearm,
+                               mock_scenario="analog_demo")
+    if auto_rearm:      # a Live run goes on until stopped
+        def one_chunk(*args, **kwargs):
+            result = MockDevice.capture(manager.device, *args, **kwargs)
+            manager._stop_evt.set()
+            return result
+        manager.device.capture = one_chunk
+    manager._capture_worker(settings, "")
+    session = manager.store.get(manager.last_session_id)
+    (channel,) = session.channels
+    assert (channel.id, channel.name, channel.adc_channel) == ("a3", "AIN4 J1 / 6", 3)
+    assert list(manager.store.load_waveform(session.id).analog) == ["a3"]
+    assert session.settings.analog_channel == 3
+
+
+def test_another_input_does_not_take_over_the_last_ones_setup(tmp_path):
+    manager = _manager(tmp_path)
+    first = _capture(manager, None, mode="analog")
+    first.channels[0].name = "Battery"
+    manager.store.save(first)
+    same = _capture(manager, first.id, mode="analog")
+    assert [(c.id, c.name) for c in same.channels] == [("a1", "Battery")]
+    other = _capture(manager, first.id, mode="analog", analog_channel=2)
+    assert [(c.id, c.name) for c in other.channels] == [("a2", "AIN1 J1 / 3")]
+
+
+def test_analog_channel_defaults_to_ain3_and_is_validated():
+    assert CaptureSettings().analog_channel == 1
+    # saved sessions and API requests from before the field
+    saved = Session(name="old").model_dump()
+    del saved["settings"]["analog_channel"]
+    assert Session(**saved).settings.analog_channel == 1
+    for bad in (0, 5, -1, 1.5):
+        with pytest.raises(ValidationError):
+            CaptureSettings(analog_channel=bad)

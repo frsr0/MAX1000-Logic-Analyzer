@@ -637,7 +637,7 @@ it('explains what Live keeps per source', () => {
   expect(screen.getByText(/Live keeps every ADC frame at/).textContent)
     .toContain('99.4 kHz');
   expect(screen.queryByText(/16 channels up to 1.5 MHz/)).toBeNull();
-  expect(screen.getByText(/one analog input \(AIN3\)/)).toBeTruthy();
+  expect(screen.getByText(/captures the chosen analog input/)).toBeTruthy();
 
   useApp.setState({ captureSettings: settings({
     mode: 'mixed_continuous', analog_enabled: true, auto_rearm: true }) });
@@ -833,6 +833,23 @@ it('picks two different inputs for two-channel analog, swapping on a clash', () 
   expect(useApp.getState().captureSettings.analog_pair).toEqual([2, 4]);
 });
 
+
+it('picks the input of one-channel analog, single and Live, and persists it', () => {
+  render(<CaptureControls />);
+  expect(screen.queryByLabelText('Analog input')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /Analog — one channel/ }));
+  const input = () => screen.getByLabelText('Analog input') as HTMLSelectElement;
+  expect(input().value).toBe('1');
+  expect([...input().options].map((option) => option.text))
+    .toEqual(['a1 · AIN3', 'a2 · AIN1', 'a3 · AIN4', 'a4 · AIN6']);
+  fireEvent.change(input(), { target: { value: '3' } });
+  expect(useApp.getState().captureSettings.analog_channel).toBe(3);
+  expect(JSON.parse(localStorage.getItem('msa_capture_settings')!).analog_channel).toBe(3);
+  fireEvent.click(screen.getByRole('button', { name: 'Live' }));
+  expect(useApp.getState().captureSettings).toMatchObject({
+    mode: 'analog_continuous', analog_channel: 3 });
+  expect(input().value).toBe('3');
+});
 
 it('keeps a persisted two-channel source visible on an image without the sweep', () => {
   useApp.setState({

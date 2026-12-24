@@ -112,6 +112,8 @@ class CaptureSettings(BaseModel):
     # Also return the 16 digital channels, on the analog time base (single
     # analog_pair captures only).
     analog_pair_digital: bool = False
+    # The one input of the one-channel analog modes, numbered as analog_pair.
+    analog_channel: int = Field(default=1, ge=1, le=4)
     enabled_digital: List[Annotated[int, Field(ge=0, le=15)]] = Field(
         default_factory=lambda: list(range(16)), max_length=16)
     trigger: TriggerConfig = Field(default_factory=TriggerConfig)

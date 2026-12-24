@@ -204,6 +204,7 @@ def capture(
     force_control: bool = False,
     copy_decoders_from: Optional[str] = None,
     copy_channels_from: Optional[str] = None,
+    analog_channel: int = 1,
 ) -> dict:
     """Queue a capture and return a job id for wait_for_capture.
 
@@ -217,6 +218,8 @@ def capture(
     ``scenario`` selects a mock signal such as ``uart``, ``i2c``, ``spi``,
     ``pwm``, ``analog_demo`` or ``demo_mixed``.  A trigger can be supplied as
     the same object accepted by the REST API.
+    ``analog_channel`` 1-4 (AIN3, AIN1, AIN4, AIN6) is the input of the
+    one-channel modes ``analog``, ``analog_fast`` and ``analog_continuous``.
     """
     _claim_control(force_control)
     capture_manager.require_device()
@@ -229,6 +232,7 @@ def capture(
         enabled_digital=(enabled_digital if enabled_digital is not None
                          else list(range(16))),
         analog_enabled=analog_enabled,
+        analog_channel=analog_channel,
         repeat_count=repeat_count,
         trigger=trigger_model,
     )
@@ -631,7 +635,8 @@ def gp8600_waveform(mode: str = "6v", window_s: float = 0.2,
     """The output over the last ``window_s`` seconds, read on the divider input.
 
     Works while a pattern loops, without disturbing it. ``values`` are in volts
-    or milliamps of the module's output. Inputs 3 and 4 cover at most 20 ms.
+    or milliamps of the module's output. On an FPGA image before generation 7,
+    inputs 3 and 4 cover at most 20 ms.
     ``input_confirmed`` is false until a set or sweep with read-back has shown
     that the divider is on this input.
     """

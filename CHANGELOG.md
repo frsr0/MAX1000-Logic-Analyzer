@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-24 - Pick the input of one-channel analog
+
+- One-channel analog, single and Live, can capture any of AIN3, AIN1, AIN4 or
+  AIN6, not AIN3 only: "Analog input" in Capture setup, `analog_channel` 1-4 in
+  the settings and in the MCP `capture` tool. The default is 1 (AIN3), so saved
+  sessions and requests without it behave as before.
+- The data and channel are named after the input (`a1`..`a4`, its pins), in the
+  mock device too, which now returns that one channel.
+- GP8600 live view: on an image with frame decimation (generation 7), AIN4 and
+  AIN6 use this capture, so their windows reach 1 s like AIN3 and AIN1. Older
+  images keep the four-input capture, at most about 20 ms.
+- Not yet checked on the board.
+
 ## 2026-12-24 - Long single analog captures come back whole
 
 - A four- or two-channel analog single capture ends after 4,194,304 sample clocks,

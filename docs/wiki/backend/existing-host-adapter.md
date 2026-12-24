@@ -99,6 +99,14 @@ with `analog_pair_digital`, or on an image that cannot stream stays finite:
 "Short capture" warning with the samples returned and requested. Short
 `analog_fast` single captures are warned about too.
 
+One-channel analog, single and Live, captures `settings.analog_channel` and keys
+the data `a<n>`.
+
+`analog_trace(input, seconds)`, behind the GP8600 live view, uses the mixed
+capture for inputs 1 and 2. For inputs 3 and 4 it uses one-channel capture with
+frame decimation where the image has it (`fast_adc`), and otherwise the
+four-input capture, limited to 20 ms.
+
 `digital_narrow` captures the smallest aligned group that holds
 `settings.enabled_digital` (an aligned group of 1, 2, 4 or 8 channels) and masks
 channels that are not enabled. Validation errors: enabled channels that span both

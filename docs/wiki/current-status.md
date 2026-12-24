@@ -294,7 +294,7 @@ be rebuilt and re-swept before it inherits this timing claim.
 | Digital deep | Fast Live (opt-in) | up to 5 MHz, RLE readback, gap-free; sampling slows to 1.25 to 1.5 MHz when signals are too busy to compress |
 | Packed narrow | Capture | 1, 2, 4 or 8 adjacent channels at 200.4 MHz; 16 / L x the SDRAM logical depth |
 | Packed narrow | Live | 1, 2, 4 or 8 channels up to 24, 12, 6 or 3 MHz, gap-free ring stream |
-| Analog fast | Single/live | One physical ADC lane, ADC-paced at 992.08 kS/s (generation 7; 99.4 kS/s before), lower rates by decimation; Live is a gap-free ring stream at the full rate |
+| Analog fast | Single/live | One physical ADC lane, on `AIN3` (default), `AIN1`, `AIN4` or `AIN6`, ADC-paced at 992.08 kS/s (generation 7; 99.4 kS/s before), lower rates by decimation; Live is a gap-free ring stream at the full rate |
 | Two-channel analog | Single/live | Any two different inputs of `AIN3`, `AIN1`, `AIN4`, `AIN6` at 496.04 kS/s per channel (generation 8; `packed_pair`); Live is a gap-free ring stream |
 | Maximum analog | Single/live | Four physical lanes (`AIN3`, `AIN1`, `AIN4`, `AIN6`) at 248.02 kS/s per lane (24.85 before generation 7); Live is a gap-free ring stream on a generation-6 image (older images repeat finite captures) |
 | Mixed scan | Single/live | 16 digital plus physical ADC1/ADC2 results (`a1`/`a2`, AIN3/AIN1) at 496.04 kframes/s (49.7 before generation 7); Live is a gap-free ring stream at the full rate |

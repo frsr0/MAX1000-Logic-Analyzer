@@ -12,7 +12,7 @@ from typing import Dict, List, Optional
 
 import numpy as np
 
-from ..capture.modes import ANALOG_MODES, ANALOG_ONLY_MODES, MIXED_MODES
+from ..capture.modes import ANALOG_MODES, ANALOG_ONLY_MODES, MIXED_MODES, MODES
 from ..capture.session import CaptureSettings, DeviceMetadata
 from .base import CaptureResult, HardwareDevice, HardwareError, ProgressCb
 from .device_models import (DebugInfo, DeviceCapabilities, GeneratorConfig,
@@ -159,6 +159,11 @@ class MockDevice(HardwareDevice):
 
         analog_req = settings.analog_enabled or settings.mode in ANALOG_MODES
         digital, analog = self._build_scenario(scenario, n, rate, analog_req)
+        # One-channel analog returns the chosen input only, keyed as hardware
+        # keys it; each input gets its own of the scenario's signals.
+        if MODES.get(settings.mode, ("",))[0] == "analog_fast" and analog:
+            channel = settings.analog_channel
+            analog = {f"a{channel}": list(analog.values())[channel - 1]}
         # Analog-only modes carry no digital; mixed (incl. continuous) keeps it.
         if settings.mode not in MIXED_MODES and (
                 settings.analog_enabled or settings.mode in ANALOG_ONLY_MODES):

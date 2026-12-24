@@ -283,7 +283,9 @@ def test_analog_only_capture_has_no_digital_channels(client):
     meta = client.get(f"/api/sessions/{sid}/metadata").json()
     channel_types = {ch["type"] for ch in meta["session"]["channels"]}
     assert channel_types == {"analog"}
-    assert len(meta["analog_channels"]) == 4
+    # one-channel analog: the chosen input only, AIN3 by default
+    assert len(meta["analog_channels"]) == 1
+    assert [ch["id"] for ch in meta["session"]["channels"]] == ["a1"]
 
 
 def test_mixed_capture_reenables_digital_channels(client):

@@ -104,7 +104,7 @@ Board baseline (2026-11-28, generation 10 image, seed 3; every image's results a
 
 The current hardware exposes two analog capture profiles plus the mixed scan.
 
-- `analog_fast`: 1 ADC lane, currently `ADC1 -> AIN3`
+- `analog_fast`: 1 ADC lane, `AIN3` (default), `AIN1`, `AIN4` or `AIN6`
 - `analog_all` / "Maximum analog": `ADC1,2,3,4 -> AIN3, AIN1, AIN4, AIN6`
 - `analog_pair` / "Analog - two channels" (generation 8): any two different inputs of those four, at 496.04 kS/s each
 - `mixed`: 16 digital bits plus physical ADC1/ADC2 results (`a1`/`a2`, AIN3/AIN1) in one time-correlated frame

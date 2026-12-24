@@ -587,6 +587,7 @@ def test_adapter_analog_trace():
         settings = adapter.capture.call_args.args[0]
         assert settings.mode == "mixed" and rate == 1000.0 and len(volts) == 8
         assert settings.num_samples == pytest.approx(1000, rel=0.02)
+        adapter._dev.image_generation = 6      # no frame decimation
         adapter.analog_trace(3, 2.0)
         settings = adapter.capture.call_args.args[0]
         assert settings.mode == "analog_all" and settings.num_samples == 5000
@@ -664,3 +665,26 @@ def test_live_view_waits_for_a_busy_pattern_lock():
         assert not seen
     thread.join(2)
     assert seen
+
+
+@pytest.mark.parametrize("channel", [3, 4])
+@pytest.mark.parametrize("window,rate,samples", [
+    (0.005, 992_080 / 5, 992),      # the shortest window the scope asks for
+    (0.01, 992_080 / 10, 992),
+    (1.0, 992_080 / 256, 3875),     # decimation stops at one frame in 256
+    (2.0, 992_080 / 256, 7750),     # the longest window
+])
+def test_adapter_analog_trace_of_inputs_3_and_4_decimates_one_channel(
+        channel, window, rate, samples):
+    adapter = ExistingHostAdapter()
+    adapter._dev = Mock()
+    adapter._dev.image_generation = 11
+    adapter.capture = Mock(return_value=SimpleNamespace(
+        sample_rate=rate, analog={f"a{channel}": np.ones(8)}))
+    assert adapter.analog_trace(channel, window)[1] == pytest.approx(rate)
+    settings = adapter.capture.call_args.args[0]
+    assert (settings.mode, settings.analog_channel) == ("analog_fast", channel)
+    assert settings.sample_rate == pytest.approx(rate)
+    assert settings.num_samples == samples
+    assert len(gp8600._thinned([0.0] * (samples - gp8600.SETTLE_SAMPLES))) \
+        <= gp8600.SCOPE_POINTS

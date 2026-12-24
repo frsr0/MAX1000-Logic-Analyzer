@@ -218,6 +218,7 @@ def run_waveform(device, request: Mcp4725WaveformRequest, store) -> dict:
     timing_passed = 0.8 * update_rate <= actual_rate <= 1.2 * update_rate
     settings = CaptureSettings(
         mode="analog_fast", analog_enabled=True,
+        analog_channel=request.adc_channel,
         sample_rate=sample_rate, num_samples=len(trace),
     )
     session = Session(

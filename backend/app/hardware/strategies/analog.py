@@ -17,13 +17,16 @@ from driver.wire_format import (
 
 
 class AnalogCaptureStrategy(CaptureStrategy):
-    """High-speed single-channel analog capture (ADC1 → AIN3)."""
+    """High-speed single-channel analog capture of settings.analog_channel."""
 
     modes = {"analog", "analog_fast", "analog_continuous"}
+    # kept for _recover, which gets no settings
+    _channel = 1
 
     def _pre_capture(self, dev: CaptureDevice, settings: CaptureSettings) -> None:
         dev.set_readback_compression("raw")
-        dev.set_analog_config(MODE_ANALOG_FAST, adc_channel=1)
+        self._channel = int(settings.analog_channel)
+        dev.set_analog_config(MODE_ANALOG_FAST, adc_channel=self._channel)
         full = adc_frame_rate_hz(dev)
         apply_decimation(dev, decimation_for(dev, full, float(settings.sample_rate)))
 
@@ -61,7 +64,7 @@ class AnalogCaptureStrategy(CaptureStrategy):
         if codes.size == 0:
             raise HardwareError("Analog capture returned no complete frames")
 
-        analog = {"a1": adc_to_volts(codes)}
+        analog = {f"a{settings.analog_channel}": adc_to_volts(codes)}
 
         capture_divider = max(0, round(dev.sample_clk / request_rate_hz) - 1)
 
@@ -77,6 +80,6 @@ class AnalogCaptureStrategy(CaptureStrategy):
     def _recover(self, dev: CaptureDevice) -> None:
         super()._recover(dev)
         try:
-            dev.set_analog_config(MODE_ANALOG_FAST, adc_channel=1)
+            dev.set_analog_config(MODE_ANALOG_FAST, adc_channel=self._channel)
         except Exception:
             pass

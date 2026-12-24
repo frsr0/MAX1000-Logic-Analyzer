@@ -431,7 +431,7 @@ test('capture controls reflect MAX1000 modes', async ({ page }) => {
   await takeScreenshot(page, 'capture-live-1-25mhz-lossless.png', { fullPage: true });
 
   await page.locator('.source-row', { hasText: 'Analog — one channel' }).click();
-  await expect(page.getByText('High-speed analog captures one analog input (AIN3) at the best ADC rate.')).toBeVisible();
+  await expect(page.getByText('High-speed analog captures the chosen analog input at the best ADC rate.')).toBeVisible();
   await expect(page.getByRole('option', { name: '992.08 kHz' })).toBeAttached();
   await expect(page.getByText('Analog and mixed captures transfer without compression.')).toBeVisible();
   await takeScreenshot(page, 'capture-analog-fast.png', { fullPage: true });

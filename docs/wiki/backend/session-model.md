@@ -68,6 +68,7 @@ class CaptureSettings(BaseModel):
         "analog_continuous", "analog_all_continuous", "mixed_continuous",
     ] = "single"
     analog_enabled: bool = False
+    analog_channel: int = 1   # input of one-channel analog, 1-4
     enabled_digital: list[int] = list(range(16))
     trigger: TriggerConfig
     auto_rearm: bool = False
