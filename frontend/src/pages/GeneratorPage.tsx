@@ -7,6 +7,12 @@ import { ModbusRequestForm, RepeatWriteChoice } from '../components/ModbusReques
 import { isModbusWrite } from '../components/modbus';
 import { PIN_OPTIONS } from '../components/milPins';
 import { DEFAULT_CONFIG, hexBytes, uartFormat } from '../components/rs485Scope';
+import {
+  SWD_DEFAULT_CLOCK_HZ, SWD_MAX_CLOCK_HZ, SWD_MIN_CLOCK_HZ,
+  hasWrite, listProblem, maxRequests, routeProblem, swdCaptureRate,
+} from '../components/swd';
+import { SwdRequestForm } from '../components/SwdRequestForm';
+import { SwdResults } from '../components/SwdResults';
 import { useApp } from '../state/appStore';
 import { routeWiring } from './generatorWiring';
 
@@ -90,6 +96,8 @@ export function GeneratorPage() {
   const [sweepResult, setSweepResult] = useState<any>(null);
   const [bitbangPresets, setBitbangPresets] = useState<string[]>([]);
   const [allowedWrite, setAllowedWrite] = useState('');
+  const [allowedSwd, setAllowedSwd] = useState('');
+  const [swdJsonProblem, setSwdJsonProblem] = useState<string | null>(null);
 
   const connected = status?.device_connected ?? false;
 
@@ -129,7 +137,7 @@ export function GeneratorPage() {
     } else if (protocol === 'spi') {
       setCfg({ ...cfg, protocol, tx_pin: status?.device_kind === 'mock' ? 5 : 3, scl_pin: status?.device_kind === 'mock' ? 4 : 1, baud: 1000000 });
     } else if (protocol === 'swd') {
-      setCfg({ ...cfg, protocol, tx_pin: status?.device_kind === 'mock' ? 1 : 3, scl_pin: status?.device_kind === 'mock' ? 0 : 1, baud: 1000000,
+      setCfg({ ...cfg, protocol, tx_pin: status?.device_kind === 'mock' ? 1 : 3, scl_pin: status?.device_kind === 'mock' ? 0 : 1, baud: SWD_DEFAULT_CLOCK_HZ,
         extra: { requests: [{ ap: false, read: true, addr: 0, data: 0 }], jtag_to_swd: true } });
     } else if (protocol === 'pattern' || protocol === 'bitbang') {
       setCfg({ ...cfg, protocol, tx_pin: 0, baud: 9600 });
@@ -158,7 +166,7 @@ export function GeneratorPage() {
       const axes: Record<string, unknown[]> = cfg.protocol === 'bitbang'
         ? { 'extra.repeat': [1, 2] }
         : { baud: [Math.max(1, Math.floor(cfg.baud / 2)), cfg.baud] };
-      const captureRate = 2_000_000;
+      const captureRate = cfg.protocol === 'swd' ? swdCaptureRate(cfg.baud) : 2_000_000;
       setSweepResult(await api.generatorSweepCapture({
         base: cfg, axes, limit: 8, capture_rate: captureRate,
         capture_samples: uartCaptureSamples(cfg, captureRate),
@@ -197,7 +205,7 @@ export function GeneratorPage() {
       if (byteLen(cfg.data_hex) > MAX_GENERATOR_PAYLOAD_BYTES) {
         throw new Error(`Generator FIFO holds ${MAX_GENERATOR_PAYLOAD_BYTES} bytes; this payload is ${byteLen(cfg.data_hex)} bytes.`);
       }
-      const captureRate = 2_000_000;
+      const captureRate = cfg.protocol === 'swd' ? swdCaptureRate(cfg.baud) : 2_000_000;
       const r = await api.generatorSend({
         config: cfg,
         capture,
@@ -229,9 +237,31 @@ export function GeneratorPage() {
   const uartLike = ['uart', 'rs485'].includes(cfg.protocol);
   const write = (uartLike || ['uart', 'rs485'].includes(cfg.extra?.encoding))
     && isModbusWrite(hexBytes(cfg.data_hex));
-  const repeatBlocked = write && allowedWrite !== cfg.data_hex;
+  // SWD requests, on their own route or as a Bit Banger template.
+  const swdBitbang = cfg.protocol === 'bitbang' && cfg.extra?.encoding === 'swd' && !cfg.extra.script;
+  const swd = cfg.protocol === 'swd' || swdBitbang;
+  const swdLimit = maxRequests(cfg.extra!, swdBitbang);
+  const swdDiscovery = swdBitbang && Boolean(cfg.extra?.idcode_discovery);
+  const swdRouteProblem = cfg.protocol === 'swd' ? routeProblem(cfg.tx_pin, cfg.scl_pin, cfg.baud) : null;
+  const swdProblem = swd
+    ? swdRouteProblem ?? swdJsonProblem ?? listProblem(cfg.extra?.requests ?? [], swdLimit, swdDiscovery) : null;
+  const swdWrite = swd && hasWrite(cfg.extra?.requests);
+  const swdKey = swdWrite ? JSON.stringify(cfg.extra!.requests) : '';
+  const repeatBlocked = (write && allowedWrite !== cfg.data_hex) || (swdWrite && allowedSwd !== swdKey);
   // RS-485 loops the pattern by itself when Continuous or a repeat count is set.
-  const sendLoops = cfg.protocol === 'rs485' && (cfg.continuous || cfg.repeat !== 1);
+  const sendLoops = (cfg.protocol === 'rs485' && (cfg.continuous || cfg.repeat !== 1))
+    || (swd && (cfg.continuous || Number(cfg.extra?.repeat ?? 1) > 1));
+  const swdForm = (
+    <>
+      <SwdRequestForm requests={cfg.extra?.requests} limit={swdLimit} discovery={swdDiscovery}
+        onChange={(requests) => setExtra({ requests })} onProblem={setSwdJsonProblem} />
+      {swdWrite && (
+        <RepeatWriteChoice allowed={allowedSwd === swdKey}
+          what="These requests include an SWD write, which can change the target. A capture that does not pass is retried, which sends them again."
+          onChange={(yes) => setAllowedSwd(yes ? swdKey : '')} />
+      )}
+    </>
+  );
 
   if (!connected) {
     return (
@@ -419,16 +449,19 @@ export function GeneratorPage() {
                 </span>
               </label>
               <label className="field">
-                <span>SWD requests (JSON)</span>
-                <textarea className="mono" rows={4}
-                  value={JSON.stringify(cfg.extra!.requests, null, 2)}
-                  onChange={(e) => {
-                    try { setExtra({ requests: JSON.parse(e.target.value) }); } catch { /* wait for valid JSON */ }
-                  }} />
+                <span>SWCLK speed (Hz)</span>
+                <input type="number" min={SWD_MIN_CLOCK_HZ} max={SWD_MAX_CLOCK_HZ} value={cfg.baud}
+                  onChange={(e) => set({ baud: Number(e.target.value) })} />
               </label>
+              <div className="hint">
+                Open drain: pull SWDIO and SWCLK up to the target&apos;s supply (about 2.2 kΩ each, never above 3.3 V)
+                and share ground. No series resistor.
+              </div>
+              {swdRouteProblem && <div className="finding error">{swdRouteProblem}</div>}
+              {swdForm}
               <label className="field checkbox"><input type="checkbox" checked={cfg.extra?.jtag_to_swd !== false}
                 onChange={(e) => setExtra({ jtag_to_swd: e.target.checked })} /><span>Send JTAG-to-SWD sequence</span></label>
-              <div className="hint">Send + capture logs the SWCLK/SWDIO transaction and runs the SWD decoder. A target response requires an electrically connected SWD route.</div>
+              <div className="hint">Send and capture records the SWDIO pin, so the target&apos;s answers are decoded.</div>
             </>
           )}
 
@@ -440,6 +473,7 @@ export function GeneratorPage() {
                   const encoding = e.target.value;
                   const extra = { ...cfg.extra, data_hex: cfg.data_hex } as Record<string, any>;
                   if (encoding) extra.encoding = encoding; else delete extra.encoding;
+                  if (encoding === 'swd') extra.requests ??= [{ ap: false, read: true, addr: 0, data: 0 }];
                   set({ extra });
                 }}>
                   <option value="">Raw symbols / preset</option>
@@ -506,9 +540,7 @@ export function GeneratorPage() {
               )}
               {cfg.extra?.encoding === 'swd' && (
                 <>
-                  <label className="field"><span>SWD requests (JSON)</span>
-                    <textarea className="mono" rows={4} value={JSON.stringify(cfg.extra.requests ?? [{ ap: false, read: true, addr: 0, data: 0 }])}
-                      onChange={(e) => { try { setExtra({ requests: JSON.parse(e.target.value) }); } catch { /* edit in progress */ } }} /></label>
+                  {swdForm}
                   <label className="field"><span>Line reset / idle cycles</span>
                     <span className="button-row"><input type="number" min={8} value={cfg.extra.line_reset_cycles ?? 50}
                       onChange={(e) => setExtra({ line_reset_cycles: Number(e.target.value) })} /><input type="number" min={0} value={cfg.extra.idle_cycles ?? 8}
@@ -671,7 +703,7 @@ export function GeneratorPage() {
           }}>Run generator self-test</button>
           <div className="button-row">
             <button onClick={runSweep}>Preview sweep</button>
-            <button className="primary" disabled={busy || !controlMode || !canLoopbackCapture || repeatBlocked}
+            <button className="primary" disabled={busy || !controlMode || !canLoopbackCapture || repeatBlocked || Boolean(swdProblem)}
               onClick={runCaptureSweep}>Run sweep + capture</button>
             {sweepResult && <span className={`badge ${sweepResult.failed ? 'badge-na' : 'badge-soft'}`}>
               {sweepResult.passed}/{sweepResult.count} variants valid
@@ -692,13 +724,13 @@ export function GeneratorPage() {
           </div>
           <div className="button-row wrap sticky-actions">
             <button className="primary"
-              disabled={busy || !controlMode || !canStandaloneSend || (repeatBlocked && sendLoops)}
+              disabled={busy || !controlMode || !canStandaloneSend || (repeatBlocked && sendLoops) || Boolean(swdProblem)}
               onClick={() => send(false)}>Send pattern</button>
-            <button disabled={busy || !controlMode || !canLiveStream || repeatBlocked}
+            <button disabled={busy || !controlMode || !canLiveStream || repeatBlocked || Boolean(swdProblem)}
               title="Repeats the pattern continuously; the driver re-arms it every capture chunk, so a rolling/live capture shows it"
               onClick={() => send(false, true)}>Stream continuously</button>
             {/* A capture that does not match is retried, which sends again. */}
-            <button className="primary" disabled={busy || !controlMode || !canLoopbackCapture || repeatBlocked}
+            <button className="primary" disabled={busy || !controlMode || !canLoopbackCapture || repeatBlocked || Boolean(swdProblem)}
               onClick={() => send(true)}>
               Send and capture
             </button>
@@ -714,7 +746,15 @@ export function GeneratorPage() {
               Send a pattern to see the loopback result.
             </div>
           )}
-          {result && 'passed' in result && (
+          {result?.swd && (
+            <>
+              <SwdResults report={result.swd} passed={result.passed} detail={result.detail} />
+              {(result.warnings ?? []).map((warning: string, index: number) => (
+                <div key={`${index}-${warning}`} className="finding warning">{warning}</div>
+              ))}
+            </>
+          )}
+          {result && 'passed' in result && !result.swd && (
             <div className={`finding ${result.passed ? 'info' : 'error'}`}>
               <strong>{result.passed ? 'PASS' : 'FAIL'}</strong><br />
               sent: <span className="mono">{result.sent_hex}</span><br />

@@ -412,11 +412,16 @@ def i2c_read_symbols_compact(write_frame, read_len, dev_r):
 # bit 0 = SWDIO (gen_tx pin), bit 1 = SWCLK (gen_scl pin).  Two symbols
 # per SWCLK cycle, like the SPI encoder: SWCLK low with SWDIO set, then
 # SWCLK high — the target samples SWDIO on the rising edge.  During
-# target-driven phases (turnaround, ACK, read data) the host "releases"
-# SWDIO by driving 1, same open-loop convention as i2c_read_symbols; a
-# real target must be attached through a series resistor (~1k) on SWDIO
-# so the target can win the line, and the analyzer capture of SWDIO is
-# what recovers the target's ACK/read data (driver/decoders.decode_swd).
+# target-driven phases (turnaround, ACK, read data) the host releases
+# SWDIO with a 1.  That releases the pin only when it is open drain
+# (REG_GEN_PROTO=1, as OLSDeviceSPI.capture_with_gen sets for SWD): then
+# SWDIO and SWCLK both need a pull-up to the target's supply (about
+# 2.2 kohm, never above 3.3 V) and no series resistor.  The capture must
+# record the SWDIO *pin* (aux MISO lane); the TX lane only shows what the
+# host drives.  A target changes SWDIO on the SWCLK rising edge, so a
+# decoder has to sample just before that edge.
+# The Bit Banger path sends the same symbols push-pull: it cannot hear a
+# target.
 #
 # Packet on the wire (LSB-first everywhere):
 #   request(8) | Trn | ACK(3, target) | [Trn] | data(32)+parity | idle(0s)
@@ -514,6 +519,31 @@ def swd_read_symbols(apndp, addr, idle_clocks=8):
     for _ in range(idle_clocks):
         syms += _swd_bit(0)
     return syms
+
+
+SWD_MAX_PIN = 22             # header pins that can drive; 23-25 are the sensor
+
+
+def swd_capture_lanes(swdio_pin, swclk_pin):
+    """Capture lanes of an SWD burst: (SWDIO pin, SWCLK, host's SWDIO drive).
+
+    A pin below 16 keeps the lane of the same number; a higher pin has no lane
+    of its own and takes a free one.  The third lane is always a spare one:
+    on the SWDIO lane it would hide the pin, and with it the target's answer.
+    """
+    pins = (int(swdio_pin), int(swclk_pin))
+    if pins[0] == pins[1] or not all(0 <= p <= SWD_MAX_PIN for p in pins):
+        raise ValueError(
+            f"SWDIO and SWCLK must be two different header pins (0-{SWD_MAX_PIN}), "
+            f"not {pins[0]} and {pins[1]}")
+    used = {p for p in pins if p < 16}
+    lanes = []
+    for pin in pins:
+        lane = pin if pin < 16 else next(c for c in range(16) if c not in used)
+        used.add(lane)
+        lanes.append(lane)
+    echo = next(c for c in range(16) if c not in used)
+    return lanes[0], lanes[1], echo
 
 
 def max_swd_ops(connect=True, idle_clocks=8):

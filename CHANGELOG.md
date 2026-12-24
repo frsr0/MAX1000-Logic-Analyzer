@@ -1,5 +1,39 @@
 # Changelog
 
+## 2026-12-24 - SWD requests as a form
+
+- The Signal Generator's SWD route and Bit Banger SWD template have rows in
+  place of the JSON box: DP or AP, read or write, the register by name and
+  address, data for writes, the request byte, and presets. **Edit as JSON**
+  still takes pasted lists. See the
+  [guide](docs/wiki/generator-routing.md#swd-requests).
+- **Send and capture** on the SWD route shows one answer per request: OK, WAIT,
+  FAULT or "no target answered", the read value with its parity, and the fields
+  of a DPIDR.
+- Fixed: on hardware that route could never see a target. It recorded what the
+  host drove instead of the SWDIO pin, and drove SWDIO high while the target
+  should answer. SWDIO and SWCLK are now **open drain**, so **both need a
+  pull-up** to the target's supply (about 2.2 kohm, never above 3.3 V); the
+  capture records the SWDIO pin. A line held low is reported as such.
+- Fixed: both SWD decoders now read SWDIO just before each rising SWCLK edge.
+  Reading in the middle of SWCLK high would have taken a real target's next bit.
+- SWCLK defaults to 100 kHz (was 1 MHz) and has its own field. Below 763 Hz,
+  and captures with fewer than 10 samples per SWCLK period, are refused; the
+  capture is lengthened to hold the whole burst.
+- Requests are now checked strictly. Before, an address such as 5 or 16 was
+  turned into another register, data outside 32 bits was cut off, `"false"`
+  counted as true, and on hardware requests past the FIFO limit were dropped
+  without a word. All are refused now, as is an empty list.
+- When the list holds a write, the controls that would send it more than once
+  need an explicit tick.
+- The mock device now renders the waveform the hardware driver sends and answers
+  it with a simulated target.
+- Checked on the board with nothing connected to D0 and D1: the SWDIO channel
+  follows the pin (it rises 100 ns after the generator and falls after 20 ns),
+  lists of 1, 7 and 8 requests report "no target answered" for every request at
+  10 kHz to 1 MHz, and a UART send afterwards is normal.
+- Not tested against a real SWD target.
+
 ## 2026-12-24 - SPI bus tool
 
 - New Hardware lab app **SPI bus tool**: send up to 63 bytes to a device on the

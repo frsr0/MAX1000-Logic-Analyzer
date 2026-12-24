@@ -169,7 +169,8 @@ def test_loopback_attempt_swd_counts_transfers_and_filters_ack_parity(tmp_path, 
         def get_metadata(self): return MockDevice().get_metadata()
         def capture_with_generator(self, settings, cfg):
             return CaptureResult(sample_rate=settings.sample_rate,
-                                 digital=np.zeros(settings.num_samples, dtype=np.uint16))
+                                 digital=np.full(settings.num_samples, 0xFFFF,
+                                                 dtype=np.uint16))
 
     def xfer(ack, parity_ok=True):
         return {"type": "swd_xfer",
@@ -186,13 +187,13 @@ def test_loopback_attempt_swd_counts_transfers_and_filters_ack_parity(tmp_path, 
             CaptureSettings(sample_rate=1_000_000, num_samples=8), b"")
         return result, decoder
 
-    # open-loop: transfers count even with no target response, and the
+    # not required: transfers count even with no target response, and the
     # decoder is told the target is not expected to answer
     cfg = GeneratorConfig(protocol="swd", data_hex="41", tx_pin=0, scl_pin=1)
     result, decoder = attempt([xfer(7), xfer(7)], cfg)
     assert result.passed is True
-    assert result.detail == ("PASS - captured and decoded 2 open-loop SWD "
-                             "transaction(s); target response not requested")
+    assert result.detail == ("PASS - captured and decoded 2 SWD "
+                             "transaction(s); target response not required")
     assert decoder.settings_seen["expected_no_target"] is True
 
     # no decoded transactions -> explicit failure
@@ -235,7 +236,8 @@ def test_loopback_self_test_swd_retries_like_other_protocols(tmp_path, monkeypat
     from app.hardware.device_models import GeneratorConfig
 
     mgr = CaptureManager(SessionStore(tmp_path)); mgr.device = object()
-    cfg = GeneratorConfig(protocol="swd", data_hex="41", tx_pin=0, scl_pin=1)
+    cfg = GeneratorConfig(protocol="swd", data_hex="41", tx_pin=0, scl_pin=1,
+                          extra={"requests": [{"addr": 0}]})
     outcomes = iter([GeneratorSelfTestResult(passed=False),
                      GeneratorSelfTestResult(passed=True)])
     monkeypatch.setattr(controller, "_loopback_attempt", lambda *args: next(outcomes))

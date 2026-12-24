@@ -708,7 +708,7 @@ test('mock generator exposes Bit Banger templates and bounded preview controls',
 test('mock SWD generator captures and reports decoded transactions', async ({ page }) => {
   await page.getByRole('button', { name: 'Generator' }).click();
   await page.getByLabel('Generator protocol').selectOption('swd');
-  await expect(page.getByLabel('SWD requests (JSON)')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'SWD requests' })).toBeVisible();
   await page.getByRole('button', { name: 'Send and capture' }).click();
   await expect(page.locator('.toast').filter({ hasText: 'decoded 1 SWD transaction' })).toBeVisible();
   await takeScreenshot(page, 'swd-generator-capture.png', { fullPage: true });

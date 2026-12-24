@@ -8,11 +8,12 @@ import { uartFormat } from './rs485Scope';
 const PREVIEW_PAUSE_MS = 200;
 
 /** Asked before a write already in a send box may go out more than once. */
-export function RepeatWriteChoice({ allowed, onChange }: { allowed: boolean; onChange: (allowed: boolean) => void }) {
+export function RepeatWriteChoice({ allowed, onChange, what = 'These bytes are a Modbus write, which changes the device.' }: {
+  allowed: boolean; onChange: (allowed: boolean) => void; what?: string;
+}) {
   return (
     <div className="finding warning">
-      These bytes are a Modbus write, which changes the device. Anything that sends them more than once is off
-      unless you allow it.
+      {what} Anything that sends them more than once is off unless you allow it.
       <label className="field checkbox">
         <input type="checkbox" checked={allowed} onChange={(event) => onChange(event.target.checked)} />
         <span>Allow this write to be sent more than once</span>

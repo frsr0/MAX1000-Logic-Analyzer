@@ -394,6 +394,142 @@ it('says no wiring is needed on a simulated route', async () => {
     .toBe('Simulated output, no wiring needed. Send and capture records it on d0.');
 });
 
+const button = (name: string) => screen.getByRole('button', { name });
+const off = (name: string) => button(name).hasAttribute('disabled');
+
+it('refuses an unusable SWD list before anything is sent', async () => {
+  const send = vi.spyOn(api, 'generatorSend');
+  await renderReady('mock');
+  choose('swd');
+  expect(off('Send and capture')).toBe(false);
+  for (let count = 1; count < 7; count += 1) fireEvent.click(button('Add request'));
+  expect(off('Add request')).toBe(true);
+  expect(off('Send and capture')).toBe(false);
+  // without JTAG-to-SWD one more fits; turning it back on makes eight too many
+  const jtag = screen.getByRole('checkbox', { name: 'Send JTAG-to-SWD sequence' });
+  fireEvent.click(jtag);
+  fireEvent.click(button('Add request'));
+  expect(off('Send and capture')).toBe(false);
+  fireEvent.click(jtag);
+  expect(screen.getByText(/8 requests do not fit the generator: it holds 7/)).toBeTruthy();
+  expect(off('Send and capture')).toBe(true);
+  expect(off('Send pattern')).toBe(true);
+  fireEvent.click(screen.getByText('Sweeps and self-test'));
+  expect(off('Run sweep + capture')).toBe(true);
+  fireEvent.click(button('Read DPIDR'));
+  expect(off('Send and capture')).toBe(false);
+  // JSON that is typed but not applied also holds sending
+  fireEvent.change(screen.getByLabelText('SWD requests (JSON)'), { target: { value: '[' } });
+  expect(off('Send and capture')).toBe(true);
+  choose('uart');
+  expect(off('Send and capture')).toBe(false);
+  expect(send).not.toHaveBeenCalled();
+});
+
+it('asks before an SWD write may go out more than once, then shows each answer', async () => {
+  const row = { ap: false, read: true, addr: 0, register: 'DPIDR', request_byte: 165, data: null,
+    status: 'ok', ack: 1, value: 0x2ba01477, parity_ok: true, complete: true, dpidr: null };
+  const send = vi.spyOn(api, 'generatorSend').mockResolvedValue({
+    passed: true, sent_hex: 'aa', decoded_hex: '', detail: 'PASS - captured', session_id: 'swd-run',
+    warnings: ['burst cut'], swd: { simulated: true, requests: 1, decoded: 1, rows: [row] },
+  } as never);
+  await renderReady('mock');
+  choose('swd');
+  expect(screen.queryByRole('checkbox', { name: 'Allow this write to be sent more than once' })).toBeNull();
+  fireEvent.click(button('Power up debug'));
+  const allow = () => screen.getByRole('checkbox', { name: 'Allow this write to be sent more than once' });
+  fireEvent.click(screen.getByText('Sweeps and self-test'));
+  expect(off('Send and capture')).toBe(true);
+  expect(off('Run sweep + capture')).toBe(true);
+  // one send does not repeat it, unless the generator is left looping
+  expect(off('Send pattern')).toBe(false);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Continuous' }));
+  expect(off('Send pattern')).toBe(true);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Continuous' }));
+  fireEvent.click(allow());
+  expect(off('Send and capture')).toBe(false);
+  // another list of writes is not what was allowed
+  fireEvent.change(screen.getByLabelText('Request 2 data (hex)'), { target: { value: '1' } });
+  expect(off('Send and capture')).toBe(true);
+  fireEvent.click(allow());
+  fireEvent.click(allow());
+  expect(off('Send and capture')).toBe(true);
+  fireEvent.click(allow());
+
+  fireEvent.click(button('Send and capture'));
+  expect(await screen.findByText(/SIMULATED · All 1 requests were acknowledged OK/)).toBeTruthy();
+  expect(screen.getByText('burst cut')).toBeTruthy();
+  expect(screen.queryByText('PASS')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Open loopback capture' })).toBeTruthy();
+  expect(send.mock.lastCall![0].config.extra!.requests[1]).toEqual({ ap: false, read: false, addr: 4, data: 1 });
+
+  send.mockResolvedValue({ passed: true, sent_hex: 'aa', decoded_hex: '', detail: 'd',
+    swd: { simulated: false, requests: 1, decoded: 1, rows: [row] } } as never);
+  fireEvent.click(button('Send and capture'));
+  expect(await screen.findByText('All 1 requests were acknowledged OK.')).toBeTruthy();
+});
+
+it('runs the swd route at 100 kHz by default, with a clock field and the wiring', async () => {
+  const send = vi.spyOn(api, 'generatorSend').mockResolvedValue({ sent: true } as never);
+  const sweep = vi.spyOn(api, 'generatorSweepCapture').mockResolvedValue({ rows: [] } as never);
+  await renderReady('mock');
+  choose('swd');
+  const clock = () => screen.getByLabelText('SWCLK speed (Hz)') as HTMLInputElement;
+  expect(clock().value).toBe('100000');
+  expect(screen.getByText(/pull SWDIO and SWCLK up to the target's supply/)).toBeTruthy();
+  fireEvent.click(button('Send and capture'));
+  await waitFor(() => expect(send).toHaveBeenCalled());
+  expect(send.mock.lastCall![0].capture_rate).toBe(2_000_000);
+  expect(send.mock.lastCall![0].config.baud).toBe(100_000);
+  fireEvent.change(clock(), { target: { value: '500000' } });
+  fireEvent.click(button('Send and capture'));
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+  expect(send.mock.lastCall![0].capture_rate).toBe(10_000_000);
+  fireEvent.click(screen.getByText('Sweeps and self-test'));
+  fireEvent.click(button('Run sweep + capture'));
+  await waitFor(() => expect(sweep).toHaveBeenCalled());
+  expect(sweep.mock.lastCall![0].capture_rate).toBe(10_000_000);
+  fireEvent.change(clock(), { target: { value: '500' } });
+  expect(screen.getByText('SWCLK must be 763 Hz to 10 MHz.')).toBeTruthy();
+  expect(off('Send and capture')).toBe(true);
+  expect(off('Run sweep + capture')).toBe(true);
+});
+
+it('uses the same form for the Bit Banger SWD template and holds its repeats', async () => {
+  await renderReady('mock');
+  choose('bitbang');
+  fireEvent.change(screen.getByLabelText('Protocol template'), { target: { value: 'swd' } });
+  expect(screen.getByLabelText('Request 1 register')).toHaveProperty('value', '0');
+  expect(screen.getByTestId('swd-count').textContent).toBe('1 of 5 requests fit one burst');
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Prepend IDCODE discovery' }));
+  expect(screen.getByTestId('swd-count').textContent)
+    .toBe('2 of 5 requests fit one burst (IDCODE discovery included)');
+  expect(off('Stream continuously')).toBe(false);
+  fireEvent.change(screen.getByLabelText('Request 1 direction'), { target: { value: 'write' } });
+  expect(off('Stream continuously')).toBe(true);
+  expect(off('Send pattern')).toBe(false);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Allow this write to be sent more than once' }));
+  expect(off('Stream continuously')).toBe(false);
+  fireEvent.change(screen.getByLabelText('SWD requests (JSON)'),
+    { target: { value: '[{"read":false,"data":2}]' } });
+  expect(off('Stream continuously')).toBe(true);
+});
+
+it('holds a repeating Bit Banger SWD script import until the write is allowed', async () => {
+  await renderReady('mock');
+  choose('bitbang');
+  const file = { text: vi.fn().mockResolvedValue(JSON.stringify(
+    { symbols: [], encoding: 'swd', repeat: 2, requests: [{ read: false }] })) };
+  fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [file] } });
+  await waitFor(() => expect(screen.getByTestId('swd-count').textContent).toBe('1 of 1 requests fit one burst'));
+  expect(off('Send pattern')).toBe(true);
+  // a script file without requests has nothing to send
+  const empty = { text: vi.fn().mockResolvedValue(JSON.stringify({ symbols: [], encoding: 'swd' })) };
+  fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [empty] } });
+  await waitFor(() => expect(screen.getByText('SWD needs at least one request.')).toBeTruthy());
+  expect(off('Send pattern')).toBe(true);
+});
+
 it('lays the fields out in a grid that stays one column on a phone', async () => {
   const { container } = await renderReady();
   expect(container.querySelector('.gen-grid .gen-fields')).toBeTruthy();

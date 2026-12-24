@@ -351,7 +351,7 @@ def test_generator_swd_loopback_logs_decoded_transactions(client):
     client.post("/api/connect", json={"device_id": "mock"}, headers=HDR)
     r = client.post("/api/generator/send", json={
         "config": {
-            "protocol": "swd", "baud": 1_000_000, "tx_pin": 1, "scl_pin": 0,
+            "protocol": "swd", "baud": 100_000, "tx_pin": 1, "scl_pin": 0,
             "extra": {"requests": [{"ap": False, "read": True, "addr": 0, "data": 0}]},
         },
         "capture": True, "capture_rate": 2_000_000,

@@ -395,7 +395,30 @@ export interface GeneratorConfig {
   extra?: Record<string, any>;
 }
 
-export type MilProtocol = 'uart' | 'modbus_uart' | 'rs485_modbus';
+export interface SwdReportRow {
+  ap: boolean;
+  read: boolean;
+  addr: number;
+  register: string;
+  request_byte: number;
+  data: number | null;
+  status: 'ok' | 'wait' | 'fault' | 'no_answer' | 'stuck_low' | 'bad_ack' | 'not_decoded';
+  ack?: number;
+  value: number | null;
+  parity_ok: boolean | null;
+  complete: boolean;
+  dpidr: { designer: number; designer_name: string | null; part: number; version: number; revision: number } | null;
+}
+
+export interface SwdReport {
+  simulated: boolean;
+  requests: number;
+  decoded: number;
+  stuck_low?: boolean;       // the SWDIO pin never read high
+  rows: SwdReportRow[];
+}
+
+export type MilProtocol ='uart' | 'modbus_uart' | 'rs485_modbus';
 
 export interface MilRegister {
   address: number;

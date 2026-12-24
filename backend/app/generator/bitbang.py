@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
+from .swd import parse_requests
+
 MAX_SYMBOLS = 1024
 
 PRESETS = ("idle", "pulse", "square", "alternating", "counter", "walking", "prbs")
@@ -89,6 +91,16 @@ def expand_symbols(extra: Dict[str, Any], symbol_rate: int) -> List[int]:
     result *= repeats
     if not result:
         raise ValueError("Bit Banger requires at least one symbol")
+    swd = ("script" not in extra
+           and str(extra.get("encoding", "")).lower().strip() == "swd")
+    if swd:
+        requests = parse_requests(extra.get("requests", []))
+        if not requests and not extra.get("idcode_discovery"):
+            raise ValueError("SWD needs at least one request: nothing was sent")
+        if len(result) > MAX_SYMBOLS:
+            raise ValueError(
+                f"The SWD requests need {len(result)} symbols and the Bit Banger "
+                f"pattern exceeds {MAX_SYMBOLS} symbols: remove requests. Nothing was sent.")
     if len(result) > MAX_SYMBOLS:
         raise ValueError(f"Bit Banger pattern exceeds {MAX_SYMBOLS} symbols")
     return result

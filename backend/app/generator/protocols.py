@@ -6,8 +6,9 @@ route explicitly provides it.
 """
 from __future__ import annotations
 
-import json
 from typing import Any, Iterable, List
+
+from .swd import parse_requests
 
 
 def _hold(level: int, duration_us: float, symbol_rate: int) -> List[int]:
@@ -233,19 +234,13 @@ def swd_symbols(**options: Any) -> List[int]:
         for bit in bits_lsb(0xE79E, 16):
             clock(bit)
         for _ in range(8): clock(1)
-    requests = options.get("requests", [])
-    if isinstance(requests, str):
-        requests = json.loads(requests)
-    if not isinstance(requests, list):
-        raise ValueError("SWD requests must be a list")
+    requests = parse_requests(options.get("requests", []))
     if options.get("idcode_discovery"):
-        requests = [{"ap": False, "read": True, "addr": 0, "data": 0}, *requests]
+        requests = [*parse_requests([{}]), *requests]
     for request in requests:
-        if not isinstance(request, dict):
-            raise ValueError("SWD request entries must be objects")
-        ap = int(bool(request.get("ap", False)))
-        read = int(bool(request.get("read", True)))
-        addr = int(request.get("addr", 0))
+        ap = int(request.ap)
+        read = int(request.read)
+        addr = request.addr
         header = [1, ap, read, (addr >> 2) & 1, (addr >> 3) & 1]
         # SWD request parity covers APnDP, RnW, A2 and A3; the start bit is
         # not part of the parity calculation.
@@ -253,10 +248,10 @@ def swd_symbols(**options: Any) -> List[int]:
         header.extend([0, 1])
         for bit in header: clock(bit)
         for _ in range(max(1, int(options.get("turnaround_cycles", 1)))): clock(1)
-        ack = int(request.get("ack", 1)) & 7
+        ack = request.ack
         for bit in bits_lsb(ack, 3): clock(bit)
         if ack == 1:
-            value = int(request.get("data", 0)) & 0xFFFFFFFF
+            value = request.data
             if read:
                 for bit in bits_lsb(value, 32): clock(bit)
                 clock(sum(bits_lsb(value, 32)) & 1)

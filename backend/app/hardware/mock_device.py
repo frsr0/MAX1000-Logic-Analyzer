@@ -468,20 +468,27 @@ class MockDevice(HardwareDevice):
                                                  start_sample=start)
             put(4, sclk); put(5, mosi); put(6, miso); put(7, cs)
         elif cfg.protocol == "swd":
-            from ..generator.protocols import encode
-            symbols = encode("swd", data, max(1, int(cfg.baud)), cfg.extra)
-            spb = max(1, int(rate / max(1, int(cfg.baud))))
-            swdio = np.ones(n, dtype=np.uint8)
-            swclk = np.zeros(n, dtype=np.uint8)
-            for i, symbol in enumerate(symbols):
+            from ..generator import swd
+            # the lanes of the hardware route: the SWDIO pin with a simulated
+            # target on it, SWCLK, and what the host alone drives
+            lanes = swd.capture_lanes(cfg.tx_pin, cfg.scl_pin)
+            line = swd.mock_symbols(cfg.extra)
+            host = swd.host_symbols(cfg.extra)
+            # two symbols per SWCLK cycle, as the hardware driver sends them
+            spb = max(1, int(rate / (2 * max(1, int(cfg.baud)))))
+            swdio, swclk, echo = (np.ones(n, dtype=np.uint8),
+                                  np.zeros(n, dtype=np.uint8),
+                                  np.ones(n, dtype=np.uint8))
+            for i, (symbol, driven) in enumerate(zip(line, host)):
                 a = start + i * spb
                 if a >= n:
                     break
                 b = min(n, a + spb)
                 swdio[a:b] = int(symbol) & 1
                 swclk[a:b] = (int(symbol) >> 1) & 1
-            put(cfg.tx_pin, swdio)
-            put(cfg.scl_pin, swclk)
+                echo[a:b] = int(driven) & 1
+            for lane, bits in zip(lanes, (swdio, swclk, echo)):
+                put(lane, bits)
         elif cfg.protocol in ("pwm", "square"):
             put(cfg.tx_pin, ms.square(n, rate, cfg.freq_hz, cfg.duty_pct / 100))
         elif cfg.protocol == "counter":

@@ -10,27 +10,22 @@ _ACK_LABEL = {1: "OK", 2: "WAIT", 4: "FAULT", 7: "no target"}
 
 
 def _sample_bits(swclk: List[int], swdio: List[int]) -> Tuple[List[int], List[int]]:
-    """Sample SWDIO at the middle of every SWCLK-high plateau.
+    """Sample SWDIO in the last sample before every SWCLK rising edge.
 
-    Returns (bits, positions); positions are the sample index of the SWCLK
-    rising edge that starts each plateau (mid-plateau sampling avoids the
-    settling glitch right at the edge, same rationale as decode_spi/i2c).
+    A target changes SWDIO on the rising edge, so the bit of this clock is
+    the level from just before it; the host changes it on the falling edge,
+    so its bits are settled there too.
+
+    Returns (bits, positions); positions are the sample index of each SWCLK
+    rising edge.
     """
     n = min(len(swclk), len(swdio))
     bits: List[int] = []
     pos: List[int] = []
-    i = 1
-    while i < n:
+    for i in range(1, n):
         if swclk[i - 1] == 0 and swclk[i] == 1:
-            j = i
-            while j < n and swclk[j] == 1:
-                j += 1
-            mid = min((i + j) // 2, n - 1)
-            bits.append(1 if swdio[mid] else 0)
+            bits.append(1 if swdio[i - 1] else 0)
             pos.append(i)
-            i = j
-        else:
-            i += 1
     return bits, pos
 
 

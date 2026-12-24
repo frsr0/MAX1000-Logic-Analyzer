@@ -1,6 +1,7 @@
 """
 SPI-based OLS device backend using packet protocol.
 """
+import functools
 import logging
 import math
 import os
@@ -639,6 +640,19 @@ def decompress_mixed_stream(data: bytes) -> bytes:
         pos += used
     return bytes(out)
 
+
+def _releases_swd_routes(capture):
+    """Release an SWD capture's routes however it ends, a failure included."""
+    @functools.wraps(capture)
+    def wrapper(self, *args, **kwargs):
+        try:
+            return capture(self, *args, **kwargs)
+        finally:
+            if self._swd_routes_set:
+                self._release_swd_routes()
+    return wrapper
+
+
 class OLSDeviceSPI:
     """SPI backend using packet protocol — replaces old UART-style byte commands."""
 
@@ -662,6 +676,8 @@ class OLSDeviceSPI:
         self._pending_gen = None
         self.gen_pins = {'tx': 3, 'scl': 1}
         self._gen_data = None
+        # True between an SWD capture's routing writes and their release.
+        self._swd_routes_set = False
         self._gen_baud = 115200
         self._gen_tx_pin = 3
         # Repeating generator pattern that capture() re-kicks after every
@@ -1472,6 +1488,41 @@ class OLSDeviceSPI:
             self._load_gen_data(bit_bang.pack_symbols(syms))
         return frame
 
+    def _swd_baud_div(self, swd_clk_hz):
+        """Divider for an SWCLK rate; refuses one the register cannot hold."""
+        # 2 symbols per SWCLK period: SWCLK = sys_clk / (2 * (Bit_Div + 1.25))
+        div = max(1, int(round(
+            self.sys_clk / (2 * max(1, int(swd_clk_hz))) - 1.25)))
+        if div > self.gen_div_mask:
+            floor = self.sys_clk / (2 * (self.gen_div_mask + 1.25))
+            raise ValueError(
+                f"SWCLK {int(swd_clk_hz)} Hz is too slow for this image: "
+                f"the lowest it can divide to is about {math.ceil(floor)} Hz")
+        return div
+
+    def _release_swd_routes(self):
+        """Put back everything an SWD capture routed, so that the next user of
+        the generator does not inherit open-drain outputs or a redirected
+        input.  Best effort: it must not hide why a capture failed."""
+        self._swd_routes_set = False
+        try:
+            # A stopped or failed capture may leave the burst running; going
+            # push-pull then would drive SWDIO against the target.
+            self.pkt.transaction(CMD_GEN_STOP, timeout=0.5)
+            if self._wait_gen_idle(timeout=0.25):
+                self.pkt.write_register(REG_GEN_PROTO, 0)
+            else:
+                LOG.warning("generator still busy after SWD; outputs stay open drain")
+            self._aux_pins()
+            self.pkt.write_register(REG_GEN_DATA, 1 << 8)
+            self._set_gen_capture_aux()
+            self._set_gen_capture_channels(
+                tx_channel=GEN_CAPTURE_DEFAULT_TX_LANE,
+                scl_channel=GEN_CAPTURE_DEFAULT_SCL_LANE)
+            self.spi.flush()
+        except Exception:  # noqa: BLE001
+            LOG.warning("could not release the SWD routes", exc_info=True)
+
     def _gen_load_swd(self, ops, swd_clk_hz, connect=True, idle_clocks=8):
         """Load SWD transaction symbols into the generator FIFO.
 
@@ -1483,10 +1534,7 @@ class OLSDeviceSPI:
         limit = bit_bang.max_swd_ops(connect=connect, idle_clocks=idle_clocks)
         if len(ops) > limit:
             ops = ops[:limit]
-        # 2 symbols per SWCLK period: SWCLK = sys_clk / (2 * (Bit_Div + 1.25))
-        div = max(1, int(round(
-            self.sys_clk / (2 * max(1, int(swd_clk_hz))) - 1.25)))
-        self.pkt.write_register(REG_GEN_BAUD, div & self.gen_div_mask)
+        self.pkt.write_register(REG_GEN_BAUD, self._swd_baud_div(swd_clk_hz))
         syms = bit_bang.swd_sequence_symbols(
             ops, connect=connect, idle_clocks=idle_clocks)
         if not syms:
@@ -4972,6 +5020,7 @@ class OLSDeviceSPI:
                 "(physical-pin lanes are intact)")
         return self.last_gen_capture_error
 
+    @_releases_swd_routes
     def capture_with_gen(self, rate_hz=1000000, nsamples=5000, timeout=6,
                          trigger=None, capture_time=None, progress_cb=None,
                          stop_evt=None,
@@ -4983,7 +5032,7 @@ class OLSDeviceSPI:
                          spi_cs_pin=None, spi_miso_pin=None, spi_de_pin=None,
                          spi_cs_channel=None, spi_miso_channel=15,
                          spi_symbols=None,
-                         swd_ops=None, swd_clk_hz=1000000,
+                         swd_ops=None, swd_clk_hz=100000,
                          swd_swdio_pin=3, swd_swclk_pin=1, swd_connect=True,
                          raw_symbols=None, raw_symbol_rate=1_000_000,
                          raw_tx_pin=0,
@@ -5000,6 +5049,10 @@ class OLSDeviceSPI:
         if capture_time is not None:
             nsamples = int(capture_time * rate_hz)
             nsamples = max(2, min(nsamples, 500000))
+        if proto == 'SWD':
+            # refuse an unusable rate or pin pair before anything is touched
+            self._swd_baud_div(swd_clk_hz)
+            swd_lanes = bit_bang.swd_capture_lanes(swd_swdio_pin, swd_swclk_pin)
 
         if reset_board:
             # reset() waits for the FPGA to report idle; the extra settle is
@@ -5102,15 +5155,20 @@ class OLSDeviceSPI:
             self._gen_load_spi(self._gen_data, spi_clk_div,
                                symbols=spi_symbols)
         elif proto == 'SWD':
-            self._set_gen_capture_aux()
-            self._set_gen_capture_channels(tx_channel=swd_swdio_pin,
-                                           scl_channel=swd_swclk_pin)
-            # SWDIO (Out_0) and SWCLK (Out_1) loop into the capture stream
-            # like SPI — the SPI-test routing flag drives Out_1 onto the
-            # clock pin (same REG_GEN_DATA latch caveat as the SPI branch).
+            # SWDIO (Out_0) and SWCLK (Out_1) are open drain (GEN_PROTO), so
+            # a 1 releases the line for the target and the pull-up. The SWDIO
+            # lane records the pin through the aux input, because the TX lane
+            # only shows what the host drives; that one goes to a spare lane.
+            # GEN_PROTO alone drives SWCLK, so no test-mode flag is set.
+            swdio_lane, swclk_lane, echo_lane = swd_lanes
+            self._swd_routes_set = True
+            self._set_gen_capture_aux(miso_channel=swdio_lane)
+            self._set_gen_capture_channels(tx_channel=echo_lane,
+                                           scl_channel=swclk_lane)
             self._pins(tx_pin=swd_swdio_pin, scl_pin=swd_swclk_pin)
-            self.pkt.write_register(REG_GEN_PROTO, 0)
-            self.pkt.write_register(REG_GEN_DATA, GEN_FLAG_SPI_TEST | (1 << 8))
+            self._aux_pins(miso_pin=swd_swdio_pin)
+            self.pkt.write_register(REG_GEN_PROTO, 1)
+            self.pkt.write_register(REG_GEN_DATA, 1 << 8)
             swd_loaded = self._gen_load_swd(
                 swd_ops, swd_clk_hz, connect=swd_connect)
         elif raw_symbols is not None:

@@ -27,3 +27,4 @@ class GeneratorSelfTestResult(BaseModel):
     session_id: Optional[str] = None
     mismatches: List[int] = Field(default_factory=list)
     warnings: List[str] = Field(default_factory=list)
+    swd: Optional[dict] = None   # per-request answers (swd protocol only)

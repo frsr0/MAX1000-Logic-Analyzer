@@ -17,6 +17,8 @@ from ..decoders import registry as decoder_registry
 from ..decoders.base import DecodeContext
 from ..hardware.device_models import GeneratorConfig
 from ..websocket.manager import manager
+from . import swd
+from .bitbang import expand_symbols
 from .model import GeneratorSelfTestResult
 
 log = logging.getLogger("msa.generator")
@@ -25,6 +27,11 @@ MAX_GENERATOR_PAYLOAD_BYTES = 256
 UART_BITS_PER_BYTE = 10
 UART_CAPTURE_GUARD_SAMPLES = 2_000
 UART_CAPTURE_MARGIN = 1.20
+
+def _swd_channels(cfg: GeneratorConfig) -> dict:
+    swdio, swclk, _ = swd.capture_lanes(cfg.tx_pin, cfg.scl_pin)
+    return {"swclk": f"d{swclk}", "swdio": f"d{swdio}"}
+
 
 # decoder + channel mapping per generator protocol (mock pin layout)
 _LOOPBACK_DECODE = {
@@ -36,7 +43,7 @@ _LOOPBACK_DECODE = {
             lambda cfg: {}),
     "spi": ("spi", lambda cfg: {"sclk": "d4", "mosi": "d5", "miso": "d6", "cs": "d7"},
             lambda cfg: {}),
-    "swd": ("swd", lambda cfg: {"swclk": f"d{cfg.scl_pin}", "swdio": f"d{cfg.tx_pin}"},
+    "swd": ("swd", lambda cfg: _swd_channels(cfg),
             lambda cfg: {"glitch_filter": int(cfg.extra.get("glitch_filter", 0))}),
 }
 
@@ -53,6 +60,13 @@ def validate_generator_payload(cfg: GeneratorConfig) -> bytes:
             f"current FPGA generator FIFO holds {MAX_GENERATOR_PAYLOAD_BYTES} bytes")
     if cfg.protocol == "rs485" and int(cfg.tx_pin) == int(cfg.scl_pin):
         raise ValueError("RS-485 generator A and B pins must be different")
+    if cfg.protocol == "swd":
+        swd.check_route(cfg.extra)
+        swd.capture_lanes(cfg.tx_pin, cfg.scl_pin)  # raises on an unusable pair
+        swd.check_clock(cfg.baud)
+    if (cfg.protocol == "bitbang"
+            and str(cfg.extra.get("encoding", "")).lower().strip() == "swd"):
+        expand_symbols(cfg.extra, max(1, int(cfg.baud)))  # raises if it cannot be sent
     if cfg.protocol == "spi":
         # SPI packs 16 Bit_Engine symbols/byte vs UART's 10, so the shared
         # FIFO holds far fewer SPI bytes than the generic cap above allows.
@@ -74,6 +88,9 @@ def required_uart_capture_samples(cfg: GeneratorConfig, capture_rate: float) -> 
 
 def normalized_loopback_samples(cfg: GeneratorConfig, capture_rate: float,
                                 requested_samples: int) -> int:
+    if cfg.protocol == "swd":
+        return max(int(requested_samples), swd.required_capture_samples(
+            cfg.extra, cfg.baud, capture_rate))
     if cfg.protocol not in ("uart", "rs485"):
         return requested_samples
     return max(int(requested_samples), required_uart_capture_samples(cfg, capture_rate))
@@ -209,6 +226,8 @@ def _loopback_attempt(mgr: CaptureManager, dev, cfg: GeneratorConfig,
     else:  # SWD is the only remaining protocol in _LOOPBACK_DECODE.
         nacked = []
         decoded = b""
+        swdio_lane = swd.capture_lanes(cfg.tx_pin, cfg.scl_pin)[0]
+        stuck_low = not ((wf.digital >> swdio_lane) & 1).any()
     if cfg.protocol in ("uart", "rs485"):
         passed, mismatches, detail = _compare_uart_loopback(expected, decoded)
     elif cfg.protocol == "swd":
@@ -221,9 +240,15 @@ def _loopback_attempt(mgr: CaptureManager, dev, cfg: GeneratorConfig,
             and (event["fields"].get("ack") != 1
                  or event["fields"].get("parity_ok") is False)
         ]
-        passed = transfers > 0 and (not expect_target or not target_failures)
+        held = stuck_low or any(
+            event["type"] == "swd_xfer" and event["fields"].get("ack") == 0
+            for event in dec_result.events)
+        passed = (transfers > 0 and not held
+                  and (not expect_target or not target_failures))
         mismatches = []
-        if not transfers:
+        if held:
+            detail = f"FAIL - {swd.STUCK_LOW}"
+        elif not transfers:
             detail = "FAIL - no SWD transactions decoded"
         elif expect_target and target_failures:
             detail = (f"FAIL - {len(target_failures)} SWD transaction(s) "
@@ -232,8 +257,8 @@ def _loopback_attempt(mgr: CaptureManager, dev, cfg: GeneratorConfig,
             detail = (f"PASS - captured and validated {transfers} SWD "
                       "transaction(s)")
         else:
-            detail = (f"PASS - captured and decoded {transfers} open-loop SWD "
-                      "transaction(s); target response not requested")
+            detail = (f"PASS - captured and decoded {transfers} SWD "
+                      "transaction(s); target response not required")
     else:
         mismatches = [i for i, (a, b) in enumerate(zip(expected, decoded)) if a != b]
         if len(expected) != len(decoded):
@@ -250,10 +275,15 @@ def _loopback_attempt(mgr: CaptureManager, dev, cfg: GeneratorConfig,
                   f"({len(nacked)} NACK event(s): {nack_labels}); "
                   f"expected {expected.hex()} got {decoded.hex()}")
     log.info("Generator self-test %s: %s", cfg.protocol, detail)
+    report = None
+    if cfg.protocol == "swd":
+        report = swd.build_report(swd.parse_requests(cfg.extra.get("requests", [])),
+                                  dec_result.events, mgr.device_kind == "mock",
+                                  stuck_low)
     return GeneratorSelfTestResult(
         passed=passed, sent_hex=expected.hex(), decoded_hex=decoded.hex(),
         detail=detail, session_id=session.id, mismatches=mismatches[:64],
-        warnings=warnings)
+        warnings=warnings, swd=report)
 
 
 def _compare_uart_loopback(expected: bytes, decoded: bytes) -> tuple[bool, list[int], str]:

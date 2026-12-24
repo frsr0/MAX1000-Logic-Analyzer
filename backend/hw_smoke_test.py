@@ -170,7 +170,10 @@ def main():
         ("uart", 115200, 0 if args.mock else 3, 1),
         ("rs485", 115200, 0 if args.mock else 3, 1),
         ("spi", 1_000_000, 5 if args.mock else 3, 4 if args.mock else 1),
-        ("swd", 1_000_000, 1 if args.mock else 3, 0 if args.mock else 1),
+        # open drain: slow edges, and at least 10 samples per SWCLK period.
+        # No target is needed (nothing answering still passes); with no external
+        # pull-up this relies on the pins' weak ones, which is untested.
+        ("swd", 100_000, 1 if args.mock else 3, 0 if args.mock else 1),
     ]
     for protocol, baud, tx_pin, scl_pin in route_configs:
         def loopback(protocol=protocol, baud=baud, tx_pin=tx_pin, scl_pin=scl_pin):

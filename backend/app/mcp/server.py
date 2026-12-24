@@ -295,6 +295,12 @@ def send_generator(config: dict[str, Any], capture: bool = False,
     ``config`` follows the GeneratorConfig shape: protocol, data_hex, baud,
     tx_pin, scl_pin, i2c_address, i2c_register, and optional extra settings.
     Set capture=true for the atomic send/capture/decode loopback workflow.
+    For protocol "swd", extra.requests is a list of {ap, read, addr, data}
+    (addr 0, 4, 8 or 12) and a capture returns one answer per request in
+    "swd". There baud is SWCLK (100000 if left out); SWDIO (tx_pin) and SWCLK
+    (scl_pin) are open drain and need external pull-ups to the target's
+    supply, never above 3.3 V. A capture that does not pass is retried, which sends again,
+    writes included.
     """
     _claim_control(force_control)
     capture_manager.check_generator_free()

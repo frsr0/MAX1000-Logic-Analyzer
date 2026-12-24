@@ -19,6 +19,7 @@ from typing import Any, Callable, Dict, List, Optional
 import numpy as np
 
 from ..capture.modes import ANALOG_ONLY_MODES, LIVE_MODES, NARROW_MODES
+from ..generator import swd
 from ..capture.session import CaptureSettings, DeviceMetadata
 from ..capture.sample_format import adc_to_volts
 from .max6675_clock import DEFAULT_SCK_HZ, MAX_CHIP_SCK_HZ, actual_sck_hz, fast_capture
@@ -649,7 +650,7 @@ class ExistingHostAdapter(HardwareDevice):
                     protocol="swd", name="SWD SWCLK/SWDIO", physical=True,
                     outputs={"swclk": "configurable", "swdio": "configurable"},
                     features=["transaction_capture"],
-                    detail="Uses the existing two-output Bit Banger capture route; target response is observable only when electrically connected.",
+                    detail="Send + capture only. SWDIO and SWCLK are open drain: both need a pull-up to the target's supply (about 2.2 kohm, never above 3.3 V) and a shared ground. The capture records the SWDIO pin, so it shows the target's answers.",
                 ),
             ],
             triggers=[TriggerCapability(type=t, execution=e, description=d)
@@ -2476,27 +2477,28 @@ class ExistingHostAdapter(HardwareDevice):
                                            spi_clk_div=spi_clk_div,
                                            fast_mode=False)
             elif cfg.protocol == "swd":
-                requests = cfg.extra.get("requests", [])
-                if isinstance(requests, str):
-                    import json
-                    requests = json.loads(requests)
-                ops = []
-                for request in requests:
-                    if not isinstance(request, dict):
-                        raise HardwareError("SWD requests must be objects")
-                    op = "r" if bool(request.get("read", True)) else "w"
-                    ops.append((op, int(bool(request.get("ap", False))),
-                                int(request.get("addr", 0)),
-                                int(request.get("data", 0))))
-                raw = dev.capture_with_gen(
-                    rate_hz=rate, nsamples=nsamp,
-                    stop_evt=stop_evt, progress_cb=cb,
-                    proto="SWD", swd_ops=ops,
-                    swd_clk_hz=max(1, int(cfg.baud)),
-                    swd_swdio_pin=int(cfg.tx_pin),
-                    swd_swclk_pin=int(cfg.scl_pin),
-                    swd_connect=bool(cfg.extra.get("jtag_to_swd", True)),
-                    fast_mode=False)
+                try:
+                    ops = swd.driver_ops(swd.check_route(cfg.extra))
+                    swd.check_clock(cfg.baud)
+                    seconds = swd.burst_symbols(cfg.extra) / (2 * cfg.baud)
+                    # older images cut the internal capture lanes at 50 ms
+                    if seconds > 0.045 and not getattr(
+                            dev, "gen_capture_unlimited", False):
+                        raise ValueError(
+                            f"This SWD burst lasts {seconds * 1000:.0f} ms and this "
+                            "FPGA image captures at most 50 ms: raise SWCLK")
+                    raw = dev.capture_with_gen(
+                        rate_hz=rate, nsamples=nsamp,
+                        stop_evt=stop_evt, progress_cb=cb,
+                        proto="SWD", swd_ops=ops,
+                        swd_clk_hz=int(cfg.baud),
+                        swd_swdio_pin=int(cfg.tx_pin),
+                        swd_swclk_pin=int(cfg.scl_pin),
+                        swd_connect=swd.jtag_to_swd(cfg.extra),
+                        fast_mode=False)
+                except ValueError as exc:
+                    # the driver refuses a rate or pin pair it cannot do
+                    raise HardwareError(str(exc)) from None
             elif cfg.protocol == "bitbang":
                 raise HardwareError(
                     "Bit Banger raw mode currently supports standalone send; "

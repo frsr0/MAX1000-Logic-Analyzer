@@ -35,7 +35,7 @@ has an explicit scope boundary.
 | I²C | START/STOP, address, ACK/NACK, 7/10-bit | Master write/read Bit Banger | **HW** via jumper and LIS3DH |
 | SPI | Configurable CPOL/CPHA, MOSI/MISO/CS | SPI mode 0 and mode 3, CS/MISO routes | **HW** loopback and LIS3DH mode-3 reads |
 | RS-485 | Half-duplex decoder | UART-compatible generator plus DE route | **HW** loopback and generator matrix |
-| SWD | SWD packet decoder | SWD line-reset/turnaround/ACK generator | **SW** protocol path; no external SWD target attached |
+| SWD | SWD packet decoder | SWD line-reset/turnaround/ACK generator, open-drain SWDIO/SWCLK (external pull-ups) with the SWDIO pin captured; [request form and per-request answers](generator-routing.md#swd-requests) | **SW** protocol path and mock target; no real SWD target tested |
 | Modbus RTU | Stacked UART decoder with CRC/function parsing | MIL/generator workflows | **SW/HW** where a loopback or device is available |
 | Parallel bus | Clocked multi-channel decoder | Not a dedicated generator protocol | **SW** decoder coverage |
 | 1-Wire | Reset, presence, and byte decoder | No dedicated hardware generator | **SW** decoder coverage |

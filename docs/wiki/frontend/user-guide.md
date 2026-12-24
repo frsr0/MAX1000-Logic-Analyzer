@@ -112,6 +112,15 @@ the expected result.
 
 ![Live UART generator waveform and decoded bytes](../../../frontend/test-results/screenshots/live-generator-session-waveform.png)
 
+For SWD, wire SWDIO, SWCLK and ground to the target with a pull-up (about
+2.2 kohm, to the target's supply, never above 3.3 V) on both signals: they are
+open drain. Set **SWCLK speed** (100 kHz by default), add requests as rows (or
+use a preset) and press **Send and capture**: the result lists what each request
+got back, read from the SWDIO pin. A list with a write needs a tick first,
+because a failed capture is retried. See
+[SWD requests](../generator-routing.md#swd-requests); no real SWD target has
+been tested.
+
 ## Inspect the on-board accelerometer
 
 The diagnostics workflow can create a live LIS3DH `WHO_AM_I` capture using

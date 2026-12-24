@@ -245,26 +245,21 @@ def decode_spi(ch, samplerate, miso_idx=3, sclk_idx=1, filter_threshold=0):
 
 
 def _swd_sample_bits(swclk, swdio):
-    """Sample SWDIO at the middle of every SWCLK-high plateau.
+    """Sample SWDIO in the last sample before every SWCLK rising edge.
+
+    A target changes SWDIO on the rising edge, so the bit of this clock is
+    the level from just before it; the host changes it on the falling edge,
+    so its bits are settled there too.
 
     Returns (bits, positions) where positions are the sample indices of the
-    rising edges (mid-plateau sampling for the same settling reasons as
-    decode_spi/decode_i2c).
+    rising edges.
     """
     n = min(len(swclk), len(swdio))
     bits, pos = [], []
-    i = 1
-    while i < n:
+    for i in range(1, n):
         if swclk[i - 1] == 0 and swclk[i] == 1:    # SWCLK rising edge
-            j = i
-            while j < n and swclk[j] == 1:
-                j += 1
-            mid = min((i + j) // 2, n - 1)
-            bits.append(1 if swdio[mid] else 0)
+            bits.append(1 if swdio[i - 1] else 0)
             pos.append(i)
-            i = j
-        else:
-            i += 1
     return bits, pos
 
 

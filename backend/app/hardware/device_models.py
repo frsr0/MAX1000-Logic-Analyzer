@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class DeviceDescriptor(BaseModel):
@@ -87,6 +87,13 @@ class GeneratorConfig(BaseModel):
     repeat: int = Field(default=1, ge=0, le=1_000_000)
     continuous: bool = False
     extra: Dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _swd_clock_default(self):
+        # baud is SWCLK for swd, and its open-drain lines want it slow
+        if self.protocol == "swd" and "baud" not in self.model_fields_set:
+            self.baud = 100_000
+        return self
 
 
 class GeneratorStatus(BaseModel):

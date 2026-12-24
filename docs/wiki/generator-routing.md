@@ -109,10 +109,89 @@ rejects duplicate capture channels or pins that overlap MOSI/SCLK.
 ### I²C, SWD, and Bit Banger
 
 I²C and SWD use the two base outputs and their protocol-specific host symbol
-encoders. SWD capture is useful with an electrically connected target; a
-disconnected target cannot provide response bits. Bit Banger exposes the raw
-bounded symbol list and does not add open-drain hardware—open-drain behavior
-must be represented by host symbols and external wiring.
+encoders, both open drain (see [SWD requests](#swd-requests) for the pull-ups).
+Bit Banger exposes the raw bounded symbol list and drives push-pull: it cannot
+hear a target on the line it drives.
+
+## SWD requests
+
+**No real SWD target has been tested.** The form, the checks, the pin routing
+and the answer display are tested with the mock device and fakes. On the board,
+with nothing connected to D0 and D1 (2026-12-24), the SWDIO channel followed the
+open-drain pin and every request at 10 kHz to 1 MHz read "no target answered".
+
+### Wiring
+
+Connect SWDIO, SWCLK and ground to the target. On the SWD route both signals are
+**open drain**: the board only pulls them low, so **both need a pull-up to the
+target's supply, never above 3.3 V**. D0-D14 have only the FPGA's weak pull-ups,
+and many targets have a pull-down on SWCLK that a weak pull-up cannot beat, so
+fit about 2.2 kohm from each line to the target's supply. No series resistor is
+needed.
+
+### Speed and capture
+
+SWCLK is the generator's `baud` field (**SWCLK speed** on the page), 100 kHz by
+default and at least 763 Hz, the slowest the 16-bit divider does. Faster clocks
+need faster edges than a pull-up may give. The capture needs at least 10 samples
+per SWCLK period, so a coarser one is refused; its length is raised to hold the
+whole burst. An FPGA image without the unlimited generator capture also refuses
+a burst longer than 50 ms.
+
+### What the capture records
+
+The SWDIO capture lane is the **pin** itself, so it shows the target as well as
+the host. SWCLK's lane, and one spare lane (the lowest free one) holding what the
+host drove on SWDIO, are copies of the generator's outputs, not of the pins: a
+SWCLK that never rises on the wire looks normal there. Pins 0-22 can be used; a
+pin above 15 is recorded on a free lane. The decoder reads SWDIO just before each
+rising SWCLK edge, because a target changes it on that edge. The routes are
+released after every capture, failed or stopped ones too.
+
+A line that stays low is reported as "SWDIO stays low: pull-up missing or line
+held".
+
+### Requests
+
+`extra.requests` is a list of `{"ap", "read", "addr", "data"}`; `addr` is 0, 4,
+8 or 12 and `data` is an unsigned 32-bit number. The page edits the list as
+rows or, under **Edit as JSON**, as text. The API, MCP `send_generator` and both
+encoders refuse anything else, and an empty list.
+
+| Address | DP read | DP write | AP (MEM-AP bank 0) |
+|---|---|---|---|
+| `0x0` | DPIDR | ABORT | CSW |
+| `0x4` | CTRL/STAT | CTRL/STAT | TAR |
+| `0x8` | RESEND | SELECT | (none) |
+| `0xC` | RDBUFF | TARGETSEL | DRW |
+
+The DP names and the MEM-AP offsets were compared with OpenOCD's
+`arm_adi_v5.h`, not with the Arm ADIv5 specification itself.
+
+Every send starts with a line reset (after the JTAG-to-SWD sequence, if that is
+ticked), and a target expects a DPIDR read first, so the presets that do more
+start with one. AP reads are posted: the value arrives with the next AP read or
+with a read of RDBUFF.
+
+One burst holds 7 requests with JTAG-to-SWD and 8 without on the SWD route, and
+5 or 6 in the Bit Banger template at its default cycle counts (IDCODE discovery
+uses one). A longer list is refused and nothing is sent.
+
+**Send and capture** retries a run that does not pass (no transfer decoded, or a
+bad answer when `extra.expect_target_response` is set), and the retry sends every
+request again, writes included. The page therefore wants a tick before a list
+with a write can be captured, swept, streamed or left looping. The REST and MCP
+calls do not ask.
+
+The result has one row per request, matched to the decoded transfers in order.
+A read has a value only when the ACK was OK; a released line is reported as "no
+target answered", not as `0xFFFFFFFF`. The mock device's answers are simulated:
+it returns DPIDR `0x2BA01477`, echoes power-up requests as acknowledged in
+CTRL/STAT, and gives 0 for other reads unless the request's `data` says otherwise.
+
+The Bit Banger template has its own software waveform. It puts no turnaround
+between the ACK and the data of a write and no idle or second line reset after
+the JTAG-to-SWD value, so use the SWD route for a target.
 
 ## Payload length and Modbus
 
