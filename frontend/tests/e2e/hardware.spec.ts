@@ -1024,7 +1024,7 @@ test('hardware lab launchpad opens apps, keeps them mounted and returns with App
   // Clicking the sidebar entry while on the page returns to the launchpad.
   await page.locator('button.mil-tile[data-app-id="emulator"]').click();
   await page.getByRole('button', { name: 'Hardware lab' }).click();
-  await expect(page.locator('button.mil-tile')).toHaveCount(6);
+  await expect(page.locator('button.mil-tile')).toHaveCount(8);
   await page.getByRole('button', { name: 'Hardware', exact: true }).click();
   await page.getByRole('button', { name: 'Hardware lab' }).click();
   await page.locator('button.mil-tile[data-app-id="max6675"]').click();
