@@ -56,7 +56,12 @@ the image reports it.
 |---|---|
 | Digital | 1024, 10K, 50K, 100K, 250K, 500K, 1M, 2M, 4,194,304 |
 | Analog Fast/Mixed | 1024, 10K, 50K, 100K, 250K |
-| Maximum Analog | 1024, 10K, 50K, 100K |
+| Two-channel and Maximum Analog | 1024, 10K, 50K, 100K, 250K |
+
+One packed analog capture ends after about 21 ms. The backend completes a longer
+untriggered one from the ring stream; when it cannot (a trigger, digital pins with
+two channels, an older image), a warning finding under the settings gives the
+limit.
 
 ## Live Rolling Window
 

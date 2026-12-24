@@ -22,7 +22,7 @@ from ...capture.sample_format import adc_to_volts
 from ..packed_decoder import decode_digital, demux
 from ..adc_rates import packed_pair, pair_rate_hz
 from ..base import HardwareError
-from .analog_all import AnalogAllCaptureStrategy
+from .analog_all import PACKED_ANALOG_START_S, AnalogAllCaptureStrategy
 from .base import CaptureDevice
 from driver.mso_packed import (
     REG_FLAGS_PACKED_ANALOG_ONLY_MASK,
@@ -31,9 +31,6 @@ from driver.mso_packed import (
 )
 
 PAIR_NEEDS_IMAGE = "Two-channel analog needs FPGA image generation 8 or later"
-# Time from the first digital sample to the first analog one: edges on a pin and
-# on an analog input differed by 84-85 us over eight captures (image 10).
-PACKED_ANALOG_START_S = 84.5e-6
 # Extra window so the last, unfinished analog block does not shorten a capture.
 PACKED_ANALOG_TAIL_S = 20e-6
 
@@ -88,6 +85,9 @@ class AnalogPairCaptureStrategy(AnalogAllCaptureStrategy):
     def _window_s(self, dev: CaptureDevice, settings: CaptureSettings) -> float:
         return (super()._window_s(dev, settings)
                 + PACKED_ANALOG_START_S + PACKED_ANALOG_TAIL_S)
+
+    def normal_shortfall(self, dev: CaptureDevice) -> int:
+        return 0        # the window already covers the late start and the tail
 
     def _with_digital(self, dev: CaptureDevice, settings: CaptureSettings,
                       data: bytes, analog: dict):

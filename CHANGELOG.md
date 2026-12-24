@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-24 - Long single analog captures come back whole
+
+- A four- or two-channel analog single capture ends after 4,194,304 sample clocks,
+  about 21 ms (about 5,200 or 10,300 samples per input on generation 8), and used
+  to come back short without saying so.
+- Untriggered, longer captures are now read from the gap-free ring stream Live
+  uses, to exactly the samples asked for. The result is still one single capture.
+  It takes as long as the record lasts, and other device calls wait for it.
+- Where that is not possible (a trigger, the digital pins with two channels, or an
+  image that cannot stream), the capture stays short and a warning gives the
+  samples returned and requested; Capture setup says so before the run. A short
+  one-channel analog capture is reported too.
+- A gap in the ring, dropped samples or an early end of the stream is a warning in
+  the result. A stream silent for 3 s is given up.
+- Four-channel captures offer 250,000 samples like the other analog sources.
+
 ## 2026-12-23 - Uncompressed Live is 20% faster
 
 - 16-channel Live keeps every sample up to 1.5 MHz (was 1.25); 1, 2, 4 or 8 packed

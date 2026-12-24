@@ -15,6 +15,7 @@ num_samples / lane_rate, and the capture word budget is derived from it.
 """
 from __future__ import annotations
 
+import math
 import threading
 from typing import Optional
 
@@ -49,6 +50,9 @@ PACKED_WORDS_PER_SAMPLE = 60_925 / (4 * 24_852)
 PACKED_MAX_WORDS = 4_194_304
 # Packed analog lanes map to mux channels 1..4 (AIN3, AIN1, AIN4, AIN6).
 PACKED_ADC_CHANNELS = (1, 2, 3, 4)
+# Time from the first digital sample to the first analog one: edges on a pin and
+# on an analog input differed by 84-85 us over eight captures (image 10).
+PACKED_ANALOG_START_S = 84.5e-6
 
 
 class AnalogAllCaptureStrategy(CaptureStrategy):
@@ -83,6 +87,19 @@ class AnalogAllCaptureStrategy(CaptureStrategy):
     def _window_s(self, dev: CaptureDevice, settings: CaptureSettings) -> float:
         """Capture time that yields the requested samples per channel."""
         return max(int(settings.num_samples), 1) / self._sample_rate(dev)
+
+    def finite_limit(self, dev: CaptureDevice) -> int:
+        """Most samples per input one capture can hold (about 21 ms)."""
+        rate = self._sample_rate(dev)
+        overhead = (self._window_s(dev, CaptureSettings(num_samples=1))
+                    - 1 / rate)
+        return int((PACKED_MAX_WORDS / float(dev.sample_clk) - overhead) * rate)
+
+    def normal_shortfall(self, dev: CaptureDevice) -> int:
+        """Samples a complete capture lacks: the ADC starts late inside the
+        window, and each lane's last unfinished block of 4 is lost (the board
+        returns 1000 of 1024)."""
+        return math.ceil(PACKED_ANALOG_START_S * self._sample_rate(dev)) + 4
 
     def _with_digital(self, dev: CaptureDevice, settings: CaptureSettings,
                       data: bytes, analog: dict):

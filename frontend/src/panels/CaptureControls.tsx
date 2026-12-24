@@ -237,13 +237,9 @@ function rateOptionsForMode(mode: CaptureMode, lanes = 1, fastAdc = false, fastL
 
 function depthOptionsForMode(mode: CaptureMode) {
   if (!ANALOG_MODES.includes(mode)) return DIGITAL_DEPTHS;
-  // Maximum analog uses the packed MSO path: one packed capture is bounded
-  // by the SDRAM word budget (~4.19M words at a 1 MHz word-clock floor
-  // => ~100k samples/lane at the measured ~24 kS/s/lane). Larger requests
-  // would silently truncate, so cap the selectable depths.
-  if (mode === 'analog_all' || mode === 'analog_all_continuous') {
-    return ANALOG_DEPTHS.filter((n) => n <= 100_000);
-  }
+  // One packed capture (four- and two-channel analog) ends after about 21 ms,
+  // but the backend reads a longer untriggered one from the ring stream, and
+  // warns when it cannot. So every analog depth is offered.
   return ANALOG_DEPTHS;
 }
 

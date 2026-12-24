@@ -86,6 +86,19 @@ UI labels them as gapped; capabilities `image_features` lists
 `packed_analog_stream` when the image can stream. See "Live throughput limits"
 in `../hardware-validation.md`.
 
+Long single analog captures: an `analog_all` or `analog_pair` `capture()` asking
+for more than one packed capture holds (`finite_limit`, about 21 ms) reads exactly
+`num_samples` per input from the matching `*_continuous` ring stream and returns
+one result; the settings and session keep the single mode. The adapter lock is
+held throughout and the stream is read on the calling thread (no read-ahead), so
+no other capture interleaves. Ring gaps and dropped samples are warnings (and
+`gaps` / `dropped_samples`), an early end returns what was read with a warning,
+and `LONG_ANALOG_STALL_S` (3 s) without data ends it. A capture with a trigger,
+with `analog_pair_digital`, or on an image that cannot stream stays finite:
+`validate_settings` adds a `warning` finding and the short result carries a
+"Short capture" warning with the samples returned and requested. Short
+`analog_fast` single captures are warned about too.
+
 `digital_narrow` captures the smallest aligned group that holds
 `settings.enabled_digital` (an aligned group of 1, 2, 4 or 8 channels) and masks
 channels that are not enabled. Validation errors: enabled channels that span both

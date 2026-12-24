@@ -756,6 +756,11 @@ class CaptureManager:
                     session = self._result_to_session(settings, result, name, run)
                     self._carry_over_channels(session, copy_channels_from)
                     self._carry_over_decoders(session, copy_decoders_from)
+                    # a long analog capture comes from the ring stream
+                    self.capture_health["gaps"] += int(result.gaps or 0)
+                    if result.dropped_samples is not None:
+                        self.capture_health["dropped_samples"] = min(
+                            0xFFFF, int(result.dropped_samples))
                     if result.truncated:
                         # capture_health is reset per run, so a single-shot
                         # truncation is reported by the result warning and

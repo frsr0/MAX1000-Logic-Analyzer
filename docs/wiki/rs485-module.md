@@ -28,8 +28,9 @@ An unconnected analog input mirrors whichever input was converted before it, so
 a signal there does not prove a wire. The app fails a run whose A and B move
 in the same direction.
 
-Inputs other than AIN3 + AIN1 capture about 21 ms at most, so use AIN3 + AIN1
-for slow baud rates or long messages.
+With RO connected, a fixed window on inputs other than AIN3 + AIN1 is about 21 ms
+at most, so use AIN3 + AIN1 (or leave RO unconnected) for slow baud rates or long
+messages.
 
 ## Voltages first
 
@@ -57,7 +58,8 @@ most.
 
 All are selectable. RO can be any of D0–D14 or PIO_01 (the pins a capture
 samples). A and B can be any two analog inputs; a pair other than AIN3 + AIN1
-needs image generation 8 and captures about 21 ms at most. If RE is wired to DE
+needs image generation 8, and with RO connected a fixed window is about 21 ms at
+most. If RE is wired to DE
 or to GND on the board, set RE to not connected.
 
 ## The screen

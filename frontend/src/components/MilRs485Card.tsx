@@ -533,7 +533,8 @@ export function MilRs485Card() {
       {problem && <div className="finding warning">{problem}</div>}
       {config.a_adc + config.b_adc !== 3 && !problem && (
         <p className="hint">
-          These inputs need FPGA image generation 8.{!live_capture && ' A fixed window is about 21 ms at most.'}
+          These inputs need FPGA image generation 8.{!live_capture && config.ro_pin !== null
+            && ' With RO connected, a fixed window is about 21 ms at most.'}
         </p>
       )}
       <div className="button-row wrap sticky-actions">

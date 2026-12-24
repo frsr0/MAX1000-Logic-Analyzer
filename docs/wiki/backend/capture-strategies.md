@@ -134,7 +134,12 @@ after RLE; `rle` expands full words directly. Mixed/analog readback remains raw.
   the observed seconds per word. Older images repeat finite captures and are
   gapped
 - Derives a packed-word budget from the requested per-lane window, capped by
-  4,194,304 SDRAM words
+  4,194,304 SDRAM words. The budget runs out at the sample clock, so one finite
+  capture ends after about 21 ms (`finite_limit`, samples per lane; about 5,200
+  here and 10,300 for the pair on generation 8). A complete capture is about 25
+  samples short per lane, because the ADC starts late inside the window
+- Longer single captures do not use the strategy when they can stream: see
+  "Long single analog captures" in `existing-host-adapter.md`
 - Packed deltas wrap modulo 4096 on generation 8 (block width 0..12), so a step
   over 1023 codes between two samples of one lane decodes exactly; before that
   such a step decoded wrong until the next block's anchor (up to three samples)

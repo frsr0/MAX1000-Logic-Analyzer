@@ -204,11 +204,14 @@ def test_a_short_capture_is_reported(tmp_path):
             result = super().capture(settings)
             half = settings.num_samples // 2
             result.analog = {k: v[:half] for k, v in result.analog.items()}
+            result.warnings = ["Short capture: from the adapter"]
             return result
 
     result = run_rs485(Short(), Rs485ModuleRequest(ro_pin=None),
                        SessionStore(tmp_path))
-    assert any("window was captured" in w for w in result["warnings"])
+    (note,) = [w for w in result["warnings"] if "captured" in w.lower()
+               or "Short capture" in w]
+    assert "window was captured: Wait for a signal" in note
 
 
 def _fed(window, a, chunk=64):

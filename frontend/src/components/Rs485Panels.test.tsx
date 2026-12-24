@@ -187,6 +187,10 @@ describe('MilRs485Card edges', () => {
     expect(screen.getByText(/FPGA image generation 8/)).toBeTruthy();
     set('Capture', 'window');
     expect(screen.getByText(/about 21 ms at most/)).toBeTruthy();
+    // without the digital pins the backend can capture the whole window
+    set('RO (receiver output)', '');
+    expect(screen.queryByText(/about 21 ms at most/)).toBeNull();
+    set('RO (receiver output)', '14');
     set('Action', 'listen');
     set('Listen window (ms)', '30');
     fireEvent.click(screen.getByLabelText('Decode Modbus RTU frames'));

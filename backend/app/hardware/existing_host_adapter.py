@@ -110,6 +110,8 @@ LIVE_FAST_MIN_BYTES_PER_SAMPLE = 0.435
 # words per second above which that is done. Slower streams leave the link idle
 # long enough to unpack and store a window, and keep the device lock free then.
 LIVE_READ_AHEAD = 4
+# A long single analog capture gives up when the ring stream is silent this long.
+LONG_ANALOG_STALL_S = 3.0
 LIVE_READ_AHEAD_MIN_WORDS_S = 1_300_000.0
 # Unread samples (half the ring) at which a busy fast Live stream gives up.
 LIVE_FAST_BACKLOG_MAX = 2_097_152
@@ -301,6 +303,35 @@ def _read_ahead(step, depth: int = LIVE_READ_AHEAD):
                 results.get(timeout=0.01)
             except queue.Empty:
                 pass
+
+
+class _StallStop(threading.Event):
+    """A stop event that also sets itself when no data came for *stall_s*.
+
+    The driver waits for ring data for ever, but it polls its stop event.
+    """
+
+    def __init__(self, stop_evt: Optional[threading.Event], stall_s: float):
+        super().__init__()
+        self._stop_evt = stop_evt
+        self._stall_s = stall_s
+        self.feed()
+
+    def feed(self) -> None:
+        self._deadline = time.monotonic() + self._stall_s
+
+    def is_set(self) -> bool:
+        return ((self._stop_evt is not None and self._stop_evt.is_set())
+                or time.monotonic() > self._deadline)
+
+    def wait(self, timeout: Optional[float] = None) -> bool:
+        if not self.is_set():
+            time.sleep(timeout or 0)
+        return self.is_set()
+
+
+class _CaptureStopped(HardwareError):
+    """The user stopped the capture; the device needs no recovery."""
 
 
 class ExistingHostAdapter(HardwareDevice):
@@ -690,6 +721,16 @@ class ExistingHostAdapter(HardwareDevice):
                                "generation 5 or later; this image packs one "
                                "channel only",
                 })
+        limit = self._finite_analog_limit(settings)
+        blocker = self._long_analog_blocker(settings) if limit else None
+        if limit and blocker and settings.num_samples > limit:
+            findings.append({
+                "level": "warning",
+                "message": f"Only about {limit:,} of the {settings.num_samples:,} "
+                           "samples per input will be captured: a packed analog "
+                           "capture ends after about 21 ms, and it cannot run "
+                           f"longer because {blocker}",
+            })
         sample_clk = float(self._dev.sample_clk) if self._dev else 200_000_000.0
         # without this an edge trigger with no channel captures straight away
         if (settings.trigger.type in {"rising", "falling", "high", "low", "pattern",
@@ -822,12 +863,19 @@ class ExistingHostAdapter(HardwareDevice):
             t0 = time.time()
             self._log(f"capture rate={settings.sample_rate:.0f} "
                       f"nsamp={settings.num_samples} mode={settings.mode}")
+            limit = self._finite_analog_limit(settings)
+            long_analog = bool(limit and settings.num_samples > limit
+                               and not self._long_analog_blocker(settings))
             try:
-                driver_progress = _adapt_driver_progress(progress)
-                result = strategy.capture(dev, settings, trigger=trigger,
-                                          progress=driver_progress,
-                                          stop_evt=stop_evt)
-            except NoTriggerError:
+                if long_analog:
+                    result = self._capture_long_analog(settings, progress,
+                                                       stop_evt)
+                else:
+                    driver_progress = _adapt_driver_progress(progress)
+                    result = strategy.capture(dev, settings, trigger=trigger,
+                                              progress=driver_progress,
+                                              stop_evt=stop_evt)
+            except (NoTriggerError, _CaptureStopped):
                 raise  # the driver already disarmed; nothing to recover
             except HardwareError:
                 self._recover_after_failed_capture()
@@ -837,6 +885,10 @@ class ExistingHostAdapter(HardwareDevice):
                 self._recover_after_failed_capture()
                 raise HardwareError(f"Capture failed: {e}") from e
             self._timings["last_capture_s"] = time.time() - t0
+            if long_analog:
+                # exact length or already warned; the driver's finite-capture
+                # flags below would be left over from an earlier capture
+                return result
             if settings.mode in ("continuous", "rolling"):
                 try:
                     result.dropped_samples = dev.read_dropped_samples()
@@ -868,6 +920,21 @@ class ExistingHostAdapter(HardwareDevice):
                     result.warnings.append(
                         f"Device returned {committed} effective samples for "
                         f"{requested} requested")
+            # Analog-only single captures have no digital words to count.
+            if (settings.mode in ("analog", "analog_fast", "analog_all",
+                                  "analog_pair") and result.analog):
+                requested = int(settings.num_samples)
+                got = min(len(values) for values in result.analog.values())
+                normal = (strategy.normal_shortfall(dev)
+                          if limit is not None else 0)
+                if got < requested - normal:
+                    note = (f"Short capture: {got:,} of {requested:,} requested "
+                            "samples per input returned")
+                    if limit and requested > limit:
+                        note += (". A packed analog capture ends after about "
+                                 "21 ms, and it cannot run longer because "
+                                 f"{self._long_analog_blocker(settings)}")
+                    result.warnings.append(note)
             # If packed capture mode was active, decode the compressed stream.
             # packed_decode returns (16, N) uint8 bit-planes and raw 12-bit ADC
             # codes; CaptureResult.digital is a 1-D bit-packed uint16 per
@@ -883,6 +950,83 @@ class ExistingHostAdapter(HardwareDevice):
                 result.analog = {f"a{c[3:]}": adc_to_volts(codes)
                                  for c, codes in ana.items()}
             return result
+
+    def _finite_analog_limit(self, settings: CaptureSettings) -> Optional[int]:
+        """Samples per input one packed analog capture holds; None for
+        modes without that limit."""
+        if settings.mode not in ("analog_all", "analog_pair") or self._dev is None:
+            return None
+        if settings.mode == "analog_pair" and not packed_pair(self._dev):
+            return None     # no capture at all: that has its own error
+        return self._strategy_for(settings).finite_limit(self._dev)
+
+    def _long_analog_blocker(self, settings: CaptureSettings) -> Optional[str]:
+        """Why a single analog capture cannot be read from the ring stream,
+        which is how it gets past one packed capture; None when it can."""
+        if settings.trigger.type != "none":
+            return "it uses a trigger"
+        if settings.mode == "analog_pair":
+            if settings.analog_pair_digital:
+                return "it also records the digital pins"
+        elif not self.supports_packed_analog_stream:
+            return "this FPGA image cannot stream it"
+        return None
+
+    def _capture_long_analog(self, settings: CaptureSettings,
+                             progress: Optional[ProgressCb],
+                             stop_evt: Optional[threading.Event]) -> CaptureResult:
+        """Exactly num_samples per input from the gap-free ring stream.
+
+        The caller holds self._lock throughout, so no other capture can
+        interleave. The stream is read on this thread: a reader thread would
+        wait for that lock for ever.
+        """
+        wanted = int(settings.num_samples)
+        watch = _StallStop(stop_evt, LONG_ANALOG_STALL_S)
+        stream = self._stream_ring(
+            settings.model_copy(update={"mode": f"{settings.mode}_continuous"}),
+            None, watch, {}, read_ahead=False)
+        parts: Dict[str, list] = {}
+        got = gaps = 0
+        dropped: Optional[int] = None
+        rate = 0.0
+        try:
+            for chunk in stream:
+                watch.feed()
+                for key, values in chunk.analog.items():
+                    parts.setdefault(key, []).append(values)
+                got = min(sum(map(len, lane)) for lane in parts.values())
+                rate = chunk.sample_rate
+                gaps += chunk.gaps
+                if chunk.dropped_samples is not None:
+                    dropped = (dropped or 0) + chunk.dropped_samples
+                if progress:
+                    progress(min(got, wanted), wanted, "capturing")
+                if got >= wanted or watch.is_set():
+                    break
+        finally:
+            stream.close()
+        if stop_evt is not None and stop_evt.is_set():
+            raise _CaptureStopped("Capture cancelled")
+        if not got:
+            raise HardwareError("The analog ring stream delivered no samples")
+        warnings: List[str] = []
+        if got < wanted:
+            warnings.append(
+                f"Short capture: the ring stream ended after {got:,} of "
+                f"{wanted:,} requested samples per input")
+        if gaps:
+            warnings.append(
+                f"The samples are not continuous: the ring stream skipped data "
+                f"{gaps} time(s) during this capture")
+        if dropped:
+            warnings.append(f"The FPGA reported {dropped} dropped samples")
+        length = min(got, wanted)
+        return CaptureResult(
+            sample_rate=rate, divider=0, warnings=warnings, gaps=gaps,
+            dropped_samples=dropped,
+            analog={key: np.concatenate(lane)[:length]
+                    for key, lane in parts.items()})
 
     # Modes the SDRAM ring can stream (Live). analog_all_continuous streams
     # only on images that can drop the packed digital packets (generation 6,
@@ -947,7 +1091,8 @@ class ExistingHostAdapter(HardwareDevice):
 
     def _stream_ring(self, settings: CaptureSettings,
                      progress: Optional[ProgressCb],
-                     stop_evt: Optional[threading.Event], handover: dict):
+                     stop_evt: Optional[threading.Event], handover: dict,
+                     read_ahead: bool = True):
         """One ring stream at one rate and codec.
 
         Raw readback, except fast Live above the raw ceiling, which is RLE.
@@ -1144,7 +1289,8 @@ class ExistingHostAdapter(HardwareDevice):
                 return item, new_gap
 
         windows = (_read_ahead(read_window)
-                   if (words_per_s or 0.0) > LIVE_READ_AHEAD_MIN_WORDS_S
+                   if (read_ahead
+                       and (words_per_s or 0.0) > LIVE_READ_AHEAD_MIN_WORDS_S)
                    else (window for window in iter(read_window, None)))
         try:
             for item, new_gap in windows:
@@ -2098,7 +2244,7 @@ class ExistingHostAdapter(HardwareDevice):
 
         AIN3 and AIN1 use the mixed capture, which can slow its frame rate to
         cover seconds. The other two inputs only exist in the four-input
-        capture, which ends after about 21 ms whatever is asked.
+        capture, held here under the about 21 ms one capture lasts.
         """
         if adc_channel not in (1, 2, 3, 4):
             raise HardwareError("Analog input must use ADC channel 1, 2, 3, or 4")

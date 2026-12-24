@@ -1013,3 +1013,18 @@ it('keeps channel names and colours for the next capture: default on, remembered
   fireEvent.click(remembered);
   expect(localStorage.getItem('msa_keep_channels')).toBe('on');
 });
+
+it('offers long analog single captures and shows the backend limit warning once', async () => {
+  const message = 'Only about 5,191 of the 250,000 samples per input will be captured';
+  vi.spyOn(api, 'validateSettings').mockResolvedValue({ findings: [{ level: 'warning', message }] } as never);
+  useApp.setState({ captureSettings: settings({
+    mode: 'analog_all', analog_enabled: true, enabled_digital: [], sample_rate: 24.85e3,
+    num_samples: 250_000 }) });
+  render(<CaptureControls />);
+  const length = screen.getByLabelText('Capture length') as HTMLSelectElement;
+  // four channels go as deep as the other analog sources
+  expect(length.value).toBe('250000');
+  expect(useApp.getState().captureSettings.num_samples).toBe(250_000);
+  await waitFor(() => expect(screen.getAllByText(message)).toHaveLength(1));
+  expect(screen.getByText(message).className).toBe('finding warning');
+});

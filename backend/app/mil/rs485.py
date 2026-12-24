@@ -634,11 +634,16 @@ def run_rs485(device, request: Rs485ModuleRequest, store,
         # A send window holds 2.2 repeats; 1.2 still contain one whole message.
         enough = 0.55 if request.action == "send" else 0.9
         if len(a) < enough * settings.num_samples:
+            # RO puts the digital pins in the capture, which keeps it short;
+            # one warning, so the adapter's goes
+            reason = ("with RO wired these inputs capture about 21 ms at most. "
+                      if settings.analog_pair_digital else "")
+            warnings = [w for w in warnings if not w.startswith("Short capture:")]
             warnings.append(
                 f"Only {len(a) / rate * 1000:.0f} ms of the "
                 f"{settings.num_samples / rate * 1000:.0f} ms window was "
-                "captured: these inputs capture about 21 ms at most. Wait for "
-                "a signal instead, or use a faster baud rate")
+                f"captured: {reason}Wait for a signal instead, or use a faster "
+                "baud rate")
         a, b = a[SETTLE_SAMPLES:], b[SETTLE_SAMPLES:]
         if digital is not None:
             digital = digital[SETTLE_SAMPLES:]
