@@ -100,9 +100,20 @@ def test_the_limit_is_the_drivers_and_one_more_is_refused(connect, limit):
             config(at_limit + [DPIDR], jtag_to_swd=connect))
 
 
+# The same table as the maxRequests test in SwdRequestForm.test.tsx.
 @pytest.mark.parametrize("extra, limit", [
-    ({}, 5), ({"jtag_to_swd": False}, 6),
-    ({"idcode_discovery": True}, 4),  # discovery takes one place
+    ({}, 7),
+    ({"jtag_to_swd": False}, 8),
+    ({"idcode_discovery": True}, 6),  # discovery takes one place
+    ({"idle_cycles": 0}, 8),
+    ({"jtag_to_swd": False, "idle_cycles": 0}, 9),
+    ({"idle_cycles": 100}, 2),
+    ({"repeat": 2}, 2),
+    ({"line_reset_cycles": 8}, 7),
+    ({"line_reset_cycles": 100}, 5),
+    ({"turnaround_cycles": 4}, 6),
+    ({"jtag_to_swd": False, "idle_cycles": 0, "turnaround_cycles": 2,
+      "line_reset_cycles": 50}, 9),
 ])
 def test_bit_banger_swd_limit(extra, limit):
     base = {"encoding": "swd", **extra}

@@ -102,7 +102,8 @@ def test_swd_generation_validates_requests_and_emits_read_write_data():
         requests=[{"read": True, "ack": 2}],
     )
     assert len(read) == len(write)
-    assert len(wait) < len(read)
+    # a WAIT keeps the SWD route's packet shape: the data phase is still clocked
+    assert len(wait) == len(read)
 
 
 def test_protocol_dispatch_and_uart_containment_report_are_explicit():

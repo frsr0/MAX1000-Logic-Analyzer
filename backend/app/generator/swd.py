@@ -34,6 +34,9 @@ DEFAULT_CLOCK_HZ = 100_000
 # The 16-bit divider's floor at a 100 MHz system clock: 1e8 / (2 * 65536.25).
 MIN_CLOCK_HZ = 763
 MIN_SAMPLES_PER_CLOCK = 10
+# A line reset is at least 50 clocks with SWDIO high; the driver sends 56.
+MIN_RESET_CLOCKS = 50
+RESET_CLOCKS = 56
 MAX_CAPTURE_SAMPLES = 4_194_304
 CAPTURE_MARGIN = 1.20
 CAPTURE_GUARD_SAMPLES = 2_000
@@ -178,6 +181,62 @@ def host_symbols(extra: Dict[str, Any]) -> List[int]:
     return bit_bang.swd_sequence_symbols(ops, connect=jtag_to_swd(extra))
 
 
+def _drive_target(packet: List[int], clock: int, value: int, bits: int) -> None:
+    for offset in range(bits):
+        level = (value >> offset) & 1
+        # A target changes SWDIO on the rising edge, so a bit starts in
+        # the previous clock's high half and ends with this clock's low.
+        for index in (2 * (clock + offset) - 1, 2 * (clock + offset)):
+            packet[index] &= 2 | level  # open drain: either side pulls low
+
+
+def answered_packet(request: SwdRequest, value: int, idle_clocks: int = 8,
+                    turnaround: int = 1) -> List[int]:
+    """The driver's packet for one request with a target's ACK, and after an OK
+    the read data, put where the host releases SWDIO.
+
+    The data phase is clocked whatever the ACK, as the driver does.
+    """
+    from driver import bit_bang  # through the HOST_DIR shim
+
+    ap = int(request.ap)
+    packet = (bit_bang.swd_read_symbols(ap, request.addr, idle_clocks) if request.read
+              else bit_bang.swd_write_symbols(ap, request.addr, request.data, idle_clocks))
+    # lengthen both turnarounds, the later one first so the earlier stays put
+    for clock in (45 if request.read else 12, 8):
+        packet[2 * clock:2 * clock] = packet[2 * clock:2 * clock + 2] * (turnaround - 1)
+    _drive_target(packet, 8 + turnaround, request.ack, 3)
+    if request.ack == 1 and request.read:
+        parity = bin(value).count("1") & 1
+        _drive_target(packet, 11 + turnaround, value | (parity << 32), 33)
+    return packet
+
+
+def template_symbols(options: Dict[str, Any]) -> List[int]:
+    """The Bit Banger SWD template: the route's packets with both sides played,
+    each answer taken from its request. It drives SWDIO push-pull, so it is for
+    exercising decoders and must not be wired to a target.
+    """
+    from driver import bit_bang  # through the HOST_DIR shim
+
+    requests = parse_requests(options.get("requests", []))
+    if options.get("idcode_discovery"):
+        requests = [*parse_requests([{}]), *requests]
+
+    def cycles(name: str, default: int, low: int) -> int:
+        # past the FIFO size a pattern is refused anyway, so go no further
+        return min(bit_bang.MAX_SYMBOLS, max(low, int(options.get(name, default))))
+
+    reset = cycles("line_reset_cycles", RESET_CLOCKS, MIN_RESET_CLOCKS)
+    idle = cycles("idle_cycles", 8, 0)
+    turnaround = cycles("turnaround_cycles", 1, 1)
+    symbols = (bit_bang.swd_jtag_to_swd_symbols(reset) if jtag_to_swd(options)
+               else bit_bang.swd_line_reset_symbols(reset))
+    for request in requests:
+        symbols += answered_packet(request, request.data, idle, turnaround)
+    return symbols
+
+
 def mock_symbols(extra: Dict[str, Any]) -> List[int]:
     """The line the pin would show: the hardware driver's burst, with a
     simulated target pulling the open-drain SWDIO low."""
@@ -188,30 +247,16 @@ def mock_symbols(extra: Dict[str, Any]) -> List[int]:
     symbols = (bit_bang.swd_jtag_to_swd_symbols() if connect
                else bit_bang.swd_line_reset_symbols())
     control = 0
-
-    def drive(packet: List[int], clock: int, value: int, bits: int) -> None:
-        for offset in range(bits):
-            level = (value >> offset) & 1
-            # A target changes SWDIO on the rising edge, so a bit starts in
-            # the previous clock's high half and ends with this clock's low.
-            for index in (2 * (clock + offset) - 1, 2 * (clock + offset)):
-                packet[index] &= 2 | level  # open drain: either side pulls low
-
     for r in requests:
-        packet = (bit_bang.swd_read_symbols(int(r.ap), r.addr) if r.read
-                  else bit_bang.swd_write_symbols(int(r.ap), r.addr, r.data))
-        drive(packet, 9, r.ack, 3)  # after the 8 request clocks and turnaround
-        if r.ack == 1 and r.read:
-            value = r.data
-            if not value and not r.ap and r.addr == 0x0:
-                value = MOCK_DPIDR
-            elif not value and not r.ap and r.addr == 0x4:
-                value = control
-            drive(packet, 12, value | ((bin(value).count("1") & 1) << 32), 33)
-        elif r.ack == 1 and not r.ap and r.addr == 0x4:
+        value = r.data
+        if r.read and not value and not r.ap and r.addr == 0x0:
+            value = MOCK_DPIDR
+        elif r.read and not value and not r.ap and r.addr == 0x4:
+            value = control
+        elif not r.read and r.ack == 1 and not r.ap and r.addr == 0x4:
             # each power-up request bit is acknowledged by the bit above it
             control = (r.data | ((r.data & _POWER_UP_REQUESTS) << 1)) & 0xFFFFFFFF
-        symbols += packet
+        symbols += answered_packet(r, value)
     return symbols
 
 

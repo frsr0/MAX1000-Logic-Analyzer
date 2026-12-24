@@ -230,11 +230,11 @@ def test_swd_with_no_target_is_suggested_as_an_expected_no_target_fixture():
 
 
 def test_swd_without_jtag_selection_needs_different_requests():
-    # The first request's start bit runs into the line reset, so send a spare.
+    # Idle clocks end the line reset, so the first request is read too.
     different = [{"data": 1}, {"data": 1}, {"ap": True, "addr": 4, "data": 2}]
     swd = only(detect.suggest_decoders(
         session(), swd_wave(jtag_to_swd=False, requests=different)), "swd")
-    assert "2 transfers" in swd["reason"]
+    assert "3 transfers" in swd["reason"]
     same = [{"data": 1}, {"data": 1}, {"data": 1}]
     assert "swd" not in [s["decoder_id"] for s in detect.suggest_decoders(
         session(), swd_wave(jtag_to_swd=False, requests=same))]

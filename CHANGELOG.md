@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-24 - Bit Banger SWD template waveform
+
+- Fixed: the template had its own encoder with a wrong waveform (no turnaround
+  before a write's data, no second line reset or idle cycles after
+  JTAG-to-SWD, idle cycles driven high). It is now built from the SWD route's
+  packets, with the target's answers played from each request.
+- SWCLK is now **half** the symbol rate (was a third).
+- `line_reset_cycles` defaults to 56 and is at least 50; `idle_cycles` is now
+  the low time after every packet. A WAIT or FAULT keeps the full data phase.
+- 7 requests fit with JTAG-to-SWD and 8 without (were 5 and 6).
+- The template drives SWDIO push-pull for both sides: **do not connect it to a
+  real target**. See the
+  [guide](docs/wiki/generator-routing.md#bit-banger-swd-template).
+- Known limit, unchanged: both SWD decoders expect a data phase after WAIT or
+  FAULT, so a capture of a debugger that skips it can lose transfers.
+
 ## 2026-12-24 - Waveform replay
 
 - New **Replay** tab beside Export: play one captured digital channel, or two,

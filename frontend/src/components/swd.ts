@@ -18,6 +18,10 @@ export const SWD_DEFAULT_CLOCK_HZ = 100_000;
 export const SWD_MIN_CLOCK_HZ = 763;
 export const SWD_MAX_CLOCK_HZ = 10_000_000;
 
+// SWD line reset lengths in SWCLK cycles: the driver's, and the protocol's least.
+export const SWD_RESET_CYCLES = 56;
+export const SWD_MIN_RESET_CYCLES = 50;
+
 /** What stops the swd route's pins and clock from being sent, or null. */
 export function routeProblem(swdio: number, swclk: number, clock: number): string | null {
   if (swdio === swclk) return 'SWDIO and SWCLK need two different pins.';
@@ -100,17 +104,20 @@ export function hasWrite(requests: unknown): boolean {
 /**
  * Requests that fit one burst of the 1024-symbol generator FIFO.
  * The swd route: the driver's max_swd_ops (7 with JTAG-to-SWD, 8 without; 108 symbols each).
- * Bit Banger: the backend's software encoder, 3 symbols per SWCLK cycle; an
- * imported script's repeat and cycle settings change it.
+ * Bit Banger: the same packets at 2 symbols per SWCLK cycle (7 and 8 with the
+ * default settings); repeat, line reset, idle and turnaround cycles change it.
  */
 export function maxRequests(extra: Record<string, any>, bitbang: boolean): number {
   const connect = extra.jtag_to_swd !== false && extra.jtag_to_swd !== 0;
   if (!bitbang) return connect ? 7 : 8;
-  const fifo = Math.floor(1024 / Math.max(1, Number(extra.repeat ?? 1)));
-  const fixed = Math.max(8, Number(extra.line_reset_cycles ?? 50)) + (connect ? 24 : 0)
-    + Math.max(0, Number(extra.idle_cycles ?? 8));
-  const each = 44 + 2 * Math.max(1, Number(extra.turnaround_cycles ?? 1));
-  const slots = Math.floor((fifo - 3 * fixed) / (3 * each));
+  const cycles = (value: unknown, fallback: number, low: number) =>
+    Math.max(low, Math.trunc(Number(value ?? fallback)));
+  const fifo = Math.floor(1024 / cycles(extra.repeat, 1, 1));
+  const reset = cycles(extra.line_reset_cycles, SWD_RESET_CYCLES, SWD_MIN_RESET_CYCLES);
+  // reset and 4 idle clocks; JTAG-to-SWD puts a reset and 16 select clocks before that
+  const prefix = 2 * ((connect ? 2 * reset + 16 : reset) + 4);
+  const packet = 2 * (44 + 2 * cycles(extra.turnaround_cycles, 1, 1) + cycles(extra.idle_cycles, 8, 0));
+  const slots = Math.floor((fifo - prefix) / packet);
   return Math.max(0, slots - (extra.idcode_discovery ? 1 : 0));
 }
 

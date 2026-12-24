@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any, Iterable, List
 
-from .swd import parse_requests
+from .swd import template_symbols
 
 
 def _hold(level: int, duration_us: float, symbol_rate: int) -> List[int]:
@@ -219,48 +219,8 @@ def pwm_symbols(symbol_rate: int, **options: Any) -> List[int]:
 
 
 def swd_symbols(**options: Any) -> List[int]:
-    """Software SWD transaction exerciser: SWDIO(bit 0)/SWCLK(bit 1)."""
-    out: List[int] = []
-
-    def clock(level: int) -> None:
-        out.extend([int(level) & 1, (int(level) & 1) | 2, int(level) & 1])
-
-    def bits_lsb(value: int, count: int) -> List[int]:
-        return [(int(value) >> i) & 1 for i in range(count)]
-
-    for _ in range(max(8, int(options.get("line_reset_cycles", 50)))):
-        clock(1)
-    if options.get("jtag_to_swd", True):
-        for bit in bits_lsb(0xE79E, 16):
-            clock(bit)
-        for _ in range(8): clock(1)
-    requests = parse_requests(options.get("requests", []))
-    if options.get("idcode_discovery"):
-        requests = [*parse_requests([{}]), *requests]
-    for request in requests:
-        ap = int(request.ap)
-        read = int(request.read)
-        addr = request.addr
-        header = [1, ap, read, (addr >> 2) & 1, (addr >> 3) & 1]
-        # SWD request parity covers APnDP, RnW, A2 and A3; the start bit is
-        # not part of the parity calculation.
-        header.append((ap ^ read ^ header[3] ^ header[4]) & 1)
-        header.extend([0, 1])
-        for bit in header: clock(bit)
-        for _ in range(max(1, int(options.get("turnaround_cycles", 1)))): clock(1)
-        ack = request.ack
-        for bit in bits_lsb(ack, 3): clock(bit)
-        if ack == 1:
-            value = request.data
-            if read:
-                for bit in bits_lsb(value, 32): clock(bit)
-                clock(sum(bits_lsb(value, 32)) & 1)
-            else:
-                for bit in bits_lsb(value, 32): clock(bit)
-                clock(sum(bits_lsb(value, 32)) & 1)
-        for _ in range(max(1, int(options.get("turnaround_cycles", 1)))): clock(1)
-    for _ in range(max(0, int(options.get("idle_cycles", 8)))): clock(1)
-    return out
+    """SWD exerciser for decoders: the SWD route's packets, host and target."""
+    return template_symbols(options)
 
 
 def ps2_symbols(data: bytes, **options: Any) -> List[int]:

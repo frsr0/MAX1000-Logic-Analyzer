@@ -8,7 +8,7 @@ import { isModbusWrite } from '../components/modbus';
 import { PIN_OPTIONS } from '../components/milPins';
 import { DEFAULT_CONFIG, hexBytes, uartFormat } from '../components/rs485Scope';
 import {
-  SWD_DEFAULT_CLOCK_HZ, SWD_MAX_CLOCK_HZ, SWD_MIN_CLOCK_HZ,
+  SWD_DEFAULT_CLOCK_HZ, SWD_MAX_CLOCK_HZ, SWD_MIN_CLOCK_HZ, SWD_MIN_RESET_CYCLES, SWD_RESET_CYCLES,
   hasWrite, listProblem, maxRequests, routeProblem, swdCaptureRate,
 } from '../components/swd';
 import { SwdRequestForm } from '../components/SwdRequestForm';
@@ -540,16 +540,21 @@ export function GeneratorPage() {
               )}
               {cfg.extra?.encoding === 'swd' && (
                 <>
+                  <div className="finding warning">
+                    Plays the target&apos;s answers too and drives SWDIO push-pull throughout: do not connect it to a real
+                    target, both would drive the line. For a target use the SWD protocol.
+                  </div>
                   {swdForm}
                   <label className="field"><span>Line reset / idle cycles</span>
-                    <span className="button-row"><input type="number" min={8} value={cfg.extra.line_reset_cycles ?? 50}
+                    <span className="button-row"><input type="number" min={SWD_MIN_RESET_CYCLES}
+                      value={cfg.extra.line_reset_cycles ?? SWD_RESET_CYCLES}
                       onChange={(e) => setExtra({ line_reset_cycles: Number(e.target.value) })} /><input type="number" min={0} value={cfg.extra.idle_cycles ?? 8}
                       onChange={(e) => setExtra({ idle_cycles: Number(e.target.value) })} /></span></label>
                   <label className="field checkbox"><input type="checkbox" checked={cfg.extra.jtag_to_swd !== false}
                     onChange={(e) => setExtra({ jtag_to_swd: e.target.checked })} /><span>JTAG-to-SWD transition</span></label>
                   <label className="field checkbox"><input type="checkbox" checked={Boolean(cfg.extra.idcode_discovery)}
                     onChange={(e) => setExtra({ idcode_discovery: e.target.checked })} /><span>Prepend IDCODE discovery</span></label>
-                  <div className="hint">SWDIO is bit 0 and SWCLK is bit 1. This is a software exerciser/preview; it does not advertise a hardware SWD generator route.</div>
+                  <div className="hint">SWDIO is bit 0 and SWCLK is bit 1. SWCLK is half the symbol rate.</div>
                 </>
               )}
               {cfg.extra?.encoding === 'pwm' && (
@@ -595,6 +600,7 @@ export function GeneratorPage() {
                 <input type="number" min={1} value={cfg.baud}
                   onChange={(e) => set({ baud: Number(e.target.value) })} />
               </label>
+              {swdBitbang && <div className="hint">SWCLK is {cfg.baud / 2} Hz.</div>}
               <label className="field">
                 <span>2-bit symbols (0–3, comma separated)</span>
                 <input className="mono"

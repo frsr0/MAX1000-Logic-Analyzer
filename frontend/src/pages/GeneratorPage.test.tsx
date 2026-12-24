@@ -500,10 +500,12 @@ it('uses the same form for the Bit Banger SWD template and holds its repeats', a
   choose('bitbang');
   fireEvent.change(screen.getByLabelText('Protocol template'), { target: { value: 'swd' } });
   expect(screen.getByLabelText('Request 1 register')).toHaveProperty('value', '0');
-  expect(screen.getByTestId('swd-count').textContent).toBe('1 of 5 requests fit one burst');
+  expect(screen.getByTestId('swd-count').textContent).toBe('1 of 7 requests fit one burst');
+  expect(screen.getByText(/do not connect it to a real\s+target/)).toBeTruthy();
+  expect(screen.getByText('SWCLK is 4800 Hz.')).toBeTruthy();
   fireEvent.click(screen.getByRole('checkbox', { name: 'Prepend IDCODE discovery' }));
   expect(screen.getByTestId('swd-count').textContent)
-    .toBe('2 of 5 requests fit one burst (IDCODE discovery included)');
+    .toBe('2 of 7 requests fit one burst (IDCODE discovery included)');
   expect(off('Stream continuously')).toBe(false);
   fireEvent.change(screen.getByLabelText('Request 1 direction'), { target: { value: 'write' } });
   expect(off('Stream continuously')).toBe(true);
@@ -521,7 +523,7 @@ it('holds a repeating Bit Banger SWD script import until the write is allowed', 
   const file = { text: vi.fn().mockResolvedValue(JSON.stringify(
     { symbols: [], encoding: 'swd', repeat: 2, requests: [{ read: false }] })) };
   fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [file] } });
-  await waitFor(() => expect(screen.getByTestId('swd-count').textContent).toBe('1 of 1 requests fit one burst'));
+  await waitFor(() => expect(screen.getByTestId('swd-count').textContent).toBe('1 of 2 requests fit one burst'));
   expect(off('Send pattern')).toBe(true);
   // a script file without requests has nothing to send
   const empty = { text: vi.fn().mockResolvedValue(JSON.stringify({ symbols: [], encoding: 'swd' })) };

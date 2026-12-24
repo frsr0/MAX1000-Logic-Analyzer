@@ -174,8 +174,9 @@ start with one. AP reads are posted: the value arrives with the next AP read or
 with a read of RDBUFF.
 
 One burst holds 7 requests with JTAG-to-SWD and 8 without on the SWD route, and
-5 or 6 in the Bit Banger template at its default cycle counts (IDCODE discovery
-uses one). A longer list is refused and nothing is sent.
+the same in the [Bit Banger template](#bit-banger-swd-template) at its default
+cycle counts (IDCODE discovery uses one). A longer list is refused and nothing
+is sent.
 
 **Send and capture** retries a run that does not pass (no transfer decoded, or a
 bad answer when `extra.expect_target_response` is set), and the retry sends every
@@ -189,9 +190,39 @@ target answered", not as `0xFFFFFFFF`. The mock device's answers are simulated:
 it returns DPIDR `0x2BA01477`, echoes power-up requests as acknowledged in
 CTRL/STAT, and gives 0 for other reads unless the request's `data` says otherwise.
 
-The Bit Banger template has its own software waveform. It puts no turnaround
-between the ACK and the data of a write and no idle or second line reset after
-the JTAG-to-SWD value, so use the SWD route for a target.
+### Bit Banger SWD template
+
+The template is an exerciser for decoders, not a way to talk to a target. It
+plays **both sides**: it drives each request's `ack` (default OK) and, for an
+acknowledged read, its `data` (0 unless given, set under **Edit as JSON**; no
+simulated DPIDR or CTRL/STAT values are filled in). It drives SWDIO push-pull
+throughout, so **do not connect it to a real target**: both would drive the
+line. Use the SWD route for a target.
+
+It is built from the same packets as the SWD route, at 2 symbols per SWCLK
+cycle, so **SWCLK is half the symbol rate**. As on the route the data phase is
+clocked whatever the ACK, with SWDIO high for a read nobody acknowledged.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `jtag_to_swd` | on | line reset, `0xE79E`, then the line reset |
+| `line_reset_cycles` | 56 | SWDIO high per reset; anything below 50 is sent as 50. Each reset is followed by 4 idle cycles |
+| `idle_cycles` | 8 | SWDIO low after every packet; 0 runs packets back to back |
+| `turnaround_cycles` | 1 | both turnarounds of each packet; the decoders here assume 1 |
+| `idcode_discovery` | off | a DPIDR read in front |
+| `repeat` | 1 | the whole pattern again |
+
+With the defaults 7 requests fit with JTAG-to-SWD and 8 without.
+
+### Passive captures with WAIT or FAULT
+
+Both SWD decoders expect a data phase after every ACK, as this generator sends.
+A debugger without overrun detection skips it after WAIT or FAULT, and in such a
+capture the decoder takes the following clocks as that transfer's data. In a
+synthetic test the next transfer was lost when up to 15 idle cycles followed the
+WAIT; with 16 to 32 the decoder stayed out of step and also reported transfers
+that were not there; from 33 on nothing was lost. The exact ranges depend on the
+traffic.
 
 ## Payload length and Modbus
 

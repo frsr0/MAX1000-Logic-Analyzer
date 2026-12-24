@@ -480,13 +480,13 @@ def swd_line_reset_symbols(reset_clocks=56, idle_clocks=4):
     return syms
 
 
-def swd_jtag_to_swd_symbols():
+def swd_jtag_to_swd_symbols(reset_clocks=56):
     """JTAG-to-SWD switch: reset, 0xE79E LSB-first, reset, idle."""
     syms = []
-    for _ in range(56):
+    for _ in range(reset_clocks):
         syms += _swd_bit(1)
     syms += _swd_bits(_SWD_JTAG_TO_SWD, 16)
-    return syms + swd_line_reset_symbols()
+    return syms + swd_line_reset_symbols(reset_clocks)
 
 
 def _swd_header_symbols(apndp, rnw, addr):

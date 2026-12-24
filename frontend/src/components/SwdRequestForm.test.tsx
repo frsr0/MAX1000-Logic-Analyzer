@@ -61,10 +61,21 @@ it('has the limits of the two encoders', () => {
   expect(maxRequests({}, false)).toBe(7);
   expect(maxRequests({ jtag_to_swd: false }, false)).toBe(8);
   expect(maxRequests({ jtag_to_swd: 0 }, false)).toBe(8);
-  expect(maxRequests({}, true)).toBe(5);
-  expect(maxRequests({ jtag_to_swd: false }, true)).toBe(6);
-  expect(maxRequests({ idcode_discovery: true }, true)).toBe(4);
-  expect(maxRequests({ repeat: 2, line_reset_cycles: 8, idle_cycles: 0, turnaround_cycles: 1 }, true)).toBe(3);
+  // The same table as test_bit_banger_swd_limit, which checks it against the encoder.
+  const limits: [Record<string, unknown>, number][] = [
+    [{}, 7],
+    [{ jtag_to_swd: false }, 8],
+    [{ idcode_discovery: true }, 6],
+    [{ idle_cycles: 0 }, 8],
+    [{ jtag_to_swd: false, idle_cycles: 0 }, 9],
+    [{ idle_cycles: 100 }, 2],
+    [{ repeat: 2 }, 2],
+    [{ line_reset_cycles: 8 }, 7],
+    [{ line_reset_cycles: 100 }, 5],
+    [{ turnaround_cycles: 4 }, 6],
+    [{ jtag_to_swd: false, idle_cycles: 0, turnaround_cycles: 2, line_reset_cycles: 50 }, 9],
+  ];
+  for (const [extra, limit] of limits) expect([extra, maxRequests(extra, true)]).toEqual([extra, limit]);
   expect(maxRequests({ repeat: 100 }, true)).toBe(0);
 });
 
