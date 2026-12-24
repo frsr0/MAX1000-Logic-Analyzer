@@ -140,6 +140,13 @@ Translates `GeneratorConfig` protocol to register writes:
 - I2C/SPI: set protocol, pins, load bitbang symbols
 - PWM: encode a finite period/duty pattern and load it into the Bit Engine
 
+### External I2C (`external_i2c_*`)
+
+`external_i2c_write`, `read`, `line_check`, `bus_clear` and `release` serve the
+MCP4725, GP8600 and [I2C bus tool](../i2c-tool.md) paths on any two external
+pins. Each call holds the device lock for that one transaction only and turns
+driver errors into `HardwareError`.
+
 ## Hardware Availability Check
 
 ```python

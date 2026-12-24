@@ -896,6 +896,12 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .mil-app-bar h2 { margin: 0; font-size: 16px; }
 .mil-app-bar button:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
 .mil-emulator-status { display: flex; gap: 8px; margin-bottom: 12px; }
+.i2c-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; max-width: 480px; margin: 8px 0; font-family: monospace; font-size: 12px; }
+.i2c-cell { padding: 4px 0; min-width: 0; text-align: center; border: 1px solid var(--border-soft); border-radius: 6px; color: var(--text-dim); }
+button.i2c-cell { color: inherit; font-weight: 700; }
+.i2c-cell[aria-pressed="true"] { outline: 2px solid var(--accent-strong); outline-offset: 1px; }
+.i2c-preview code { overflow-wrap: anywhere; }
+[aria-labelledby="i2c-title"] .mil-layout { grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); }
 @media (prefers-reduced-motion: reduce) { .mil-tile { transition: none; } }
 .max6675-controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 12px; }
 .max6675-controls > .field { width: 200px; }

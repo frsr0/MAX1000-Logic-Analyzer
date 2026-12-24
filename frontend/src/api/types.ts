@@ -573,6 +573,50 @@ export interface Gp8600Result {
   }[];
 }
 
+export interface I2cRoute {
+  sda_pin: number;
+  scl_pin: number;
+  speed_hz: number;
+}
+
+export interface I2cTarget extends I2cRoute {
+  address: number;
+  /** null: no register, a plain read or write. */
+  register_address: number | null;
+  register_bytes: 1 | 2;
+  allow_reserved: boolean;
+}
+
+export interface I2cReply {
+  mock: boolean;
+  sda: string;
+  scl: string;
+  speed_hz: number;
+}
+
+export interface I2cScanResult extends I2cReply {
+  found: number[];
+  probed: number;
+  first_address: number;
+  last_address: number;
+}
+
+export interface I2cTransferResult extends I2cReply {
+  address: number;
+  register_address: number | null;
+  ok: boolean;
+  /** Which byte was not acknowledged. */
+  error: string | null;
+  acks: { label: string; value: number; acked: boolean }[];
+  data_hex: string | null;
+}
+
+export interface I2cClearResult extends I2cReply {
+  ok: boolean;
+  sda_high: boolean;
+  scl_high: boolean;
+}
+
 export interface Mcp4725WaveformConfig {
   address: number;
   sda_pin: number;

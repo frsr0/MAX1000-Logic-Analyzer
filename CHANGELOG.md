@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-24 - I2C bus tool
+
+- New Hardware lab app **I2C bus tool**: scan the bus, read and write registers
+  and clear a stuck bus on any two external digital pins, at 10 to 400 kHz. One
+  read is up to 27 bytes and one write up to 27, fewer with a register; longer
+  requests are refused. See the [guide](docs/wiki/i2c-tool.md).
+- New routes `POST /api/mil/i2c/{scan,read,write,clear}` and MCP tools
+  `i2c_scan`, `i2c_read`, `i2c_write` and `i2c_bus_clear`.
+- The mock device simulates a bus with devices at `0x50` and `0x68`.
+- Checked on the board: a GP8600 is the only address found in 13 scans at 10 to
+  400 kHz (about 1.5 s each), a 0 V register write is acknowledged, and register
+  reads return the on-board sensor's known ID at 100 and 400 kHz. Reading a
+  register from a device on the external pins is not checked yet.
+
 ## 2026-12-24 - Single captures of 1, 2, 4 or 8 channels
 
 - "High-speed few channels" now offers Single as well as Live. The single mode is

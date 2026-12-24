@@ -15,6 +15,7 @@ _GENERATOR = ("generator", None)
 _RS485 = ("mil", "rs485")
 _THERMO = ("mil", "max6675")
 _GP8600 = ("mil", "gp8600")
+_I2C = ("mil", "i2c")
 _NOWHERE = (None, None)
 _DETAIL_LIMIT = 300
 
@@ -24,6 +25,10 @@ ACTIONS = {
     "gp8600_pattern_start": ("Starting a GP8600 pattern", *_GP8600),
     "gp8600_pattern_stop": ("Stopping the GP8600 pattern", *_GP8600),
     "gp8600_waveform": ("Reading the GP8600 output", *_GP8600),
+    "i2c_scan": ("Scanning the I2C bus", *_I2C),
+    "i2c_read": ("Reading an I2C device", *_I2C),
+    "i2c_write": ("Writing an I2C device", *_I2C),
+    "i2c_bus_clear": ("Clearing the I2C bus", *_I2C),
     "connect_analyser": ("Connecting to the analyser", *_NOWHERE),
     "disconnect_analyser": ("Disconnecting the analyser", *_NOWHERE),
     "capture": ("Starting a capture", *_CAPTURE),

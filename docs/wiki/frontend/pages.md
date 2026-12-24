@@ -57,7 +57,7 @@ loopback capture, stop, and self-test actions.
 
 The Hardware lab (`page === 'mil'`): a launchpad grid of apps, one tile per
 entry of the registry in `src/mil/apps.tsx` (LIS3DH accelerometer, MCP4725 DAC,
-GP8600 DAC, MAX6675 logger, MAX485 RS-485 module, machine-in-loop emulator). A tile opens the app full width under
+GP8600 DAC, MAX6675 logger, MAX485 RS-485 module, I2C bus tool, machine-in-loop emulator). A tile opens the app full width under
 an "Apps" back button and title bar. The open app id is `milApp` in the store
 (null = launchpad), persisted in `localStorage` (`msa_mil_app`; unknown ids show
 the launchpad), set by the MCP tool `show_app_page(page="mil", app=...)` and
@@ -85,6 +85,10 @@ for the looping pattern and `MilGp8600Scope.tsx` for the live output view) is
 described in the [GP8600 guide](../gp8600.md). While a pattern loops the board
 is reserved: captures, the generator and the other lab apps are refused until
 it stops.
+
+The [I2C bus tool](../i2c-tool.md) (`src/components/MilI2cCard.tsx`) scans for
+devices, reads and writes registers and clears a stuck bus. It is not yet
+checked on the board.
 
 ## DiagnosticsPage (`DiagnosticsPage.tsx`)
 

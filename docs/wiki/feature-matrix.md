@@ -74,7 +74,8 @@ has an explicit scope boundary.
 | GP8600 voltage/current DAC app (set, sweep, looping six-value pattern, live waveform, MCP) | [GP8600 guide](gp8600.md), MIL card | **HW** at `0x58` on PMOD 1-2, read back on AIN3 through a 6.8k/2.32k divider: 0-6, 0-10 and 0-12 V and 0-20 mA sweeps (2026-12-14); 110 loop starts and stops on generation 11 with the module still working. 0-5 V checked at one low value only. |
 | MAX6675 thermocouple datalogger | [MAX6675 guide](max6675.md), MIL card | **HW** for two sensors on separate lines (PMOD 1-3 and D4/D3/D2): live readings, logging through a capture, CSV export, offsets, high alarm, notes, °F display, resume after a backend restart, automatic reconnect, run length and Clear; **SW** for four channels, shared SO/SCK, desktop alerts and long runs, which were not tested on hardware. |
 | MCP server, `app_api`/`app_request` gateway and `app_ui`/`app_ui_act` window bridge | WEBAPP.md "AI / MCP integration", [desktop/README.md](../../desktop/README.md) | **SW** backend and frontend unit tests |
-| Hardware lab launchpad (six apps; closed apps keep running) | [Pages](frontend/pages.md) | **SW** unit tests |
+| I2C bus tool (scan, register read and write, bus clear, MCP) | [I2C bus tool](i2c-tool.md), MIL card | **HW** scan, write, NACK and bus clear with a GP8600 (2026-12-24); register read with the on-board sensor through the same driver code; stuck lines in tests only |
+| Hardware lab launchpad (seven apps; closed apps keep running) | [Pages](frontend/pages.md) | **SW** unit tests |
 | Debug bundles and sanity checks | [WebSocket Diagnostics](backend/websocket-diagnostics.md) | **SW** |
 | Frontend screenshot/e2e suite | [Build and Test](frontend/build-and-test.md) | Typecheck/build pass; hardware scenario includes real-board sessions |
 | Bit Banger scripts and presets | [Recent Software Features](recent-software-features.md) | **SW/HW**; 256-byte (1,024 two-bit symbol) FIFO boundary |

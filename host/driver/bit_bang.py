@@ -263,6 +263,32 @@ def i2c_read_symbols(write_frame, read_len, dev_r):
     return syms
 
 
+def i2c_plain_read_symbols(read_len, dev_r):
+    """START | dev_r | read_len bytes | STOP, with no write phase.
+
+    This is i2c_read_symbols without its repeated START (the five symbols
+    after the four of idle and START).  max_i2c_read_bytes(0) bytes fit.
+    """
+    symbols = i2c_read_symbols(b'', read_len, dev_r)
+    return symbols[:4] + symbols[9:]
+
+
+# ── I2C line check ──────────────────────────────────────────────────
+# Pulls SDA and SCL low and releases them again, so the RX sampler can tell
+# whether each line comes back up (a pull-up, and nothing holding it low).
+# On the wire: START, one clock, STOP.  A device sees an unfinished byte and
+# drops it.  The RX sampler follows one line per burst.
+
+I2C_CHECK_SDA_SAMPLE = 18    # SDA released, SCL low
+I2C_CHECK_SCL_SAMPLE = 26    # both released
+
+
+def i2c_line_check_symbols():
+    """48 symbols (a whole number of RX bytes, so no sample is lost)."""
+    return ([_IDLE] * 4 + [0b10] * 4 + [0b00] * 4 + [0b01] * 8 + [_IDLE] * 8
+            + [0b01] * 4 + [0b00] * 4 + [0b10] * 4 + [_IDLE] * 8)
+
+
 def i2c_read_symbols_compact(write_frame, read_len, dev_r):
     """Encode one I²C read with two symbols per SCL period.
 

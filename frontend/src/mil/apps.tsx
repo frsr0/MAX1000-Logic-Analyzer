@@ -65,6 +65,13 @@ export const MIL_APPS: readonly MilAppDef[] = [
     Component: labApp(async () => (await import('../components/MilRs485Card')).MilRs485Card),
   },
   {
+    id: 'i2c',
+    title: 'I2C bus tool',
+    description: 'Scan a bus, read and write device registers.',
+    icon: svg(<><path d="M3 8h18M3 16h18" /><path d="M8 8v4M16 16v-4" /><rect x="6" y="12" width="4" height="7" rx="1" /><rect x="14" y="5" width="4" height="7" rx="1" /></>),
+    Component: labApp(async () => (await import('../components/MilI2cCard')).MilI2cCard),
+  },
+  {
     id: 'emulator',
     title: 'Machine-in-loop emulator',
     description: 'Respond to UART and Modbus requests from a register map.',

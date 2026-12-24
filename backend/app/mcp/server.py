@@ -35,6 +35,7 @@ from ..state import capture_manager, store
 from ..api.mil import max6675_logger
 from ..mil.gp8600 import (Gp8600PatternRequest, Gp8600Request,
                           Gp8600ScopeRequest, gp8600_pattern, run_when_free)
+from ..mil import i2c_tool
 from ..mil.max6675 import Max6675Busy, Max6675Config
 from ..api.mil import rs485_run_result
 from ..mil.rs485 import Rs485ModuleRequest
@@ -68,7 +69,9 @@ mcp = MCPServer(
         "show_app_page switches the app window to a page (capture, sessions, "
         "device, generator, mil, diagnostics) so the user can watch; for mil "
         "(the Hardware lab launchpad) pass app to open one of its apps "
-        "(accelerometer, mcp4725, gp8600, max6675, rs485, emulator). "
+        "(accelerometer, mcp4725, gp8600, max6675, rs485, i2c, emulator). "
+        "For an I2C device on the external pins use i2c_scan, i2c_read, "
+        "i2c_write and i2c_bus_clear. "
         "Everything else the app can do is reached with app_api (lists the "
         "app's operations) and app_request (calls one): accelerometer, "
         "MCP4725, emulator, markers, measurements, analysis views, capture "
@@ -658,6 +661,78 @@ def gp8600_pattern_stop(force_control: bool = False) -> dict:
 
 
 @_tool()
+def i2c_scan(sda_pin: int = 15, scl_pin: int = 16, speed_hz: int = 100_000,
+             first_address: int = 0x08, last_address: int = 0x77,
+             allow_reserved: bool = False, force_control: bool = False) -> dict:
+    """Which I2C addresses on the external pins acknowledge.
+
+    Sends address+W then STOP, no data byte. Pins are 0-22 (PMOD 1 = 15),
+    ``speed_hz`` 10,000 to 400,000. SDA and SCL need pull-ups. ``found`` is a
+    list of 7-bit addresses; a stuck or unpulled line is an error, not an empty
+    list. ``allow_reserved`` permits addresses outside 0x08-0x77. ``mock``
+    true means a simulated bus.
+    """
+    _claim_control(force_control)
+    return i2c_tool.scan(capture_manager, i2c_tool.I2cScanRequest(
+        sda_pin=sda_pin, scl_pin=scl_pin, speed_hz=speed_hz,
+        first_address=first_address, last_address=last_address,
+        allow_reserved=allow_reserved))
+
+
+@_tool()
+def i2c_read(address: int, register_address: Optional[int] = None,
+             register_bytes: int = 1, length: int = 1, sda_pin: int = 15,
+             scl_pin: int = 16, speed_hz: int = 100_000,
+             allow_reserved: bool = False, force_control: bool = False) -> dict:
+    """Read bytes from an I2C device (7-bit ``address``) on the external pins.
+
+    With ``register_address`` (``register_bytes`` 1 or 2, high byte first) it
+    is written, then a repeated START reads; without it, a plain read.
+    ``length`` is at most 27 without a register, 25 with a 1-byte one, 24 with
+    2. ``ok`` false with ``error`` means a NACK and ``data_hex`` is null.
+    Clock stretching is not supported.
+    """
+    _claim_control(force_control)
+    return i2c_tool.read(capture_manager, i2c_tool.I2cReadRequest(
+        address=address, register_address=register_address,
+        register_bytes=register_bytes, length=length, sda_pin=sda_pin,
+        scl_pin=scl_pin, speed_hz=speed_hz, allow_reserved=allow_reserved))
+
+
+@_tool()
+def i2c_write(address: int, data_hex: str,
+              register_address: Optional[int] = None, register_bytes: int = 1,
+              sda_pin: int = 15, scl_pin: int = 16, speed_hz: int = 100_000,
+              allow_reserved: bool = False,
+              force_control: bool = False) -> dict:
+    """Write bytes to an I2C device. This can change the device: check the
+    address, register and bytes with the user first if unsure.
+
+    ``data_hex`` is hex bytes ("0A FF"): at most 27 without a register, 26
+    with a 1-byte one, 25 with 2. The message is sent in one burst, so bytes
+    after a NACKed one still go out. ``ok`` false with ``error`` means a NACK.
+    """
+    _claim_control(force_control)
+    return i2c_tool.write(capture_manager, i2c_tool.I2cWriteRequest(
+        address=address, data_hex=data_hex,
+        register_address=register_address, register_bytes=register_bytes,
+        sda_pin=sda_pin, scl_pin=scl_pin, speed_hz=speed_hz,
+        allow_reserved=allow_reserved))
+
+
+@_tool()
+def i2c_bus_clear(sda_pin: int = 15, scl_pin: int = 16,
+                  speed_hz: int = 100_000, force_control: bool = False) -> dict:
+    """Free an I2C device that holds SDA low: nine clocks and a STOP.
+
+    ``sda_high`` and ``scl_high`` say whether the lines are free afterwards.
+    """
+    _claim_control(force_control)
+    return i2c_tool.bus_clear(capture_manager, i2c_tool.I2cRoute(
+        sda_pin=sda_pin, scl_pin=scl_pin, speed_hz=speed_hz))
+
+
+@_tool()
 def max6675_status() -> dict:
     """Return the MAX6675 thermocouple logger status.
 
@@ -952,7 +1027,8 @@ def rs485_monitor_stop(force_control: bool = False) -> dict:
 
 UI_PAGES = ("capture", "sessions", "device", "generator", "mil", "diagnostics")
 # Hardware lab apps. Keep in step with MIL_APPS in frontend/src/mil/apps.tsx.
-MIL_APPS = ("accelerometer", "mcp4725", "gp8600", "max6675", "rs485", "emulator")
+MIL_APPS = ("accelerometer", "mcp4725", "gp8600", "max6675", "rs485", "i2c",
+            "emulator")
 
 
 @_tool()
@@ -962,9 +1038,9 @@ def show_app_page(page: str, app: str | None = None) -> dict:
     ``page`` is one of capture, sessions, device, generator, mil or
     diagnostics ("mil" is the Hardware lab launchpad). With page "mil",
     ``app`` opens one of its apps: accelerometer, mcp4725, gp8600, max6675,
-    rs485 or emulator. Without ``app`` the Hardware lab opens as the user left it (the
-    launchpad, or the app that was last open); ``app`` is an error for any
-    other page. ``windows`` in the result is false when no window was
+    rs485, i2c or emulator. Without ``app`` the Hardware lab opens as the
+    user left it (the launchpad, or the app that was last open); ``app`` is an
+    error for any other page. ``windows`` in the result is false when no window was
     listening.
     """
     if page not in UI_PAGES:

@@ -17,6 +17,7 @@ from ..mil.rs485 import Rs485ModuleRequest, decode_rs485, run_rs485
 from ..mil.rs485_bridge import Rs485BridgeConfig, rs485_bridge
 from ..mil.rs485_monitor import Rs485MonitorConfig, rs485_monitor
 from ..mil.rs485_trace import ro_trace
+from ..mil import i2c_tool
 from ..mil.accelerometer import AccelerometerConfig, accelerometer
 from ..mil.max6675 import (Max6675Busy, Max6675Config, Max6675Logger,
                              Max6675NoteRequest)
@@ -130,6 +131,40 @@ def mil_gp8600_pattern_start(req: Gp8600PatternRequest,
 def mil_gp8600_pattern_stop(client_id: str = Depends(client_id_header)):
     require_control(client_id)
     return _gp8600_call(gp8600_pattern.stop)
+
+
+def _i2c_call(action, request, client_id: str):
+    require_control(client_id)
+    if accelerometer.status().get("running"):
+        raise HTTPException(409, "Stop the live accelerometer before using I2C")
+    return _gp8600_call(lambda: action(capture_manager, request))
+
+
+@router.post("/api/mil/i2c/scan")
+def mil_i2c_scan(req: i2c_tool.I2cScanRequest,
+                 client_id: str = Depends(client_id_header)):
+    """Which addresses answer. Only address bytes are sent."""
+    return _i2c_call(i2c_tool.scan, req, client_id)
+
+
+@router.post("/api/mil/i2c/read")
+def mil_i2c_read(req: i2c_tool.I2cReadRequest,
+                 client_id: str = Depends(client_id_header)):
+    return _i2c_call(i2c_tool.read, req, client_id)
+
+
+@router.post("/api/mil/i2c/write")
+def mil_i2c_write(req: i2c_tool.I2cWriteRequest,
+                  client_id: str = Depends(client_id_header)):
+    """Write bytes to a device. This can change it."""
+    return _i2c_call(i2c_tool.write, req, client_id)
+
+
+@router.post("/api/mil/i2c/clear")
+def mil_i2c_clear(req: i2c_tool.I2cRoute,
+                  client_id: str = Depends(client_id_header)):
+    """Clock a device that holds SDA low until it lets go."""
+    return _i2c_call(i2c_tool.bus_clear, req, client_id)
 
 
 class Rs485DecodeRequest(BaseModel):

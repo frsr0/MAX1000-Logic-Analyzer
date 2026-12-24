@@ -23,7 +23,7 @@ can distinguish browser clients.
 | Exports | CSV, JSON, VCD, PulseView-VCD, NPZ, HTML, PDF |
 | Generator | sweep preview/capture, capabilities, configure/start/stop/status/preview, presets, send, self-test |
 | MIL | presets, status, load/start/stop, transaction, safe-stop (ends a looping output cleanly) |
-| Hardware lab apps | `/api/mil/accelerometer/*`, `/api/mil/mcp4725/*`, `/api/mil/gp8600/*`, `/api/mil/max6675/*`, `/api/mil/rs485/*` (one router, `mil.py`) |
+| Hardware lab apps | `/api/mil/accelerometer/*`, `/api/mil/mcp4725/*`, `/api/mil/gp8600/*`, `/api/mil/max6675/*`, `/api/mil/rs485/*`, `/api/mil/i2c/*` (one router, `mil.py`) |
 | UI bridge | `POST /api/ui/claim/{id}`, `POST /api/ui/reply/{id}`: an open window answers the MCP `app_ui`/`app_ui_act` requests it received on `/ws/status` |
 | Serial | physical/FTDI/layout discovery and virtual bridge lifecycle |
 | Diagnostics | logs, diagnostics, debug bundle, self-test, live accelerometer session, mock capture, QR/connect helpers |

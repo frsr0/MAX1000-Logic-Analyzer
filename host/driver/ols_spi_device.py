@@ -1755,12 +1755,18 @@ class OLSDeviceSPI:
         rx_bytes = (len(syms) + 7) // 8
         return self._rx_bits(self.gen_rx_read(max_bytes=rx_bytes))
 
+    # RX<->symbol offsets, nearest first. A slave changes SDA as soon as SCL
+    # falls, so the outer offsets that still echo the master's bytes can read
+    # its bits one place late.
+    _I2C_CENTRED_OFFSETS = (0, 1, -1, 2, -2, 3, -3)
+
     @staticmethod
-    def _i2c_rx_decode(syms, rx, expect_echo):
+    def _i2c_rx_decode(syms, rx, expect_echo, offsets=range(-3, 4)):
         """Extract I2C frame bits from RX samples using the known generated
         SCL pattern: sample SDA one symbol into each SCL-high plateau.
         Aligns RX<->symbol offset by matching the open-drain echo of the
-        host-driven bytes. Returns (data_bytes, ack_bits) or (None, None)."""
+        host-driven bytes, trying *offsets* in turn.
+        Returns (data_bytes, ack_bits) or (None, None)."""
         scl = [(s >> 1) & 1 for s in syms]
         sda_tx = [s & 1 for s in syms]
         n_sym = len(syms)
@@ -1777,7 +1783,7 @@ class OLSDeviceSPI:
         rises = [k for k in range(1, len(scl))
                  if scl[k] and not scl[k - 1] and is_data_clock(k)]
         nbits = len(rises)
-        for off in range(-3, 4):
+        for off in offsets:
             bits = []
             for k in rises:
                 p = k + 1 + off
@@ -2067,17 +2073,34 @@ class OLSDeviceSPI:
     def external_i2c_write(self, frame):
         """Send one prepared external write and return its physical ACK bits."""
         frame = bytes(frame)
-        symbols = bit_bang.i2c_symbols(frame)
+        # A frame of zeros echoes at every offset, so take the centred one.
+        offsets = {} if any(frame) else {"offsets": self._I2C_CENTRED_OFFSETS}
+        _, acks = self._external_i2c_exchange(
+            bit_bang.i2c_symbols(frame), frame, len(frame), **offsets)
+        return tuple(ack == 0 for ack in acks[:len(frame)])
+
+    def _external_i2c_burst(self, symbols):
+        """Run one burst on the prepared route; returns its RX line samples."""
         self._load_gen_data(bit_bang.pack_symbols(symbols))
         self.spi.flush()
         if not self._start_gen_accepted(timeout=0.05, confirm_timeout=0.05):
             raise RuntimeError("External I2C generator did not start")
         if not self._wait_gen_idle(timeout=0.1):
             raise RuntimeError("External I2C generator did not finish")
-        rx_bytes = self.gen_rx_read(max_bytes=(len(symbols) + 7) // 8)
-        rx = self._rx_bits(rx_bytes)
-        data, acks = self._i2c_rx_decode(symbols, rx, expect_echo=frame)
-        if data != list(frame) or acks is None or len(acks) < len(frame):
+        return self._rx_bits(
+            self.gen_rx_read(max_bytes=(len(symbols) + 7) // 8))
+
+    def _external_i2c_exchange(self, symbols, echo, nbytes, **decode):
+        """One transaction of *nbytes* on the wire, the first ones *echo*.
+
+        Returns (bytes seen, ACK bits); raises when the samples do not hold
+        the whole transaction.
+        """
+        rx = self._external_i2c_burst(symbols)
+        data, acks = self._i2c_rx_decode(
+            symbols, rx, expect_echo=echo, **decode)
+        if (data is None or data[:len(echo)] != list(echo)
+                or len(data) != nbytes or acks is None or len(acks) < nbytes):
             if rx and not any(rx[4:]):
                 # Measured on the bench: SDA on a PMOD pad (pool 15..22) has no
                 # weak pull-up, so the released line never reads high after START.
@@ -2085,7 +2108,73 @@ class OLSDeviceSPI:
                     "External I2C RX capture was incomplete: SDA never read high "
                     "after START (no pull-up on this pin?)")
             raise RuntimeError("External I2C RX capture was incomplete")
-        return tuple(ack == 0 for ack in acks[:len(frame)])
+        return data, acks
+
+    def external_i2c_read(self, write_frame, read_len, address):
+        """Read *read_len* bytes from the 7-bit *address* on the prepared bus.
+
+        *write_frame* (a register number, say) is written first and followed by
+        a repeated START; empty means a plain read. Returns (data, acks): one
+        physical ACK per byte the master sent (address+W, each written byte,
+        address+R; only address+R for a plain read). data is None unless all of
+        them were acknowledged, never the 0xFF of an undriven line.
+        """
+        write_frame = bytes(write_frame or b'')
+        if not 0 <= address <= 0x7F:
+            raise ValueError("I2C address must be 0x00 to 0x7F")
+        sent = bytes([address << 1]) + write_frame if write_frame else b''
+        limit = bit_bang.max_i2c_read_bytes(len(sent))
+        if not 1 <= read_len <= limit:
+            raise ValueError(f"I2C read length must be 1 to {limit} bytes here")
+        dev_r = (address << 1) | 1
+        if write_frame:
+            symbols = bit_bang.i2c_read_symbols(sent, read_len, dev_r)
+        else:
+            symbols = bit_bang.i2c_plain_read_symbols(read_len, dev_r)
+        echo = sent + bytes([dev_r])
+        data, acks = self._external_i2c_exchange(
+            symbols, echo, len(echo) + read_len,
+            offsets=self._I2C_CENTRED_OFFSETS)
+        acked = tuple(ack == 0 for ack in acks[:len(echo)])
+        return (bytes(data[len(echo):]) if all(acked) else None), acked
+
+    def _external_i2c_samples(self, symbols):
+        rx = self._external_i2c_burst(symbols)
+        if len(rx) < len(symbols) // 8 * 8:
+            raise RuntimeError("External I2C RX capture was incomplete")
+        return rx
+
+    def external_i2c_line_check(self, sda_pin, scl_pin):
+        """(SDA, SCL): does each line of the prepared bus go high when released?
+
+        False means something holds it low, or it has no pull-up. Leaves the
+        RX sampler on SDA, as external_i2c_prepare did.
+        """
+        symbols = bit_bang.i2c_line_check_symbols()
+        high = []
+        for pin, sample in ((scl_pin, bit_bang.I2C_CHECK_SCL_SAMPLE),
+                            (sda_pin, bit_bang.I2C_CHECK_SDA_SAMPLE)):
+            self._aux_pins(miso_pin=pin)
+            rx = self._external_i2c_samples(symbols)
+            high.append(bool(rx[sample] and rx[len(symbols) - 1]))
+        return high[1], high[0]
+
+    def external_i2c_bus_clear(self):
+        """Nine clocks and a STOP on the prepared bus; True if SDA ends high."""
+        symbols = bit_bang.i2c_bus_clear_symbols()
+        symbols += [0b11] * (-len(symbols) % 8)     # keep the last RX byte
+        return bool(self._external_i2c_samples(symbols)[len(symbols) - 1])
+
+    def external_i2c_release(self):
+        """Undo external_i2c_prepare: no route, flag or open-drain mode stays."""
+        self.pkt.transaction(CMD_GEN_STOP, timeout=0.5)
+        self.pkt.write_register(REG_GEN_DATA, 1 << 8)
+        self.pkt.write_register(REG_GEN_PROTO, 0)
+        self._aux_pins()
+        self._pins(tx_pin=3, scl_pin=1)     # the power-on routing
+        # the sensor's cached setup no longer describes the registers
+        self._accel_i2c_setup = None
+        self.spi.flush()
 
     def accel_read_spi(self, reg, sclk_hz=1_000_000):
         """Read one LIS3DH register over SPI mode 3. Returns byte or None."""

@@ -58,6 +58,53 @@ class MockDevice(HardwareDevice):
         self._last_command = ""
         self._command_log: List[dict] = []
         self._capture_count = 0
+        # the simulated I2C bus: a 256-byte memory at 0x50 (the value at each
+        # address is that address until written) and an ID register at 0x68
+        self._i2c_memory = bytearray(range(256))
+        self._i2c_pointers = {0x50: 0, 0x68: 0}
+
+    # ── simulated external I2C bus (any pins, any speed) ─────────────
+
+    MOCK_I2C_ID_REGISTER = 0x75     # of the device at 0x68; reads 0x68
+
+    def external_i2c_write(self, sda_pin, scl_pin, frame, speed=None) -> tuple:
+        address, data = frame[0] >> 1, frame[1:]
+        answers = address in self._i2c_pointers
+        if answers and data:
+            self._i2c_pointers[address] = data[0]
+            for value in data[1:]:
+                pointer = self._i2c_pointers[address]
+                if address == 0x50:     # the ID device ignores writes
+                    self._i2c_memory[pointer] = value
+                self._i2c_pointers[address] = (pointer + 1) % 256
+        return (answers,) * len(frame)
+
+    def external_i2c_read(self, sda_pin, scl_pin, write_frame, read_len,
+                          address, speed=None) -> tuple:
+        sent = 1 + (len(write_frame) + 1 if write_frame else 0)
+        if address not in self._i2c_pointers:
+            return None, (False,) * sent
+        if write_frame:
+            self.external_i2c_write(
+                sda_pin, scl_pin, bytes([address << 1]) + write_frame)
+        data = bytearray()
+        for _ in range(read_len):
+            pointer = self._i2c_pointers[address]
+            if address == 0x50:
+                data.append(self._i2c_memory[pointer])
+            else:
+                data.append(0x68 if pointer == self.MOCK_I2C_ID_REGISTER else 0)
+            self._i2c_pointers[address] = (pointer + 1) % 256
+        return bytes(data), (True,) * sent
+
+    def external_i2c_line_check(self, sda_pin, scl_pin, speed=None) -> tuple:
+        return True, True
+
+    def external_i2c_bus_clear(self, sda_pin, scl_pin, speed=None) -> bool:
+        return True
+
+    def external_i2c_release(self) -> None:
+        pass
 
     # ── lifecycle ────────────────────────────────────────────────────
 

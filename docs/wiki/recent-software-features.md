@@ -8,8 +8,10 @@ with user-facing behavior, API names, and implementation boundaries.
 
 Each of these has its own page; the [CHANGELOG](../../CHANGELOG.md) has the detail.
 
-- **Hardware lab launchpad** of six apps, each kept running while another is
+- **Hardware lab launchpad** of seven apps, each kept running while another is
   open ([Pages](frontend/pages.md)).
+- **I2C bus tool** app: scan, register read and write, bus clear; not yet
+  checked on the board ([guide](i2c-tool.md)).
 - **MAX485 RS-485 module** app with any serial format, transcript, bus monitor
   and COM bridge ([guide](rs485-module.md)).
 - **GP8600 DAC** app with FPGA-looped patterns that finish their pass

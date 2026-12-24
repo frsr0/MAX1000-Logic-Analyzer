@@ -2178,13 +2178,53 @@ class ExistingHostAdapter(HardwareDevice):
             self._mcp4725_last_acknowledgements = tuple(acks)
             return tuple(acks)
 
-    def external_i2c_write(self, sda_pin: int, scl_pin: int,
-                           frame: bytes) -> tuple[bool, ...]:
+    def external_i2c_write(self, sda_pin: int, scl_pin: int, frame: bytes,
+                           speed: Optional[int] = None) -> tuple[bool, ...]:
         """Write *frame* (address byte first) to an external I2C device.
 
         Returns one physical ACK bit per byte. The route is set up on every
-        call, so captures may run between writes.
+        call, so captures may run between writes. *speed* is the SCL clock in
+        Hz; without it the driver's 100 kHz.
         """
+        return self._external_i2c(
+            sda_pin, scl_pin, speed,
+            lambda dev: tuple(dev.external_i2c_write(frame)))
+
+    def external_i2c_read(self, sda_pin: int, scl_pin: int,
+                          write_frame: bytes, read_len: int, address: int,
+                          speed: Optional[int] = None) -> tuple:
+        """(data or None, ACKs) of one write, repeated START and read."""
+        return self._external_i2c(
+            sda_pin, scl_pin, speed,
+            lambda dev: dev.external_i2c_read(write_frame, read_len, address))
+
+    def external_i2c_line_check(self, sda_pin: int, scl_pin: int,
+                                speed: Optional[int] = None) -> tuple:
+        """(SDA, SCL): whether each line goes high when it is released."""
+        return self._external_i2c(
+            sda_pin, scl_pin, speed,
+            lambda dev: dev.external_i2c_line_check(sda_pin, scl_pin))
+
+    def external_i2c_bus_clear(self, sda_pin: int, scl_pin: int,
+                               speed: Optional[int] = None) -> bool:
+        """Clock a stuck device free; True when SDA ends high."""
+        return self._external_i2c(
+            sda_pin, scl_pin, speed,
+            lambda dev: dev.external_i2c_bus_clear())
+
+    def external_i2c_release(self) -> None:
+        """Take the generator off the external pins again."""
+        with self._lock:
+            if self._dev is None:
+                return
+            try:
+                self._dev.external_i2c_release()
+            except (RuntimeError, ValueError) as exc:
+                raise HardwareError(str(exc)) from exc
+
+    def _external_i2c(self, sda_pin: int, scl_pin: int, speed: Optional[int],
+                      action):
+        """One prepared transaction on external pins, under the device lock."""
         with self._lock:
             if self._dev is None:
                 raise HardwareError("Device not connected")
@@ -2192,8 +2232,10 @@ class ExistingHostAdapter(HardwareDevice):
                     or not 0 <= scl_pin <= 22):
                 raise HardwareError("SDA and SCL must be different external digital pins")
             try:
-                self._dev.external_i2c_prepare(sda_pin, scl_pin)
-                return tuple(self._dev.external_i2c_write(frame))
+                self._dev.external_i2c_prepare(
+                    sda_pin, scl_pin,
+                    *(() if speed is None else (speed,)))
+                return action(self._dev)
             except (RuntimeError, ValueError) as exc:
                 raise HardwareError(str(exc)) from exc
 

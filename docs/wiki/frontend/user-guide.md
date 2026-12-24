@@ -140,7 +140,7 @@ and [physical screenshots](../../evidence/mcp4725-fast-2026-09-28/README.md).
 
 ## Other Hardware lab apps
 
-The **Hardware lab** page is a launchpad of six apps; an app keeps running
+The **Hardware lab** page is a launchpad of seven apps; an app keeps running
 while another is open. Besides the accelerometer and the MCP4725:
 
 - **GP8600 DAC**: set, sweep or loop a 0-5/10 V or 0-20 mA output and watch it
@@ -150,6 +150,9 @@ while another is open. Besides the accelerometer and the MCP4725:
   CSV export; see the [MAX6675 guide](../max6675.md).
 - **MAX485 RS-485 module**: send and scope the A/B bus, monitor it, or bridge
   it to a COM port; see the [RS-485 guide](../rs485-module.md).
+- **I2C bus tool**: scan for devices, read and write registers, clear a stuck
+  bus. The bus needs pull-ups, and a write can change a device; see the
+  [guide](../i2c-tool.md).
 - **Machine-in-loop emulator**: protocol presets, commands, register map and
   TX/RX waveforms.
 
@@ -157,7 +160,7 @@ while another is open. Besides the accelerometer and the MCP4725:
 
 | Page | Purpose |
 |---|---|
-| **Hardware lab** | Launchpad of the six device and protocol-test apps above |
+| **Hardware lab** | Launchpad of the seven device and protocol-test apps above |
 | **Diagnostics** | Inspect backend logs, device state, debug information, and self-tests |
 | **Settings** | Manage control lock, virtual serial bridge, layouts, and app preferences |
 
