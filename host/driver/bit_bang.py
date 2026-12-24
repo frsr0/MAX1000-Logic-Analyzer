@@ -90,6 +90,67 @@ def spi_symbols(data):
     return syms
 
 
+# ── SPI, any mode, on external pins (the SPI bus tool) ──────────────
+# Two symbols per bit.  The second one starts with the edge on which the
+# device samples (so the master samples there too), in every mode:
+#   CPHA=0: [SCLK idle, data set] [SCLK active]     leading edge samples
+#   CPHA=1: [SCLK active, data set] [SCLK idle]     trailing edge samples
+# CPOL is the idle level of SCLK.  The engine itself idles high and drives
+# that for one symbol time before the first symbol, so with CPOL=0 the first
+# symbol is a falling edge.  The burst ends by releasing every pin: the last
+# symbol lasts one system clock only, so the tail repeats the idle level.
+#
+# The symbol count is a multiple of 8, or the last RX byte would be lost.
+
+SPI_LEAD_SYMBOLS = 4
+SPI_TAIL_SYMBOLS = 4
+
+# The RX sample index to read, counted from the sample-edge symbol of a bit.
+# rx[i] is MISO as it stood at the end of symbol i-1 (see external_spi_transfer
+# in ols_spi_device), so 0 reads it just before the sample edge leaves the pin,
+# as an SPI master does.  Measured on the board (2026-12-24) with the on-board
+# LIS3DH: 0 and +1 read its ID, -2, -1 and +2 read it one bit off.
+SPI_RX_OFFSET = 0
+
+
+def max_spi_transfer_bytes():
+    return (MAX_SYMBOLS - SPI_LEAD_SYMBOLS - SPI_TAIL_SYMBOLS) // 16
+
+
+def spi_transfer_symbols(data, mode, cs_on_data=False, lsb_first=False):
+    """Symbols that clock *data* out, and the sample-edge symbol of each bit.
+
+    Bit 0 of a symbol is MOSI and bit 1 is SCLK.  With *cs_on_data* there is
+    no MOSI: bit 0 drives chip select instead, high before the first edge and
+    high again after the last one, and the values of *data* are not sent.
+    """
+    if mode not in (0, 1, 2, 3):
+        raise ValueError("SPI mode must be 0 to 3")
+    data = bytes(data)
+    if not 1 <= len(data) <= max_spi_transfer_bytes():
+        raise ValueError(
+            f"SPI transfer must be 1 to {max_spi_transfer_bytes()} bytes")
+    idle = mode >> 1
+    setup = idle ^ (mode & 1)       # SCLK level of a bit's first symbol
+    order = range(8) if lsb_first else range(7, -1, -1)
+    bits = [0 if cs_on_data else (byte >> b) & 1
+            for byte in data for b in order]
+    if cs_on_data:
+        lead = [1, 1, 0, 0]
+        tail = [0, 0, 1, 1]
+    else:
+        lead = [bits[0]] * SPI_LEAD_SYMBOLS
+        tail = [bits[-1]] * SPI_TAIL_SYMBOLS
+    symbols = [(idle << 1) | level for level in lead]
+    samples = []
+    for level in bits:
+        symbols.append((setup << 1) | level)
+        symbols.append(((setup ^ 1) << 1) | level)
+        samples.append(len(symbols) - 1)
+    symbols += [(idle << 1) | level for level in tail]
+    return symbols, samples
+
+
 # ── I2C (master write, open-loop) ───────────────────────────────────
 # Four symbols per bit so SDA only changes while SCL is low and each SCL
 # high plateau is two symbols wide (decoders sample mid-plateau).  The ACK

@@ -35,7 +35,7 @@ from ..state import capture_manager, store
 from ..api.mil import max6675_logger
 from ..mil.gp8600 import (Gp8600PatternRequest, Gp8600Request,
                           Gp8600ScopeRequest, gp8600_pattern, run_when_free)
-from ..mil import i2c_tool
+from ..mil import i2c_tool, spi_tool
 from ..mil.max6675 import Max6675Busy, Max6675Config
 from ..api.mil import modbus_transaction, rs485_run_result
 from ..mil import modbus_request as modbus
@@ -71,9 +71,9 @@ mcp = MCPServer(
         "show_app_page switches the app window to a page (capture, sessions, "
         "device, generator, mil, diagnostics) so the user can watch; for mil "
         "(the Hardware lab launchpad) pass app to open one of its apps "
-        "(accelerometer, mcp4725, gp8600, max6675, rs485, i2c, emulator). "
+        "(accelerometer, mcp4725, gp8600, max6675, rs485, i2c, spi, emulator). "
         "For an I2C device on the external pins use i2c_scan, i2c_read, "
-        "i2c_write and i2c_bus_clear. "
+        "i2c_write and i2c_bus_clear; for an SPI device use spi_transfer. "
         "Everything else the app can do is reached with app_api (lists the "
         "app's operations) and app_request (calls one): accelerometer, "
         "MCP4725, emulator, markers, measurements, analysis views, capture "
@@ -735,6 +735,40 @@ def i2c_bus_clear(sda_pin: int = 15, scl_pin: int = 16,
 
 
 @_tool()
+def spi_transfer(data_hex: str = "", read_length: int = 0, mode: int = 0,
+                 clock_hz: int = 1_000_000, sclk_pin: int = 8,
+                 mosi_pin: Optional[int] = 9, miso_pin: Optional[int] = 10,
+                 cs_pin: Optional[int] = 11, fill: int = 255,
+                 bit_order: str = "msb", allow_extra_edge: bool = False,
+                 force_control: bool = False) -> dict:
+    """Clock bytes to an SPI device on the external pins and return the reply.
+    Sending can change the device: check the bytes with the user if unsure.
+
+    Sends ``data_hex`` ("9F"), then ``read_length`` bytes of ``fill`` (0 or
+    255); at most 63 bytes together, in one burst with CS low. Pins are 0-22
+    (PMOD 1 = 15), all different; ``mosi_pin``, ``miso_pin`` and ``cs_pin``
+    may be null. ``mode`` 0-3, ``clock_hz`` 10,000 to 2,000,000, ``bit_order``
+    "msb" or "lsb". ``received_hex`` is what came in while sending,
+    ``read_hex`` during the read bytes; all FF or 00 is not an error, see
+    ``hint``. Read ``warnings``: they say when the wiring or mode cannot give
+    a clean transfer. ``mock`` true means a simulated device.
+
+    Mode 1 (except with a CS pin and no MOSI) and mode 0 without a CS pin are
+    refused: the device samples one extra SCLK edge and receives everything
+    one bit off (in mode 0 from the second transfer on), so a write can hit
+    the wrong register. Use another mode if the device supports it.
+    ``allow_extra_edge`` sends anyway: only set it when the user has accepted
+    that.
+    """
+    _claim_control(force_control)
+    return spi_tool.transfer(capture_manager, spi_tool.SpiTransferRequest(
+        data_hex=data_hex, read_length=read_length, mode=mode,
+        clock_hz=clock_hz, sclk_pin=sclk_pin, mosi_pin=mosi_pin,
+        miso_pin=miso_pin, cs_pin=cs_pin, fill=fill, bit_order=bit_order,
+        allow_extra_edge=allow_extra_edge))
+
+
+@_tool()
 def max6675_status() -> dict:
     """Return the MAX6675 thermocouple logger status.
 
@@ -1085,7 +1119,7 @@ def rs485_monitor_stop(force_control: bool = False) -> dict:
 UI_PAGES = ("capture", "sessions", "device", "generator", "mil", "diagnostics")
 # Hardware lab apps. Keep in step with MIL_APPS in frontend/src/mil/apps.tsx.
 MIL_APPS = ("accelerometer", "mcp4725", "gp8600", "max6675", "rs485", "i2c",
-            "emulator")
+            "spi", "emulator")
 
 
 @_tool()
@@ -1095,7 +1129,7 @@ def show_app_page(page: str, app: str | None = None) -> dict:
     ``page`` is one of capture, sessions, device, generator, mil or
     diagnostics ("mil" is the Hardware lab launchpad). With page "mil",
     ``app`` opens one of its apps: accelerometer, mcp4725, gp8600, max6675,
-    rs485, i2c or emulator. Without ``app`` the Hardware lab opens as the
+    rs485, i2c, spi or emulator. Without ``app`` the Hardware lab opens as the
     user left it (the launchpad, or the app that was last open); ``app`` is an
     error for any other page. ``windows`` in the result is false when no window was
     listening.

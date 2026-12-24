@@ -11,6 +11,7 @@ vi.mock('../components/MilMcp4725Card', () => ({ MilMcp4725Card: () => <section>
 vi.mock('../components/MilGp8600Card', () => ({ MilGp8600Card: () => <section>gp8600 body</section> }));
 vi.mock('../components/MilRs485Card', () => ({ MilRs485Card: () => <section>rs485 body</section> }));
 vi.mock('../components/MilI2cCard', () => ({ MilI2cCard: () => <section>i2c body</section> }));
+vi.mock('../components/MilSpiCard', () => ({ MilSpiCard: () => <section>spi body</section> }));
 vi.mock('../components/MilMax6675Card', () => ({
   MilMax6675Card: () => <section><input aria-label="Interval" /></section>,
 }));
@@ -33,7 +34,7 @@ it('lists a tile for every registered app on the launchpad', () => {
     expect(screen.getByRole('button', { name: new RegExp(app.title) })).toBeTruthy();
     expect(screen.getByText(app.description)).toBeTruthy();
   }
-  expect(MIL_APPS.map((a) => a.id)).toEqual(['accelerometer', 'mcp4725', 'gp8600', 'max6675', 'rs485', 'i2c', 'emulator']);
+  expect(MIL_APPS.map((a) => a.id)).toEqual(['accelerometer', 'mcp4725', 'gp8600', 'max6675', 'rs485', 'i2c', 'spi', 'emulator']);
   expect(findMilApp('nope')).toBeUndefined();
 });
 
@@ -57,7 +58,7 @@ it('keeps every app mounted and hides the inactive ones', async () => {
   }
   const input = await screen.findByLabelText('Interval', { selector: 'input' }) as HTMLInputElement;
   // Every app loads with the page, opened or not.
-  for (const body of ['accelerometer', 'mcp4725', 'gp8600', 'rs485', 'i2c', 'emulator']) {
+  for (const body of ['accelerometer', 'mcp4725', 'gp8600', 'rs485', 'i2c', 'spi', 'emulator']) {
     expect(await screen.findByText(`${body} body`)).toBeTruthy();
   }
   fireEvent.change(input, { target: { value: 'typed' } });

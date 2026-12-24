@@ -80,7 +80,7 @@ claude mcp add --transport http ols-analyzer http://127.0.0.1:8765/mcp/ --header
 
 `show_app_page(page, app=None)` brings a page into view in the open app window;
 `page="mil"` with `app` set to `accelerometer`, `mcp4725`, `gp8600`, `max6675`,
-`rs485`, `i2c` or `emulator` opens that app of the Hardware lab. Without `app` the Hardware lab
+`rs485`, `i2c`, `spi` or `emulator` opens that app of the Hardware lab. Without `app` the Hardware lab
 opens as the user left it.
 
 Everything the app can do is reachable over MCP. The common jobs have their own

@@ -22,6 +22,7 @@ Automated Machine-In-Loop subsystem for running predefined test scenarios. Confi
 | `gp8600.py` | GP8600 voltage/current DAC: probe, set, sweep with read-back through a divider, FPGA-looped six-value patterns that finish their pass, live output scope ([guide](../gp8600.md)) |
 | `max6675.py` | MAX6675 thermocouple datalogger: frame decoding, pin rules, polling, alarms, persistence and CSV export ([guide](../max6675.md)) |
 | `i2c_tool.py` | I2C bus scan, register read and write, bus clear on external pins ([guide](../i2c-tool.md)) |
+| `spi_tool.py` | One SPI transfer on external pins, with what the wiring and mode cannot do ([guide](../spi-tool.md)) |
 | `accelerometer.py` | Live reader for the on-board LIS3DH, sharing the Bit_Engine with captures ([guide](../accelerometer.md)) |
 | `rs485.py`, `rs485_monitor.py`, `rs485_bridge.py`, `rs485_trace.py`, `uart_format.py` | MAX485 module: send and scope A/B, bus monitor, COM-port bridge, recent RO trace, serial format ([guide](../rs485-module.md)) |
 
@@ -33,7 +34,7 @@ Automated Machine-In-Loop subsystem for running predefined test scenarios. Confi
 | `modbus_uart` | Modbus RTU query/response: generate frame → capture → decode → validate CRC |
 | `rs485_modbus` | RS-485 half-duplex Modbus: generate with direction control → capture → validate |
 
-The Hardware lab device apps (MCP4725, GP8600, MAX6675, LIS3DH, MAX485 and I2C;
+The Hardware lab device apps (MCP4725, GP8600, MAX6675, LIS3DH, MAX485, I2C and SPI;
 see the files above) use their own `/api/mil/<device>/...` endpoints and are
 not `MilConfig` protocol presets. The [MCP4725 DAC workflow](../mcp4725.md)
 checks a wired I²C DAC against
@@ -130,8 +131,8 @@ POST /api/mil/mcp4725/waveform       → bounded waveform and saved trace sessio
 ```
 
 The device apps add `/api/mil/accelerometer/*`, `/api/mil/gp8600/*`,
-`/api/mil/max6675/*`, `/api/mil/rs485/*` and `/api/mil/i2c/*`; WEBAPP.md lists
-them all.
+`/api/mil/max6675/*`, `/api/mil/rs485/*`, `/api/mil/i2c/*` and
+`/api/mil/spi/*`; WEBAPP.md lists them all.
 `safe-stop` is what the desktop app calls before it stops the backend, so a
 GP8600 loop ends its pass instead of being cut.
 

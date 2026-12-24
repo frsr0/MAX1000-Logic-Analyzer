@@ -78,6 +78,7 @@ graph TB
 - [MAX485 RS-485 Module](rs485-module.md) - wiring, serial format, A/B scope with transcript, bus monitor, COM bridge and MCP tools, with screenshots
 - [MAX6675 Thermocouple Logger](max6675.md) - wiring, logging, alarms and export
 - [I2C Bus Tool](i2c-tool.md) - scan, register read and write, bus clear, limits
+- [SPI Bus Tool](spi-tool.md) - wiring, modes, what CS and SCLK do, limits; checked on the board only with the on-board sensor
 - [FPGA Image History](../fpga-images.md) - every image's seed, timing, hashes and board results
 - [Recent Software Features](recent-software-features.md) - expanded decoders, Bit Banger scripts, analysis, imports, comparisons, triggers, and UI tools
 - [Verification and Change Traceability](verification-traceability.md) - commit-to-evidence matrix, validation boundaries, and audit rules
@@ -110,6 +111,7 @@ graph TB
 - Bit Engine/Bit Banger PWM loopback for hardware self-test
 - Readback compression (`raw` / direct `rle` / packed `delta_rle` modes)
 - [I2C bus tool](i2c-tool.md) app
+- [SPI bus tool](spi-tool.md) app
 - Hardware lab apps: LIS3DH accelerometer, MCP4725 DAC, GP8600 DAC, MAX6675
   thermocouple logger, MAX485 RS-485 module, machine-in-loop emulator
 - MCP server over the same backend, reaching every REST operation and the

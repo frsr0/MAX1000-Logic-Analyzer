@@ -617,6 +617,42 @@ export interface I2cClearResult extends I2cReply {
   scl_high: boolean;
 }
 
+export interface SpiTransferRequest {
+  sclk_pin: number;
+  /** null: not connected (also MISO and CS). */
+  mosi_pin: number | null;
+  miso_pin: number | null;
+  cs_pin: number | null;
+  mode: 0 | 1 | 2 | 3;
+  clock_hz: number;
+  data_hex: string;
+  /** Extra bytes to clock in after the sent ones. */
+  read_length: number;
+  fill: 0 | 255;
+  bit_order: 'msb' | 'lsb';
+  /** Needed for mode 1 unless CS is given without MOSI. */
+  allow_extra_edge: boolean;
+}
+
+export interface SpiTransferResult {
+  mock: boolean;
+  sclk: string;
+  mosi: string | null;
+  miso: string | null;
+  cs: string | null;
+  mode: number;
+  clock_hz: number;
+  bit_order: 'msb' | 'lsb';
+  sent_hex: string;
+  fill_hex: string;
+  read_length: number;
+  /** Received while sending; null without a MISO pin. */
+  received_hex: string | null;
+  read_hex: string | null;
+  hint: string | null;
+  warnings: string[];
+}
+
 export interface Mcp4725WaveformConfig {
   address: number;
   sda_pin: number;

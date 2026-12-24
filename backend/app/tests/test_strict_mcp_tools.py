@@ -396,17 +396,18 @@ def test_show_app_page_opens_a_hardware_lab_app(monkeypatch):
     publish = Mock()
     monkeypatch.setattr(server.manager, "publish_threadsafe", publish)
     monkeypatch.setattr(server.manager, "has_subscribers", Mock(return_value=True))
-    for app in ("accelerometer", "mcp4725", "gp8600", "max6675", "rs485", "i2c", "emulator"):
+    for app in ("accelerometer", "mcp4725", "gp8600", "max6675", "rs485", "i2c", "spi",
+                "emulator"):
         assert server.show_app_page("mil", app) == {"page": "mil", "app": app, "windows": True}
         publish.assert_called_with("status", "ui_show_page", {"page": "mil", "app": app})
     assert server.MIL_APPS == ("accelerometer", "mcp4725", "gp8600", "max6675", "rs485", "i2c",
-                               "emulator")
+                               "spi", "emulator")
 
 
 def test_show_app_page_rejects_a_bad_app(monkeypatch):
     publish = Mock()
     monkeypatch.setattr(server.manager, "publish_threadsafe", publish)
-    with pytest.raises(ToolError, match="valid apps: accelerometer, mcp4725, gp8600, max6675, rs485, i2c, emulator"):
+    with pytest.raises(ToolError, match="valid apps: accelerometer, mcp4725, gp8600, max6675, rs485, i2c, spi, emulator"):
         server.show_app_page("mil", "toaster")
     with pytest.raises(ToolError, match="app is only valid with page 'mil'"):
         server.show_app_page("capture", "max6675")

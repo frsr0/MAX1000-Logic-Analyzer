@@ -19,7 +19,7 @@ from ..mil.rs485 import Rs485ModuleRequest, decode_rs485, run_rs485
 from ..mil.rs485_bridge import Rs485BridgeConfig, rs485_bridge
 from ..mil.rs485_monitor import Rs485MonitorConfig, rs485_monitor
 from ..mil.rs485_trace import ro_trace
-from ..mil import i2c_tool, modbus_request
+from ..mil import i2c_tool, modbus_request, spi_tool
 from ..mil.uart_format import UartFormat, parse_words
 from ..mil.accelerometer import AccelerometerConfig, accelerometer
 from ..mil.max6675 import (Max6675Busy, Max6675Config, Max6675Logger,
@@ -168,6 +168,16 @@ def mil_i2c_clear(req: i2c_tool.I2cRoute,
                   client_id: str = Depends(client_id_header)):
     """Clock a device that holds SDA low until it lets go."""
     return _i2c_call(i2c_tool.bus_clear, req, client_id)
+
+
+@router.post("/api/mil/spi/transfer")
+def mil_spi_transfer(req: spi_tool.SpiTransferRequest,
+                     client_id: str = Depends(client_id_header)):
+    """Clock bytes to an SPI device and return the reply. This can change it."""
+    require_control(client_id)
+    if accelerometer.status().get("running"):
+        raise HTTPException(409, "Stop the live accelerometer before using SPI")
+    return _gp8600_call(lambda: spi_tool.transfer(capture_manager, req))
 
 
 class Rs485DecodeRequest(BaseModel):

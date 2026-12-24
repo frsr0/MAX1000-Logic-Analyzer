@@ -57,7 +57,7 @@ loopback capture, stop, and self-test actions.
 
 The Hardware lab (`page === 'mil'`): a launchpad grid of apps, one tile per
 entry of the registry in `src/mil/apps.tsx` (LIS3DH accelerometer, MCP4725 DAC,
-GP8600 DAC, MAX6675 logger, MAX485 RS-485 module, I2C bus tool, machine-in-loop emulator). A tile opens the app full width under
+GP8600 DAC, MAX6675 logger, MAX485 RS-485 module, I2C bus tool, SPI bus tool, machine-in-loop emulator). A tile opens the app full width under
 an "Apps" back button and title bar. The open app id is `milApp` in the store
 (null = launchpad), persisted in `localStorage` (`msa_mil_app`; unknown ids show
 the launchpad), set by the MCP tool `show_app_page(page="mil", app=...)` and
@@ -89,6 +89,11 @@ it stops.
 The [I2C bus tool](../i2c-tool.md) (`src/components/MilI2cCard.tsx`) scans for
 devices, reads and writes registers and clears a stuck bus. It is not yet
 checked on the board.
+
+The [SPI bus tool](../spi-tool.md) (`src/components/MilSpiCard.tsx`) clocks
+bytes to a device and shows sent and received bytes side by side. The transfer
+is checked on the board with the on-board sensor only, not on the header pins
+or an external device.
 
 ## DiagnosticsPage (`DiagnosticsPage.tsx`)
 

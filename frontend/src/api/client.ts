@@ -8,6 +8,7 @@ import type {
   MilTransactionResponse, I2cClearResult, I2cRoute, I2cScanResult, I2cTarget, I2cTransferResult, Gp8600PatternRequest, Gp8600PatternStatus, Gp8600Request, Gp8600Result, Gp8600ScopeRequest, Gp8600Trace, MilAccelerometerConfig, MilAccelerometerStatus, Mcp4725TestResult, Mcp4725WaveformConfig, Mcp4725WaveformResult, Rs485BridgeConfig, Rs485BridgeStatus, Rs485Config, Rs485MonitorConfig, Rs485MonitorLog, Rs485MonitorStatus, Rs485Result, Rs485Trace, Session, SessionSummary, VirtualBridgeStatus,
   VirtualComPairCreateResponse, Max6675Config, Max6675Data, Max6675Note, Max6675NotesResponse, Max6675ReadResult, Max6675Status,
   ModbusBuild, ModbusPath, ModbusRequest, ModbusTransaction, Rs485Format,
+  SpiTransferRequest, SpiTransferResult,
 } from './types';
 import { parseWaveformPayload, WaveformPayload } from './binary';
 import { backendUrl } from './endpoint';
@@ -316,6 +317,8 @@ export const api = {
   milI2cWrite: (body: I2cTarget & { data_hex: string }) =>
     post<I2cTransferResult>('/api/mil/i2c/write', body),
   milI2cClear: (body: I2cRoute) => post<I2cClearResult>('/api/mil/i2c/clear', body),
+  milSpiTransfer: (body: SpiTransferRequest) =>
+    post<SpiTransferResult>('/api/mil/spi/transfer', body),
   uiClaim: (id: string) => post<{ yours: boolean }>(`/api/ui/claim/${id}`),
   uiReply: (id: string, body: { result?: unknown; error?: string }) => post<{ ok: boolean }>(`/api/ui/reply/${id}`, body),
   milGp8600Scope: (body: Gp8600ScopeRequest) => post<Gp8600Trace>('/api/mil/gp8600/scope', body),

@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-12-24 - SPI bus tool
+
+- New Hardware lab app **SPI bus tool**: send up to 63 bytes to a device on the
+  external pins and see what comes back, in modes 0 to 3, MSB or LSB first, at
+  10 kHz to 2 MHz. Longer requests are refused. Pins default to D8-D11. See the
+  [guide](docs/wiki/spi-tool.md), which lists what each mode does to CS and
+  SCLK: modes 0 and 1 with both MOSI and CS have an extra edge. Mode 1 (unless
+  CS is given without MOSI) and mode 0 without a CS pin are refused, because the
+  device samples an extra edge there, unless `allow_extra_edge` is set.
+- New route `POST /api/mil/spi/transfer` and MCP tool `spi_transfer`.
+- The mock device simulates a small memory with an ID.
+- Checked on the board through the on-board LIS3DH, with MISO on the same
+  unsynchronised route as an external pin and no header pin driven: mode 3 read
+  the ID `0x33` in 20 of 20 reads at each of 10 kHz, 100 kHz, 500 kHz, 1 MHz
+  and 2 MHz; a 6-register read matched the I2C path at 100 kHz and 2 MHz; a
+  63-byte transfer was right; the sample offset is as derived; mode 0 also read
+  the ID. Not checked: the header pins, the CS route, modes 1 and 2, LSB first
+  and an external device.
+
 ## 2026-12-24 - Modbus RTU requests from fields
 
 - The RS-485 app, its bus monitor and the Signal Generator's UART and RS-485

@@ -2165,8 +2165,90 @@ class OLSDeviceSPI:
         symbols += [0b11] * (-len(symbols) % 8)     # keep the last RX byte
         return bool(self._external_i2c_samples(symbols)[len(symbols) - 1])
 
+    def external_spi_transfer(self, sclk_pin, tx=b'', read_len=0,
+                              mosi_pin=None, miso_pin=None, cs_pin=None,
+                              mode=0, sclk_hz=1_000_000, fill=0xFF,
+                              lsb_first=False):
+        """Clock *tx* and then *read_len* fill bytes on external pins.
+
+        Full duplex: returns one received byte for every byte clocked, or None
+        without a MISO pin.  CS (active low) is driven for the whole burst by
+        the auxiliary route, or, without a MOSI pin, by the symbol stream so
+        that it frames the clocks exactly.  Every pin is released afterwards;
+        call external_release when done.
+
+        RX timing (hdl/rtl/Bit_Engine.vhd, OLS_SDRAM_Top.vhd).  On the clock
+        edge where the engine takes a tick it puts symbol i on out0/out1
+        (Bit_Engine lines 213-220) and stores In_0 as RX sample i (lines
+        267-270).  pin_drive registers the pins one clock later (Top lines
+        641-697), so rx[i] is the line as it stood at the end of symbol i-1.
+        In_0 comes from pin_pool through a plain multiplexer (Top lines 520-522
+        and 1250-1261): an external MISO has no synchroniser, rx_buf is its
+        only flip-flop.  So the sample at the index of the sample-edge symbol
+        reads MISO just before that edge reaches the pin, whatever the divider
+        (at least 1); the divider only sets how long the device has to drive
+        it: Bit_Div system clocks after its own shift edge.  The sensor route
+        (accel_read_spi) has two synchroniser flip-flops more.
+        """
+        pins = [p for p in (sclk_pin, mosi_pin, miso_pin, cs_pin)
+                if p is not None]
+        if (sclk_pin is None or len(set(pins)) != len(pins)
+                or not all(0 <= p <= 22 for p in pins)):
+            raise ValueError(
+                "SPI pins must be different external digital pins (0 to 22)")
+        tx = bytes(tx)
+        if read_len < 0:
+            raise ValueError("SPI read length must not be negative")
+        if mosi_pin is None and tx:
+            raise ValueError("There is no MOSI pin to send bytes on")
+        if not 10_000 <= sclk_hz <= 2_000_000:
+            raise ValueError("SPI clock must be 10 kHz to 2 MHz")
+        cs_on_data = mosi_pin is None and cs_pin is not None
+        frame = tx + bytes([fill]) * read_len
+        symbols, samples = bit_bang.spi_transfer_symbols(
+            frame, mode, cs_on_data=cs_on_data, lsb_first=lsb_first)
+
+        self._ensure_open()
+        self.set_analog_config(0)
+        self.raw_mode(False)
+        self._accel_i2c_setup = None
+        self.pkt.transaction(CMD_ABORT_CAPTURE, timeout=0.5)     # flush FIFOs
+        # The SPI flag makes SCLK push-pull and enables the CS route.
+        self.pkt.write_register(REG_GEN_DATA, (1 << 8) | GEN_FLAG_SPI_TEST)
+        self.pkt.write_register(REG_GEN_PROTO, 0)
+        if cs_on_data:
+            data_pin = cs_pin
+        else:
+            data_pin = 24 if mosi_pin is None else mosi_pin      # 24: no pad
+        self._pins(tx_pin=data_pin, scl_pin=sclk_pin)
+        self._aux_pins(cs_pin=None if cs_on_data else cs_pin,
+                       miso_pin=miso_pin)
+        div = max(1, int(round(self.sys_clk / (2 * sclk_hz) - 1.25)))
+        self.pkt.write_register(REG_GEN_BAUD, div & self.gen_div_mask)
+        self._load_gen_data(bit_bang.pack_symbols(symbols))
+        self.spi.flush()
+        if not self._start_gen_accepted(timeout=0.05, confirm_timeout=0.05):
+            raise RuntimeError("External SPI generator did not start")
+        burst_s = len(symbols) * (div + 2.25) / self.sys_clk
+        if not self._wait_gen_idle(timeout=0.2 + 2 * burst_s):
+            raise RuntimeError("External SPI generator did not finish")
+        if miso_pin is None:
+            return None
+        rx = self._rx_bits(self.gen_rx_read(max_bytes=len(symbols) // 8))
+        if len(rx) < len(symbols):
+            raise RuntimeError("External SPI RX capture was incomplete")
+        bits = [rx[i + bit_bang.SPI_RX_OFFSET] for i in samples]
+        weights = [1 << b for b in
+                   (range(8) if lsb_first else range(7, -1, -1))]
+        return bytes(sum(w * bit for w, bit in zip(weights, bits[i:i + 8]))
+                     for i in range(0, len(bits), 8))
+
     def external_i2c_release(self):
         """Undo external_i2c_prepare: no route, flag or open-drain mode stays."""
+        self.external_release()
+
+    def external_release(self):
+        """Take the generator off the external pins (after I2C or SPI)."""
         self.pkt.transaction(CMD_GEN_STOP, timeout=0.5)
         self.pkt.write_register(REG_GEN_DATA, 1 << 8)
         self.pkt.write_register(REG_GEN_PROTO, 0)

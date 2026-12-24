@@ -124,6 +124,7 @@ const cases: Case[] = [
   { name: 'mil I2C read', call: () => api.milI2cRead({ length: 2 } as never), method: 'POST', url: '/api/mil/i2c/read', body: { length: 2 } },
   { name: 'mil I2C write', call: () => api.milI2cWrite({ data_hex: '0a' } as never), method: 'POST', url: '/api/mil/i2c/write', body: { data_hex: '0a' } },
   { name: 'mil I2C clear', call: () => api.milI2cClear({ scl_pin: 16 } as never), method: 'POST', url: '/api/mil/i2c/clear', body: { scl_pin: 16 } },
+  { name: 'mil SPI transfer', call: () => api.milSpiTransfer({ data_hex: '9f' } as never), method: 'POST', url: '/api/mil/spi/transfer', body: { data_hex: '9f' } },
   { name: 'mil GP8600 pattern start', call: () => api.milGp8600PatternStart({ values: [1] } as never), method: 'POST', url: '/api/mil/gp8600/pattern', body: { values: [1] } },
   { name: 'ui claim', call: () => api.uiClaim('ab'), method: 'POST', url: '/api/ui/claim/ab' },
   { name: 'ui reply', call: () => api.uiReply('ab', { error: 'no' }), method: 'POST', url: '/api/ui/reply/ab', body: { error: 'no' } },

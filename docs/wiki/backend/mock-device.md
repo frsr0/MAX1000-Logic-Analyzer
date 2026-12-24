@@ -54,6 +54,12 @@ For the [I2C bus tool](../i2c-tool.md), any pin pair reaches 256 bytes of
 read/write memory at `0x50` and a device at `0x68` whose register `0x75` reads
 `0x68`. Both lines always pass the line check.
 
+## Simulated SPI device
+
+For the [SPI bus tool](../spi-tool.md), any pins reach a part that answers `9F`
+with `5A 49 10`, reads registers with `0x80 | reg` (register N starts as N) and
+writes after any other first byte. Without MOSI it shifts out its ID.
+
 ## Command Log
 
 The mock maintains a command log (last 250 entries) accessible via `get_debug_info()` for debugging the adapter protocol.

@@ -111,9 +111,10 @@ generator routes (UART, RS-485, I²C, SPI, and SWD), COM-port/FTDI inspection,
 virtual-port status/pair creation, SWD bridge control, debugger status, and the
 Hardware lab's [GP8600 DAC](docs/wiki/gp8600.md), MAX6675 logger,
 [RS-485 module](docs/wiki/rs485-module.md) (with `modbus_request` for
-[Modbus RTU](docs/wiki/rs485-module.md#modbus-requests)) and
+[Modbus RTU](docs/wiki/rs485-module.md#modbus-requests)),
 [I2C bus tool](docs/wiki/i2c-tool.md) (`i2c_scan`, `i2c_read`, `i2c_write`,
-`i2c_bus_clear`). Beyond those:
+`i2c_bus_clear`) and [SPI bus tool](docs/wiki/spi-tool.md) (`spi_transfer`).
+Beyond those:
 
 - `app_api` lists every other REST operation with its parameters, and
   `app_request` calls one, so anything the app can do is reachable.
@@ -124,7 +125,7 @@ Hardware lab's [GP8600 DAC](docs/wiki/gp8600.md), MAX6675 logger,
   phone) never repeats a click. With no window open these tools say so.
 - `show_app_page(page, app=None)` brings a page into view in that window;
   `page="mil"` with `app` set to `accelerometer`, `mcp4725`, `gp8600`,
-  `max6675`, `rs485`, `i2c` or `emulator` opens that Hardware lab app.
+  `max6675`, `rs485`, `i2c`, `spi` or `emulator` opens that Hardware lab app.
 
 Live WebSocket streams are not available over MCP, and the pairing link
 (`/api/qr`, `/connect`) is deliberately withheld.
@@ -245,7 +246,7 @@ hardware commands (Settings page → acquire/force/release, or read-only mode).
 | `exports/` | CSV, JSON (round-trippable), VCD, NPZ, HTML report |
 | `diagnostics/` | Ring-buffer log + WS stream, sanity checks, debug-bundle ZIP |
 | `websocket/` | Topic-based broadcast manager + `/ws/*` endpoints |
-| `mil/` | Hardware lab apps: LIS3DH accelerometer, MCP4725 and GP8600 DACs, MAX6675 logger, MAX485 RS-485 module (scope, monitor, COM bridge), I2C bus tool, machine-in-loop emulator |
+| `mil/` | Hardware lab apps: LIS3DH accelerometer, MCP4725 and GP8600 DACs, MAX6675 logger, MAX485 RS-485 module (scope, monitor, COM bridge), I2C and SPI bus tools, machine-in-loop emulator |
 | `mcp/` | MCP server, the app-wide `app_api`/`app_request` gateway, and the window bridge behind `app_ui`/`app_ui_act` |
 | `serial/` | COM-port and FTDI listing, virtual COM pairs and the SWD bridge |
 | `waveform/` | Software filters, analogue thresholds and bus grouping that produce derived channels |
@@ -328,6 +329,7 @@ POST /api/mil/rs485/{run,decode}         GET /api/mil/rs485/{last,trace,monitor,
 POST /api/mil/rs485/monitor/{start,stop,send,clear}
 POST /api/mil/rs485/bridge/{start,stop}
 POST /api/mil/i2c/{scan,read,write,clear}
+POST /api/mil/spi/transfer
 
 Window bridge for MCP app_ui: POST /api/ui/{claim,reply}/{request}
 ```

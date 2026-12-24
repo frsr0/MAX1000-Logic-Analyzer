@@ -2232,11 +2232,46 @@ class ExistingHostAdapter(HardwareDevice):
 
     def external_i2c_release(self) -> None:
         """Take the generator off the external pins again."""
+        self._release_external("external_i2c_release")
+
+    def external_spi_release(self) -> None:
+        """The same after SPI: no route, flag or pin stays."""
+        self._release_external("external_release")
+
+    def _release_external(self, name: str) -> None:
         with self._lock:
             if self._dev is None:
                 return
             try:
-                self._dev.external_i2c_release()
+                getattr(self._dev, name)()
+            except (RuntimeError, ValueError) as exc:
+                raise HardwareError(str(exc)) from exc
+
+    def external_spi_transfer(self, sclk_pin: int, tx: bytes = b"",
+                              read_len: int = 0,
+                              mosi_pin: Optional[int] = None,
+                              miso_pin: Optional[int] = None,
+                              cs_pin: Optional[int] = None, mode: int = 0,
+                              sclk_hz: int = 1_000_000, fill: int = 0xFF,
+                              lsb_first: bool = False) -> Optional[bytes]:
+        """Clock bytes on external pins; see the driver's method.
+
+        One received byte per byte clocked, None without a MISO pin.
+        """
+        with self._lock:
+            if self._dev is None:
+                raise HardwareError("Device not connected")
+            pins = [pin for pin in (sclk_pin, mosi_pin, miso_pin, cs_pin)
+                    if pin is not None]
+            if (sclk_pin is None or len(set(pins)) != len(pins)
+                    or not all(0 <= pin <= 22 for pin in pins)):
+                raise HardwareError(
+                    "SPI pins must be different external digital pins")
+            try:
+                return self._dev.external_spi_transfer(
+                    sclk_pin, tx, read_len, mosi_pin=mosi_pin,
+                    miso_pin=miso_pin, cs_pin=cs_pin, mode=mode,
+                    sclk_hz=sclk_hz, fill=fill, lsb_first=lsb_first)
             except (RuntimeError, ValueError) as exc:
                 raise HardwareError(str(exc)) from exc
 

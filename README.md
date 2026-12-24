@@ -14,6 +14,8 @@ current repository includes:
 - A MAX6675 thermocouple datalogger for up to four channels in the Hardware lab
 - An I2C bus tool in the Hardware lab: scan, register read and write, bus clear
   ([guide](docs/wiki/i2c-tool.md))
+- An SPI bus tool in the Hardware lab: send bytes and read the reply, modes 0-3
+  ([guide](docs/wiki/spi-tool.md))
 - A GP8600 voltage and current DAC app in the Hardware lab: 0-5/10 V or
   0-20 mA over I²C, read back through a divider, with FPGA-timed looping
   patterns and a live waveform ([guide](docs/wiki/gp8600.md))
@@ -347,9 +349,9 @@ The Vite server runs at `http://localhost:5173` and proxies API/WebSocket
 traffic to the backend. For a no-hardware check, open **Device**, connect
 **Mock MAX1000 Analyser**, then choose a demo on **Capture**.
 
-The **Hardware lab** page is a launchpad of seven apps (LIS3DH accelerometer,
+The **Hardware lab** page is a launchpad of eight apps (LIS3DH accelerometer,
 MCP4725 DAC, GP8600 DAC, MAX6675 thermocouple logger, MAX485 RS-485 module,
-I2C bus tool, machine-in-loop emulator). Click a
+I2C bus tool, SPI bus tool, machine-in-loop emulator). Click a
 tile to open an app and **Apps** to return; clicking **Hardware lab** in the
 sidebar while on the page also returns to the launchpad. Closed apps keep
 running (a logger keeps logging) and the page reopens on the app you left.

@@ -8,8 +8,11 @@ with user-facing behavior, API names, and implementation boundaries.
 
 Each of these has its own page; the [CHANGELOG](../../CHANGELOG.md) has the detail.
 
-- **Hardware lab launchpad** of seven apps, each kept running while another is
+- **Hardware lab launchpad** of eight apps, each kept running while another is
   open ([Pages](frontend/pages.md)).
+- **SPI bus tool** app: send and read bytes in modes 0-3; checked on the board
+  with the on-board sensor only, not on the header pins
+  ([guide](spi-tool.md)).
 - **Modbus RTU requests** from forms, with the reply checked against the
   request
   ([guide](rs485-module.md#modbus-requests)).

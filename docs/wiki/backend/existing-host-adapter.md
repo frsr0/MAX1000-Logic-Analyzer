@@ -147,6 +147,12 @@ MCP4725, GP8600 and [I2C bus tool](../i2c-tool.md) paths on any two external
 pins. Each call holds the device lock for that one transaction only and turns
 driver errors into `HardwareError`.
 
+### External SPI (`external_spi_*`)
+
+`external_spi_transfer` runs one burst for the [SPI bus tool](../spi-tool.md)
+under the same lock and error mapping, and `external_spi_release` takes the
+generator off the pins (the driver's `external_release`, which I2C uses too).
+
 ## Hardware Availability Check
 
 ```python

@@ -72,6 +72,13 @@ export const MIL_APPS: readonly MilAppDef[] = [
     Component: labApp(async () => (await import('../components/MilI2cCard')).MilI2cCard),
   },
   {
+    id: 'spi',
+    title: 'SPI bus tool',
+    description: 'Send bytes to a device and see what comes back.',
+    icon: svg(<><rect x="7" y="7" width="10" height="10" rx="1" /><path d="M3 9h4M3 15h4M17 9h4M17 15h4" /></>),
+    Component: labApp(async () => (await import('../components/MilSpiCard')).MilSpiCard),
+  },
+  {
     id: 'emulator',
     title: 'Machine-in-loop emulator',
     description: 'Respond to UART and Modbus requests from a register map.',

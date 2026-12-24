@@ -62,6 +62,8 @@ class MockDevice(HardwareDevice):
         # address is that address until written) and an ID register at 0x68
         self._i2c_memory = bytearray(range(256))
         self._i2c_pointers = {0x50: 0, 0x68: 0}
+        # the simulated SPI device: register N starts as N
+        self._spi_memory = bytearray(range(128))
 
     # ── simulated external I2C bus (any pins, any speed) ─────────────
 
@@ -104,6 +106,38 @@ class MockDevice(HardwareDevice):
         return True
 
     def external_i2c_release(self) -> None:
+        pass
+
+    # ── simulated SPI device (any pins, mode, clock and bit order) ───
+
+    MOCK_SPI_ID = bytes([0x5A, 0x49, 0x10])     # reply to command 0x9F
+
+    def external_spi_transfer(self, sclk_pin, tx=b"", read_len=0,
+                              mosi_pin=None, miso_pin=None, cs_pin=None,
+                              mode=0, sclk_hz=1_000_000, fill=0xFF,
+                              lsb_first=False):
+        """A memory with an ID: 9F reads the ID, 80|reg reads from reg,
+        any other first byte writes the following bytes from that address.
+
+        Without MOSI it is a read-only part that shifts out its ID.
+        """
+        frame = bytes(tx) + bytes([fill]) * read_len
+        if mosi_pin is None:
+            reply = (self.MOCK_SPI_ID * len(frame))[:len(frame)]
+        else:
+            command = frame[0]
+            reply = bytearray([0xFF] * len(frame))  # nothing during a command
+            if command == 0x9F:
+                reply[1:4] = self.MOCK_SPI_ID[:len(frame) - 1]
+            elif command & 0x80:
+                for i in range(1, len(frame)):
+                    reply[i] = self._spi_memory[(command + i - 1) & 0x7F]
+            else:
+                for i, value in enumerate(frame[1:]):
+                    self._spi_memory[(command + i) & 0x7F] = value
+        return None if miso_pin is None else bytes(reply[:len(frame)])
+
+    def external_spi_release(self) -> None:
         pass
 
     # ── lifecycle ────────────────────────────────────────────────────

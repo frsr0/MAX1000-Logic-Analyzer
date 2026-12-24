@@ -908,6 +908,9 @@ button.i2c-cell { color: inherit; font-weight: 700; }
 .i2c-cell[aria-pressed="true"] { outline: 2px solid var(--accent-strong); outline-offset: 1px; }
 .i2c-preview code { overflow-wrap: anywhere; }
 [aria-labelledby="i2c-title"] .mil-layout { grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); }
+.spi-preview code { overflow-wrap: anywhere; }
+.spi-table th, .spi-table td { padding-left: 4px; padding-right: 4px; }
+[aria-labelledby="spi-title"] .mil-layout { grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); }
 @media (prefers-reduced-motion: reduce) { .mil-tile { transition: none; } }
 .max6675-controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 12px; }
 .max6675-controls > .field { width: 200px; }

@@ -16,6 +16,7 @@ _RS485 = ("mil", "rs485")
 _THERMO = ("mil", "max6675")
 _GP8600 = ("mil", "gp8600")
 _I2C = ("mil", "i2c")
+_SPI = ("mil", "spi")
 _NOWHERE = (None, None)
 _DETAIL_LIMIT = 300
 
@@ -29,6 +30,7 @@ ACTIONS = {
     "i2c_read": ("Reading an I2C device", *_I2C),
     "i2c_write": ("Writing an I2C device", *_I2C),
     "i2c_bus_clear": ("Clearing the I2C bus", *_I2C),
+    "spi_transfer": ("Talking to an SPI device", *_SPI),
     "connect_analyser": ("Connecting to the analyser", *_NOWHERE),
     "disconnect_analyser": ("Disconnecting the analyser", *_NOWHERE),
     "capture": ("Starting a capture", *_CAPTURE),
