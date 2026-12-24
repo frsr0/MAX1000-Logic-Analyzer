@@ -292,7 +292,7 @@ be rebuilt and re-swept before it inherits this timing claim.
 | Digital deep | Single | 10 kHz-200 MHz, 16 channels, up to 4,194,304 samples |
 | Digital deep | Live | 10 kHz-1.5 MHz, gap-free ring stream, uncompressed readback |
 | Digital deep | Fast Live (opt-in) | up to 5 MHz, RLE readback, gap-free; sampling slows to 1.25 to 1.5 MHz when signals are too busy to compress |
-| Packed narrow | Capture | 1, 2, 4 or 8 adjacent channels at 200.4 MHz; 16 / L x the SDRAM logical depth; offered in the app as Single (`digital_narrow_single`) since 2026-12-24, that mode not yet checked on the board |
+| Packed narrow | Capture | 1, 2, 4 or 8 adjacent channels at 200.4 MHz; 16 / L x the SDRAM logical depth; offered in the app as Single (`digital_narrow_single`) since 2026-12-24 and checked on the board at full depth |
 | Packed narrow | Live | 1, 2, 4 or 8 channels up to 24, 12, 6 or 3 MHz, gap-free ring stream |
 | Analog fast | Single/live | One physical ADC lane, on `AIN3` (default), `AIN1`, `AIN4` or `AIN6`, ADC-paced at 992.08 kS/s (generation 7; 99.4 kS/s before), lower rates by decimation; Live is a gap-free ring stream at the full rate |
 | Two-channel analog | Single/live | Any two different inputs of `AIN3`, `AIN1`, `AIN4`, `AIN6` at 496.04 kS/s per channel (generation 8; `packed_pair`); Live is a gap-free ring stream |
