@@ -2002,6 +2002,32 @@ def test_generated_atomic_stop_during_quiet_window(monkeypatch):
     ) == b""
 
 
+@pytest.mark.parametrize("seconds", [0.0, 0.05])
+def test_quiet_wait_sees_stop_even_when_the_time_is_already_up(seconds):
+    stopped = SimpleNamespace(is_set=lambda: True)
+    running = SimpleNamespace(is_set=lambda: False)
+    assert OLSDeviceSPI._wait_quiet(seconds, stopped) is False
+    assert OLSDeviceSPI._wait_quiet(seconds, running) is True
+    assert OLSDeviceSPI._wait_quiet(seconds) is True
+
+
+@pytest.mark.parametrize("gen_first", [False, True])
+def test_generated_capture_stops_while_polling_for_the_result(gen_first):
+    dev = _device()
+    _prepare_generated_capture(dev)
+    dev._gen_data = b"x"
+    dev.pkt.arm_capture.return_value = ST_OK
+    # the first status is read before the arm, the second is a result poll
+    dev.pkt.get_status.side_effect = lambda: {"capture_seq": 4}
+    stop = SimpleNamespace(is_set=lambda: dev.pkt.get_status.call_count >= 2)
+    assert dev.capture_with_gen(
+        nsamples=2, timeout=1.0, gen_first=gen_first, reset_board=False,
+        stop_evt=stop,
+    ) == b""
+    assert dev.pkt.get_status.call_count == 2
+    dev._stream_readback.assert_not_called()
+
+
 def test_capture_post_wait_stop_is_immediate(monkeypatch):
     dev = _device()
     dev._ensure_open = MagicMock()

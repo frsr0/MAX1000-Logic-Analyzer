@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-24 - Stop at the end of a capture's quiet wait
+
+- Fixed: the driver looked at Stop only while the wait for a capture was still
+  running. If the time was already up at the first look, a stopped generated
+  capture was read out and returned anyway.
+- The driver tests run on a simulated clock, so a pause of the computer can no
+  longer make one fail.
+
 ## 2026-12-24 - SWD decoding after WAIT and FAULT
 
 - Fixed: both SWD decoders expected a data phase after every ACK, so a capture

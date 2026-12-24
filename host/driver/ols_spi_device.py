@@ -2828,6 +2828,22 @@ class OLSDeviceSPI:
         self._stream_gap = False
         return gap
 
+    @staticmethod
+    def _wait_quiet(seconds, stop_evt=None):
+        """Sleep through a capture without SPI traffic. False if stopped.
+
+        Stop is looked at before the time, so it also counts when the wait is
+        already over at the first look (a pause, or a coarse clock tick).
+        """
+        t_end = time.time() + seconds
+        while True:
+            if stop_evt and stop_evt.is_set():
+                return False
+            left = t_end - time.time()
+            if left <= 0:
+                return True
+            time.sleep(min(0.02, left))
+
     def _wait_capture_done(self, timeout, stop_evt=None, expected_seq=None):
         deadline = time.time() + timeout
         last_status = {}
@@ -5279,11 +5295,8 @@ class OLSDeviceSPI:
             expected_seq = ((prev + 1) & 0xFFFFFFFF) if prev is not None else None
 
             quiet = min(timeout, rc / float(rate_hz) + self.CAPTURE_QUIET_MARGIN_S)
-            t_end = time.time() + quiet
-            while time.time() < t_end:
-                if stop_evt and stop_evt.is_set():
-                    return b''
-                time.sleep(min(0.02, max(0.0, t_end - time.time())))
+            if not self._wait_quiet(quiet, stop_evt):
+                return b''
 
             return _finish_gen_capture(expected_seq)
 
@@ -5305,11 +5318,8 @@ class OLSDeviceSPI:
         expected_seq = ((prev + 1) & 0xFFFFFFFF) if prev is not None else None
 
         quiet = min(timeout, rc / float(rate_hz) + self.CAPTURE_QUIET_MARGIN_S)
-        t_end = time.time() + quiet
-        while time.time() < t_end:
-            if stop_evt and stop_evt.is_set():
-                return b''
-            time.sleep(min(0.02, max(0.0, t_end - time.time())))
+        if not self._wait_quiet(quiet, stop_evt):
+            return b''
 
         return _finish_gen_capture(expected_seq)
 
@@ -5394,11 +5404,8 @@ class OLSDeviceSPI:
             # rc counts words, and a narrow word holds several samples.
             quiet = min(timeout, rc / self.ring_words_per_second(float(rate_hz))
                         + self.CAPTURE_QUIET_MARGIN_S)
-            t_end = time.time() + quiet
-            while time.time() < t_end:
-                if stop_evt and stop_evt.is_set():
-                    return b''
-                time.sleep(min(0.02, max(0.0, t_end - time.time())))
+            if not self._wait_quiet(quiet, stop_evt):
+                return b''
 
         t_wait = time.perf_counter()
         st = self._wait_capture_done(timeout, stop_evt=stop_evt, expected_seq=expected_seq)

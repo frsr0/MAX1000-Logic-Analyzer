@@ -7,11 +7,11 @@ mixed together. The driver (1) caps the read size from the measured read speed
 and (2) checks Oldest after a long read, drops what the writer overwrote and
 flags the gap.
 """
-import time
 from unittest.mock import MagicMock
 
 import pytest
 
+import driver.ols_spi_device as device_module
 from driver.ols_spi_device import OLSDeviceSPI, RING_SAMPLE_COUNT
 from driver.spi_protocol import ST_OK
 
@@ -49,7 +49,7 @@ def test_read_overwritten_by_the_writer_is_dropped_and_flagged():
 
     def read(start, count, **_kw):
         calls.append((start, count))
-        time.sleep(0.002)                      # a "long" read at this rate
+        device_module.time.sleep(0.002)                      # a "long" read at this rate
         return stale if len(calls) == 1 else fresh
 
     dev = _device([
@@ -97,7 +97,7 @@ def test_read_size_is_capped_from_the_measured_read_speed():
 
     def read(start, count, **_kw):
         sizes.append(count)
-        time.sleep(count / 1.0e6)              # ~1 MS/s readout
+        device_module.time.sleep(count / 1.0e6)              # ~1 MS/s readout
         return b"\x01\x00" * count
 
     p = 20_000_000
@@ -162,7 +162,7 @@ def test_after_read_status_without_ring_metadata_only_updates_pending():
     """oldest/producer may be absent from the post-read poll; the window is
     still delivered and the next iteration re-reads the status."""
     def read(start, count, **_kw):
-        time.sleep(0.002)
+        device_module.time.sleep(0.002)
         return b"\x02\x00" * count
 
     dev = _device([{"producer_index": 2000, "oldest_index": 0,
@@ -185,7 +185,7 @@ def test_partially_overwritten_read_keeps_its_intact_tail():
     """Oldest moved past the start of a long read but not past its end: drop
     the overwritten prefix, deliver the rest, and flag the discontinuity."""
     def read(start, count, **_kw):
-        time.sleep(0.002)
+        device_module.time.sleep(0.002)
         return b"\x03\x00" * count
 
     dev = _device([
