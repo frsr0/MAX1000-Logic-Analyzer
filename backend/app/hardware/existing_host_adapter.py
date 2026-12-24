@@ -18,7 +18,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 import numpy as np
 
-from ..capture.modes import ANALOG_ONLY_MODES, LIVE_MODES
+from ..capture.modes import ANALOG_ONLY_MODES, LIVE_MODES, NARROW_MODES
 from ..capture.session import CaptureSettings, DeviceMetadata
 from ..capture.sample_format import adc_to_volts
 from .max6675_clock import DEFAULT_SCK_HZ, MAX_CHIP_SCK_HZ, actual_sck_hz, fast_capture
@@ -696,7 +696,7 @@ class ExistingHostAdapter(HardwareDevice):
 
     def validate_settings(self, settings: CaptureSettings) -> list:
         findings = super().validate_settings(settings)
-        if settings.mode == "digital_narrow":
+        if settings.mode in NARROW_MODES:
             findings = [
                 f for f in findings
                 if "exceeds capture depth" not in f.get("message", "")
@@ -830,7 +830,8 @@ class ExistingHostAdapter(HardwareDevice):
         # be raw to avoid double-compression (RLE on top of packed).
         if settings.packed_mode:
             return "raw"
-        if settings.mode in ("single", "continuous", "rolling", "digital_narrow", "triggered"):
+        if (settings.mode in NARROW_MODES
+                or settings.mode in ("single", "continuous", "rolling", "triggered")):
             return settings.readback_compression
         return "raw"
 
@@ -841,6 +842,11 @@ class ExistingHostAdapter(HardwareDevice):
             if self._dev is None:
                 raise HardwareError("Device not connected")
             dev = self._dev
+
+            # Narrow words are not the packed analog stream: decoding them as
+            # one would corrupt the capture.
+            if settings.mode == "digital_narrow_single" and settings.packed_mode:
+                settings = settings.model_copy(update={"packed_mode": False})
 
             dev.set_readback_compression(
                 self._digital_readback_compression(settings))

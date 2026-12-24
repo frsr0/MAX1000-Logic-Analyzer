@@ -64,7 +64,7 @@ class CaptureSettings(BaseModel):
     num_samples: int = 10_000
     mode: Literal[
         "single", "continuous", "rolling", "triggered", "digital_narrow",
-        "analog", "mixed", "analog_fast", "analog_all",
+        "digital_narrow_single", "analog", "mixed", "analog_fast", "analog_all",
         "analog_continuous", "analog_all_continuous", "mixed_continuous",
     ] = "single"
     analog_enabled: bool = False

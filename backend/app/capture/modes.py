@@ -11,6 +11,7 @@ MODES = {
     "continuous": ("digital", True),
     "rolling": ("digital", True),
     "digital_narrow": ("digital_narrow", True),
+    "digital_narrow_single": ("digital_narrow", False),
     "mixed": ("mixed", False),
     "mixed_continuous": ("mixed", True),
     "analog": ("analog_fast", False),
@@ -23,6 +24,8 @@ MODES = {
 }
 
 LIVE_MODES = frozenset(m for m, (_, live) in MODES.items() if live)
+NARROW_MODES = frozenset(
+    m for m, (source, _) in MODES.items() if source == "digital_narrow")
 MIXED_MODES = frozenset(m for m, (source, _) in MODES.items() if source == "mixed")
 ANALOG_ONLY_MODES = frozenset(
     m for m, (source, _) in MODES.items() if source.startswith("analog"))

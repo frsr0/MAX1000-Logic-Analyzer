@@ -38,9 +38,12 @@ it('maps every hardware source across single and live acquisition', () => {
   expect(useApp.getState().captureSettings.mode).toBe('single');
 
   fireEvent.click(screen.getByRole('button', { name: /High-speed few channels/ }));
-  expect(useApp.getState().captureSettings).toMatchObject({ mode: 'digital_narrow', enabled_digital: [0], sample_rate: 24e6 });
-  expect(screen.getByText(/High-speed packed capture runs continuously/)).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Single' }).hasAttribute('disabled')).toBe(true);
+  expect(useApp.getState().captureSettings).toMatchObject({
+    mode: 'digital_narrow_single', auto_rearm: false, enabled_digital: [0], sample_rate: 200e6 });
+  expect(screen.getByText(/captures 1, 2, 4 or 8 adjacent lines once/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Live' }));
+  expect(useApp.getState().captureSettings).toMatchObject({
+    mode: 'digital_narrow', auto_rearm: true, enabled_digital: [0], sample_rate: 24e6 });
 
   fireEvent.click(screen.getByRole('button', { name: /Digital \+ analog/ }));
   expect(useApp.getState().captureSettings.mode).toBe('mixed_continuous');
@@ -707,6 +710,91 @@ it.each([[[3, 12]], [[]]])('falls back to D0 when the narrow selection is %j', (
   render(<CaptureControls />);
   expect(useApp.getState().captureSettings.enabled_digital).toEqual([0]);
   expect(packedSelect().value).toBe('0:1');
+});
+
+const lengths = () => within(screen.getByLabelText('Capture length') as HTMLElement)
+  .getAllByRole('option').map((option) => Number((option as HTMLOptionElement).value));
+
+const narrowSingle = (overrides: Partial<CaptureSettings> = {}) => settings({
+  mode: 'digital_narrow_single', sample_rate: 200e6, enabled_digital: [0], num_samples: 10_000, ...overrides });
+
+it('offers single narrow captures every single rate and a depth that follows the lanes', () => {
+  useApp.setState({ captureSettings: narrowSingle({ num_samples: 67_108_864 }) });
+  render(<CaptureControls />);
+  expect(rateLabels()).toEqual([
+    '10 kHz', '100 kHz', '500 kHz', '1 MHz', '1.25 MHz', '2 MHz', '2.5 MHz', '5 MHz', '10 MHz',
+    '12.5 MHz', '20 MHz', '50 MHz', '100 MHz', '200 MHz']);
+  expect(lengths().slice(-5)).toEqual([4_194_304, 8_388_608, 16_777_216, 33_554_432, 67_108_864]);
+  expect(screen.getByRole('group', { name: '4 channels, up to 16,777,216 samples' })).toBeTruthy();
+  expect((screen.getByLabelText('Use packed rolling transfer') as HTMLInputElement).disabled).toBe(true);
+  expect(screen.getByLabelText('Repeat N')).toBeTruthy();
+
+  // more lanes: the depth no longer fits, so it becomes the new deepest
+  fireEvent.change(packedSelect(), { target: { value: '4:4' } });
+  expect(useApp.getState().captureSettings).toMatchObject({
+    enabled_digital: [4, 5, 6, 7], sample_rate: 200e6, num_samples: 16_777_216 });
+  expect(lengths().slice(-1)).toEqual([16_777_216]);
+  // fewer lanes keep a depth that still fits
+  fireEvent.change(packedSelect(), { target: { value: '0:1' } });
+  expect(useApp.getState().captureSettings.num_samples).toBe(16_777_216);
+  fireEvent.change(packedSelect(), { target: { value: '8:8' } });
+  expect(useApp.getState().captureSettings.num_samples).toBe(8_388_608);
+  expect(lengths().slice(-2)).toEqual([4_194_304, 8_388_608]);
+});
+
+it('keeps the packed group and clamps rate and depth across Single and Live', () => {
+  useApp.setState({ captureSettings: narrowSingle({
+    enabled_digital: [4, 5, 6, 7], num_samples: 16_777_216 }) });
+  render(<CaptureControls />);
+  fireEvent.click(screen.getByRole('button', { name: 'Live' }));
+  let next = useApp.getState().captureSettings;
+  expect(next).toMatchObject({
+    mode: 'digital_narrow', auto_rearm: true, enabled_digital: [4, 5, 6, 7], sample_rate: 6e6 });
+  expect(next.num_samples).toBeLessThanOrEqual(16_777_216);
+
+  // a rate both offer is kept; a Live window rounds up to the next depth
+  fireEvent.change(screen.getByLabelText('Sample rate'), { target: { value: '1000000' } });
+  const window = useApp.getState().captureSettings.num_samples;
+  fireEvent.click(screen.getByRole('button', { name: 'Single' }));
+  next = useApp.getState().captureSettings;
+  expect(next).toMatchObject({
+    mode: 'digital_narrow_single', auto_rearm: false, enabled_digital: [4, 5, 6, 7], sample_rate: 1e6 });
+  expect(next.num_samples).toBeGreaterThanOrEqual(window);
+  expect(next.num_samples).toBeLessThan(4_194_304);
+});
+
+it.each([[100_000_000, 67_108_864], [30_000, 50_000]])(
+  'clamps a saved narrow depth of %i to an offered one', (saved, expected) => {
+    useApp.setState({ captureSettings: narrowSingle({ num_samples: saved }) });
+    render(<CaptureControls />);
+    expect(useApp.getState().captureSettings.num_samples).toBe(expected);
+  });
+
+it('enters the narrow source from another with D0 and its own rates', () => {
+  useApp.setState({ captureSettings: settings({ mode: 'single', num_samples: 4_194_304 }) });
+  render(<CaptureControls />);
+  fireEvent.click(screen.getByRole('button', { name: /High-speed few channels/ }));
+  expect(useApp.getState().captureSettings).toMatchObject({
+    mode: 'digital_narrow_single', enabled_digital: [0], sample_rate: 200e6, num_samples: 4_194_304,
+    packed_mode: false });
+});
+
+it('rounds a narrow Live window up to the next listed depth for Single', () => {
+  useApp.setState({ captureSettings: settings({
+    mode: 'digital_narrow', auto_rearm: true, sample_rate: 24e6, enabled_digital: [2],
+    num_samples: 24_000 }) });
+  render(<CaptureControls />);
+  fireEvent.click(screen.getByRole('button', { name: 'Single' }));
+  expect(useApp.getState().captureSettings).toMatchObject({
+    mode: 'digital_narrow_single', enabled_digital: [2], sample_rate: 200e6, num_samples: 50_000 });
+});
+
+it('still takes the deepest capture when a 16-channel Live window goes back to Single', () => {
+  useApp.setState({ captureSettings: settings({
+    mode: 'rolling', auto_rearm: true, sample_rate: 1.5e6, num_samples: 150_000 }) });
+  render(<CaptureControls />);
+  fireEvent.click(screen.getByRole('button', { name: 'Single' }));
+  expect(useApp.getState().captureSettings).toMatchObject({ mode: 'single', num_samples: 4_194_304 });
 });
 
 it('shows a partial narrow selection as its enclosing group', () => {

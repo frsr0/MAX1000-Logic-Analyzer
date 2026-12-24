@@ -35,7 +35,7 @@ classDiagram
         #_do_capture() CaptureResult
     }
     class NarrowDigitalCaptureStrategy {
-        +modes = {"digital_narrow"}
+        +modes = {"digital_narrow", "digital_narrow_single"}
         #_do_capture() CaptureResult
     }
     CaptureStrategy <|-- DigitalCaptureStrategy
@@ -176,13 +176,22 @@ after RLE; `rle` expands full words directly. Mixed/analog readback remains raw.
   (`narrow_group`: the smallest aligned group of 1, 2, 4 or 8 channels that
   holds `settings.enabled_digital`; channels that are not enabled are masked)
 - Captures: packed high-speed digital at 200 MHz
+- Modes: `digital_narrow` (Live) and `digital_narrow_single` (one finite
+  capture, never streamed). The single mode triggers like the 16-channel one: a
+  register trigger starts the capture (`trigger_sample` 0, no pre-trigger),
+  `NoTriggerError` when nothing fires, software triggers afterwards. The FPGA
+  clears the packer on the run edge, so the first sample is bit 0 of word 0.
+  Its timeout covers the capture's duration, and progress and truncation are
+  counted in samples
 - Depth: 4,194,304 words × 16 / lanes logical samples (67 million for one lane)
 - Validation: channels spanning both halves are rejected, and so is more than
   one lane on an image without `narrow_lanes` ("needs FPGA image generation 5")
 - Live streams the ring through `stream_capture` (raw readback, numpy decode),
   gap-free up to `LIVE_NARROW_MAX_RATE_HZ` / lanes: 24, 12, 6 and 3 MHz for 1,
   2, 4 and 8 channels
-- Readback: raw
+- Readback: Live raw; a finite capture uses `settings.readback_compression`
+  (words come back losslessly; boundary repair, glitch filter and leading-zero
+  trimming skip narrow data). `packed_mode` does not apply to the single mode
 
 ## Retry / Recovery
 
@@ -206,7 +215,7 @@ def _strategy_for(self, settings: CaptureSettings) -> CaptureStrategy:
         return AnalogCaptureStrategy()
     elif mode == 'analog_all':
         return AnalogAllCaptureStrategy()
-    elif mode == 'digital_narrow':
+    elif mode in ('digital_narrow', 'digital_narrow_single'):
         return NarrowDigitalCaptureStrategy()
     else:
         raise ValueError(f"Unknown capture mode: {mode}")

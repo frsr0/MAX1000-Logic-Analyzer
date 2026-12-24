@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-12-24 - Single captures of 1, 2, 4 or 8 channels
+
+- "High-speed few channels" now offers Single as well as Live. The single mode is
+  `digital_narrow_single` (Capture setup, the settings and the MCP `capture`
+  tool); `digital_narrow` stays the Live mode, so saved sessions and requests
+  behave as before.
+- Single takes the 16-channel single rates up to 200 MHz and up to
+  4,194,304 x 16 / lanes samples (67,108,864 on one channel), with the register,
+  edge, level and pattern triggers. There is no pre-trigger on this image.
+- A narrow Live session is now listed as "High-speed few channels (continuous)",
+  a single one without the suffix.
+- Without a hardware trigger the driver now stays silent for the whole of a
+  finite narrow capture before it polls. It took the word count for the sample
+  count and started polling after a sixteenth to a half of the capture.
+- A full one-channel capture is 128 MiB on disk. Measured without the board:
+  zoom data in under 3 s, about 1.4 GB peak memory in the worst case (noise with
+  a software pulse trigger, which takes about 36 s).
+- Not yet checked on the board.
+
 ## 2026-12-24 - Pick the input of one-channel analog
 
 - One-channel analog, single and Live, can capture any of AIN3, AIN1, AIN4 or

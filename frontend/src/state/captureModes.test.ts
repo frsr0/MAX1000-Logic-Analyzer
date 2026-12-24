@@ -10,7 +10,9 @@ it('derives the live and analog sets from the one table', () => {
 it('names a saved mode, marking the continuous ones', () => {
   expect(modeLabel('single')).toBe('Digital capture');
   expect(modeLabel('rolling')).toBe('Digital capture (continuous)');
-  expect(modeLabel('digital_narrow')).toBe('High-speed few channels');
+  expect(modeLabel('digital_narrow')).toBe('High-speed few channels (continuous)');
+  expect(modeLabel('digital_narrow_single')).toBe('High-speed few channels');
+  expect(LIVE_MODES).not.toContain('digital_narrow_single');
   expect(modeLabel('analog_pair_continuous')).toBe('Analog — two channels (continuous)');
   expect(modeLabel('from-another-tool')).toBe('from-another-tool');
 });

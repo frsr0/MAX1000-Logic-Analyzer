@@ -106,7 +106,6 @@ const SOURCES: {
   label: string;
   detail: string;
   channels: string;
-  liveOnly?: boolean;
   // Image feature the source needs; it is hidden without it.
   needs?: string;
 }[] = [
@@ -125,9 +124,8 @@ const SOURCES: {
   {
     source: 'digital_narrow',
     label: SOURCE_LABELS.digital_narrow,
-    detail: '1, 2, 4 or 8 adjacent lines packed for faster gap-free live capture',
+    detail: '1, 2, 4 or 8 adjacent lines packed for faster gap-free live capture and longer single captures',
     channels: '1-8 adjacent lines',
-    liveOnly: true,
   },
   {
     source: 'analog_fast',
@@ -155,7 +153,7 @@ function modeForSource(source: CaptureSource, acq: Acquisition): CaptureMode {
     case 'digital':
       return acq === 'live' ? 'rolling' : 'single';
     case 'digital_narrow':
-      return 'digital_narrow';
+      return acq === 'live' ? 'digital_narrow' : 'digital_narrow_single';
     case 'mixed':
       return acq === 'live' ? 'mixed_continuous' : 'mixed';
     case 'analog_fast':
@@ -235,7 +233,12 @@ function rateOptionsForMode(mode: CaptureMode, lanes = 1, fastAdc = false, fastL
   return DIGITAL_RATES;
 }
 
-function depthOptionsForMode(mode: CaptureMode) {
+function depthOptionsForMode(mode: CaptureMode, lanes = 1) {
+  if (mode === 'digital_narrow_single') {
+    // 2, 4, 8 and 16 times the SDRAM depth, as far as this many lanes pack.
+    const packed = [2, 4, 8, 16].filter((n) => n <= 16 / lanes).map((n) => n * DIGITAL_SDRAM_DEPTH);
+    return [...DIGITAL_DEPTHS, ...packed];
+  }
   if (!ANALOG_MODES.includes(mode)) return DIGITAL_DEPTHS;
   // One packed capture (four- and two-channel analog) ends after about 21 ms,
   // but the backend reads a longer untriggered one from the ring stream, and
@@ -243,9 +246,13 @@ function depthOptionsForMode(mode: CaptureMode) {
   return ANALOG_DEPTHS;
 }
 
+// The smallest offered depth that holds *samples*, else the deepest.
+function fitDepth(samples: number, depths: number[]) {
+  return depths.find((depth) => depth >= samples) ?? depths[depths.length - 1];
+}
+
 function labelForMode(mode: CaptureMode) {
   const src = SOURCES.find((s) => s.source === sourceForMode(mode))!;
-  if (src.liveOnly) return src.label;
   return acquisitionForMode(mode) === 'live' ? `${src.label} (live)` : src.label;
 }
 
@@ -262,6 +269,9 @@ function hardwareSummary(mode: CaptureMode, packedStream = false, compressed = f
         : 'Live digital capture streams the SDRAM ring uncompressed and keeps every sample, up to 1.5 MHz on 16 channels.';
     case 'digital_narrow':
       return 'Packed narrow mode streams 1, 2, 4 or 8 adjacent lines live without gaps, up to 24, 12, 6 or 3 MHz.';
+    case 'digital_narrow_single':
+      return 'Packed narrow mode captures 1, 2, 4 or 8 adjacent lines once, up to 200 MHz and '
+        + '16, 8, 4 or 2 times the 16-channel depth.';
     case 'mixed':
     case 'mixed_continuous':
       return 'Mixed mode captures 16 digital bits plus ADC1/AIN3 and ADC2/AIN1, sampled together at a shared scan frame rate.';
@@ -317,7 +327,8 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
   const analogMode = ANALOG_MODES.includes(captureSettings.mode as CaptureMode);
   const analogOnlyMode = ANALOG_ONLY_MODES.includes(captureSettings.mode as CaptureMode);
   const rollingMode = LIVE_MODES.includes(captureSettings.mode as CaptureMode);
-  const narrowMode = captureSettings.mode === 'digital_narrow';
+  const narrowMode = sourceForMode(captureSettings.mode as CaptureMode) === 'digital_narrow';
+  const narrowSingle = captureSettings.mode === 'digital_narrow_single';
   const narrowSelection = narrowMode ? narrowGroup(captureSettings.enabled_digital) : null;
   const lanes = narrowMode ? narrowLanes(captureSettings.enabled_digital) : 1;
   // Only 16-channel Live has a fast option; above 1.5 MHz it reads compressed.
@@ -328,7 +339,10 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
     () => rateOptionsForMode(captureSettings.mode as CaptureMode, lanes, fastAdc, fastLive),
     [captureSettings.mode, lanes, fastAdc, fastLive],
   );
-  const depthOptions = depthOptionsForMode(captureSettings.mode as CaptureMode);
+  const depthOptions = useMemo(
+    () => depthOptionsForMode(captureSettings.mode as CaptureMode, lanes),
+    [captureSettings.mode, lanes],
+  );
   const windowOptions = useMemo(
     () => windowOptionsForMode(captureSettings.mode as CaptureMode, captureSettings.sample_rate, lanes),
     [captureSettings.mode, captureSettings.sample_rate, lanes],
@@ -440,7 +454,9 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
               lanes,
             ),
           )
-          : depthOptions[Math.min(depthOptions.length - 1, 1)],
+          : narrowSingle
+            ? fitDepth(captureSettings.num_samples, depthOptions)
+            : depthOptions[Math.min(depthOptions.length - 1, 1)],
       enabled_digital: analogOnlyMode
         ? NO_DIGITAL
         : !narrowSelectionOk
@@ -466,6 +482,7 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
     depthOptions,
     lanes,
     narrowMode,
+    narrowSingle,
     rateOptions,
     rollingMode,
     setCaptureSettings,
@@ -475,25 +492,36 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
     const isAnalog = ANALOG_MODES.includes(mode);
     const isAnalogOnly = ANALOG_ONLY_MODES.includes(mode);
     const isRolling = LIVE_MODES.includes(mode);
-    const isNarrow = mode === 'digital_narrow';
-    const nextRates = rateOptionsForMode(mode, 1, fastAdc);
-    const maxRate = nextRates[nextRates.length - 1];
-    const nextDepths = depthOptionsForMode(mode);
-    const nearestWindow = nearestWindowSecondsForDuration(activeWindowSeconds, maxRate, mode);
+    const isNarrow = sourceForMode(mode) === 'digital_narrow';
+    // Switching Single/Live keeps the packed group, and its rate where allowed.
+    const keepGroup = isNarrow && narrowMode && narrowGroup(captureSettings.enabled_digital) !== null;
+    const nextLanes = keepGroup ? lanes : 1;
+    const nextRates = rateOptionsForMode(mode, nextLanes, fastAdc);
+    const rate = keepGroup && nextRates.includes(captureSettings.sample_rate)
+      ? captureSettings.sample_rate
+      : nextRates[nextRates.length - 1];
+    const nextDepths = depthOptionsForMode(mode, nextLanes);
+    const nearestWindow = nearestWindowSecondsForDuration(activeWindowSeconds, rate, mode, nextLanes);
     const numSamples = isRolling
-      ? samplesForWindow(maxRate, nearestWindow)
+      ? samplesForWindow(rate, nearestWindow)
       : nextDepths.includes(captureSettings.num_samples)
         ? captureSettings.num_samples
-        : nextDepths[nextDepths.length - 1];
+        // a Live window is rarely a listed depth: round it up, not to 67 M
+        : isNarrow
+          ? fitDepth(captureSettings.num_samples, nextDepths)
+          : nextDepths[nextDepths.length - 1];
     setCaptureSettings({
       mode,
       auto_rearm: isRolling,
       analog_enabled: isAnalog,
-      enabled_digital: isAnalogOnly ? NO_DIGITAL : isNarrow ? [0] : ALL_DIGITAL,
-      sample_rate: maxRate,
+      enabled_digital: isAnalogOnly ? NO_DIGITAL
+        : keepGroup ? captureSettings.enabled_digital : isNarrow ? [0] : ALL_DIGITAL,
+      sample_rate: rate,
       num_samples: numSamples,
       fast_live: false,
-      readback_compression: sourceForMode(mode) === 'digital' || mode === 'digital_narrow'
+      // packed transfer is a 16-channel format
+      ...(mode === 'digital_narrow_single' ? { packed_mode: false } : {}),
+      readback_compression: sourceForMode(mode) === 'digital' || isNarrow
         ? captureSettings.readback_compression
         : 'raw',
     });
@@ -501,11 +529,9 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
 
   const currentSource = sourceForMode(captureSettings.mode as CaptureMode);
   const currentAcq = acquisitionForMode(captureSettings.mode as CaptureMode);
-  const currentSourceLiveOnly = !!SOURCES.find((s) => s.source === currentSource)!.liveOnly;
 
   const selectSource = (source: CaptureSource) => {
-    const liveOnly = !!SOURCES.find((s) => s.source === source)!.liveOnly;
-    setMode(modeForSource(source, liveOnly ? 'live' : currentAcq));
+    setMode(modeForSource(source, currentAcq));
   };
   const selectAcquisition = (acq: Acquisition) => {
     setMode(modeForSource(currentSource, acq));
@@ -522,20 +548,23 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
       fast_live, sample_rate, num_samples: samplesForWindow(sample_rate, seconds),
     });
   };
-  // Packed narrow group: fewer lanes allow a higher gap-free live rate. Keep
-  // the current rate when the new group still allows it, else take its max.
+  // Packed narrow group: fewer lanes allow a higher gap-free live rate and a
+  // deeper single capture. Keep the current rate and depth when the new group
+  // still allows them, else take its max.
   const selectNarrowGroup = (value: string) => {
     const [base, nextLanes] = value.split(':').map(Number);
-    const nextRates = rateOptionsForMode('digital_narrow', nextLanes);
+    const mode = captureSettings.mode as CaptureMode;
+    const nextRates = rateOptionsForMode(mode, nextLanes);
     const sample_rate = nextRates.includes(captureSettings.sample_rate)
       ? captureSettings.sample_rate
       : nextRates[nextRates.length - 1];
-    const seconds = nearestWindowSecondsForDuration(
-      activeWindowSeconds, sample_rate, 'digital_narrow', nextLanes);
     setCaptureSettings({
       enabled_digital: narrowGroupChannels(base, nextLanes),
       sample_rate,
-      num_samples: samplesForWindow(sample_rate, seconds),
+      num_samples: narrowSingle
+        ? fitDepth(captureSettings.num_samples, depthOptionsForMode(mode, nextLanes))
+        : samplesForWindow(sample_rate, nearestWindowSecondsForDuration(
+          activeWindowSeconds, sample_rate, mode, nextLanes)),
     });
   };
 
@@ -674,7 +703,6 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
             className={`seg ${currentAcq === 'single' ? 'active' : ''}`}
             aria-pressed={currentAcq === 'single'}
             onClick={() => selectAcquisition('single')}
-            disabled={currentSourceLiveOnly}
             title="Single: capture a fixed number of samples once, then read back"
           >
             Single
@@ -689,9 +717,6 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
             Live
           </button>
         </div>
-        {currentSourceLiveOnly && (
-          <span className="mode-detail">High-speed packed capture runs continuously (packed narrow hardware path).</span>
-        )}
       </div>
 
       {narrowMode && (
@@ -702,7 +727,9 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
             onChange={(e) => selectNarrowGroup(e.target.value)}
           >
             {NARROW_LANE_COUNTS.map((n) => (
-              <optgroup key={n} label={`${n} channel${n > 1 ? 's' : ''}, live up to ${formatRate(NARROW_LIVE_MAX_RATE / n)}`}>
+              <optgroup key={n} label={`${n} channel${n > 1 ? 's' : ''}, ${narrowSingle
+                ? `up to ${(DIGITAL_SDRAM_DEPTH * (16 / n)).toLocaleString()} samples`
+                : `live up to ${formatRate(NARROW_LIVE_MAX_RATE / n)}`}`}>
                 {Array.from({ length: 16 / n }, (_, g) => g * n).map((base) => (
                   <option key={base} value={`${base}:${n}`}>{narrowGroupLabel(base, n)}</option>
                 ))}
@@ -889,7 +916,7 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
             <span>Capture name</span>
             <input value={name} placeholder="(auto)" onChange={(e) => setName(e.target.value)} />
           </label>
-          {(captureSettings.mode === 'single' || captureSettings.mode === 'analog'
+          {(captureSettings.mode === 'single' || narrowSingle || captureSettings.mode === 'analog'
             || captureSettings.mode === 'analog_fast' || captureSettings.mode === 'analog_all'
             || captureSettings.mode === 'analog_pair' || captureSettings.mode === 'mixed') && (
             <label className="field">
@@ -957,7 +984,7 @@ export function CaptureControls({ onEditTrigger }: { onEditTrigger?: () => void 
                   if (e.target.checked && fastLive) setFastLive(false);
                   setCaptureSettings({ packed_mode: e.target.checked });
                 }}
-                disabled={!controlMode || analogMode}
+                disabled={!controlMode || analogMode || narrowSingle}
               />
               <span>Use packed rolling transfer</span>
             </label>

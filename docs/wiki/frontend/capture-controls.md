@@ -19,7 +19,7 @@ type Acquisition = 'single' | 'live';
 |---|---|---|---|
 | Digital (16ch) | single, live | 200 MHz / 1.5 MHz live | Full 16-channel; Live is a gap-free ring stream |
 | Mixed (16+analog) | single, live | 496.04 kframes/s (49.7 before generation 7), Live too | 16 digital + two physical ADC lanes (`a1`/`a2`: AIN3/AIN1); ADC-paced; Live is a gap-free ring stream |
-| Digital Narrow (tile "High-speed few channels", detail "1, 2, 4 or 8 adjacent lines packed for faster gap-free live capture") | live only | 200.4 MHz / 24, 12, 6, 3 MHz live for 1, 2, 4, 8 channels | 1, 2, 4 or 8 adjacent channels, up to 16× / lanes the SDRAM logical depth; Live is a gap-free ring stream |
+| Digital Narrow (tile "High-speed few channels", detail "1, 2, 4 or 8 adjacent lines packed for faster gap-free live capture and longer single captures") | single, live | 200 MHz / 24, 12, 6, 3 MHz live for 1, 2, 4, 8 channels | 1, 2, 4 or 8 adjacent channels, up to 16× / lanes the SDRAM logical depth; Live is a gap-free ring stream |
 | Analog Fast | single, live | 992.08 kS/s (99.4 before generation 7) | One ADC lane, on the input picked in "Analog input" (`a1`..`a4`: `AIN3`, `AIN1`, `AIN4`, `AIN6`; default `AIN3`); ADC-paced; Live is a gap-free ring stream |
 | Analog - two channels | single, live | 496.04 kS/s per channel (generation 8) | Tile shown only on images reporting `packed_pair` (or when already selected); two selects, "First analog input" and "Second analog input" (picking the other slot's input swaps them); Live coverage note says "per channel" |
 | Maximum Analog | single, live | 248.02 kS/s/lane (24.85 before generation 7) | Four physical lanes: `AIN3`, `AIN1`, `AIN4`, `AIN6`; on a generation-6 image (`packed_analog_stream`) the panel says "Live keeps every ADC frame at the measured frame rate (the lane rate: 248.02 kHz on generation 7, 24.85 kHz before)" and the summary "Live view streams all four lanes without gaps."; older images repeat finite captures and keep the "Live view has gaps" warning |
@@ -31,6 +31,7 @@ type Acquisition = 'single' | 'live';
 | Digital | 10k–200 MHz (14 steps) |
 | Live Rolling | 10k–1.5 MHz (filtered; the backend rejects a Live start above it) |
 | Fast Live (ticked) | adds 2, 2.5, 3, 4 and 5 MHz to Live Rolling; 4 MHz is offered only here |
+| Single Narrow | the same as Digital |
 | Live Narrow | only the gap-free rates for the chosen group: up to 24 MHz (1 channel), 12 MHz (2), 6 MHz (4) or 3 MHz (8); 1.5, 3, 6, 12 and 24 MHz are offered only in Live; the backend rejects a Live start above it |
 | Mixed | `fast_adc` image (generation 7): 49.604, 124.01, 248.02, 496.04 kHz; older images 49.7 kHz only |
 | Analog Fast | `fast_adc` image: 99.208, 248.02, 496.04, 992.08 kHz (fastest is the default); older images 99.4 kHz only |
@@ -43,9 +44,13 @@ The lower analog rates are exactly the full rate / K, made by the FPGA's frame d
 
 For the narrow source, a "Packed channels" select lists every aligned group:
 16 single channels, 8 pairs, 4 quads and 2 octets, with optgroup labels such as
-"4 channels, live up to 6 MHz". The rate options are only the gap-free ones for
-the chosen group. Switching groups keeps the rate when it still fits, else takes
-the group maximum. A selection that fits no group falls back to D0. The Live notice reads "Live keeps every
+"4 channels, live up to 6 MHz" (Single: "4 channels, up to 16,777,216 samples").
+Live rate options are only the gap-free ones for
+the chosen group. Switching groups keeps the rate (and a Single depth) when it
+still fits, else takes the group maximum. Switching between Single and Live keeps
+the group; a rate the new side does not offer becomes its maximum, and a Live
+window becomes the next listed depth. "Use packed rolling transfer" is disabled
+for a Single narrow capture. A selection that fits no group falls back to D0. The Live notice reads "Live keeps every
 sample: 16 channels up to 1.5 MHz; 8, 4, 2 or 1 packed channels up to 3, 6, 12
 or 24 MHz." The device page shows the "Narrow 2/4/8 channels" image feature when
 the image reports it.
@@ -55,6 +60,7 @@ the image reports it.
 | Mode | Depths |
 |---|---|
 | Digital | 1024, 10K, 50K, 100K, 250K, 500K, 1M, 2M, 4,194,304 |
+| Single Narrow | Digital's, then 8,388,608 / 16,777,216 / 33,554,432 / 67,108,864 as far as 4,194,304 x 16 / lanes allows |
 | Analog Fast/Mixed | 1024, 10K, 50K, 100K, 250K |
 | Two-channel and Maximum Analog | 1024, 10K, 50K, 100K, 250K |
 

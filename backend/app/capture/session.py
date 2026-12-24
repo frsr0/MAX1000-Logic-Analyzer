@@ -102,6 +102,7 @@ class CaptureSettings(BaseModel):
                                allow_inf_nan=False)
     num_samples: int = Field(default=10_000, ge=1, le=MAX_LOGICAL_SAMPLES)
     mode: Literal["single", "continuous", "rolling", "triggered", "digital_narrow", "analog", "mixed",
+                  "digital_narrow_single",
                   "analog_fast", "analog_all", "analog_continuous",
                   "analog_all_continuous", "mixed_continuous",
                   "analog_pair", "analog_pair_continuous"] = "single"

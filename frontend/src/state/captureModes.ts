@@ -13,6 +13,7 @@ export const MODES: Record<CaptureMode, { source: CaptureSource; live: boolean }
   continuous: { source: 'digital', live: true },
   rolling: { source: 'digital', live: true },
   digital_narrow: { source: 'digital_narrow', live: true },
+  digital_narrow_single: { source: 'digital_narrow', live: false },
   mixed: { source: 'mixed', live: false },
   mixed_continuous: { source: 'mixed', live: true },
   analog: { source: 'analog_fast', live: false },
@@ -44,7 +45,5 @@ export const ANALOG_MODES = where((m) => m.source.startsWith('analog') || m.sour
 export function modeLabel(name: string): string {
   const mode = MODES[name as CaptureMode];
   if (!mode) return name;
-  // The narrow mode only exists live, so saying so again adds nothing.
-  const suffix = mode.live && mode.source !== 'digital_narrow' ? ' (continuous)' : '';
-  return SOURCE_LABELS[mode.source] + suffix;
+  return SOURCE_LABELS[mode.source] + (mode.live ? ' (continuous)' : '');
 }

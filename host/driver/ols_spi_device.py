@@ -5156,7 +5156,9 @@ class OLSDeviceSPI:
         # reason: the capture still has a deterministic fixed duration, and the
         # pre-trigger path is the one most sensitive to poll-induced pump stalls.
         if rate_hz > 0 and (trigger is None or pre > 0):
-            quiet = min(timeout, rc / float(rate_hz) + self.CAPTURE_QUIET_MARGIN_S)
+            # rc counts words, and a narrow word holds several samples.
+            quiet = min(timeout, rc / self.ring_words_per_second(float(rate_hz))
+                        + self.CAPTURE_QUIET_MARGIN_S)
             t_end = time.time() + quiet
             while time.time() < t_end:
                 if stop_evt and stop_evt.is_set():

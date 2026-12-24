@@ -449,7 +449,7 @@ test('capture controls reflect MAX1000 modes', async ({ page }) => {
   await expect(page.getByRole('option', { name: '496.04 kHz', exact: true })).toHaveCount(0);
 
   await page.locator('.source-row', { hasText: 'High-speed few channels' }).click();
-  await expect(page.getByText('High-speed packed capture runs continuously (packed narrow hardware path).')).toBeVisible();
+  await expect(page.getByText('Packed narrow mode streams 1, 2, 4 or 8 adjacent lines live without gaps, up to 24, 12, 6 or 3 MHz.')).toBeVisible();
   await page.getByLabel('Packed channels').selectOption('0:4');
   await expect(page.getByRole('option', { name: '5 MHz', exact: true })).toBeAttached();
   await expect(page.getByRole('option', { name: '10 MHz', exact: true })).toHaveCount(0);

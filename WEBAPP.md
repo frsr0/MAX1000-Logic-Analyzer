@@ -430,11 +430,12 @@ save (ctrl+S) and re-import the JSON on the Sessions page.
 - The capture modes are full digital, mixed, high-speed single-analog,
   two-channel analog (generation 8) and maximum physical-analog; see `docs/ANALOG_MODE_PLAN.md` for the RTL
   profile bits and validation status.
-- The extra 200 MHz narrow rolling option ("High-speed few channels") is
+- The extra 200 MHz narrow option ("High-speed few channels", Single or Live) is
   digital-only: it packs 1, 2, 4 or 8 adjacent channels (an aligned group chosen
   with the "Packed channels" select) into 16-bit words, 16 / L samples per word,
-  so the FPGA can produce a 200 MHz rolling stream with much lower
-  memory/readback pressure than 16-channel full-width digital. Live is gap-free
+  so the FPGA can sample at 200 MHz with much lower
+  memory/readback pressure than 16-channel full-width digital. Single takes up to
+  4,194,304 x 16 / L samples at up to 200 MHz. Live is gap-free
   up to 24, 12, 6 or 3 MHz for 1, 2, 4 or 8 channels (16 channels: 1.5 MHz, or up to 5 MHz
   with the opt-in Fast Live, which slows to 1.25 to 1.5 MHz when signals are too busy).
   More than one channel needs FPGA image generation 5.

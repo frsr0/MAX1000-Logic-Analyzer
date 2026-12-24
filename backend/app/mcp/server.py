@@ -220,6 +220,11 @@ def capture(
     the same object accepted by the REST API.
     ``analog_channel`` 1-4 (AIN3, AIN1, AIN4, AIN6) is the input of the
     one-channel modes ``analog``, ``analog_fast`` and ``analog_continuous``.
+    ``mode`` ``digital_narrow_single`` captures 1, 2, 4 or 8 adjacent lines
+    once: ``enabled_digital`` must lie in one aligned group inside D0-D7 or
+    D8-D15, the rate goes to the full sample clock and ``num_samples`` to
+    4,194,304 x 16 / lanes. ``digital_narrow`` is the Live form (24 MHz /
+    lanes at most); stop it with ``stop_capture``.
     """
     _claim_control(force_control)
     capture_manager.require_device()

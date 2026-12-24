@@ -1870,6 +1870,34 @@ class TestOLSDeviceSPICaptureWithGen:
         assert marks["last_poll"] - marks["armed"] == pytest.approx(
             1.0 + margin, abs=1e-6)
 
+    @pytest.mark.parametrize("lanes, per_word", [(1, 16), (8, 2)])
+    def test_narrow_quiet_window_lasts_as_long_as_the_samples(
+            self, device_spi, monkeypatch, lanes, per_word):
+        """A narrow word holds several samples: no status poll before they end."""
+        device_spi.pkt = MagicMock()
+        device_spi._stream_readback = MagicMock(return_value=b'\xff\xff' * 1000)
+        device_spi.pkt.write_register.return_value = True
+        device_spi.pkt.transaction.return_value = (0, 0, b'')
+        device_spi.pkt.arm_capture.return_value = ST_OK
+        device_spi._raw_flags = narrow_digital_flags(0, lanes)
+        device_spi.CAPTURE_QUIET_MARGIN_S = 0.0
+        clock = [1000.0]
+        polls = []
+
+        def status():
+            polls.append(clock[0])
+            return {'capture_status': ST_CAPTURE_DONE}
+
+        device_spi.pkt.get_status.side_effect = status
+        monkeypatch.setattr("driver.ols_spi_device.time.time", lambda: clock[0])
+        monkeypatch.setattr("driver.ols_spi_device.time.sleep",
+                            lambda s: clock.__setitem__(0, clock[0] + s))
+        data = device_spi.capture(rate_hz=10_000, nsamples=1000, timeout=60)
+        # 1000 words of per_word samples at 10 kHz; the first poll precedes the arm
+        assert polls[1] - polls[0] >= 1000 * per_word / 10_000
+        # words come back untouched: no glitch repair or leading-zero trim
+        assert data == b'\xff\xff' * 1000
+
     def test_i2c_proto(self, device_spi):
         device_spi.pkt = MagicMock()
         device_spi._stream_readback = MagicMock(return_value=b'\x01\x00' * 100)
