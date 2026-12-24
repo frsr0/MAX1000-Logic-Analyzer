@@ -114,6 +114,25 @@ disconnected target cannot provide response bits. Bit Banger exposes the raw
 bounded symbol list and does not add open-drain hardware—open-drain behavior
 must be represented by host symbols and external wiring.
 
+## Payload length and Modbus
+
+A UART or RS-485 payload over 101 bytes does not fit the FIFO. The hardware
+backend refuses it for one-shot, live and capture sends; it used to load the
+first 101 bytes and drop the rest without saying so.
+
+The UART and RS-485 routes have a **Modbus request** form that fills the payload
+(see [Modbus requests](rs485-module.md#modbus-requests)). It only sends: the
+reply is read in the RS-485 app. When the payload is a Modbus write, the buttons
+that can send it more than once (stream, sweep, send and capture, which retries,
+and a looping RS-485 send) are off until you allow it. The REST and MCP
+generator calls do not check this.
+
+**Checked on the board (2026-12-24)**: frames for functions 01, 03, 05, 06, 0F and
+10, from 8 to 101 bytes, decode with a good CRC. During send and capture, the
+FPGA records the generator's own signals and not the pins: capture channel 1
+stays high for RS-485, whatever the second pin does. To see both pins, stream
+the pattern and take an ordinary capture.
+
 ## Live generator mode
 
 `POST /api/generator/send` accepts `live: true` for UART, RS-485, and Bit

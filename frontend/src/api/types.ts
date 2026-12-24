@@ -671,6 +671,42 @@ export interface Rs485Config extends Rs485Format {
   save: boolean;
 }
 
+export interface ModbusRequest {
+  unit: number;
+  function: number;
+  /** Zero-based, as on the wire. */
+  address: number;
+  quantity?: number;
+  value?: number;
+  values?: number[];
+}
+
+export type ModbusPath = 'exchange' | 'monitor' | 'generator';
+
+export interface ModbusBuild {
+  frame_hex: string;
+  length: number;
+  limit: number | null;
+  writes: boolean;
+  broadcast: boolean;
+  breakdown: { name: string; hex: string; text: string }[];
+}
+
+export interface ModbusReply {
+  status: string;
+  ok: boolean;
+  message: string;
+  reply_hex: string;
+  values: { address: number; value: number }[] | null;
+  simulated?: boolean;
+}
+
+export interface ModbusTransaction {
+  frame_hex: string;
+  result: Rs485Result;
+  reply: ModbusReply;
+}
+
 export interface Rs485BridgeConfig extends Rs485Format {
   port: string;
   di_pin: number;

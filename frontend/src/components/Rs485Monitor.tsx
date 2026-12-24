@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import type { Rs485Config, Rs485Frame, Rs485MonitorStatus } from '../api/types';
 import { useApp } from '../state/appStore';
+import { ModbusRequestForm } from './ModbusRequestForm';
 import { numberFrom, numberText, uartFormat } from './rs485Scope';
 import { SHOW_KINDS, formatWords } from './rs485Show';
 import type { ShowKind } from './rs485Show';
@@ -165,6 +166,12 @@ export const Rs485Monitor = memo(function Rs485Monitor({ config, show = DEFAULT_
           </label>
           <button type="submit" disabled={!controlMode || !message.trim() || sending}>Send</button>
         </form>
+      )}
+      {running && status!.can_send && (
+        <>
+          <ModbusRequestForm path="monitor" format={uartFormat(config)} onFill={setMessage} />
+          <p className="hint">The monitor sends the box once and logs the reply below.</p>
+        </>
       )}
       {status && (running || status.error || frames.length > 0) && (
         <p className="hint" role="status">

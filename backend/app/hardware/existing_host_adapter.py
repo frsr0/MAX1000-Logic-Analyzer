@@ -1646,7 +1646,26 @@ class ExistingHostAdapter(HardwareDevice):
             raise HardwareError(
                 f"Generator protocol '{cfg.protocol}' is not supported by the "
                 "current FPGA firmware (supported: uart, rs485, i2c, spi, swd, bitbang)")
+        self._check_uart_length(
+            cfg.protocol, bytes.fromhex(cfg.data_hex) if cfg.data_hex else b"")
         self._gen_cfg = cfg
+
+    @staticmethod
+    def _check_uart_length(protocol: str, data: bytes) -> None:
+        """Refuse a UART or RS-485 payload that does not fit the generator.
+
+        The driver would load the head of it and drop the rest without a word,
+        which puts a broken message on the wire.
+        """
+        if protocol not in ("uart", "rs485"):
+            return
+        from driver import bit_bang
+
+        limit = bit_bang.max_uart_bytes()
+        if len(data) > limit:
+            raise HardwareError(
+                f"The {protocol.upper()} payload is {len(data)} bytes and the "
+                f"generator holds {limit}: nothing was sent")
 
     def generator_start(self, live: bool = False) -> None:
         with self._lock:
@@ -1738,7 +1757,6 @@ class ExistingHostAdapter(HardwareDevice):
                 f"{cfg.protocol.upper()} generator cannot stream standalone; "
                 "use uart, rs485, or bitbang live mode (or Send + capture)")
         data = bytes.fromhex(cfg.data_hex) if cfg.data_hex else b"\x55"
-        data = data[:bit_bang.max_uart_bytes()]
         packed = bit_bang.pack_symbols(bit_bang.uart_symbols(data))
         kwargs = {
             "packed_symbols": packed,
@@ -2342,6 +2360,7 @@ class ExistingHostAdapter(HardwareDevice):
                 raise HardwareError("Device not connected")
             dev = self._dev
             data = bytes.fromhex(cfg.data_hex) if cfg.data_hex else b"\x55"
+            self._check_uart_length(cfg.protocol, data)
             rate = float(settings.sample_rate)
             nsamp = int(settings.num_samples)
             self._log(f"gen_capture {cfg.protocol} nsamp={nsamp}")

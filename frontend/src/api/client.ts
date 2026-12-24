@@ -7,6 +7,7 @@ import type {
   MeasurementType, MilConfig, MilPresetSummary, MilRuntimeStatus,
   MilTransactionResponse, I2cClearResult, I2cRoute, I2cScanResult, I2cTarget, I2cTransferResult, Gp8600PatternRequest, Gp8600PatternStatus, Gp8600Request, Gp8600Result, Gp8600ScopeRequest, Gp8600Trace, MilAccelerometerConfig, MilAccelerometerStatus, Mcp4725TestResult, Mcp4725WaveformConfig, Mcp4725WaveformResult, Rs485BridgeConfig, Rs485BridgeStatus, Rs485Config, Rs485MonitorConfig, Rs485MonitorLog, Rs485MonitorStatus, Rs485Result, Rs485Trace, Session, SessionSummary, VirtualBridgeStatus,
   VirtualComPairCreateResponse, Max6675Config, Max6675Data, Max6675Note, Max6675NotesResponse, Max6675ReadResult, Max6675Status,
+  ModbusBuild, ModbusPath, ModbusRequest, ModbusTransaction, Rs485Format,
 } from './types';
 import { parseWaveformPayload, WaveformPayload } from './binary';
 import { backendUrl } from './endpoint';
@@ -323,6 +324,10 @@ export const api = {
   milGp8600PatternStop: () => post<Gp8600PatternStatus>('/api/mil/gp8600/pattern/stop'),
   milRs485Run: (body: Rs485Config) => post<Rs485Result>('/api/mil/rs485/run', body),
   milRs485Decode: (capture_id: string, config: Rs485Config) => post<Rs485Result>('/api/mil/rs485/decode', { capture_id, config }),
+  milModbusBuild: (body: { request: ModbusRequest; path: ModbusPath; format: Rs485Format }) =>
+    post<ModbusBuild>('/api/mil/modbus/build', body),
+  milModbusTransact: (body: { request: ModbusRequest; config: Rs485Config }) =>
+    post<ModbusTransaction>('/api/mil/modbus/transact', body),
   milRs485Last: () => get<Rs485Result>('/api/mil/rs485/last'),
   milRs485Trace: () => get<Rs485Trace>('/api/mil/rs485/trace'),
   milRs485Bridge: () => get<Rs485BridgeStatus>('/api/mil/rs485/bridge'),

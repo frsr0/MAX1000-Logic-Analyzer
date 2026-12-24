@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
-import type { Rs485Byte, Rs485Config, Rs485Result, Rs485Trace } from '../api/types';
+import type { ModbusRequest, Rs485Byte, Rs485Config, Rs485Result, Rs485Trace } from '../api/types';
 import { useApp } from '../state/appStore';
 import { useMilAppBadge } from '../mil/useMilAppBadge';
+import { ModbusRequestForm, RepeatWriteChoice } from './ModbusRequestForm';
+import { isModbusWrite } from './modbus';
 import { PIN_OPTIONS } from './milPins';
 import { Rs485Bridge } from './Rs485Bridge';
 import { Rs485Monitor } from './Rs485Monitor';
@@ -12,7 +14,7 @@ import type { Rs485Line } from './Rs485Transcript';
 import { SHOW_KINDS, formatWords, loadShow, saveShow, toggleShow } from './rs485Show';
 import type { ShowKind } from './rs485Show';
 import {
-  DEFAULT_CONFIG, MAX_BAUD, MIN_BAUD, SCOPE, clampView, configProblem, firstByteView, hexWords, range, textToHex, toHex, tracePath, xAt, numberFrom, numberText, requestConfig, restoreConfig,
+  DEFAULT_CONFIG, MAX_BAUD, MIN_BAUD, SCOPE, clampView, configProblem, firstByteView, hexBytes, hexWords, range, textToHex, toHex, tracePath, uartFormat, xAt, numberFrom, numberText, requestConfig, restoreConfig,
 } from './rs485Scope';
 import type { ScopeView } from './rs485Scope';
 import { plural } from '../format/plural';
@@ -52,6 +54,11 @@ function hasSavedConfig(): boolean {
 
 function pinName(pin: number | null): string {
   return PIN_OPTIONS.find((option) => option.pin === pin)?.label ?? 'not connected';
+}
+
+/** Whether what this config sends is a Modbus write. */
+function sendsWrite(config: Rs485Config): boolean {
+  return config.action !== 'listen' && config.data_bits === 8 && isModbusWrite(hexBytes(config.data_hex));
 }
 
 function PinSelect({ label, value, onChange, maxPin = 22 }: {
@@ -195,7 +202,15 @@ export function MilRs485Card() {
   const latest = useRef(config);
   const hasView = useRef(false);
   latest.current = config;
+  // The write the user has allowed to be sent again; any edit asks anew.
+  const [allowedWrite, setAllowedWrite] = useState('');
+  const allowed = useRef(allowedWrite);
+  allowed.current = allowedWrite;
   const problem = configProblem(config);
+  const write = sendsWrite(config);
+  const repeatBlocked = write && allowedWrite !== config.data_hex;
+  // A fixed window loops the message for as long as it captures.
+  const windowLoops = config.action === 'send' && !config.trigger;
   useMilAppBadge('rs485', repeating ? 'scoping' : monitoring ? 'monitoring' : bridging ? 'bridging' : null);
 
   const update = (patch: Partial<Rs485Config>) => setConfig((current) => ({ ...current, ...patch }));
@@ -266,6 +281,12 @@ export function MilRs485Card() {
 
   // Runs are not saved as sessions until asked: see decode(true).
   const run = async () => {
+    // The send box may have changed to a write since Repeat was pressed.
+    if (live.current && sendsWrite(latest.current) && allowed.current !== latest.current.data_hex) {
+      stopRepeat();
+      toast('error', 'Repeating stopped: the send box now holds a Modbus write.');
+      return;
+    }
     stopped.current = false;
     asked.current += 1;
     setBusy(true);
@@ -284,6 +305,23 @@ export function MilRs485Card() {
       stopRepeat();
       // Being stopped is what was asked for, not a failure.
       if (!stopped.current) toast('error', error.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // One Modbus request as one exchange: the backend puts the frame in data_hex.
+  const transact = async (request: ModbusRequest) => {
+    stopped.current = false;
+    asked.current += 1;
+    setBusy(true);
+    try {
+      const ran: Rs485Config = { ...latest.current, action: 'exchange' };
+      const next = await api.milModbusTransact({
+        request, config: requestConfig({ ...ran, data_hex: '', save: false }),
+      });
+      showCapture(next.result, ran);
+      return next;
     } finally {
       setBusy(false);
     }
@@ -519,6 +557,18 @@ export function MilRs485Card() {
         </div>
       )}
 
+      <ModbusRequestForm path="exchange" format={uartFormat(config)}
+        disabled={inProgress || repeating || !controlMode} onSend={transact}
+        onFill={(data_hex) => {
+          setText('');
+          update({ data_hex, action: config.action === 'listen' ? 'exchange' : config.action });
+        }} />
+      {write && <RepeatWriteChoice allowed={!repeatBlocked}
+        onChange={(yes) => setAllowedWrite(yes ? config.data_hex : '')} />}
+      {repeatBlocked && windowLoops && (
+        <p className="hint">A fixed window loops the message: choose "Wait for a signal (live)" to send it once.</p>
+      )}
+
       <div className="button-row wrap" role="group" aria-label="Show decoded data as">
         <span className="hint">Show decoded data as</span>
         {SHOW_KINDS.map((item) => (
@@ -538,7 +588,8 @@ export function MilRs485Card() {
         </p>
       )}
       <div className="button-row wrap sticky-actions">
-        <button className="primary" disabled={inProgress || repeating || !controlMode || !!problem}
+        <button className="primary"
+          disabled={inProgress || repeating || !controlMode || !!problem || (repeatBlocked && windowLoops)}
           onClick={() => void run()}>
           {exchange ? 'Send and receive' : send ? 'Send and scope' : 'Scope the bus'}
         </button>
@@ -547,7 +598,11 @@ export function MilRs485Card() {
         )}
         {repeating
           ? <button className="danger" onClick={() => void stopRun()}>Stop repeating</button>
-          : <button disabled={inProgress || !controlMode || !!problem} onClick={startRepeat}>Repeat</button>}
+          : (
+            <button disabled={inProgress || !controlMode || !!problem || repeatBlocked} onClick={startRepeat}>
+              Repeat
+            </button>
+          )}
         {result?.session_id && !repeating && <button onClick={() => void openScope()}>Open in Capture view</button>}
         {result?.capture_id && !result.session_id && !repeating && (
           <button disabled={inProgress || !controlMode || !!decodeProblem} onClick={() => void decode(true)}>

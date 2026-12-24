@@ -40,6 +40,7 @@ ACTIONS = {
     "max6675_read_once": ("Reading the thermocouple", *_THERMO),
     "max6675_start": ("Starting the thermocouple logger", *_THERMO),
     "max6675_stop": ("Stopping the thermocouple logger", *_THERMO),
+    "modbus_request": ("Making a Modbus request", *_RS485),
     "rs485_open": ("Opening the RS-485 bus", *_RS485),
     "rs485_send": ("Sending on RS-485", *_RS485),
     "rs485_receive": ("Listening on RS-485", *_RS485),

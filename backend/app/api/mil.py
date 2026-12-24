@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import threading
+from functools import partial
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from ..mil.model import MilLoadRequest, MilTransactionRequest
 from ..mil.gp8600 import (Gp8600PatternRequest, Gp8600Request,
@@ -17,7 +19,8 @@ from ..mil.rs485 import Rs485ModuleRequest, decode_rs485, run_rs485
 from ..mil.rs485_bridge import Rs485BridgeConfig, rs485_bridge
 from ..mil.rs485_monitor import Rs485MonitorConfig, rs485_monitor
 from ..mil.rs485_trace import ro_trace
-from ..mil import i2c_tool
+from ..mil import i2c_tool, modbus_request
+from ..mil.uart_format import UartFormat, parse_words
 from ..mil.accelerometer import AccelerometerConfig, accelerometer
 from ..mil.max6675 import (Max6675Busy, Max6675Config, Max6675Logger,
                              Max6675NoteRequest)
@@ -198,7 +201,71 @@ def mil_rs485_run(req: Rs485ModuleRequest,
     return JSONResponse(rs485_run_result(req, client_id))
 
 
-def rs485_run_result(req: Rs485ModuleRequest, client_id: str) -> dict:
+class ModbusBuildRequest(BaseModel):
+    request: modbus_request.ModbusRequest
+    # Refuse a frame this send path could not send whole.
+    path: Optional[modbus_request.SendPath] = None
+    format: UartFormat = UartFormat()
+
+
+class ModbusParseRequest(BaseModel):
+    request: modbus_request.ModbusRequest
+    reply_hex: str = ""
+
+
+class ModbusTransactRequest(BaseModel):
+    request: modbus_request.ModbusRequest
+    # The RS-485 run's settings; action and data_hex come from the request.
+    config: Dict[str, Any] = {}
+
+
+@router.post("/api/mil/modbus/build")
+def mil_modbus_build(body: ModbusBuildRequest):
+    """The bytes of a request. Touches no hardware: no control needed."""
+    try:
+        return modbus_request.build(body.request, body.path, body.format)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/api/mil/modbus/parse")
+def mil_modbus_parse(body: ModbusParseRequest):
+    """A reply's bytes read against its request. Touches no hardware."""
+    try:
+        data = bytes(parse_words(body.reply_hex, 8))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return modbus_request.parse_reply(body.request, data)
+
+
+@router.post("/api/mil/modbus/transact")
+def mil_modbus_transact(body: ModbusTransactRequest,
+                        client_id: str = Depends(client_id_header)):
+    """Send a request once over an RS-485 exchange run and read the reply."""
+    return JSONResponse(modbus_transaction(body.request, body.config, client_id))
+
+
+def modbus_transaction(request: modbus_request.ModbusRequest, config: dict,
+                       client_id: str) -> dict:
+    try:
+        fmt = UartFormat.model_validate(config)
+        frame = modbus_request.checked_frame(request, "exchange", fmt)
+        run = Rs485ModuleRequest.model_validate(
+            {**config, "action": "exchange", "data_hex": frame.hex()})
+    except ValidationError as exc:
+        raise HTTPException(400, "; ".join(
+            error["msg"].removeprefix("Value error, ")
+            for error in exc.errors())) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    result = rs485_run_result(run, client_id,
+                              modbus_request.simulated_reply(request))
+    return {"frame_hex": modbus_request.hex_text(frame), "result": result,
+            "reply": modbus_request.parse_exchange(request, result)}
+
+
+def rs485_run_result(req: Rs485ModuleRequest, client_id: str,
+                     mock_reply: Optional[bytes] = None) -> dict:
     require_control(client_id)
     if rs485_bridge.running:
         raise HTTPException(409, "Stop the RS-485 bridge first (Stop bridge, "
@@ -221,7 +288,10 @@ def rs485_run_result(req: Rs485ModuleRequest, client_id: str) -> dict:
         status = getattr(device, "generator_status", None)
         if callable(status) and getattr(status(), "running", False):
             raise HTTPException(409, "Stop the signal generator before using RS-485")
-        result = run_rs485(device, req, capture_manager.store, cancel)
+        # Only a Modbus request says what the mock device should answer.
+        run = (run_rs485 if mock_reply is None
+               else partial(run_rs485, mock_reply=mock_reply))
+        result = run(device, req, capture_manager.store, cancel)
     except HardwareError as exc:
         raise HTTPException(502, str(exc)) from exc
     finally:

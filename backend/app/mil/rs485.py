@@ -210,9 +210,11 @@ def _plan_capture(device, request: Rs485ModuleRequest, drive: Optional[dict]):
     return settings, rate
 
 
-def _simulate(request: Rs485ModuleRequest, rate: float, samples: int):
+def _simulate(request: Rs485ModuleRequest, rate: float, samples: int,
+              words: Optional[list] = None):
     """A bus waveform for the mock device: our own frame, or a canned query."""
-    words = request.words if request.sends else request.listen_words
+    if words is None:
+        words = request.words if request.sends else request.listen_words
     pattern = np.array([s & 1 for s in frame_symbols(
         words, request, 1, IDLE_BITS)], dtype=np.uint8)
     index = (np.arange(samples) * (request.symbol_rate / rate)).astype(np.int64)
@@ -443,18 +445,21 @@ def _live_chunks(device, request, settings, rate, drive, warnings, cancel):
             _release(device)
 
 
-def _mock_chunks(request, rate):
-    """Quiet bus, one frame, quiet bus."""
+def _mock_chunks(request, rate, mock_reply: Optional[bytes] = None):
+    """Quiet bus, one frame, quiet bus. An exchange is answered with
+    *mock_reply* (empty for silence), else with the canned frame."""
     words = request.words if request.sends else request.listen_words
     frame = len(frame_symbols(words, request, 1, IDLE_BITS))
     a, b, digital = _simulate(request, rate,
                               int(frame * rate / request.symbol_rate))
-    if request.action == "exchange":
+    answer = (request.listen_words if mock_reply is None
+              else list(mock_reply))
+    if request.action == "exchange" and answer:
         # A device that answers 5 ms later.
         reply = request.model_copy(update={"action": "listen"})
-        length = len(frame_symbols(reply.listen_words, reply, 1, IDLE_BITS))
+        length = len(frame_symbols(answer, reply, 1, IDLE_BITS))
         ra, rb, rd = _simulate(reply, rate,
-                               int(length * rate / reply.symbol_rate))
+                               int(length * rate / reply.symbol_rate), answer)
         gap = np.full(int(0.005 * rate), 2.5, dtype=np.float32)
         a = np.concatenate([a, gap, ra])
         b = np.concatenate([b, gap, rb])
@@ -473,12 +478,13 @@ def _mock_chunks(request, rate):
                None if digital is None else digital[i:i + 4096])
 
 
-def _capture_triggered(device, request: Rs485ModuleRequest, cancel):
+def _capture_triggered(device, request: Rs485ModuleRequest, cancel,
+                       mock_reply: Optional[bytes] = None):
     mock = bool(device.get_metadata().mock)
     settings, rate = _live_plan(device, request)
     warnings: list = []
     if mock:
-        chunks = _mock_chunks(request, rate)
+        chunks = _mock_chunks(request, rate, mock_reply)
         if settings.mode != "mixed_continuous":
             # As on the board: the pair stream carries no digital pins.
             chunks = ((a, b, None) for a, b, _ in chunks)
@@ -622,12 +628,13 @@ _held: Optional[Capture] = None
 
 
 def run_rs485(device, request: Rs485ModuleRequest, store,
-              cancel: Optional[threading.Event] = None) -> dict:
+              cancel: Optional[threading.Event] = None,
+              mock_reply: Optional[bytes] = None) -> dict:
     cancel = cancel or threading.Event()
     triggered = None
     if request.trigger:
         (mock, settings, rate, a, b, digital, warnings,
-         triggered) = _capture_triggered(device, request, cancel)
+         triggered) = _capture_triggered(device, request, cancel, mock_reply)
     else:
         mock, settings, rate, a, b, digital, warnings = _capture(
             device, request, cancel)

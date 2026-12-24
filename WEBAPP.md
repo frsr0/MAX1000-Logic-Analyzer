@@ -110,7 +110,8 @@ waveform/edge/value queries, protocol decoders, measurements, text exports,
 generator routes (UART, RS-485, I²C, SPI, and SWD), COM-port/FTDI inspection,
 virtual-port status/pair creation, SWD bridge control, debugger status, and the
 Hardware lab's [GP8600 DAC](docs/wiki/gp8600.md), MAX6675 logger,
-[RS-485 module](docs/wiki/rs485-module.md) and
+[RS-485 module](docs/wiki/rs485-module.md) (with `modbus_request` for
+[Modbus RTU](docs/wiki/rs485-module.md#modbus-requests)) and
 [I2C bus tool](docs/wiki/i2c-tool.md) (`i2c_scan`, `i2c_read`, `i2c_write`,
 `i2c_bus_clear`). Beyond those:
 

@@ -3,7 +3,10 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import type { GeneratorConfig, GeneratorRouteCapability } from '../api/types';
+import { ModbusRequestForm, RepeatWriteChoice } from '../components/ModbusRequestForm';
+import { isModbusWrite } from '../components/modbus';
 import { PIN_OPTIONS } from '../components/milPins';
+import { DEFAULT_CONFIG, hexBytes, uartFormat } from '../components/rs485Scope';
 import { useApp } from '../state/appStore';
 import { routeWiring } from './generatorWiring';
 
@@ -86,6 +89,7 @@ export function GeneratorPage() {
   const [preview, setPreview] = useState<any>(null);
   const [sweepResult, setSweepResult] = useState<any>(null);
   const [bitbangPresets, setBitbangPresets] = useState<string[]>([]);
+  const [allowedWrite, setAllowedWrite] = useState('');
 
   const connected = status?.device_connected ?? false;
 
@@ -221,6 +225,13 @@ export function GeneratorPage() {
   const canStandaloneSend = !['spi', 'pattern', 'counter', 'prbs'].includes(cfg.protocol)
     || status?.device_kind === 'mock';
   const canLiveStream = ['uart', 'rs485', 'bitbang'].includes(cfg.protocol);
+  // A Modbus write in the payload must not be repeated unless the user says so.
+  const uartLike = ['uart', 'rs485'].includes(cfg.protocol);
+  const write = (uartLike || ['uart', 'rs485'].includes(cfg.extra?.encoding))
+    && isModbusWrite(hexBytes(cfg.data_hex));
+  const repeatBlocked = write && allowedWrite !== cfg.data_hex;
+  // RS-485 loops the pattern by itself when Continuous or a repeat count is set.
+  const sendLoops = cfg.protocol === 'rs485' && (cfg.continuous || cfg.repeat !== 1);
 
   if (!connected) {
     return (
@@ -287,6 +298,16 @@ export function GeneratorPage() {
                   }} />
               </label>
             </>
+          )}
+
+          {uartLike && (
+            <ModbusRequestForm path="generator"
+              format={{ ...uartFormat(DEFAULT_CONFIG), baud: cfg.baud }}
+              onFill={(hex) => set({ data_hex: hex.replace(/ /g, '') })} />
+          )}
+          {write && (
+            <RepeatWriteChoice allowed={!repeatBlocked}
+              onChange={(yes) => setAllowedWrite(yes ? cfg.data_hex : '')} />
           )}
 
           {['uart', 'rs485'].includes(cfg.protocol) && (
@@ -650,7 +671,7 @@ export function GeneratorPage() {
           }}>Run generator self-test</button>
           <div className="button-row">
             <button onClick={runSweep}>Preview sweep</button>
-            <button className="primary" disabled={busy || !controlMode || !canLoopbackCapture}
+            <button className="primary" disabled={busy || !controlMode || !canLoopbackCapture || repeatBlocked}
               onClick={runCaptureSweep}>Run sweep + capture</button>
             {sweepResult && <span className={`badge ${sweepResult.failed ? 'badge-na' : 'badge-soft'}`}>
               {sweepResult.passed}/{sweepResult.count} variants valid
@@ -670,11 +691,15 @@ export function GeneratorPage() {
           </details>
           </div>
           <div className="button-row wrap sticky-actions">
-            <button className="primary" disabled={busy || !controlMode || !canStandaloneSend} onClick={() => send(false)}>Send pattern</button>
-            <button disabled={busy || !controlMode || !canLiveStream}
+            <button className="primary"
+              disabled={busy || !controlMode || !canStandaloneSend || (repeatBlocked && sendLoops)}
+              onClick={() => send(false)}>Send pattern</button>
+            <button disabled={busy || !controlMode || !canLiveStream || repeatBlocked}
               title="Repeats the pattern continuously; the driver re-arms it every capture chunk, so a rolling/live capture shows it"
               onClick={() => send(false, true)}>Stream continuously</button>
-            <button className="primary" disabled={busy || !controlMode || !canLoopbackCapture} onClick={() => send(true)}>
+            {/* A capture that does not match is retried, which sends again. */}
+            <button className="primary" disabled={busy || !controlMode || !canLoopbackCapture || repeatBlocked}
+              onClick={() => send(true)}>
               Send and capture
             </button>
             <button disabled={!controlMode} onClick={() => api.generatorStop().catch(() => {})}>Stop output</button>

@@ -145,6 +145,56 @@ RO is not needed for the scope: the message and the reply are both decoded from
 A and B. Its lane appears under the trace only when the capture holds it. The
 bus monitor and the bridge listen on RO and do need it.
 
+## Modbus requests
+
+**Board status (2026-12-24):** the frames were checked on the board from the signal
+generator. Sending through this app and reading a real device's reply have not
+been: replies are tested against published example frames and the mock device.
+
+Open **Modbus request** to build a frame from fields instead of typing hex:
+unit id (0–247; 0 broadcasts and is allowed for writes only), function, start
+address, and a count or the values. Numbers are decimal or `0x` hex. Addresses
+are the protocol's zero-based ones: holding register 40001 is address 0. The
+exact bytes, CRC included, are shown before anything uses them.
+
+| Function | Takes | Most at once |
+|---|---|---|
+| 01 Read coils, 02 Read discrete inputs | how many | 2000 |
+| 03 Read holding, 04 Read input registers | how many | 125 |
+| 05 Write single coil | on or off (`FF00` / `0000`) | 1 |
+| 06 Write single register | 0–65535 | 1 |
+| 0F Write multiple coils | 0/1 values, packed lowest bit first | 1968 |
+| 10 Write multiple registers | values | 123 |
+
+A frame is never sent in part. Longer ones than the send path holds are refused,
+which limits writes in 8N1, 8E1 and 8N2 alike:
+
+| Send path | Longest frame | 10 (registers) | 0F (coils) |
+|---|---|---|---|
+| RS-485 app run (send and wait) | 64 bytes | 27 | 440 |
+| Bus monitor, open bus over MCP | 80 bytes | 35 | 568 |
+| Signal Generator (8N1 only) | 101 bytes | 46 | 736 |
+
+Long gap, lead or trail settings lower the first two. A reply to a large read is
+not held to these limits, but it must arrive within the longest capture.
+
+- **Fill send box** puts the frame in the send box. In the app, "Listen only"
+  becomes "Send and wait for a reply". The monitor has the same form; its reply
+  appears in the log.
+- **Send and wait for reply** sends the frame once as an exchange and reads the
+  reply against the request. Values are shown only if the CRC, unit, function,
+  byte count or echo all match. Otherwise the reason is given: no reply, the
+  exception by name, wrong CRC, unit, function or byte count, a short reply,
+  framing errors, or extra bytes after the reply. If the request itself is not
+  read back on A/B, no reply can be told apart and the app says so.
+- Modbus RTU needs 8 data bits; another format is refused.
+- Functions 05, 06, 0F and 10 change the device. The form sends each press once.
+  When the send box holds a write, **Repeat** and a fixed-window send (which
+  loops the message) are off until you tick "Allow this write to be sent more
+  than once". Editing the box clears the tick.
+- On the mock device the exchange answers with a made-up, correctly framed
+  reply, marked SIMULATED.
+
 ## Transcript and display formats
 
 Each run adds lines under the waveforms: what was sent (TX) and what was heard
@@ -237,6 +287,11 @@ An MCP client needs no COM port or driver. Connect it to the running app at
 | `rs485_scope` | One A/B voltage capture with decode, saved as a session; `action` `exchange` also returns `reply` and `reply_after_ms` |
 
 | `rs485_monitor_send` | Send while the monitor runs (start it with `di_pin`) |
+| `modbus_request` | Build a Modbus RTU request, send it once and return the parsed reply; `send` false only builds it |
+
+`modbus_request` uses the open bus if `rs485_open` was called, in that format.
+Otherwise it runs one exchange with `config` (the `rs485_scope` keys) and saves
+a session.
 
 ### What the app shows while an agent works
 
@@ -274,6 +329,9 @@ the hardware need the control lock.
 | Route | What it does |
 |---|---|
 | `POST /api/mil/rs485/run` | One capture: `action` is `listen`, `send` or `exchange` |
+| `POST /api/mil/modbus/build` | `request` (and optionally `path`, `format`) to frame bytes and fields; no control lock |
+| `POST /api/mil/modbus/parse` | `request` and `reply_hex` to a checked reply; no control lock |
+| `POST /api/mil/modbus/transact` | `request` and run `config`: build, one exchange, parse |
 | `GET /api/mil/rs485/bridge` | Bridge status |
 | `POST /api/mil/rs485/bridge/start`, `.../stop` | Open or close the bridge on a COM port |
 | `GET /api/mil/rs485/monitor?since=&limit=` | Logged frames after `since`, and status |

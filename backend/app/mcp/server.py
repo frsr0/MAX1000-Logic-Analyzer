@@ -37,7 +37,8 @@ from ..mil.gp8600 import (Gp8600PatternRequest, Gp8600Request,
                           Gp8600ScopeRequest, gp8600_pattern, run_when_free)
 from ..mil import i2c_tool
 from ..mil.max6675 import Max6675Busy, Max6675Config
-from ..api.mil import rs485_run_result
+from ..api.mil import modbus_transaction, rs485_run_result
+from ..mil import modbus_request as modbus
 from ..mil.rs485 import Rs485ModuleRequest
 from ..mil.rs485_bridge import (SEND_IDLE_BITS, Rs485BridgeConfig,
                                 rs485_bridge, send_chunk)
@@ -64,7 +65,8 @@ mcp = MCPServer(
         "A MAX485 RS-485 module has two kinds of tool (connect_analyser "
         "first): rs485_scope captures and decodes the A/B voltages once; "
         "rs485_open, then rs485_send and rs485_receive, talk on the bus like "
-        "a serial port until rs485_close. To only watch the bus, use "
+        "a serial port until rs485_close. modbus_request builds a Modbus RTU "
+        "request, sends it once and reads the reply. To only watch the bus, use "
         "rs485_monitor_start, rs485_monitor_log and rs485_monitor_stop. "
         "show_app_page switches the app window to a page (capture, sessions, "
         "device, generator, mil, diagnostics) so the user can watch; for mil "
@@ -894,6 +896,15 @@ def rs485_send(data_hex: str = "", text: str = "", reply_timeout_ms: int = 1000,
         raise ValueError(f"The text does not fit {fmt.data_bits} data bits")
     if len(data) > send_chunk(fmt):
         raise ValueError(f"At most {send_chunk(fmt)} words go out as one frame")
+    _send_on_open_bus(port, fmt, data)
+    result: dict = {"sent_hex": format_words(data, fmt.data_bits)}
+    if reply_timeout_ms > 0:
+        result["reply"] = _receive(reply_timeout_ms, quiet_ms, 4096)
+    return result
+
+
+def _send_on_open_bus(port, fmt, data) -> None:
+    """Queue *data* on the open bus and wait until it has gone out."""
     before = rs485_bridge.tx_bytes
     port.clear()
     port.send(data)
@@ -905,10 +916,56 @@ def rs485_send(data_hex: str = "", text: str = "", reply_timeout_ms: int = 1000,
         if not rs485_bridge.running or time.monotonic() > deadline:
             raise ValueError(rs485_bridge.error or "The bytes were not sent")
         time.sleep(0.01)
-    result: dict = {"sent_hex": format_words(data, fmt.data_bits)}
-    if reply_timeout_ms > 0:
-        result["reply"] = _receive(reply_timeout_ms, quiet_ms, 4096)
-    return result
+
+
+@_tool()
+def modbus_request(unit: int, function: int, address: int,
+                   quantity: Optional[int] = None,
+                   value: Optional[int] = None,
+                   values: Optional[list[int]] = None, send: bool = True,
+                   config: Optional[dict[str, Any]] = None,
+                   reply_timeout_ms: int = 1000,
+                   force_control: bool = False) -> dict:
+    """Build a Modbus RTU request, send it once and read the reply.
+
+    unit 0-247 (0 broadcasts, writes only); function 1, 2, 3, 4 (reads, give
+    quantity), 5 (value 0 or 1), 6 (value 0-65535), 15 or 16 (values); address
+    is zero-based (register 40001 is address 0). Functions 5, 6, 15 and 16
+    change the device and are never repeated. send false only builds the frame.
+
+    With the bus open (rs485_open) it goes out there, in that format. Else it
+    is one rs485_scope exchange with *config* (the same keys), saved as a
+    session. Both need 8 data bits.
+    """
+    request = modbus.ModbusRequest(
+        unit=unit, function=function, address=address, quantity=quantity,
+        value=value, values=values)
+    if not send:
+        return modbus.build(request)
+    _claim_control(force_control)
+    if not rs485_bridge.running:
+        outcome = modbus_transaction(request, config or {}, MCP_CLIENT_ID)
+        result = outcome["result"]
+        return {"sent_hex": outcome["frame_hex"], "via": "exchange",
+                "reply": outcome["reply"], "capture_id": result["capture_id"],
+                "session_id": result["session_id"],
+                "warnings": result["warnings"]}
+    if config is not None:
+        raise ValueError("The bus is open with its own settings: leave config "
+                         "out, or rs485_close first")
+    port = rs485_bridge.memory_port()
+    fmt = rs485_bridge.config
+    frame = modbus.checked_frame(request, "monitor", fmt)
+    _send_on_open_bus(port, fmt, frame)
+    heard = port.take(max(0, min(reply_timeout_ms, 30_000)) / 1000, 0.15, 4096)
+    # With echo on, our own frame comes back first (none with RE tied to DE).
+    if fmt.echo and fmt.re_pin is not None:
+        heard = heard.removeprefix(frame)
+    status = rs485_bridge.status()
+    return {"sent_hex": modbus.hex_text(frame), "via": "open bus",
+            "reply": {**modbus.parse_reply(request, heard),
+                      "simulated": status["mock"]},
+            "rx_errors": status["rx_errors"]}
 
 
 @_tool()

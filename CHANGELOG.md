@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026-12-24 - Modbus RTU requests from fields
+
+- The RS-485 app, its bus monitor and the Signal Generator's UART and RS-485
+  routes have a **Modbus request** form for functions 01-06, 0F and 10. It shows
+  the frame with its CRC before sending. The RS-485 app can send it once and
+  show the checked reply: values, the exception by name, or "no reply". See the
+  [guide](docs/wiki/rs485-module.md#modbus-requests).
+- New routes `POST /api/mil/modbus/{build,parse,transact}` and MCP tool
+  `modbus_request`.
+- A frame that a send path cannot hold whole is refused (64 bytes for an RS-485
+  run, 80 for the monitor and open bus, 101 for the generator).
+- Fixed: on hardware the generator silently sent only the first 101 bytes of a
+  longer UART or RS-485 payload. It now refuses it.
+- When a send box holds a Modbus write, the controls that would send it more
+  than once need an explicit tick.
+- The mock device answers a Modbus exchange with a simulated reply.
+- Checked on the board: frames of 8 to 101 bytes decode with a good CRC over UART
+  and RS-485, and the real D0 and D1 pins carry them as an inverse pair. No
+  Modbus device was attached, so reading a real reply is not checked.
+
 ## 2026-12-24 - I2C bus tool
 
 - New Hardware lab app **I2C bus tool**: scan the bus, read and write registers

@@ -10,6 +10,9 @@ Each of these has its own page; the [CHANGELOG](../../CHANGELOG.md) has the deta
 
 - **Hardware lab launchpad** of seven apps, each kept running while another is
   open ([Pages](frontend/pages.md)).
+- **Modbus RTU requests** from forms, with the reply checked against the
+  request
+  ([guide](rs485-module.md#modbus-requests)).
 - **I2C bus tool** app: scan, register read and write, bus clear; not yet
   checked on the board ([guide](i2c-tool.md)).
 - **MAX485 RS-485 module** app with any serial format, transcript, bus monitor
