@@ -1005,7 +1005,7 @@ test('signal generator loopback shows waveform and decode', async ({ page }) => 
 test('hardware lab launchpad opens apps, keeps them mounted and returns with Apps', async ({ page }) => {
   await page.getByRole('button', { name: 'Hardware lab' }).click();
   await expect(page.getByRole('heading', { name: 'Hardware lab' })).toBeVisible();
-  await expect(page.locator('button.mil-tile')).toHaveCount(6);
+  await expect(page.locator('button.mil-tile')).toHaveCount(8);
   await takeScreenshot(page, 'mil-launchpad.png', { fullPage: true });
   await page.locator('button.mil-tile[data-app-id="max6675"]').click();
   await expect(page.getByRole('heading', { name: 'MAX6675 thermocouple datalogger' })).toBeVisible();

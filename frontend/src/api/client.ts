@@ -9,6 +9,7 @@ import type {
   VirtualComPairCreateResponse, Max6675Config, Max6675Data, Max6675Note, Max6675NotesResponse, Max6675ReadResult, Max6675Status,
   ModbusBuild, ModbusPath, ModbusRequest, ModbusTransaction, Rs485Format,
   SpiTransferRequest, SpiTransferResult,
+  ReplayRequest, ReplayPlayRequest, ReplayReport, ReplayPlayResult,
 } from './types';
 import { parseWaveformPayload, WaveformPayload } from './binary';
 import { backendUrl } from './endpoint';
@@ -271,6 +272,10 @@ export const api = {
   patchMarker: (id: string, mid: string, body: Partial<Marker>) =>
     patch<Marker>(`/api/sessions/${id}/markers/${mid}`, body),
   deleteMarker: (id: string, mid: string) => del(`/api/sessions/${id}/markers/${mid}`),
+
+  // waveform replay
+  replayPreview: (body: ReplayRequest) => post<ReplayReport>('/api/generator/replay/preview', body),
+  replayPlay: (body: ReplayPlayRequest) => post<ReplayPlayResult>('/api/generator/replay/play', body),
 
   // generator
   generatorCapabilities: () => get<{ protocols: string[]; routes: GeneratorRouteCapability[]; status: any }>('/api/generator/capabilities'),

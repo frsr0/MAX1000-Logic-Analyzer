@@ -19,6 +19,7 @@ import { ExportPanel } from '../panels/ExportPanel';
 import { MarkerPanel } from '../panels/MarkerPanel';
 import { MeasurementPanel } from '../panels/MeasurementPanel';
 import { RawInspector } from '../panels/RawInspector';
+import { ReplayPanel } from '../panels/ReplayPanel';
 import { TriggerPanel } from '../panels/TriggerPanel';
 import { DashboardPanel } from '../panels/DashboardPanel';
 import { EyePanel } from '../panels/EyePanel';
@@ -29,7 +30,7 @@ import { SuggestionBanner } from '../panels/SuggestionBanner';
 import { useLoadSuggestions } from '../state/decoderSuggestions';
 
 type Tab = 'capture' | 'channels' | 'trigger' | 'decoders' | 'measure'
-  | 'markers' | 'export' | 'raw' | 'analog' | 'dashboard' | 'eye';
+  | 'markers' | 'export' | 'replay' | 'raw' | 'analog' | 'dashboard' | 'eye';
 
 function sessionRateLabel(rate: number) {
   if (rate >= 1e6) return `${(rate / 1e6).toFixed(1)} MHz`;
@@ -68,6 +69,7 @@ const TAB_GROUPS: { label: string; tabs: { id: Tab; label: string }[] }[] = [
       { id: 'eye', label: 'Eye diagram' },
       { id: 'markers', label: 'Markers' },
       { id: 'export', label: 'Export' },
+      { id: 'replay', label: 'Replay' },
       { id: 'raw', label: 'Raw data' },
     ],
   },
@@ -94,6 +96,9 @@ function tabInfo(id: Tab, session: Session | null, bookmarkCount: number):
         ? undefined : 'No digital or analog channels in this capture' };
     case 'raw':
       return { count: 0, emptyReason: session.channels.some((c) => c.type === 'digital')
+        ? undefined : 'No digital channels in this capture' };
+    case 'replay':
+      return { count: 0, emptyReason: session.channels.some((c) => c.type === 'digital' || c.type === 'derived')
         ? undefined : 'No digital channels in this capture' };
     case 'dashboard':
       return { count: 0, emptyReason: session.decoders.length
@@ -265,6 +270,7 @@ export function CapturePage() {
           {tab === 'analog' && <AnalogPanel />}
           {tab === 'markers' && <MarkerPanel />}
           {tab === 'export' && <ExportPanel />}
+          {tab === 'replay' && <ReplayPanel />}
           {tab === 'raw' && <RawInspector />}
           {tab === 'dashboard' && <DashboardPanel />}
           {tab === 'eye' && <EyePanel />}

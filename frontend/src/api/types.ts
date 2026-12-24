@@ -379,6 +379,54 @@ export interface WsMessage {
   data: any;
 }
 
+export interface ReplayRequest {
+  session_id: string;
+  channel: string;
+  channel2: string | null;
+  start: number;
+  /** One past the last sample. */
+  end: number;
+  loop: boolean;
+}
+
+export interface ReplayPlayRequest extends ReplayRequest {
+  pin: number;
+  pin2: number | null;
+}
+
+export interface ReplayLane {
+  channel: string;
+  initial: number;
+  source_edges_s: number[];
+  replay_edges_s: number[];
+}
+
+export interface ReplayReport {
+  symbol_count: number;
+  divider: number;
+  symbol_rate_hz: number;
+  duration_asked_s: number;
+  duration_played_s: number;
+  edges_in: number[];
+  edges_out: number[];
+  worst_error_ns: number;
+  rms_error_ns: number;
+  worst_error_pct: number;
+  shortest_pulse_s: number;
+  start_shift_ns: number;
+  loop: boolean;
+  wrap_levels_equal: boolean | null;
+  period_difference_ns: number | null;
+  warnings: string[];
+  lanes: ReplayLane[];
+  simulated: boolean;
+  clock_assumed: boolean;
+}
+
+export interface ReplayPlayResult extends ReplayReport {
+  pins: number[];
+}
+
 export interface GeneratorConfig {
   protocol: string;
   data_hex: string;

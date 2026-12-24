@@ -225,6 +225,87 @@ and whether a request is below the representable floor of the connected image.
 The `square` preset toggles once per symbol and therefore produces
 `actual_symbol_rate / 2` on the data output.
 
+## Waveform replay
+
+One captured digital (or derived) channel, or two, over a range of a session is
+turned into a Bit Banger pattern and played out of pins 0-22. **Not yet checked
+on hardware**: the engine's timing below was read from `Bit_Engine.vhd` and
+tested against a model of it.
+
+`POST /api/generator/replay/preview` plans without touching the device (no
+control needed). `POST /api/generator/replay/play` needs control and a free
+generator, plans again from the capture (it never takes symbols from a
+preview), stops whatever the generator was doing and starts. Stop is
+`POST /api/generator/stop`. The MCP tools are `replay_preview` and
+`replay_play`.
+
+| Field | Meaning |
+|---|---|
+| `session_id`, `channel`, `channel2` | The capture and one or two channel ids (`d0`, ...) |
+| `start`, `end` | Sample numbers, `end` not included; the whole capture if left out |
+| `loop` | Repeat until stopped |
+| `pin`, `pin2` | Output pins (play only) |
+
+### How the pattern is timed
+
+- A pattern holds **1,024 two-bit symbols** (256 bytes). Its length is a
+  multiple of 4: a part-filled byte would be padded with idle-high symbols.
+- Symbol `k` starts `k * (div + 1) + k // 4` generator clocks after symbol 0:
+  `sys_clk / (div + 1.25)` on average, with the fourth symbol of each byte one
+  clock longer. The divider is written exactly (`extra.divider` on the Bit
+  Banger config), not through a whole number of hertz.
+- A **one-shot** releases the pins about one clock after its last symbol
+  starts, so the pattern keeps one symbol after the range: 1,023 symbols of
+  range. The last level is held until then, up to 4 symbols longer than the
+  range.
+- A **loop** repeats without a gap. Its period is the whole pattern, the
+  multiple of 4 symbols nearest the range.
+- The engine drives its pins high for about one symbol before symbol 0.
+
+Each edge is placed by its own time, after one common shift of the whole
+pattern (the range's first sample is an arbitrary instant). The divider is the
+one with the smallest worst edge error; errors within one capture sample (at
+most 5% of the shortest pulse) count as equal, and then the fewest symbols win,
+which gives a UART its bit rate. A loop also prefers a period equal to the
+range.
+
+The report gives the symbol count and rate, the duration asked and played,
+edges in and out, the worst and rms edge error (ns, and the worst as a share of
+the shortest pulse), the shortest pulse, the shift, and for a loop the period
+difference and whether the wrap joins equal levels.
+
+### Refused (nothing is sent)
+
+- An empty or reversed range, or one outside the capture.
+- A missing or analog channel, or the same channel twice.
+- No edges (constant lines).
+- More than 1,023 edges on a channel.
+- A range longer than 1,024 symbols at the slowest rate (about 0.67 s with a
+  16-bit divider, about 171 s with the 24-bit one, at 100 MHz).
+- A pulse that would disappear or merge: the message gives the shortest pulse
+  and a range that should fit.
+
+### Warnings
+
+Worst edge error over **10%** of the shortest pulse (a UART or SPI receiver
+samples half a bit from the edges, so this leaves most of the margin to it);
+a shortest pulse under 4 samples in the capture; a channel that starts low (it
+sees the engine's leading high); a level before the first edge that comes out
+noticeably different; and for a loop, a wrap between different levels or a
+period that differs from the range by more than 10% of the shortest pulse.
+
+With no device connected the preview assumes a 100 MHz clock and the 24-bit
+divider, and says so. The mock device marks replies as simulated and shows a
+looped replay in its captures.
+
+**Checked on the board (2026-12-24)**, on D0 and D1 with nothing connected.
+Looped UART, 1 kHz and 20 Hz PWM, two-channel 1 MHz SPI and a random pattern of
+940 symbols came out with every interval within a sample of the pattern, and the
+UART and SPI data decoded from the pins, also when the source was itself a
+capture of a replay. A one-shot read back at the pin had the right level at every
+symbol checked; its first and last symbols' lengths were not measured. No
+receiving device was connected.
+
 ## API example
 
 ```json

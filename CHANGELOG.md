@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-12-24 - Waveform replay
+
+- New **Replay** tab beside Export: play one captured digital channel, or two,
+  over the selection or the whole capture out of a pin, once or looping. A
+  preview draws the replay against the capture and says how far edges move.
+  See the [guide](docs/wiki/generator-routing.md#waveform-replay).
+- A pattern is at most 1,024 symbols. A range that would lose a pulse, has no
+  edges or too many, or is too long is refused with the reason.
+- New `POST /api/generator/replay/preview` and `/play`, and MCP tools
+  `replay_preview` and `replay_play`.
+- The Bit Banger takes an exact `extra.divider` for one-shot and live sends.
+- The mock device shows a looped replay in its captures.
+- Fixed: a one-shot generator send now ends a loop that is still armed. The next
+  capture used to start the old loop again.
+- Checked on the board on D0 and D1 with nothing connected: looped UART, PWM,
+  two-channel SPI and random patterns match to within a capture sample, and
+  one-shots have the right levels. Not checked with a receiving device.
+
 ## 2026-12-24 - SWD requests as a form
 
 - The Signal Generator's SWD route and Bit Banger SWD template have rows in

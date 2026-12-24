@@ -8,8 +8,10 @@ plays [old][head of new] as one loop. For the 200-byte debug wave that makes a
 """
 from unittest.mock import MagicMock
 
+import pytest
+
 from driver.ols_spi_device import OLSDeviceSPI
-from driver.spi_protocol import CMD_GEN_STOP
+from driver.spi_protocol import CMD_GEN_STOP, REG_GEN_BAUD
 
 
 def _device():
@@ -38,6 +40,23 @@ def test_send_raw_symbols_clears_the_fifo_before_loading():
                          scl_pin=25, repeat=True)
     assert _order(dev) == ["STOP", "LOAD"]
     dev.start_gen.assert_called_once()
+
+
+def test_an_exact_divider_is_written_as_it_is():
+    """A whole number of hertz cannot name every divider (waveform replay)."""
+    dev = _device()
+    dev.start_gen = MagicMock()
+    dev.send_raw_symbols([1, 0] * 2, symbol_rate=2_000, divider=50_001)
+    dev.pkt.write_register.assert_any_call(REG_GEN_BAUD, 50_001)
+    dev.pkt.write_register.reset_mock()
+    dev.set_live_gen(b"\x44", symbol_rate=2_000, divider=50_003)
+    dev.pkt.write_register.assert_any_call(REG_GEN_BAUD, 50_003)
+
+
+def test_a_looping_divider_past_the_register_is_refused():
+    dev = _device()
+    with pytest.raises(ValueError, match="below the Bit_Engine floor"):
+        dev.set_live_gen(b"\x44", symbol_rate=2_000, divider=0x10000)
 
 
 def test_debug_wave_reload_never_appends_to_a_playing_pattern():

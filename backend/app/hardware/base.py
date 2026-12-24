@@ -109,6 +109,11 @@ class HardwareDevice(ABC):
     def generator_status(self) -> GeneratorStatus:
         return GeneratorStatus(supported=False, detail="No generator on this device")
 
+    def generator_clock(self) -> tuple[float, int]:
+        """(generator clock in Hz, largest symbol divider): 16 bits unless the
+        device says it has more."""
+        return float(self.get_metadata().sys_clk_hz), 0xFFFF
+
     def validate_generator_config(self, cfg: GeneratorConfig) -> None:
         """Reject requests for wires/features absent from the device route.
 

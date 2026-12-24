@@ -18,8 +18,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
 from .api import (capture, decoders, devices, diagnostics, exports, generator,
-                  measurements, mil, serial, sessions, status, ui, validation,
-                  waveform)
+                  measurements, mil, replay, serial, sessions, status, ui,
+                  validation, waveform)
 from .api.mil import max6675_logger
 from .build_info import APP_COMMIT
 from .config import APP_NAME, APP_VERSION, FRONTEND_DIST, PORT
@@ -131,8 +131,8 @@ async def hardware_error_handler(request: Request, exc: HardwareError):
 
 
 for r in (status, devices, capture, sessions, waveform, decoders,
-          measurements, exports, generator, mil, diagnostics, validation,
-          serial, ui):
+          measurements, exports, generator, replay, mil, diagnostics,
+          validation, serial, ui):
     app.include_router(r.router)
 app.include_router(status_ws.router)
 

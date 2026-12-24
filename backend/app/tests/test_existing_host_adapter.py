@@ -574,7 +574,10 @@ def test_adapter_generator_start_and_capture_protocol_failures():
     for protocol in ("uart", "rs485", "i2c"):
         cfg = GeneratorConfig(protocol=protocol, data_hex="41")
         adapter.generator_configure(cfg)
+        dev.clear_live_gen.reset_mock()
         adapter.generator_start()
+        # or the next capture would start a loop that was armed before
+        dev.clear_live_gen.assert_called_once_with()
     adapter.generator_configure(GeneratorConfig(protocol="spi", data_hex="41"))
     with pytest.raises(HardwareError, match=r"requires 'Send \+ capture'"):
         adapter.generator_start()

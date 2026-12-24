@@ -121,6 +121,25 @@ because a failed capture is retried. See
 [SWD requests](../generator-routing.md#swd-requests); no real SWD target has
 been tested.
 
+## Replay a captured waveform
+
+Open the **Replay** tab beside **Export** to play one captured digital channel,
+or two, back out of a pin. Choose the channel, the output pin (D0-D14 or the
+PMOD pins) and the range: the current selection, or the whole capture. Press
+**Preview** to see the capture and the replay drawn together with the report;
+nothing is sent. **Play once** plays the range and then releases the pins,
+**Loop until stopped** repeats it without a gap until **Stop**.
+
+Outputs are push-pull. Signals are 3.3 V at most: never connect 5 V, or a line
+that something else drives. Replayed bytes reach whatever is wired to the pin
+and can change a device.
+
+A replay holds at most 1,024 symbols, so a long range with short pulses is
+refused. What is refused and reported is listed under
+[Waveform replay](../generator-routing.md#waveform-replay). It has been
+checked on the board with nothing connected to the pins, not with a receiving
+device.
+
 ## Inspect the on-board accelerometer
 
 The diagnostics workflow can create a live LIS3DH `WHO_AM_I` capture using

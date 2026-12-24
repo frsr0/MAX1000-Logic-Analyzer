@@ -39,6 +39,8 @@ ACTIONS = {
     "add_decoder": ("Decoding a capture", *_CAPTURE),
     "send_generator": ("Driving the signal generator", *_GENERATOR),
     "generator_self_test": ("Testing the signal generator", *_GENERATOR),
+    "replay_preview": ("Previewing a waveform replay", *_CAPTURE),
+    "replay_play": ("Replaying a captured waveform", *_CAPTURE),
     "max6675_read_once": ("Reading the thermocouple", *_THERMO),
     "max6675_start": ("Starting the thermocouple logger", *_THERMO),
     "max6675_stop": ("Stopping the thermocouple logger", *_THERMO),
@@ -65,6 +67,7 @@ ACTIONS = {
 # Tools whose session the app should open once they finish.
 SHOWS_SESSION = {"wait_for_capture", "add_decoder", "send_generator",
                  "generator_self_test", "get_session", "get_waveform_raw",
+                 "replay_preview", "replay_play",
                  "get_waveform_edges", "get_waveform_value",
                  "session_dashboard", "get_measurements", "get_decoder_events"}
 

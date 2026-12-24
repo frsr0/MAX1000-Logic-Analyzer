@@ -41,6 +41,7 @@ has an explicit scope boundary.
 | 1-Wire | Reset, presence, and byte decoder | No dedicated hardware generator | **SW** decoder coverage |
 | PWM | Pulse/frequency/duty decoder | Bit Engine/Bit Banger templates and FPGA repeat | **HW** loopback and repeat path |
 | Raw Bit Banger | Raw waveform capture through normal channels | Two-output 2-bit symbol engine | **HW** through loopback and peripheral routes |
+| [Waveform replay](generator-routing.md#waveform-replay) (Replay tab, MCP `replay_preview`/`replay_play`) | One or two captured digital channels | Bit Banger pattern of at most 1,024 symbols, once or looping | **HW** on D0 and D1 with nothing connected (loop, one-shot, two channels, 2026-12-24); **SW** for the rest |
 | LIS3DH accelerometer | Standard I²C decoder on live session | I²C and SPI register reads | **HW**; see [accelerometer.md](accelerometer.md) |
 | Manchester / differential Manchester | Manchester decoder | Software encoder and preview | **SW** decoder/encoder tests |
 | NRZ | NRZ decoder | Software encoder and preview | **SW** |

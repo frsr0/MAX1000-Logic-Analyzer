@@ -267,7 +267,18 @@ class MockDevice(HardwareDevice):
                 and self._gen_cfg is not None:
             cfg = self._gen_cfg
             pin = int(cfg.scl_pin if cfg.protocol == "i2c" else cfg.tx_pin)
-            if 0 <= pin < 16:
+            if cfg.protocol == "bitbang" and "divider" in cfg.extra:
+                # A replayed pattern: show the pattern itself, at its divider.
+                clock, _ = self.generator_clock()
+                symbols = np.asarray(cfg.extra["symbols"], dtype=np.uint16)
+                index = (np.arange(n) / rate * clock
+                         / (cfg.extra["divider"] + 1.25)).astype(np.int64)
+                played = symbols[index % len(symbols)]
+                for bit, out in enumerate((cfg.tx_pin, cfg.scl_pin)):
+                    if 0 <= out < 16 and (bit == 0 or out != cfg.tx_pin):
+                        digital &= np.uint16(0xFFFF ^ (1 << out))
+                        digital |= ((played >> bit) & 1) << out
+            elif 0 <= pin < 16:
                 baud = max(1, int(cfg.baud))
                 freq = min(baud / 2.0, rate / 8.0)
                 wave = ms.square(n, rate, max(1.0, freq), duty=0.5)
@@ -404,6 +415,9 @@ class MockDevice(HardwareDevice):
         return digital, analog
 
     # ── generator (loopback simulation) ──────────────────────────────
+
+    def generator_clock(self) -> tuple[float, int]:
+        return float(self.get_metadata().sys_clk_hz), 0xFFFFFF
 
     def generator_status(self) -> GeneratorStatus:
         return GeneratorStatus(busy=self._gen_running, running=self._gen_running,

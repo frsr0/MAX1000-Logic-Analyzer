@@ -1626,10 +1626,14 @@ class ExistingHostAdapter(HardwareDevice):
                 if self._gen_cfg is not None and self._gen_cfg.protocol in (
                         "uart", "rs485", "bitbang"):
                     try:
-                        rate = max(1, int(self._gen_cfg.baud))
-                        actual_rate = self._dev.actual_symbol_rate(rate)
-                        below_floor = self._dev._uart_baud_div(rate) > \
-                            self._dev.gen_div_mask
+                        exact = self._bitbang_divider(self._dev, self._gen_cfg)
+                        if exact:
+                            actual_rate = self._dev.sys_clk / (exact["divider"] + 1.25)
+                        else:
+                            rate = max(1, int(self._gen_cfg.baud))
+                            actual_rate = self._dev.actual_symbol_rate(rate)
+                            below_floor = self._dev._uart_baud_div(rate) > \
+                                self._dev.gen_div_mask
                     except Exception:
                         pass
         running = busy or live_armed
@@ -1679,6 +1683,8 @@ class ExistingHostAdapter(HardwareDevice):
             if live:
                 self._start_live_generator(self._dev, cfg)
                 return
+            # A loop still armed would be started again by the next capture.
+            self._dev.clear_live_gen()
             data = bytes.fromhex(cfg.data_hex) if cfg.data_hex else b"\x55"
             if cfg.protocol == "uart":
                 self._dev.send_uart(data, baud=cfg.baud, tx_pin=cfg.tx_pin)
@@ -1709,10 +1715,32 @@ class ExistingHostAdapter(HardwareDevice):
                     symbols, symbol_rate=max(1, int(cfg.baud)),
                     tx_pin=int(cfg.tx_pin), scl_pin=int(cfg.scl_pin),
                     flags=self._second_output_flags(
-                        self._dev, int(cfg.tx_pin), int(cfg.scl_pin)))
+                        self._dev, int(cfg.tx_pin), int(cfg.scl_pin)),
+                    **self._bitbang_divider(self._dev, cfg))
             else:
                 raise HardwareError(
                     f"Generator protocol '{cfg.protocol}' is not supported")
+
+    @staticmethod
+    def _bitbang_divider(dev, cfg: GeneratorConfig) -> dict:
+        """The exact symbol divider a Bit Banger pattern asks for, if it does.
+
+        ``extra.divider`` overrides ``baud``: a whole number of hertz cannot
+        name every divider (waveform replay needs the one it planned with).
+        """
+        divider = cfg.extra.get("divider") if cfg.protocol == "bitbang" else None
+        if divider is None:
+            return {}
+        if type(divider) is not int or not 1 <= divider <= dev.gen_div_mask:
+            raise HardwareError(
+                f"Bit Banger divider must be 1..{dev.gen_div_mask}, not {divider!r}")
+        return {"divider": divider}
+
+    def generator_clock(self) -> tuple[float, int]:
+        dev = self._dev
+        if dev is None:
+            raise HardwareError("Device not connected")
+        return float(dev.sys_clk), int(dev.gen_div_mask)
 
     @staticmethod
     def _second_output_flags(dev, tx_pin: int, scl_pin: Optional[int]) -> int:
@@ -1751,7 +1779,8 @@ class ExistingHostAdapter(HardwareDevice):
                 symbol_rate=max(1, int(cfg.baud)),
                 tx_pin=int(cfg.tx_pin), scl_pin=int(cfg.scl_pin),
                 flags=self._second_output_flags(
-                    dev, int(cfg.tx_pin), int(cfg.scl_pin)))
+                    dev, int(cfg.tx_pin), int(cfg.scl_pin)),
+                **self._bitbang_divider(dev, cfg))
             return
         if cfg.protocol not in ("uart", "rs485"):
             raise HardwareError(

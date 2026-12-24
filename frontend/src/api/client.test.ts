@@ -99,6 +99,8 @@ const cases: Case[] = [
   { name: 'generator configure', call: () => api.generatorConfigure(gen), method: 'POST', url: '/api/generator/configure', body: gen },
   { name: 'generator start', call: api.generatorStart, method: 'POST', url: '/api/generator/start' },
   { name: 'generator stop', call: api.generatorStop, method: 'POST', url: '/api/generator/stop' },
+  { name: 'replay preview', call: () => api.replayPreview({ channel: 'd0' } as never), method: 'POST', url: '/api/generator/replay/preview', body: { channel: 'd0' } },
+  { name: 'replay play', call: () => api.replayPlay({ pin: 8 } as never), method: 'POST', url: '/api/generator/replay/play', body: { pin: 8 } },
   { name: 'generator status', call: api.generatorStatus, method: 'GET', url: '/api/generator/status' },
   { name: 'generator preview', call: () => api.generatorPreview(gen), method: 'POST', url: '/api/generator/preview', body: gen },
   { name: 'sweep preview', call: () => api.generatorSweepPreview({ base: gen, axes: {} }), method: 'POST', url: '/api/generator/sweep-preview', body: { base: gen, axes: {} } },

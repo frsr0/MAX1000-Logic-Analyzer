@@ -17,6 +17,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 
 from ..api import exports as exports_api
+from ..api.replay import (ReplayPlayRequest, ReplayRequest, play_replay,
+                          preview_replay)
 from ..api import sessions as sessions_api
 from ..capture.session import CaptureSettings, DecoderInstance, TriggerConfig, new_id
 from ..capture.waveform_query import WaveformQuery
@@ -74,6 +76,8 @@ mcp = MCPServer(
         "(accelerometer, mcp4725, gp8600, max6675, rs485, i2c, spi, emulator). "
         "For an I2C device on the external pins use i2c_scan, i2c_read, "
         "i2c_write and i2c_bus_clear; for an SPI device use spi_transfer. "
+        "To play a captured digital range back out of a pin, use "
+        "replay_preview, then replay_play (it drives whatever is wired there). "
         "Everything else the app can do is reached with app_api (lists the "
         "app's operations) and app_request (calls one): accelerometer, "
         "MCP4725, emulator, markers, measurements, analysis views, capture "
@@ -328,6 +332,46 @@ def generator_self_test(protocol: str = "uart", data_hex: str = "48656c6c6f21",
                           tx_pin=tx_pin, scl_pin=scl_pin)
     outcome = loopback_self_test(capture_manager, cfg, 2_000_000, 4_000)
     return outcome.model_dump()
+
+
+@_tool()
+def replay_preview(session_id: str, channel: str, channel2: Optional[str] = None,
+                   start: Optional[int] = None, end: Optional[int] = None,
+                   loop: bool = False) -> dict:
+    """Plan the replay of a captured digital channel (optionally two) without
+    touching the hardware.
+
+    Channels are ids such as "d0"; start and end are sample numbers (end not
+    included) and default to the whole capture. The reply gives the symbol
+    count (at most 1024), the symbol rate, how far edges move and any
+    warnings; a range that cannot be replayed faithfully is refused.
+    """
+    replay = preview_replay(ReplayRequest(
+        session_id=session_id, channel=channel, channel2=channel2,
+        start=start, end=end, loop=loop))
+    replay.pop("lanes")          # the edge times only draw the app's picture
+    return replay
+
+
+@_tool()
+def replay_play(session_id: str, channel: str, pin: int,
+                channel2: Optional[str] = None, pin2: Optional[int] = None,
+                start: Optional[int] = None, end: Optional[int] = None,
+                loop: bool = False, force_control: bool = False) -> dict:
+    """Play a captured digital channel (optionally two) out of a pin.
+
+    This DRIVES the pin (push-pull, pins 0-22): bytes in the capture reach
+    whatever is wired to it. With loop=false it plays once and the pins float;
+    with loop=true it repeats until the generator is stopped (app_request
+    POST /api/generator/stop). The arguments are those of replay_preview.
+    """
+    _claim_control(force_control)
+    capture_manager.check_generator_free()
+    replay = play_replay(ReplayPlayRequest(
+        session_id=session_id, channel=channel, channel2=channel2,
+        start=start, end=end, loop=loop, pin=pin, pin2=pin2))
+    replay.pop("lanes")
+    return replay
 
 
 @_tool()

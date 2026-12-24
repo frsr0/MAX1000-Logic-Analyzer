@@ -15,6 +15,7 @@ vi.mock('../panels/AnalogPanel', () => ({ AnalogPanel: () => <div>analog panel</
 vi.mock('../panels/MarkerPanel', () => ({ MarkerPanel: () => <div>marker panel</div> }));
 vi.mock('../panels/ExportPanel', () => ({ ExportPanel: () => <div>export panel</div> }));
 vi.mock('../panels/RawInspector', () => ({ RawInspector: () => <div>raw inspector</div> }));
+vi.mock('../panels/ReplayPanel', () => ({ ReplayPanel: () => <div>replay panel</div> }));
 vi.mock('../panels/DashboardPanel', () => ({ DashboardPanel: () => <div>dashboard panel</div> }));
 vi.mock('../panels/EyePanel', () => ({ EyePanel: () => <div>eye panel</div> }));
 vi.mock('../decoders/DecoderTable', () => ({ DecoderTable: () => <div>decoder table</div> }));
@@ -184,7 +185,7 @@ it('renders a loaded capture and exercises every side-panel tab', () => {
     ['Decoders', 'decoder panel'], ['Measure', 'measurement panel'],
     ['Analog', 'analog panel'], ['Dashboard', 'dashboard panel'],
     ['Eye diagram', 'eye panel'], ['Markers', 'marker panel'],
-    ['Export', 'export panel'], ['Raw data', 'raw inspector'],
+    ['Export', 'export panel'], ['Replay', 'replay panel'], ['Raw data', 'raw inspector'],
     ['Capture setup', 'capture controls'],
   ];
   for (const [tab, content] of tabs) {

@@ -2375,7 +2375,8 @@ class OLSDeviceSPI:
         return False
 
     def set_live_gen(self, packed_symbols, symbol_rate, tx_pin=3,
-                     scl_pin=GEN_SCL_PARK, flags=0, proto=0, hold=False):
+                     scl_pin=GEN_SCL_PARK, flags=0, proto=0, hold=False,
+                     divider=None):
         """Arm a repeating Bit_Engine pattern that survives capture resets.
 
         The pattern loops in hardware (GEN_FLAG_REPEAT) until
@@ -2385,7 +2386,8 @@ class OLSDeviceSPI:
         being killed by the per-chunk capture reset.
 
         ``packed_symbols`` is the output of ``bit_bang.pack_symbols``;
-        ``symbol_rate`` is the on-wire symbol rate (baud for UART).
+        ``symbol_rate`` is the on-wire symbol rate (baud for UART);
+        ``divider``, when given, is written as it is and the rate is ignored.
         ``proto=1`` drives both pins open-drain, as an I2C bus needs.
 
         ``hold=True`` is for a pattern that must never be cut off: a capture
@@ -2395,7 +2397,7 @@ class OLSDeviceSPI:
         packed = bytes(packed_symbols or b'')
         if not packed:
             raise ValueError("live generator pattern is empty")
-        div = max(1, int(round(
+        div = int(divider) if divider is not None else max(1, int(round(
             self.sys_clk / max(1, int(symbol_rate)) - 1.25)))
         if div > self.gen_div_mask:
             # REG_GEN_BAUD is a {16,24}-bit divider; the FPGA Bit_Engine
@@ -4908,8 +4910,11 @@ class OLSDeviceSPI:
         self.start_gen()
 
     def send_raw_symbols(self, symbols, symbol_rate=1_000_000,
-                         tx_pin=3, scl_pin=1, repeat=False, flags=0):
+                         tx_pin=3, scl_pin=1, repeat=False, flags=0,
+                         divider=None):
         """Play a host-supplied 2-bit Bit_Engine waveform.
+
+        ``divider``, when given, is written as it is and the rate is ignored.
 
         Symbol bit 0 drives the TX/SDA/MOSI route and bit 1 drives the
         SCL/SCLK route. This deliberately exposes the existing FIFO rather
@@ -4919,7 +4924,8 @@ class OLSDeviceSPI:
         """
         symbols = [int(s) & 0x03 for s in (symbols or [])]
         packed = bit_bang.pack_symbols(symbols)
-        div = max(1, int(round(self.sys_clk / max(1, int(symbol_rate)) - 1.25)))
+        div = int(divider) if divider is not None else \
+            max(1, int(round(self.sys_clk / max(1, int(symbol_rate)) - 1.25)))
         self._warn_div_overflow(symbol_rate, div)
         flags = int(flags) | (GEN_FLAG_REPEAT if repeat else 0)
         # CMD_GEN_LOAD APPENDS to the generator FIFO (Signal_Gen.vhd only

@@ -801,6 +801,12 @@ input[type="checkbox"] { accent-color: var(--accent); }
   box-shadow: var(--shadow);
 }
 .export-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.replay-plot { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.replay-plot svg { width: 100%; height: 56px; border-bottom: 1px solid var(--border-soft); }
+.replay-plot path { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.replay-source { stroke: var(--text-dim); }
+.replay-played { stroke: var(--accent); }
+.replay-report { margin: 0; padding-left: 18px; font-size: 12px; overflow-wrap: anywhere; }
 .sessions-table .ch-name { width: 100%; background: transparent; border-color: transparent; }
 .sessions-table .ch-name:hover { border-color: var(--border); }
 /* The name never collapses: it keeps a width of its own and ends in an ellipsis (the full name is its title). */
