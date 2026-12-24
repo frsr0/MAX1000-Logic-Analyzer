@@ -2434,6 +2434,9 @@ class ExistingHostAdapter(HardwareDevice):
             # FPGA stream 5-byte mixed frames that stride-4 parsing turns
             # into garbage. Force digital mode first.
             dev.set_analog_config(0)
+            # A two- or four-input analog capture leaves its packing flags set,
+            # and the pins would come back as a short packed analog record.
+            dev.raw_mode(False)
 
             cb = _adapt_driver_progress(progress)
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-24 - Send and capture after an analog capture
+
+- Fixed: after a single two- or four-input analog capture, Send + capture
+  returned a few junk samples until the next ordinary capture. The analog
+  packing flags are now cleared first.
+
 ## 2026-12-24 - Stop at the end of a capture's quiet wait
 
 - Fixed: the driver looked at Stop only while the wait for a capture was still

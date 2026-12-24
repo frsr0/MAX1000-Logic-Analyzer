@@ -55,6 +55,7 @@ class FakeHostDevice:
         self.capture = Mock(return_value=b"\x01\x00" * 2048)
         self.reset = Mock()
         self.set_analog_config = Mock()
+        self.raw_mode = Mock(side_effect=self._raw_mode)
         self.open = Mock()
         self.close = Mock()
         self.set_bitbang_pwm = Mock()
@@ -86,6 +87,10 @@ class FakeHostDevice:
     @raw_flags.setter
     def raw_flags(self, value):
         self._raw_flags = value
+
+    def _raw_mode(self, enable):
+        assert enable is False
+        self._raw_flags = 0
 
     def flush(self):
         self.spi.flush()
@@ -1675,6 +1680,29 @@ def test_adapter_stream_capture_does_not_hold_the_lock_between_chunks():
         assert other_thread_can_lock(), "adapter lock held while a chunk is with the consumer"
     stream.close()
     assert dev._raw_flags == 0
+
+
+@pytest.mark.parametrize("left_over", [0x100000, 0x900480])
+@pytest.mark.parametrize("protocol", ["uart", "rs485", "spi", "i2c"])
+def test_generator_capture_drops_the_packing_an_analog_capture_left_behind(
+        left_over, protocol):
+    """Flags as a four-input and a two-input capture leave them on the board:
+    with them set, 20,000 requested samples came back as 198 and 15."""
+    from app.hardware.device_models import GeneratorConfig
+
+    adapter = ExistingHostAdapter()
+    dev = FakeHostDevice()
+    dev._raw_flags = left_over
+    dev.set_pin_map = Mock()
+    armed = []
+    dev.capture_with_gen = Mock(
+        side_effect=lambda **_kw: armed.append(dev._raw_flags) or b"\x01\x00" * 8)
+    adapter._dev = dev
+    adapter.capture_with_generator(
+        CaptureSettings(sample_rate=1_000_000, num_samples=8),
+        GeneratorConfig(protocol=protocol, data_hex="41", baud=100_000,
+                        tx_pin=0, scl_pin=1))
+    assert armed == [0]
 
 
 @pytest.mark.parametrize("flag,expect_warning", [(True, True), (False, False), (None, False)])
