@@ -423,11 +423,11 @@ test('capture controls reflect MAX1000 modes', async ({ page }) => {
   await takeScreenshot(page, 'capture-compression-delta-rle.png', { fullPage: true });
 
   await page.getByTitle(/^Live: continuously capture/).click();
-  await expect(page.getByRole('option', { name: '1.25 MHz' })).toBeAttached();
-  await expect(page.getByRole('option', { name: '2 MHz' })).toHaveCount(0);
-  await expect(page.getByText('Live view always reads back uncompressed')).toBeVisible();
+  await expect(page.getByRole('option', { name: '1.5 MHz', exact: true })).toBeAttached();
+  await expect(page.getByRole('option', { name: '2 MHz', exact: true })).toHaveCount(0);
+  await expect(page.getByText('Live view reads back uncompressed so every sample keeps up with the link.')).toBeVisible();
   await expect(page.getByRole('group', { name: 'Digital readback compression' })).toHaveCount(0);
-  await expect(page.getByText('Live keeps every sample: 16 channels up to 1.25 MHz; 8, 4, 2 or 1 packed channels up to 2.5, 5, 10 or 20 MHz.')).toBeVisible();
+  await expect(page.getByText('Live keeps every sample: 16 channels up to 1.5 MHz; 8, 4, 2 or 1 packed channels up to 3, 6, 12 or 24 MHz.')).toBeVisible();
   await takeScreenshot(page, 'capture-live-1-25mhz-lossless.png', { fullPage: true });
 
   await page.locator('.source-row', { hasText: 'Analog — one channel' }).click();
@@ -443,19 +443,32 @@ test('capture controls reflect MAX1000 modes', async ({ page }) => {
   await page.locator('.source-row', { hasText: 'Digital + analog' }).click();
   await expect(page.getByText('Mixed mode captures 16 digital bits plus ADC1/AIN3 and ADC2/AIN1, sampled together at a shared scan frame rate.')).toBeVisible();
   await expect(page.getByText('Analog and mixed captures transfer without compression.')).toBeVisible();
-  // Still in Live: a mixed frame is three words, so Live stops at
-  // 248.02 kHz and the full 496.04 kHz scan is single-shot only.
+  // Still in Live: a mixed frame is three words, and the full 496.04 kHz scan
+  // fits the gap-free link budget. The one-channel ADC rate is not offered.
   await expect(page.getByRole('option', { name: '248.02 kHz', exact: true })).toBeAttached();
-  await expect(page.getByRole('option', { name: '496.04 kHz', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('option', { name: '496.04 kHz', exact: true })).toBeAttached();
+  await expect(page.getByRole('option', { name: '992.08 kHz', exact: true })).toHaveCount(0);
 
   await page.locator('.source-row', { hasText: 'High-speed few channels' }).click();
   await expect(page.getByText('Packed narrow mode streams 1, 2, 4 or 8 adjacent lines live without gaps, up to 24, 12, 6 or 3 MHz.')).toBeVisible();
   await page.getByLabel('Packed channels').selectOption('0:4');
-  await expect(page.getByRole('option', { name: '5 MHz', exact: true })).toBeAttached();
+  await expect(page.getByRole('option', { name: '6 MHz', exact: true })).toBeAttached();
   await expect(page.getByRole('option', { name: '10 MHz', exact: true })).toHaveCount(0);
   await takeScreenshot(page, 'capture-packed-4-channels.png', { fullPage: true });
   await page.getByLabel('Packed channels').selectOption('0:1');
   await takeScreenshot(page, 'capture-controls.png', { fullPage: true });
+
+  // Each packed group offers its own ceiling and not the next rate up.
+  for (const [group, ceiling, above] of [
+    ['0:1', '24 MHz', '50 MHz'],
+    ['0:2', '12 MHz', '12.5 MHz'],
+    ['0:4', '6 MHz', '10 MHz'],
+    ['0:8', '3 MHz', '5 MHz'],
+  ]) {
+    await page.getByLabel('Packed channels').selectOption(group);
+    await expect(page.getByRole('option', { name: ceiling, exact: true })).toBeAttached();
+    await expect(page.getByRole('option', { name: above, exact: true })).toHaveCount(0);
+  }
 });
 
 test('mock device scenarios expose protocol and fault fixtures', async ({ page }) => {

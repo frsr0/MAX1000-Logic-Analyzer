@@ -316,7 +316,7 @@ test('hardware capture controls screenshot matrix covers every advertised rate',
     coverage[`${item.mode} / ${item.acquisition ?? 'single'}`] = await screenshotRates(item.mode, item.acquisition ?? 'single');
   }
   expect(coverage['Digital capture / single']).toContain('200 MHz');
-  expect(coverage['Digital capture / live']).toEqual(['10 kHz', '100 kHz', '500 kHz', '1 MHz', '1.25 MHz']);
+  expect(coverage['Digital capture / live']).toEqual(['10 kHz', '100 kHz', '500 kHz', '1 MHz', '1.25 MHz', '1.5 MHz']);
   expect(coverage['High-speed few channels / live']).toContain('20 MHz');
   expect(coverage['High-speed few channels / live']).not.toContain('50 MHz');
   // generation 7: one frame in N of the 992.08 kS/s ADC

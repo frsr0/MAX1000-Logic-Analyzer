@@ -160,7 +160,7 @@ Durable screenshots live in `frontend/test-results/screenshots/`. Key files:
 | Screenshot | Scope |
 |---|---|
 | `capture-controls.png` | Source/acquisition/rate/depth/compression controls |
-| `capture-live-1-25mhz-lossless.png` | Live (gap-free) capture settings at the 1.25 MHz ceiling |
+| `capture-live-1-25mhz-lossless.png` | Live (gap-free) capture settings at the 1.5 MHz ceiling |
 | `capture-start-failure-toast.png` / `capture-ws-error-toast.png` | Error handling |
 | `generator-page-latest.png` | Capability-driven generator routes |
 | `live-generator-session-waveform.png` | Attached-board UART waveform and decode |
