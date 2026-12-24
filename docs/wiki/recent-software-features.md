@@ -13,8 +13,8 @@ Each of these has its own page; the [CHANGELOG](../../CHANGELOG.md) has the deta
 - **Modbus RTU requests** from forms, with the reply checked against the
   request
   ([guide](rs485-module.md#modbus-requests)).
-- **I2C bus tool** app: scan, register read and write, bus clear; not yet
-  checked on the board ([guide](i2c-tool.md)).
+- **I2C bus tool** app: scan, register read and write, bus clear
+  ([guide](i2c-tool.md)).
 - **MAX485 RS-485 module** app with any serial format, transcript, bus monitor
   and COM bridge ([guide](rs485-module.md)).
 - **GP8600 DAC** app with FPGA-looped patterns that finish their pass
