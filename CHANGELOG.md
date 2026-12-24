@@ -17,7 +17,9 @@
 - A full one-channel capture is 128 MiB on disk. Measured without the board:
   zoom data in under 3 s, about 1.4 GB peak memory in the worst case (noise with
   a software pulse trigger, which takes about 36 s).
-- Not yet checked on the board.
+- Checked on the board (generation 14) with a 50 kHz square wave on D13: full depth
+  at 200.4 MHz on 1, 2, 4 and 8 lines with no missing edges, and rising and falling
+  triggers within 3 samples of the 16-channel capture.
 
 ## 2026-12-24 - Pick the input of one-channel analog
 
@@ -30,7 +32,9 @@
 - GP8600 live view: on an image with frame decimation (generation 7), AIN4 and
   AIN6 use this capture, so their windows reach 1 s like AIN3 and AIN1. Older
   images keep the four-input capture, at most about 20 ms.
-- Not yet checked on the board.
+- Checked on the board (generation 14): AIN3 follows a GP8600 stepped 0, 2.5 and 5 V
+  through its divider and the other three, unconnected, do not. That shows the
+  selection, not the accuracy of AIN1, AIN4 and AIN6.
 
 ## 2026-12-24 - Long single analog captures come back whole
 
@@ -47,6 +51,8 @@
 - A gap in the ring, dropped samples or an early end of the stream is a warning in
   the result. A stream silent for 3 s is given up.
 - Four-channel captures offer 250,000 samples like the other analog sources.
+- Checked on the board (generation 14): 100,000 samples on four channels and 250,000
+  on two came back whole without gaps, and Stop ended a longer one at once.
 
 ## 2026-12-23 - Uncompressed Live is 20% faster
 
