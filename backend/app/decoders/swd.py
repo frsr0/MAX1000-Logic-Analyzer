@@ -1,10 +1,12 @@
-"""ARM SWD decoder (SWCLK/SWDIO), ported from the proven bit-level parser in
-host/driver/decoders.decode_swd onto the new Decoder plugin framework."""
+"""ARM SWD decoder (SWCLK/SWDIO) on the Decoder plugin framework. The bit
+stream parser is host/driver/swd_parse.py, shared with the host's decoder."""
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
+from ..hardware import protocol as _host_path  # noqa: F401  (puts host/ on sys.path)
 from .base import ChannelRole, DecodeContext, Decoder, DecoderResult, SettingField
+from driver.swd_parse import DATA_PHASE_MODES, parse_swd  # through the shim
 
 _ACK_LABEL = {1: "OK", 2: "WAIT", 4: "FAULT", 7: "no target"}
 
@@ -65,6 +67,11 @@ class SwdDecoder(Decoder):
             SettingField(
                 "expected_no_target", "Expected no target", "bool", False,
                 help="Treat released-line ACK/data as an open-loop fixture result"),
+            SettingField(
+                "wait_fault_data_phase", "Data phase after WAIT/FAULT", "enum",
+                "auto", options=list(DATA_PHASE_MODES),
+                help="always: overrun detection on; never: off; "
+                     "auto: judged for each transfer"),
         ]
 
     def decode(self, ctx: DecodeContext, settings: Dict[str, Any]) -> DecoderResult:
@@ -73,69 +80,35 @@ class SwdDecoder(Decoder):
         swdio = ctx.bits("swdio").tolist()
         threshold = int(settings.get("glitch_filter", 0) or 0)
         expected_no_target = bool(settings.get("expected_no_target", False))
+        data_phase = settings.get("wait_fault_data_phase")
+        if data_phase not in DATA_PHASE_MODES:
+            data_phase = "auto"
         if threshold > 0:
             swclk = _glitch_filter(swclk, threshold)
             swdio = _glitch_filter(swdio, threshold)
 
         bits, pos = _sample_bits(swclk, swdio)
         n = len(bits)
-        i = 0
         total = max(1, n)
-        while i < n:
+
+        def tick(i: int) -> None:
             ctx.check_cancelled()
             if i % 512 == 0:
                 ctx.report(i / total)
 
-            if bits[i] == 1:
-                run = 0
-                while i + run < n and bits[i + run] == 1:
-                    run += 1
-                if run >= 50:
-                    result.events.append(ctx.event(
-                        "swd_linereset", pos[i], pos[min(i + run, n - 1)],
-                        "Line reset"))
-                    i += run
-                    if i + 16 <= n:
-                        val = 0
-                        for k in range(16):
-                            val |= bits[i + k] << k
-                        if val == 0xE79E:
-                            result.events.append(ctx.event(
-                                "swd_jtag2swd", pos[i], pos[i + 15],
-                                "JTAG-to-SWD select"))
-                            i += 16
-                    continue
-                # else: short run of 1s — fall through, try a request header
-            else:  # sampled SWD bits are normalized to 0/1
-                i += 1
+        for item in parse_swd(bits, data_phase, tick):
+            if item.kind == "linereset":
+                result.events.append(ctx.event(
+                    "swd_linereset", pos[item.start], pos[min(item.end, n - 1)],
+                    "Line reset"))
                 continue
-
-            # Start bit: try to parse a request header (start=1, park=1,
-            # stop=0 land at offsets 0/6/7; parity at 5 over apndp/rnw/a2/a3).
-            if i + 12 > n:
-                break
-            hdr = bits[i:i + 8]
-            apndp, rnw, a2, a3 = hdr[1], hdr[2], hdr[3], hdr[4]
-            req_ok = (hdr[6] == 0 and hdr[7] == 1 and
-                      ((apndp ^ rnw ^ a2 ^ a3) & 1) == hdr[5])
-            if not req_ok:
-                i += 1
+            if item.kind == "jtag2swd":
+                result.events.append(ctx.event(
+                    "swd_jtag2swd", pos[item.start], pos[item.end - 1],
+                    "JTAG-to-SWD select"))
                 continue
-            ack = bits[i + 9] | (bits[i + 10] << 1) | (bits[i + 11] << 2)
-            j = i + 12
-            if not rnw:
-                j += 1  # turnaround back to host before a write's data phase
-            data: Optional[int] = None
-            parity_ok: Optional[bool] = None
-            if j + 33 <= n:
-                data = 0
-                for k in range(32):
-                    data |= bits[j + k] << k
-                parity_ok = (bin(data).count("1") & 1) == bits[j + 32]
-                j += 33
-                if rnw:
-                    j += 1  # turnaround back to host after a read's data phase
-            addr = (a3 << 3) | (a2 << 2)
+            apndp, rnw, addr, ack = item.apndp, item.rnw, item.addr, item.ack
+            data, parity_ok = item.data, item.parity_ok
             ack_label = _ACK_LABEL.get(ack, f"0x{ack:x}")
             label = (f"{'AP' if apndp else 'DP'} {'RD' if rnw else 'WR'} "
                      f"@0x{addr:X} {ack_label}")
@@ -147,14 +120,18 @@ class SwdDecoder(Decoder):
                     label += (" (expected no target; parity not driven)"
                               if expected_no_target and no_target
                               else " (parity error)")
-            end = pos[min(j, n - 1)] if j < n else pos[i] + 1
+            if item.end < n:
+                end = pos[item.end]
+            elif item.skipped:
+                end = pos[n - 1] + 1
+            else:
+                end = pos[item.start] + 1
             result.events.append(ctx.event(
-                "swd_xfer", pos[i], end, label,
+                "swd_xfer", pos[item.start], end, label,
                 fields={"apndp": apndp, "rnw": rnw, "addr": addr, "ack": ack,
                         "data": data, "parity_ok": parity_ok},
                 severity=("normal" if ack == 1
                           or (expected_no_target and no_target)
                           else "warning")))
-            i = j
         ctx.report(1.0)
         return result

@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-24 - SWD decoding after WAIT and FAULT
+
+- Fixed: both SWD decoders expected a data phase after every ACK, so a capture
+  of a debugger without overrun detection, which skips it after WAIT or FAULT,
+  lost or invented transfers.
+- New SWD decoder setting **Data phase after WAIT/FAULT**: `auto` (default),
+  `always` or `never`. A transfer without a data phase has no data and no parity
+  result. See the
+  [guide](docs/wiki/generator-routing.md#passive-captures-with-wait-or-fault) for
+  what `auto` cannot tell apart.
+- The SWD route's send-and-capture sets `always`.
+- A transfer cut off in its data phase no longer has other transfers read out of
+  what is left of it.
+
 ## 2026-12-24 - Bit Banger SWD template waveform
 
 - Fixed: the template had its own encoder with a wrong waveform (no turnaround
@@ -13,8 +27,6 @@
 - The template drives SWDIO push-pull for both sides: **do not connect it to a
   real target**. See the
   [guide](docs/wiki/generator-routing.md#bit-banger-swd-template).
-- Known limit, unchanged: both SWD decoders expect a data phase after WAIT or
-  FAULT, so a capture of a debugger that skips it can lose transfers.
 
 ## 2026-12-24 - Waveform replay
 

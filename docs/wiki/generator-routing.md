@@ -216,13 +216,55 @@ With the defaults 7 requests fit with JTAG-to-SWD and 8 without.
 
 ### Passive captures with WAIT or FAULT
 
-Both SWD decoders expect a data phase after every ACK, as this generator sends.
-A debugger without overrun detection skips it after WAIT or FAULT, and in such a
-capture the decoder takes the following clocks as that transfer's data. In a
-synthetic test the next transfer was lost when up to 15 idle cycles followed the
-WAIT; with 16 to 32 the decoder stayed out of step and also reported transfers
-that were not there; from 33 on nothing was lost. The exact ranges depend on the
-traffic.
+After OK a transfer always has its data phase. After WAIT or FAULT it has one
+only if the debugger turned overrun detection on; without it the turnaround is
+followed by idle clocks or the next request. This generator always clocks the
+data phase.
+
+The SWD decoder's **Data phase after WAIT/FAULT** setting
+(`wait_fault_data_phase`; `data_phase` on the host's `decode_swd`) says which:
+
+- `always` - overrun detection is on. The send-and-capture route sets this.
+- `never` - it is off.
+- `auto` (default, also for decoders saved without the setting) - judged for each
+  transfer, so one capture may mix the two.
+
+A transfer without a data phase has no data and no parity result: an empty cell
+in the table and the CSV, `null` in JSON.
+
+`auto` reads on from both places and takes the reading that makes sense for
+longer, looking up to 1024 clocks ahead. A reading stops making sense where,
+after idle lows, something starts that is neither a line reset nor a valid
+request with an ACK of OK, WAIT, FAULT or none, or where an OK transfer has wrong
+data parity. Wrong parity on a waited write counts against it having data. A tie
+means no data phase, so that no value is reported without evidence. A capture
+that ends inside the data phase is taken to have one, unless a whole request
+starts inside it. One exception to the tie: a read followed by 83 or more ones
+after the turnaround (released data, then a line reset) keeps its data, and the
+line reset is found either way. No ACK and invalid ACKs are always read with a
+data phase.
+
+What `auto` cannot tell apart:
+
+- a waited or faulted write of data 0 and no data phase followed by idle clocks
+  (reported as no data);
+- write data that happens to look like a request (it may be reported as no data,
+  and a transfer that was not there read out of it);
+- a read without a data phase followed at once by 83 or more ones (reported as a
+  released read with a parity error).
+
+In random synthetic traffic, with `auto`:
+
+- **No data phase:** no errors in 216,000 transfers, with 0 to 40 idle clocks.
+- **With a data phase:** about 6 % of waited or faulted transfers lost their data,
+  almost all writes of 0, which the test sends one time in nine. Under 1 % of
+  them were wrong in another way, and under 0.5 % of all transfers were lost or
+  invented.
+
+If you know whether overrun detection is on, set it. A capture that starts in the
+middle of a transfer can lose the first few transfers with any setting. These
+figures come from synthetic bit streams; no capture of a real debugger has been
+tried.
 
 ## Payload length and Modbus
 

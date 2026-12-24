@@ -166,6 +166,9 @@ def _loopback_attempt(mgr: CaptureManager, dev, cfg: GeneratorConfig,
         # as a protocol warning.
         decoder_settings["expected_no_target"] = not bool(
             cfg.extra.get("expect_target_response", False))
+        # This route clocks a data phase after every ACK, so say so instead
+        # of leaving the decoder to judge it.
+        decoder_settings["wait_fault_data_phase"] = "always"
     if cfg.protocol == "spi" and mgr.device_kind != "mock":
         # Real hardware maps the configured MOSI/SCLK route and, when
         # requested, auxiliary CS/MISO channels onto the capture stream.

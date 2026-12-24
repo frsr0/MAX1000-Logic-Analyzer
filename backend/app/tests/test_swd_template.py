@@ -188,14 +188,11 @@ def passive(ack, read, idle_after):
 
 
 @pytest.mark.parametrize("ack", [2, 4])
-@pytest.mark.parametrize("idle_after", [0, 8])
-def test_known_limit_a_skipped_data_phase_costs_the_decoders_the_next_transfer(
-        ack, idle_after):
-    """Pins today's behaviour: both decoders always expect a data phase."""
+@pytest.mark.parametrize("idle_after", [0, 1, 8, 16, 32, 40])
+def test_a_skipped_data_phase_costs_the_decoders_nothing(ack, idle_after):
     for read in (True, False):
         wanted, got = passive(ack, read, idle_after)
-        for transfers, _, _ in got:
-            assert transfers[0][:4] == (0, int(read), 4, ack)
-            assert transfers[0][4] is not None  # made of the clocks that followed
-            assert wanted[0] not in transfers
-            assert transfers[-1] == wanted[-1]
+        refused = (0, int(read), 4, ack, None, None)
+        for transfers, resets, _ in got:
+            assert transfers == [refused, *wanted]
+            assert resets == 1

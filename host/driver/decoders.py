@@ -3,6 +3,8 @@ Protocol decoders for OLS MaxScope â€” pure functions, no tkinter dependenc
 """
 from collections import namedtuple
 
+from .swd_parse import parse_swd
+
 NUM_CHANNELS = 16
 
 DecodedByte = namedtuple('DecodedByte', ['pos', 'value', 'time_ns'])
@@ -263,7 +265,8 @@ def _swd_sample_bits(swclk, swdio):
     return bits, pos
 
 
-def decode_swd(ch, samplerate, swclk_idx=1, swdio_idx=3, filter_threshold=0):
+def decode_swd(ch, samplerate, swclk_idx=1, swdio_idx=3, filter_threshold=0,
+               data_phase="auto"):
     """Decode ARM SWD from captured SWCLK/SWDIO channels.
 
     Returns a list of event dicts:
@@ -271,12 +274,13 @@ def decode_swd(ch, samplerate, swclk_idx=1, swdio_idx=3, filter_threshold=0):
       {'type': 'jtag2swd',  'pos': i}
       {'type': 'xfer', 'pos': i, 'apndp': 0/1, 'rnw': 0/1, 'addr': 0x0..0xC,
        'ack': 3-bit value (1=OK 2=WAIT 4=FAULT 7=no target),
-       'data': 32-bit value or None if truncated, 'parity_ok': bool/None}
+       'data': 32-bit value, or None if truncated or there was no data
+       phase, 'parity_ok': bool/None}
 
-    The generator always clocks the full data phase even on WAIT/FAULT
-    (open-loop), so the data field of a failed transfer is whatever was on
-    the wire.  With no target attached (loopback bench) reads return
-    ack=7, data=0xFFFFFFFF.
+    ``data_phase`` says whether a WAIT or FAULT is followed by one:
+    "always" (overrun detection on, and what this generator sends), "never"
+    (off) or "auto" (judged per transfer, see driver/swd_parse.py).  With no
+    target attached (loopback bench) reads return ack=7, data=0xFFFFFFFF.
     """
     swclk = ch[swclk_idx]
     swdio = ch[swdio_idx]
@@ -286,56 +290,13 @@ def decode_swd(ch, samplerate, swclk_idx=1, swdio_idx=3, filter_threshold=0):
     bits, pos = _swd_sample_bits(swclk, swdio)
 
     events = []
-    n = len(bits)
-    i = 0
-    while i < n:
-        if bits[i] == 1:
-            run = 0
-            while i + run < n and bits[i + run] == 1:
-                run += 1
-            if run >= 50:                          # line reset
-                events.append({'type': 'linereset', 'pos': pos[i]})
-                i += run
-                # JTAG-to-SWD select sequence sits between two resets
-                if i + 16 <= n:
-                    val = 0
-                    for k in range(16):
-                        val |= bits[i + k] << k
-                    if val == 0xE79E:
-                        events.append({'type': 'jtag2swd', 'pos': pos[i]})
-                        i += 16
-                continue
-        if bits[i] == 0:                           # idle
-            i += 1
-            continue
-        # Start bit: try to parse a request header
-        if i + 12 > n:                             # header + Trn + ACK
-            break
-        hdr = bits[i:i + 8]
-        apndp, rnw, a2, a3 = hdr[1], hdr[2], hdr[3], hdr[4]
-        req_ok = (hdr[6] == 0 and hdr[7] == 1 and
-                  ((apndp ^ rnw ^ a2 ^ a3) & 1) == hdr[5])
-        if not req_ok:
-            i += 1
-            continue
-        ack = bits[i + 9] | (bits[i + 10] << 1) | (bits[i + 11] << 2)
-        j = i + 12
-        if not rnw:
-            j += 1                                 # Trn back to host
-        data = None
-        parity_ok = None
-        if j + 33 <= n:
-            data = 0
-            for k in range(32):
-                data |= bits[j + k] << k
-            parity_ok = (bin(data).count('1') & 1) == bits[j + 32]
-            j += 33
-            if rnw:
-                j += 1                             # Trn back to host
-        events.append({'type': 'xfer', 'pos': pos[i], 'apndp': apndp,
-                       'rnw': rnw, 'addr': (a3 << 3) | (a2 << 2),
-                       'ack': ack, 'data': data, 'parity_ok': parity_ok})
-        i = j
+    for item in parse_swd(bits, data_phase):
+        event = {'type': item.kind, 'pos': pos[item.start]}
+        if item.kind == 'xfer':
+            event.update(apndp=item.apndp, rnw=item.rnw, addr=item.addr,
+                         ack=item.ack, data=item.data,
+                         parity_ok=item.parity_ok)
+        events.append(event)
     return events
 
 
