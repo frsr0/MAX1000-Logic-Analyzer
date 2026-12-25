@@ -121,7 +121,11 @@ roughly 6 symbols/s; the host still detects and supports older 16-bit images.
 ## Generator sweeps and self-test
 
 The generator workflow is configure → generate → optionally capture → decode →
-compare → pass/fail. A sweep expands configured variants and records one row
+compare → pass/fail. The Generator page's
+[timing margin sweep](generator-routing.md#timing-margin-sweep) runs each cell
+of a one- or two-axis grid several times without retrying and keeps at most one
+session per cell. The older one-request
+`POST /api/generator/sweep-capture` expands configured variants and records one row
 per case, including protocol, status, expected/decoded data, mismatch indices,
 and error details. This powers the frontend generator matrix and backend
 hardware smoke checks.

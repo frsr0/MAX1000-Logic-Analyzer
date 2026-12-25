@@ -292,45 +292,13 @@ it('sends, streams and captures with bounded payloads and navigates results', as
   await waitFor(() => expect(useApp.getState().toast).toHaveBeenCalledWith('error', expect.stringContaining('Generator FIFO holds 256 bytes')));
 });
 
-it('runs preview/capture sweeps, opens captures and handles sweep errors', async () => {
-  const preview = vi.spyOn(api, 'generatorSweepPreview')
-    .mockResolvedValueOnce({ passed: 1, count: 2, failed: 1, rows: [
-      { protocol: 'uart', status: 'ok', session_id: 'sweep-session' },
-      { protocol: 'uart', status: 'error', error: 'bad baud' },
-    ] } as never)
-    .mockResolvedValueOnce({ passed: 1, count: 1, failed: 0, rows: [] } as never)
-    .mockRejectedValueOnce(new Error('preview sweep failed'));
-  const capture = vi.spyOn(api, 'generatorSweepCapture')
-    .mockResolvedValueOnce({ passed: 2, count: 2, failed: 0, rows: [] } as never)
-    .mockResolvedValueOnce({ passed: 1, count: 1, failed: 0, rows: [] } as never)
-    .mockRejectedValueOnce(new Error('capture sweep failed'));
-  await renderReady();
-  fireEvent.click(screen.getByRole('button', { name: 'Preview sweep' }));
-  expect(await screen.findByText('1/2 variants valid')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Open capture' }));
-  await waitFor(() => expect(useApp.getState().openSession).toHaveBeenCalledWith('sweep-session'));
-  fireEvent.click(screen.getByRole('button', { name: 'Run sweep + capture' }));
-  expect(await screen.findByText('2/2 variants valid')).toBeTruthy();
-  expect(useApp.getState().toast).toHaveBeenCalledWith('success', 'Capture-backed sweep complete');
-  act(() => useApp.setState({ status: connected('mock') as never }));
-  choose('bitbang');
-  fireEvent.click(screen.getByRole('button', { name: 'Preview sweep' }));
-  await waitFor(() => expect(preview).toHaveBeenCalledTimes(2));
-  fireEvent.click(screen.getByRole('button', { name: 'Run sweep + capture' }));
-  await waitFor(() => expect(capture).toHaveBeenCalledTimes(2));
-  fireEvent.click(screen.getByRole('button', { name: 'Preview sweep' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Run sweep + capture' }));
-  await waitFor(() => expect(useApp.getState().toast).toHaveBeenCalledWith('error', 'capture sweep failed'));
-  expect(preview).toHaveBeenCalledTimes(3); expect(capture).toHaveBeenCalledTimes(3);
-});
-
 it('runs generator self-test and enforces busy/read-only/protocol button gates', async () => {
   let finish!: (value: any) => void;
   const selfTest = vi.spyOn(api, 'generatorSelfTest')
     .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }))
     .mockRejectedValueOnce(new Error('self-test failed'));
   await renderReady();
-  fireEvent.click(screen.getByText('Sweeps and self-test'));
+  fireEvent.click(screen.getByText('Self-test'));
   fireEvent.click(screen.getByRole('button', { name: 'Run generator self-test' }));
   expect(screen.getByRole('button', { name: 'Run generator self-test' }).hasAttribute('disabled')).toBe(true);
   await act(async () => finish({ passed: true, sent_hex: '01', decoded_hex: '01', detail: 'healthy',
@@ -414,8 +382,8 @@ it('refuses an unusable SWD list before anything is sent', async () => {
   expect(screen.getByText(/8 requests do not fit the generator: it holds 7/)).toBeTruthy();
   expect(off('Send and capture')).toBe(true);
   expect(off('Send pattern')).toBe(true);
-  fireEvent.click(screen.getByText('Sweeps and self-test'));
-  expect(off('Run sweep + capture')).toBe(true);
+  fireEvent.click(screen.getByText('Self-test'));
+  expect(off('Start sweep')).toBe(true);
   fireEvent.click(button('Read DPIDR'));
   expect(off('Send and capture')).toBe(false);
   // JSON that is typed but not applied also holds sending
@@ -438,9 +406,9 @@ it('asks before an SWD write may go out more than once, then shows each answer',
   expect(screen.queryByRole('checkbox', { name: 'Allow this write to be sent more than once' })).toBeNull();
   fireEvent.click(button('Power up debug'));
   const allow = () => screen.getByRole('checkbox', { name: 'Allow this write to be sent more than once' });
-  fireEvent.click(screen.getByText('Sweeps and self-test'));
+  fireEvent.click(screen.getByText('Self-test'));
   expect(off('Send and capture')).toBe(true);
-  expect(off('Run sweep + capture')).toBe(true);
+  expect(off('Start sweep')).toBe(true);
   // one send does not repeat it, unless the generator is left looping
   expect(off('Send pattern')).toBe(false);
   fireEvent.click(screen.getByRole('checkbox', { name: 'Continuous' }));
@@ -471,7 +439,6 @@ it('asks before an SWD write may go out more than once, then shows each answer',
 
 it('runs the swd route at 100 kHz by default, with a clock field and the wiring', async () => {
   const send = vi.spyOn(api, 'generatorSend').mockResolvedValue({ sent: true } as never);
-  const sweep = vi.spyOn(api, 'generatorSweepCapture').mockResolvedValue({ rows: [] } as never);
   await renderReady('mock');
   choose('swd');
   const clock = () => screen.getByLabelText('SWCLK speed (Hz)') as HTMLInputElement;
@@ -485,14 +452,10 @@ it('runs the swd route at 100 kHz by default, with a clock field and the wiring'
   fireEvent.click(button('Send and capture'));
   await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
   expect(send.mock.lastCall![0].capture_rate).toBe(10_000_000);
-  fireEvent.click(screen.getByText('Sweeps and self-test'));
-  fireEvent.click(button('Run sweep + capture'));
-  await waitFor(() => expect(sweep).toHaveBeenCalled());
-  expect(sweep.mock.lastCall![0].capture_rate).toBe(10_000_000);
   fireEvent.change(clock(), { target: { value: '500' } });
   expect(screen.getByText('SWCLK must be 763 Hz to 10 MHz.')).toBeTruthy();
   expect(off('Send and capture')).toBe(true);
-  expect(off('Run sweep + capture')).toBe(true);
+  expect(off('Start sweep')).toBe(true);
 });
 
 it('uses the same form for the Bit Banger SWD template and holds its repeats', async () => {

@@ -443,6 +443,43 @@ export interface GeneratorConfig {
   extra?: Record<string, any>;
 }
 
+export type SweepField = 'baud' | 'rx_error_pct' | 'capture_rate' | 'data_len' | 'data_hex';
+
+export interface SweepAxis { field: SweepField; values: (number | string)[] }
+
+export interface SweepRequest {
+  base: GeneratorConfig;
+  axes: SweepAxis[];
+  repeats: number;
+  keep: 'failures' | 'all' | 'none';
+  capture_rate?: number;
+  expected_hex?: string;
+}
+
+export interface SweepCell {
+  x: number; y: number; index: number;
+  requested: { baud: number; capture_rate: number; rx_error_pct: number; data_len: number };
+  actual: { baud: number | null; capture_rate: number | null; rx_baud: number | null };
+  runs: number; passes: number; errors: number;
+  status: 'ok' | 'marginal' | 'fail' | 'error' | 'not_possible' | 'not_run';
+  detail: string;
+  session_id: string | null;
+}
+
+/** The running or last sweep. Before the first one only id, state and cells are filled. */
+export interface SweepStatus {
+  id: number;
+  state: 'idle' | 'running' | 'stopping' | 'done' | 'stopped' | 'error';
+  reason: string;
+  seq: number;
+  protocol: string;
+  axes: SweepAxis[];
+  repeats: number;
+  cells: SweepCell[];
+  runs_done: number; runs_total: number;
+  captures_done: number; captures_total: number;
+}
+
 export interface SwdReportRow {
   ap: boolean;
   read: boolean;

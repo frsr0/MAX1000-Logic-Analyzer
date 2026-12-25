@@ -315,6 +315,7 @@ POST /api/sessions/delete-matching
 GET  /api/sessions/{id}/{spectrogram,envelope,threshold-sweep,eye,correlation,event-correlation,timing-suspects}
 POST /api/sessions/{id}/export/{pulseview,pdf}
 POST /api/generator/{sweep-preview,sweep-capture}
+POST /api/generator/sweep  GET /api/generator/sweep  POST /api/generator/sweep/stop   # timing-margin grid
 POST /api/diagnostics/live-accel-session
 
 Hardware lab (/api/mil):

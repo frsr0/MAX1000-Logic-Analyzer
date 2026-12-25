@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-25 - Timing margin sweep
+
+- New: **Timing margin sweep** on the Generator page. Choose one or two axes
+  (sender baud or clock, UART/RS-485 receiver baud error, capture rate, payload)
+  and get a pass/fail grid: every cell runs up to 20 times, is never retried and
+  shows passes of runs, with progress, Stop, cell details, capture and CSV
+  ([guide](docs/wiki/generator-routing.md#timing-margin-sweep)). It replaces the
+  page's fixed baud sweep and its preview.
+- A cell saves at most one session, tagged "sweep" (by default only failures).
+- API and MCP: `POST /api/generator/sweep`, `GET /api/generator/sweep`,
+  `POST /api/generator/sweep/stop`.
+- `POST /api/generator/sweep-capture` answers as before, but is now refused with
+  409 while the RS-485 app, a looping DAC pattern or a sweep holds the generator.
+
 ## 2026-12-25 - Persistence display
 
 - New: the **Persistence** tab overlays every pass of a channel, aligned on a

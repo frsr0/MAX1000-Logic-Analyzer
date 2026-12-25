@@ -7,7 +7,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from typing import Optional
+from typing import NamedTuple, Optional
 
 from ..capture.capture_manager import CaptureManager
 from ..capture.sample_format import WaveformData
@@ -130,25 +130,13 @@ def _loopback_attempt(mgr: CaptureManager, dev, cfg: GeneratorConfig,
     warnings = list(result.warnings)
     wf = WaveformData(sample_rate=result.sample_rate, digital=result.digital,
                       analog=result.analog)
-    session = Session(name=f"Generator self-test ({cfg.protocol})",
-                      device=dev.get_metadata(),
-                      settings=settings, sample_rate=result.sample_rate,
-                      num_samples=wf.num_samples,
-                      tags=["generator", "self-test"],
-                      generator={"config": cfg.model_dump(),
-                                 "expected_hex": expected.hex(),
-                                 "sent_hex": sent.hex()})
-    session.channels = default_digital_channels(16)
-    for warning in warnings:
-        session.diagnostics.append(
-            {"level": "warning", "message": warning, "ts": time.time()})
-    mgr.store.save(session)
-    mgr.store.save_waveform(session.id, wf)
+    session = loopback_session(f"Generator self-test ({cfg.protocol})",
+                               ["generator", "self-test"], dev.get_metadata(),
+                               cfg, settings, wf, expected, warnings)
     mgr.last_session_id = session.id
-    manager.publish_threadsafe("status", "session_created", session.summary())
+    save_session(mgr, session, wf)
 
-    spec = _LOOPBACK_DECODE.get(cfg.protocol)
-    if spec is None:
+    if cfg.protocol not in _LOOPBACK_DECODE:
         return GeneratorSelfTestResult(
             passed=True, sent_hex=sent.hex(), decoded_hex="",
             session_id=session.id,
@@ -156,9 +144,67 @@ def _loopback_attempt(mgr: CaptureManager, dev, cfg: GeneratorConfig,
                    f"'{cfg.protocol}' — inspect the waveform manually",
             warnings=warnings)
 
-    dec_id, ch_fn, set_fn = spec
+    judged = judge_loopback(mgr.device_kind, cfg, wf, expected)
+    save_decoded(mgr, session, judged.decoder, judged.events)
+    log.info("Generator self-test %s: %s", cfg.protocol, judged.detail)
+    return GeneratorSelfTestResult(
+        passed=judged.passed, sent_hex=expected.hex(),
+        decoded_hex=judged.decoded.hex(), detail=judged.detail,
+        session_id=session.id, mismatches=judged.mismatches[:64],
+        warnings=warnings, swd=judged.swd)
+
+
+def loopback_session(name: str, tags: list, device, cfg: GeneratorConfig,
+                     settings: CaptureSettings, wf: WaveformData,
+                     expected: bytes, warnings: list) -> Session:
+    """The session a loopback capture is saved as. Nothing is stored yet."""
+    session = Session(name=name, device=device, settings=settings,
+                      sample_rate=wf.sample_rate, num_samples=wf.num_samples,
+                      tags=tags,
+                      generator={"config": cfg.model_dump(),
+                                 "expected_hex": expected.hex(),
+                                 "sent_hex": generator_payload_bytes(cfg).hex()})
+    session.channels = default_digital_channels(16)
+    for warning in warnings:
+        session.diagnostics.append(
+            {"level": "warning", "message": warning, "ts": time.time()})
+    return session
+
+
+def save_session(mgr: CaptureManager, session: Session, wf: WaveformData) -> None:
+    mgr.store.save(session)
+    mgr.store.save_waveform(session.id, wf)
+    manager.publish_threadsafe("status", "session_created", session.summary())
+
+
+def save_decoded(mgr: CaptureManager, session: Session, inst: DecoderInstance,
+                 events: list) -> None:
+    session.decoders.append(inst)
+    mgr.store.save(session)
+    mgr.store.save_decoder_events(session.id, inst.id, events)
+
+
+class Judged(NamedTuple):
+    passed: bool
+    decoded: bytes
+    mismatches: list
+    detail: str
+    swd: Optional[dict]
+    decoder: DecoderInstance
+    events: list
+    decoder_warnings: list
+
+
+def judge_loopback(device_kind: Optional[str], cfg: GeneratorConfig,
+                   wf: WaveformData, expected: bytes,
+                   rx_baud: Optional[float] = None) -> Judged:
+    """Decode a loopback capture and compare it with ``expected``. ``rx_baud``
+    is the UART receiver's baud; by default the generator's own."""
+    dec_id, ch_fn, set_fn = _LOOPBACK_DECODE[cfg.protocol]
     decoder = decoder_registry.get(dec_id)
     decoder_settings = {**decoder.defaults(), **set_fn(cfg)}
+    if rx_baud is not None:
+        decoder_settings["baud"] = rx_baud
     if cfg.protocol == "swd":
         # The built-in generator is open-loop unless the caller explicitly
         # asks to validate a real target response. Keep that distinction in
@@ -169,7 +215,7 @@ def _loopback_attempt(mgr: CaptureManager, dev, cfg: GeneratorConfig,
         # This route clocks a data phase after every ACK, so say so instead
         # of leaving the decoder to judge it.
         decoder_settings["wait_fault_data_phase"] = "always"
-    if cfg.protocol == "spi" and mgr.device_kind != "mock":
+    if cfg.protocol == "spi" and device_kind != "mock":
         # Real hardware maps the configured MOSI/SCLK route and, when
         # requested, auxiliary CS/MISO channels onto the capture stream.
         channels = {"sclk": f"d{cfg.scl_pin}", "mosi": f"d{cfg.tx_pin}"}
@@ -193,9 +239,6 @@ def _loopback_attempt(mgr: CaptureManager, dev, cfg: GeneratorConfig,
         len(dec_result.warnings)
         + sum(1 for event in dec_result.events
               if event.get("severity") == "warning"))
-    session.decoders.append(inst)
-    mgr.store.save(session)
-    mgr.store.save_decoder_events(session.id, inst.id, dec_result.events)
 
     if cfg.protocol in ("uart", "rs485"):
         nacked = []
@@ -277,16 +320,13 @@ def _loopback_attempt(mgr: CaptureManager, dev, cfg: GeneratorConfig,
         detail = ("FAIL - I2C slave did not ACK the transaction "
                   f"({len(nacked)} NACK event(s): {nack_labels}); "
                   f"expected {expected.hex()} got {decoded.hex()}")
-    log.info("Generator self-test %s: %s", cfg.protocol, detail)
     report = None
     if cfg.protocol == "swd":
         report = swd.build_report(swd.parse_requests(cfg.extra.get("requests", [])),
-                                  dec_result.events, mgr.device_kind == "mock",
+                                  dec_result.events, device_kind == "mock",
                                   stuck_low)
-    return GeneratorSelfTestResult(
-        passed=passed, sent_hex=expected.hex(), decoded_hex=decoded.hex(),
-        detail=detail, session_id=session.id, mismatches=mismatches[:64],
-        warnings=warnings, swd=report)
+    return Judged(passed, decoded, mismatches, detail, report, inst,
+                  dec_result.events, list(dec_result.warnings))
 
 
 def _compare_uart_loopback(expected: bytes, decoded: bytes) -> tuple[bool, list[int], str]:

@@ -10,6 +10,7 @@ import type {
   ModbusBuild, ModbusPath, ModbusRequest, ModbusTransaction, Rs485Format,
   SpiTransferRequest, SpiTransferResult,
   ReplayRequest, ReplayPlayRequest, ReplayReport, ReplayPlayResult,
+  SweepRequest, SweepStatus,
 } from './types';
 import { parseWaveformPayload, WaveformPayload } from './binary';
 import { backendUrl } from './endpoint';
@@ -318,6 +319,9 @@ export const api = {
     post<any>('/api/generator/sweep-preview', body),
   generatorSweepCapture: (body: { base: GeneratorConfig; axes: Record<string, unknown[]>; limit?: number; capture_rate?: number; capture_samples?: number; expected_hex?: string; stop_on_failure?: boolean }) =>
     post<any>('/api/generator/sweep-capture', body),
+  sweepStart: (body: SweepRequest) => post<SweepStatus>('/api/generator/sweep', body),
+  sweepStatus: () => get<SweepStatus>('/api/generator/sweep'),
+  sweepStop: () => post<SweepStatus>('/api/generator/sweep/stop'),
   bitbangPresets: () => get<{ presets: string[] }>('/api/generator/bitbang/presets'),
   generatorSend: (body: { config: GeneratorConfig; capture: boolean; live?: boolean; capture_rate?: number; capture_samples?: number; expected_hex?: string }) =>
     post<any>('/api/generator/send', body),

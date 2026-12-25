@@ -285,6 +285,56 @@ FPGA records the generator's own signals and not the pins: capture channel 1
 stays high for RS-485, whatever the second pin does. To see both pins, stream
 the pattern and take an ordinary capture.
 
+## Timing margin sweep
+
+The **Timing margin sweep** card of the Generator page runs a background job
+that fills a pass/fail grid. It uses the protocol, pins and payload set above
+it, over one or two axes:
+
+| Axis (`field`) | Protocols | What changes |
+|---|---|---|
+| `baud` | UART, RS-485, SPI, I2C, SWD | the sender's baud or clock |
+| `rx_error_pct` | UART, RS-485 | the receiver only: decoded at baud x (1 + e/100) |
+| `capture_rate` | all five | the sample rate |
+| `data_len`, `data_hex` | UART, RS-485, SPI, I2C (mock only) | the payload |
+
+Bit Banger, PWM, pattern, counter and PRBS have no decoder to judge them, so
+there is no grid. The SPI, I2C and SWD decoders follow the clock line, so they
+have no receiver error.
+
+- Each cell runs 1 to 20 times and is never retried (send and capture retries
+  once): 4/5 means one run in five failed. At most 256 cells and 2000 runs.
+- Cells that differ only in receiver error are decoded from the **same
+  captures**: a row is one signal seen by different receivers.
+- A run passes when the decoded bytes match, and for UART and RS-485 when none
+  of the matched bytes has a framing or parity error.
+- The automatic capture rate is 50 samples per UART bit (10 per clock for the
+  others), at least 2 MHz. With few samples per bit the measured tolerance
+  moves by about one sample in 9.5 bit times.
+- The grid shows the rates asked for and the ones really used (the generator's
+  and the capture's dividers). A rate that cannot be made is **n/a**, not a
+  failure.
+- A cell saves at most one session: its first failing run, else its last
+  passing one. **Keep captures** chooses failures only (default), one per cell
+  or none. A run whose capture itself fails saves nothing.
+- While it runs, captures, other generator calls and the hardware apps are
+  refused. **Stop sweep**, the app's Stop, a disconnect or losing control ends
+  it, and what was measured stays.
+- A sweep sends its payload many times. The page keeps Start off for a Modbus or
+  SWD write until you allow it; **REST and MCP do not check this**.
+- On hardware an I2C sweep reads the on-board sensor, so it needs the expected
+  byte (WHO_AM_I, register 0x0F, reads `33`).
+
+In theory an ideal 8N1 receiver that samples mid-bit works within about
++-5.3 % (half a bit at the tenth bit). On the simulated signal the decoder
+measures -5.4 % to +5.5 % at 87 samples per bit. The limit depends on the data:
+a byte with its top bit set allows a somewhat faster receiver.
+
+API: `POST /api/generator/sweep` with `base`, `axes` (`[{"field", "values"}]`),
+`repeats`, `keep`, `capture_rate` and `expected_hex`;
+`GET /api/generator/sweep`; `POST /api/generator/sweep/stop`. Progress is
+published on `/ws/status` as `sweep_progress`.
+
 ## Live generator mode
 
 `POST /api/generator/send` accepts `live: true` for UART, RS-485, and Bit

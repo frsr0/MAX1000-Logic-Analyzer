@@ -791,7 +791,27 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .command-list button { display: flex; justify-content: space-between; padding: 9px 10px; border: 0; border-radius: 4px; background: transparent; color: var(--text); text-align: left; cursor: pointer; }
 .command-list button:hover, .command-list button:focus-visible { background: var(--accent); color: var(--on-accent); outline: none; }
 .command-list kbd { opacity: 0.7; font-size: 0.7rem; }
-.sweep-results { max-height: 120px; overflow-y: auto; padding: 4px 0; }
+.sweep-panel > summary { cursor: pointer; font-weight: 600; }
+.sweep-panel > * + * { margin-top: 8px; }
+.sweep-axes { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px; }
+.sweep-axis { min-width: 0; display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--border-soft); border-radius: 8px; }
+.sweep-range { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.sweep-range input { width: 100%; min-width: 0; }
+.sweep-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sweep-summary, .sweep-rates { white-space: pre-line; }
+/* Wide grids scroll inside their own box, also on a phone. */
+.sweep-grid-scroll { overflow: auto; max-height: 420px; max-width: 100%; }
+.sweep-grid { border-collapse: separate; border-spacing: 2px; font-size: 12px; }
+.sweep-grid th { padding: 2px 6px; white-space: nowrap; font-weight: 600; }
+/* The corner names both axes: let it wrap, or a phone shows no cells. */
+.sweep-grid thead th:first-child { white-space: normal; min-width: 76px; max-width: 120px; }
+.sweep-grid tbody th, .sweep-grid thead th:first-child { position: sticky; left: 0; background: var(--panel); text-align: left; }
+.sweep-cell { min-width: 46px; width: 100%; }
+.sweep-cell.ok { background: color-mix(in srgb, var(--ok) 28%, transparent); }
+.sweep-cell.marginal { background: color-mix(in srgb, var(--warn) 30%, transparent); border-style: dashed; }
+.sweep-cell.fail, .sweep-cell.error { background: color-mix(in srgb, var(--err) 32%, transparent); border-width: 2px; }
+.sweep-cell.not_possible, .sweep-cell.not_run { color: var(--text-dim); }
+.sweep-cell[aria-pressed="true"] { outline: 2px solid var(--text); }
 .compare-result {
   margin-top: 14px;
   background: var(--panel);

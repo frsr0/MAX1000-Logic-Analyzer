@@ -1736,6 +1736,41 @@ class ExistingHostAdapter(HardwareDevice):
                 f"Bit Banger divider must be 1..{dev.gen_div_mask}, not {divider!r}")
         return {"divider": divider}
 
+    def generator_actual_rate(self, cfg: GeneratorConfig) -> float:
+        dev = self._dev
+        if dev is None:
+            raise HardwareError("Device not connected")
+        rate = max(1, int(cfg.baud))
+        self._check_uart_length(cfg.protocol, bytes.fromhex(cfg.data_hex))
+        # the divider each driver loader writes, and symbols per bit or clock
+        if cfg.protocol == "spi":
+            symbols = 2
+            divider = max(1, int(dev.sys_clk // (2 * rate)) - 1)
+        elif cfg.protocol == "i2c":
+            symbols = 4
+            divider = max(1, int(dev.sys_clk // (4 * rate)))
+        else:
+            symbols = 2 if cfg.protocol == "swd" else 1
+            divider = max(1, int(round(dev.sys_clk / (symbols * rate) - 1.25)))
+        slowest = dev.sys_clk / (symbols * (dev.gen_div_mask + 1.25))
+        fastest = dev.sys_clk / (symbols * 2.25)
+        if divider > dev.gen_div_mask:
+            raise HardwareError(
+                f"{rate} is below the generator's divider floor "
+                f"(slowest about {slowest:.0f})")
+        if rate > fastest * 1.02:
+            raise HardwareError(
+                f"{rate} is above the fastest the generator can send "
+                f"(about {fastest:.0f})")
+        return dev.sys_clk / (symbols * (divider + 1.25))
+
+    def capture_actual_rate(self, rate: float) -> float:
+        dev = self._dev
+        if dev is None:
+            raise HardwareError("Device not connected")
+        # capture_with_gen truncates the sample clock divider
+        return dev.sample_clk / max(1, int(dev.sample_clk / rate))
+
     def generator_clock(self) -> tuple[float, int]:
         dev = self._dev
         if dev is None:

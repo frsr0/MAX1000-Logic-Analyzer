@@ -433,3 +433,16 @@ it('watches the open session sockets for refusal too', () => {
     expect(useApp.getState().wsRefused).toBe(false);
   }
 });
+
+it('merges sweep progress, and fetches a sweep it does not hold', async () => {
+  const status = vi.spyOn(api, 'sweepStatus')
+    .mockResolvedValueOnce({ id: 1, seq: 0, state: 'running', cells: [] } as never)
+    .mockRejectedValueOnce(new Error('offline'));
+  render(<App />);
+  await message('/ws/status', 'sweep_progress', { id: 1, seq: 1, cells: [] });
+  expect(useApp.getState().sweep?.id).toBe(1);
+  await message('/ws/status', 'sweep_progress', { id: 1, seq: 2, state: 'done', cells: [] });
+  expect(useApp.getState().sweep?.state).toBe('done');
+  await message('/ws/status', 'sweep_progress', { id: 9, seq: 1, cells: [] });
+  expect(status).toHaveBeenCalledTimes(2);
+});

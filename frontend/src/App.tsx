@@ -96,6 +96,12 @@ export default function App() {
         case 'run_changed':
           refreshStatus();
           break;
+        case 'sweep_progress':
+          // Another screen or an agent started it: fetch it whole.
+          if (!useApp.getState().applySweepProgress(msg.data)) {
+            api.sweepStatus().then(useApp.getState().setSweep).catch(() => {});
+          }
+          break;
         case 'device_connected':
         case 'device_disconnected':
           refreshStatus();

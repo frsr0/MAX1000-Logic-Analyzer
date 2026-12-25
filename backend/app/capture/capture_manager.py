@@ -107,6 +107,8 @@ class CaptureManager:
         self._owner: Optional[str] = None
         self._owner_stop = None
         self._owner_is_capture = False
+        # True while disconnect() is stopping the hardware's user.
+        self.disconnecting = False
         self._cap_thread: Optional[threading.Thread] = None
         self._stop_evt = threading.Event()
         self._mil_live_active = False
@@ -196,6 +198,7 @@ class CaptureManager:
                     accel.stop(wait_timeout=wait_timeout)
             except Exception:
                 log.exception("accelerometer stop during disconnect failed")
+            self.disconnecting = True
             self.stop_capture()
             # An RS-485 bridge, monitor or run must not outlive its device.
             if self._owner_stop is not None:
@@ -209,6 +212,7 @@ class CaptureManager:
                         time.sleep(0.01)
                 except Exception:
                     log.exception("stopping the hardware's user failed")
+            self.disconnecting = False
             if self.device is not None:
                 try:
                     self.device.disconnect()

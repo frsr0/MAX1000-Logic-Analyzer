@@ -695,14 +695,15 @@ test('mock generator exposes Bit Banger templates and bounded preview controls',
   await expect(page.getByLabel('Preset symbols')).toHaveValue('32');
   await page.getByRole('button', { name: 'Preview waveform' }).click();
   await expect(page.getByText(/symbols/).last()).toBeVisible();
-  await page.getByText('Sweeps and self-test').click();
-  await page.getByRole('button', { name: 'Preview sweep' }).click();
-  await expect(page.getByText('3/3 variants valid')).toBeVisible();
   await takeScreenshot(page, 'bit-banger-preview-sweep.png', { fullPage: true });
+  await page.getByText('Timing margin sweep').click();
+  await expect(page.getByText('has no decoder to judge it')).toBeVisible();
   await protocol.selectOption('uart');
-  await page.getByRole('button', { name: 'Run sweep + capture' }).click();
-  await expect(page.getByText('2/2 variants valid')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Open capture' })).toHaveCount(2);
+  await page.getByLabel('Repeats per cell (1-20)').fill('1');
+  await page.getByRole('button', { name: 'Start sweep' }).click();
+  await expect(page.getByRole('table', { name: 'Sweep results' })).toBeVisible();
+  await page.getByRole('button', { name: /failed, 0 of 1 passed/ }).first().click();
+  await expect(page.getByRole('button', { name: 'Open capture' })).toBeVisible();
 });
 
 test('mock SWD generator captures and reports decoded transactions', async ({ page }) => {

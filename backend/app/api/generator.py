@@ -13,6 +13,7 @@ from ..generator.model import GeneratorSendRequest
 from ..hardware.base import HardwareError
 from ..hardware.device_models import GeneratorConfig
 from ..generator.sweep import run_capture_sweep, run_preview_sweep
+from ..generator.sweep_job import SweepBusy, SweepJobRequest, generator_sweep
 from ..state import capture_manager
 from .deps import client_id_header, require_control, require_free_generator
 
@@ -45,8 +46,11 @@ def generator_sweep_preview(req: GeneratorSweepRequest):
 @router.post("/api/generator/sweep-capture")
 def generator_sweep_capture(req: GeneratorCaptureSweepRequest,
                              client_id: str = Depends(client_id_header)):
-    """Run bounded variants through the existing loopback capture workflow."""
+    """Run bounded variants through the existing loopback capture workflow and
+    answer when all have run. A failing variant is retried once, silently, and
+    every attempt is saved; for timing margins use POST /api/generator/sweep."""
     require_control(client_id)
+    require_free_generator()
     try:
         capture_manager.require_device()
         return run_capture_sweep(
@@ -60,6 +64,52 @@ def generator_sweep_capture(req: GeneratorCaptureSweepRequest,
         raise HTTPException(400, str(exc))
     except HardwareError as exc:
         raise HTTPException(502, str(exc))
+
+
+@router.post("/api/generator/sweep")
+def generator_sweep_start(req: SweepJobRequest,
+                          client_id: str = Depends(client_id_header)):
+    """Start a timing-margin sweep and return at once with its status.
+
+    One or two ``axes``, each {"field", "values"}: "baud" (sender baud or
+    clock), "rx_error_pct" (UART/RS-485 receiver baud error, sender unchanged),
+    "capture_rate", "data_len" (payload bytes) or "data_hex" (payload). Every
+    cell is run ``repeats`` times (1..20), never retried, and reports passes of
+    runs. At most 256 cells and 2000 runs. ``keep`` ("failures", "all",
+    "none") says which cells save a session: at most one each. UART, RS-485,
+    I2C, SPI and SWD only. A sweep repeats what it sends, writes included.
+    Read progress with GET /api/generator/sweep; end it with
+    POST /api/generator/sweep/stop. Needs control, and the generator and
+    capture free.
+    """
+    require_control(client_id)
+    require_free_generator()
+    try:
+        return generator_sweep.start(req, client_id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except SweepBusy as exc:
+        raise HTTPException(409, str(exc))
+    except HardwareError as exc:
+        raise HTTPException(502, str(exc))
+
+
+@router.get("/api/generator/sweep")
+def generator_sweep_status():
+    """The running or last timing-margin sweep: state (idle, running, stopping,
+    done, stopped, error), why it ended, progress, and one entry per cell
+    (x and y index into the axes' values) with requested and actual rates,
+    runs, passes, status (ok, marginal, fail, error, not_possible, not_run),
+    the first failure and the saved session's id."""
+    return generator_sweep.status()
+
+
+@router.post("/api/generator/sweep/stop")
+def generator_sweep_stop(client_id: str = Depends(client_id_header)):
+    """Stop the timing-margin sweep within the present capture. What was
+    measured stays readable."""
+    require_control(client_id)
+    return generator_sweep.stop()
 
 
 @router.get("/api/generator/capabilities")

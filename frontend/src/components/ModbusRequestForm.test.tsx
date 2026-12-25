@@ -311,7 +311,7 @@ describe('the generator page', () => {
     await click('Fill send box');
     expect((screen.getByLabelText('Data hex') as HTMLInputElement).value).toBe(WRITE.replace(/ /g, ''));
     expect(button('Send pattern').disabled).toBe(false);
-    for (const name of ['Stream continuously', 'Send and capture', 'Run sweep + capture']) {
+    for (const name of ['Stream continuously', 'Send and capture', 'Start sweep']) {
       expect(button(name).disabled).toBe(true);
     }
     set('Generator protocol', 'rs485');

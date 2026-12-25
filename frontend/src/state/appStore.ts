@@ -13,6 +13,8 @@ import { applyAppearance, sanitizeViewerSettings, type ViewerSettings } from './
 const MIL_APP_KEY = 'msa_mil_app';
 const AGENT_LOG_LIMIT = 100;
 
+import type { SweepStatus } from '../api/types';
+import type { SweepForm } from '../components/sweepGrid';
 export const PAGES = ['capture', 'sessions', 'device', 'generator', 'mil',
   'diagnostics', 'settings'] as const;
 export type Page = typeof PAGES[number];
@@ -43,6 +45,14 @@ interface AppState {
   // Every action seen this visit, oldest first.
   agentLog: (AgentActivity & { at: number })[];
   agentCapture: string | null;
+
+  // The generator's timing-margin sweep, and the axes chosen per protocol.
+  sweep: SweepStatus | null;
+  setSweep: (sweep: SweepStatus) => void;
+  /** Merge a progress message; false when it belongs to a sweep not held. */
+  applySweepProgress: (progress: SweepStatus) => boolean;
+  sweepForms: Record<string, SweepForm>;
+  setSweepForm: (protocol: string, form: SweepForm) => void;
 
   wsConnected: boolean;
   setWsConnected: (v: boolean) => void;
@@ -104,6 +114,22 @@ export const useApp = create<AppState>((set, getState) => ({
     }
     set({ milApp: id });
   },
+  sweep: null,
+  // A late answer to a poll must not undo newer progress.
+  setSweep: (sweep) => set((st) => (
+    st.sweep?.id === sweep.id && sweep.seq < st.sweep.seq ? st : { sweep })),
+  applySweepProgress: (progress) => {
+    const held = getState().sweep;
+    if (held?.id !== progress.id) return false;
+    if (progress.seq >= held.seq) {
+      const cells = [...held.cells];
+      for (const cell of progress.cells) cells[cell.index] = cell;
+      set({ sweep: { ...progress, cells } });
+    }
+    return true;
+  },
+  sweepForms: {},
+  setSweepForm: (protocol, form) => set((st) => ({ sweepForms: { ...st.sweepForms, [protocol]: form } })),
   milBadges: {},
   agent: null,
   agentCapture: null,

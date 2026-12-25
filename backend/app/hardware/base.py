@@ -114,6 +114,15 @@ class HardwareDevice(ABC):
         device says it has more."""
         return float(self.get_metadata().sys_clk_hz), 0xFFFF
 
+    def generator_actual_rate(self, cfg: GeneratorConfig) -> float:
+        """The rate the generator would really send ``cfg`` at; HardwareError
+        when it cannot make it. Exact by default."""
+        return float(cfg.baud)
+
+    def capture_actual_rate(self, rate: float) -> float:
+        """The sample rate a generator capture asked for at ``rate`` really has."""
+        return float(rate)
+
     def validate_generator_config(self, cfg: GeneratorConfig) -> None:
         """Reject requests for wires/features absent from the device route.
 

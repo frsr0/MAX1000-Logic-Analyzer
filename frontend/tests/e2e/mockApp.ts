@@ -1168,6 +1168,21 @@ export async function installMockApp(page: Page, options: { mockDevice?: boolean
     if (matches('POST', req, '/api/generator/sweep-capture')) return route.fulfill(okJson({ count: 2, requested_count: 2, passed: 2, failed: 0,
       rows: [{ protocol: 'bitbang', status: 'passed', passed: true, session_id: 'session-demo' },
         { protocol: 'bitbang', status: 'passed', passed: true, session_id: 'session-demo-2' }] }));
+    if (matches('POST', req, '/api/generator/sweep') || matches('GET', req, '/api/generator/sweep')) {
+      if (req.method() === 'GET') return route.fulfill(okJson({ id: 0, state: 'idle', reason: '', seq: 0, cells: [] }));
+      const body = req.postDataJSON() as { axes: Array<{ values: number[] }> };
+      const [x, y] = body.axes;
+      const cells = y.values.flatMap((baud, row) => x.values.map((error, column) => {
+        const ok = Math.abs(error) <= 5;
+        return { x: column, y: row, index: row * x.values.length + column,
+          requested: { baud, capture_rate: 2000000, rx_error_pct: error, data_len: 6 },
+          actual: { baud, capture_rate: 2000000, rx_baud: baud * (1 + error / 100) },
+          runs: 1, passes: ok ? 1 : 0, errors: 0, status: ok ? 'ok' : 'fail', detail: ok ? '' : 'framing error at byte 0',
+          session_id: ok ? null : 'session-demo' };
+      }));
+      return route.fulfill(okJson({ id: 1, state: 'done', reason: '', seq: 1, protocol: 'uart', repeats: 1, axes: body.axes,
+        cells, runs_done: cells.length, runs_total: cells.length, captures_done: 4, captures_total: 4 }));
+    }
     if (matches('GET', req, '/api/generator/status')) return route.fulfill(okJson({ busy: false, running: false, supported: true, detail: 'fixture ready' }));
     if (matches('POST', req, '/api/generator/send')) {
       const body = req.postDataJSON() as Json;

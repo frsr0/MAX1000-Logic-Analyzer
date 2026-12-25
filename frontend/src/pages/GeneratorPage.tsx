@@ -12,6 +12,7 @@ import {
   hasWrite, listProblem, maxRequests, routeProblem, swdCaptureRate,
 } from '../components/swd';
 import { SwdRequestForm } from '../components/SwdRequestForm';
+import { SweepPanel } from '../components/SweepPanel';
 import { SwdResults } from '../components/SwdResults';
 import { useApp } from '../state/appStore';
 import { routeWiring } from './generatorWiring';
@@ -93,7 +94,6 @@ export function GeneratorPage() {
   const [text, setText] = useState('Hello!');
   const [expected, setExpected] = useState('');
   const [preview, setPreview] = useState<any>(null);
-  const [sweepResult, setSweepResult] = useState<any>(null);
   const [bitbangPresets, setBitbangPresets] = useState<string[]>([]);
   const [allowedWrite, setAllowedWrite] = useState('');
   const [allowedSwd, setAllowedSwd] = useState('');
@@ -150,30 +150,6 @@ export function GeneratorPage() {
     setText(t);
     set({ data_hex: Array.from(new TextEncoder().encode(t))
       .map((b) => b.toString(16).padStart(2, '0')).join('') });
-  };
-
-  const runSweep = async () => {
-    try {
-      const axes: Record<string, unknown[]> = cfg.protocol === 'bitbang'
-        ? { 'extra.repeat': [1, 2, 4] }
-        : { baud: [Math.max(1, Math.floor(cfg.baud / 2)), cfg.baud, cfg.baud * 2] };
-      setSweepResult(await api.generatorSweepPreview({ base: cfg, axes, limit: 16 }));
-    } catch (e: any) { toast('error', e.message); }
-  };
-
-  const runCaptureSweep = async () => {
-    try {
-      const axes: Record<string, unknown[]> = cfg.protocol === 'bitbang'
-        ? { 'extra.repeat': [1, 2] }
-        : { baud: [Math.max(1, Math.floor(cfg.baud / 2)), cfg.baud] };
-      const captureRate = cfg.protocol === 'swd' ? swdCaptureRate(cfg.baud) : 2_000_000;
-      setSweepResult(await api.generatorSweepCapture({
-        base: cfg, axes, limit: 8, capture_rate: captureRate,
-        capture_samples: uartCaptureSamples(cfg, captureRate),
-        expected_hex: expected || undefined,
-      }));
-      toast('success', 'Capture-backed sweep complete');
-    } catch (e: any) { toast('error', e.message); }
   };
 
   const exportBitbangScript = () => {
@@ -693,7 +669,7 @@ export function GeneratorPage() {
           </label>
 
           <details className="advanced-options">
-            <summary>Sweeps and self-test</summary>
+            <summary>Self-test</summary>
             <div className="advanced-options-body">
           <button disabled={busy || !controlMode} onClick={async () => {
             setBusy(true);
@@ -707,24 +683,6 @@ export function GeneratorPage() {
               setBusy(false);
             }
           }}>Run generator self-test</button>
-          <div className="button-row">
-            <button onClick={runSweep}>Preview sweep</button>
-            <button className="primary" disabled={busy || !controlMode || !canLoopbackCapture || repeatBlocked || Boolean(swdProblem)}
-              onClick={runCaptureSweep}>Run sweep + capture</button>
-            {sweepResult && <span className={`badge ${sweepResult.failed ? 'badge-na' : 'badge-soft'}`}>
-              {sweepResult.passed}/{sweepResult.count} variants valid
-            </span>}
-          </div>
-          {sweepResult && <div className="sweep-results">
-            {sweepResult.rows.map((row: any, index: number) => <div key={index} className="hint">
-              {row.session_id && <button className="slim" onClick={async () => {
-                await openSession(row.session_id);
-                setPage('capture');
-              }}>Open capture</button>}
-              {index + 1}. {row.protocol} · {row.status}{row.error ? ` · ${row.error}` : ''}
-            </div>)}
-          </div>}
-
             </div>
           </details>
           </div>
@@ -803,6 +761,9 @@ export function GeneratorPage() {
           </details>
         </div>
       </div>
+
+      <SweepPanel cfg={cfg} expected={expected} writeBlocked={repeatBlocked}
+        problem={swdProblem} />
     </div>
   );
 }
