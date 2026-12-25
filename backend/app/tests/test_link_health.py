@@ -123,10 +123,12 @@ def test_every_real_fault_is_flagged_once(manager):
     dev.last_accel_fifo_status = {"overrun": True}
     answer = build_health(manager)
     assert flagged(answer) == [
-        "dropped_register", "fifo_errors", "fifo_overrun", "gen_capture_error",
+        "dropped_register", "fifo_errors", "gen_capture_error",
         "i2c_recoveries", "link_errors", "overflow_count", "read_starved"]
-    assert answer["overall"] == {"status": "warning", "text": "8 warnings"}
+    assert answer["overall"] == {"status": "warning", "text": "7 warnings"}
     assert all(items(answer)[k]["reason"] for k in flagged(answer))
+    # a full sensor buffer is normal when nothing was reading it
+    assert items(answer)["fifo_overrun"]["value"] == "yes"
 
     # the same loss seen by the app's own total is one warning, not two
     manager._reset_capture_health("continuous")

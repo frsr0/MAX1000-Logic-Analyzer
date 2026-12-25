@@ -213,10 +213,9 @@ def _sensor_group(data: dict) -> list:
                "Buffer checks since connecting that got no answer from the "
                "sensor.", "The sensor did not answer some reads."),
         _item("fifo_overrun", "FIFO overflowed", _yes_no(overrun),
-              "Whether the sensor's buffer was full at the last check.",
-              status="warning" if overrun else "ok",
-              reason="Sensor readings were overwritten before they were "
-              "read." if overrun else ""),
+              "Whether the sensor's buffer was full at the last check. "
+              "Normal when nothing was reading it: the sensor keeps the "
+              "newest readings."),
     ]
 
 

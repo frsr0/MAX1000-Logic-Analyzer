@@ -20,7 +20,8 @@ from typing import Optional
 from pydantic import BaseModel, Field, StrictBool, StrictInt
 
 from ..hardware.base import HardwareError
-from .accelerometer import (AccelerometerConfig, AccelerometerService,
+from .accelerometer import (LIS3DH_PROBE_ATTEMPTS, LIS3DH_PROBE_RETRY_S,
+                            AccelerometerConfig, AccelerometerService,
                             app_register_values)
 from .gp8600 import HardwareBusy
 
@@ -297,11 +298,14 @@ class _Sensor:
             raise HardwareError(f"LIS3DH transfer failed: {exc}") from exc
 
     def probe(self) -> None:
-        address = self.call("accelerometer_probe")
-        if address is None:
-            raise HardwareError(
-                "The LIS3DH did not answer at 0x19 or 0x18")
-        self.address = address
+        # One missed answer is not a missing sensor: a tracking start retries too.
+        for _ in range(LIS3DH_PROBE_ATTEMPTS):
+            address = self.call("accelerometer_probe")
+            if address is not None:
+                self.address = address
+                return
+            self.cancel.wait(LIS3DH_PROBE_RETRY_S)
+        raise HardwareError("The LIS3DH did not answer at 0x19 or 0x18")
 
     def read(self, register: int) -> int:
         return self.call("accelerometer_read_register", self.address, register)

@@ -52,6 +52,15 @@ def check_spec(spec: dict) -> None:
                 raise ValueError(f"{where}: min_s and max_s must be numbers")
 
 
+def _time(seconds: float) -> str:
+    """A duration in the unit it reads best in."""
+    size = abs(seconds)
+    for scale, unit in ((1, "s"), (1e3, "ms"), (1e6, "\u00b5s"), (1e9, "ns")):
+        if size * scale >= 1:
+            break
+    return f"{seconds * scale:.6g} {unit}" if size else "0 s"
+
+
 def _rule(rule: str, index: int, label: str, status: str, reason: str,
           event: Optional[dict] = None) -> dict:
     """One rule's outcome; ``event`` is the one to jump to."""
@@ -108,13 +117,13 @@ def validate_events(events: Iterable[dict], spec: dict,
         for event in matching:
             duration = float(event.get("end_time", 0)) - float(event.get("start_time", 0))
             if low is not None and duration < float(low):
-                broken.append(f"{bound['type']} duration below minimum: {duration}")
+                broken.append(f"{bound['type']} duration below minimum: {_time(duration)}")
             if high is not None and duration > float(high):
-                broken.append(f"{bound['type']} duration above maximum: {duration}")
+                broken.append(f"{bound['type']} duration above maximum: {_time(duration)}")
             if broken and first is None:
                 first = event
         failures.extend(broken)
-        limits = " and ".join(f"{word} {value:g} s" for word, value in
+        limits = " and ".join(f"{word} {_time(value)}" for word, value in
                               (("at least", low), ("at most", high)) if value is not None)
         label = f"Every {bound['type']} lasts {limits}"
         if not matching:

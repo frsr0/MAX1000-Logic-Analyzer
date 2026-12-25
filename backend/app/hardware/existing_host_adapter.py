@@ -1801,7 +1801,7 @@ class ExistingHostAdapter(HardwareDevice):
         dev = self._dev
         if dev is None:
             raise HardwareError("Device not connected")
-        # capture_with_gen truncates the sample clock divider
+        # generated captures truncate the sample clock divider
         return dev.sample_clk / max(1, int(dev.sample_clk / rate))
 
     def generator_clock(self) -> tuple[float, int]:
@@ -2509,34 +2509,7 @@ class ExistingHostAdapter(HardwareDevice):
             cb = _adapt_driver_progress(progress)
 
             if cfg.protocol == "i2c":
-                # On the MAX1000 board, the useful I2C loopback is the real
-                # LIS3DH bus: map capture channels onto the sensor pins and
-                # let the generator drive that physical bus. Capturing the
-                # internal generator echo only proves SCL/SDA toggled; it will
-                # always NACK because no slave is on that synthetic bus.
-                sda_ch = int(cfg.tx_pin)
-                scl_ch = int(cfg.scl_pin)
-                sda_pin = int(cfg.extra.get("sda_physical_pin", 24))
-                scl_pin = int(cfg.extra.get("scl_physical_pin", 25))
-                gen_pin = int(cfg.extra.get("i2c_generator_pin", 31))
-                dev.set_pin_map(scl_ch, scl_pin)
-                dev.set_pin_map(sda_ch, sda_pin)
-                dev.spi.flush()
-                time.sleep(getattr(dev, "GEN_SETTLE_S", 0.0))
-                dev_w = (int(cfg.i2c_address) << 1) & 0xFE
-                dev_r = ((int(cfg.i2c_address) << 1) | 0x01) & 0xFF
-                try:
-                    raw = dev.capture_with_gen(
-                        rate_hz=rate, nsamples=nsamp, timeout=6,
-                        proto='I2C', i2c_speed=int(cfg.baud),
-                        i2c_frame=bytes([dev_w, int(cfg.i2c_register) & 0xFF]),
-                        i2c_tx_pin=gen_pin, i2c_scl_pin=gen_pin,
-                        i2c_read_len=int(cfg.i2c_read_len),
-                        i2c_dev_r=dev_r, fast_mode=False)
-                finally:
-                    dev.set_pin_map(scl_ch, scl_ch)
-                    dev.set_pin_map(sda_ch, sda_ch)
-                    dev.spi.flush()
+                raw = self._capture_sensor_i2c(dev, cfg, rate, nsamp)
             elif cfg.protocol == "uart":
                 dev._gen_data = data
                 dev._gen_baud = cfg.baud
@@ -2619,8 +2592,38 @@ class ExistingHostAdapter(HardwareDevice):
                     "mirror the generator internally may be cut off; channels "
                     "wired to a physical pin are unaffected. Use a shorter "
                     "burst or a faster baud rate.")
-            return CaptureResult(sample_rate=rate, digital=digital,
-                                 warnings=warnings)
+            return CaptureResult(sample_rate=self.capture_actual_rate(rate),
+                                 digital=digital, warnings=warnings)
+
+    @staticmethod
+    def _capture_sensor_i2c(dev, cfg: GeneratorConfig, rate: float,
+                            nsamp: int) -> bytes:
+        """The I2C loopback: a transfer with the on-board LIS3DH, recorded on
+        its real bus. No other device answers, so an echo of the generator
+        would only ever show a NACK. tx_pin and scl_pin name the channels that
+        show SDA and SCL; the sensor's own lines arrive on channels 13 and 14
+        (images with the fast input path ignore the pin map)."""
+        from driver import bit_bang
+
+        sda_ch, scl_ch = int(cfg.tx_pin), int(cfg.scl_pin)
+        if sda_ch == scl_ch or max(sda_ch, scl_ch) > 15:
+            raise HardwareError(
+                "I2C needs two different capture channels (0-15) for SDA and SCL")
+        dev_w = (int(cfg.i2c_address) << 1) & 0xFE
+        frame = bytes([dev_w, int(cfg.i2c_register) & 0xFF])
+        if cfg.i2c_read_len:
+            symbols = bit_bang.i2c_read_symbols(
+                frame, min(int(cfg.i2c_read_len),
+                           bit_bang.max_i2c_read_bytes(len(frame))), dev_w | 1)
+        else:
+            symbols = bit_bang.i2c_symbols(frame)
+        divider = max(1, int(dev.sys_clk // (4 * max(1, int(cfg.baud)))))
+        raw = dev.accel_capture_dialogue(symbols, divider, rate_hz=rate,
+                                         nsamples=nsamp)
+        words = np.frombuffer(raw[:len(raw) & ~1], dtype="<u2")
+        sda, scl = (words >> 13) & 1, (words >> 14) & 1
+        rest = words & (0xFFFF ^ (1 << sda_ch) ^ (1 << scl_ch))
+        return (rest | (sda << sda_ch) | (scl << scl_ch)).astype("<u2").tobytes()
 
     # ── diagnostics ──────────────────────────────────────────────────
 

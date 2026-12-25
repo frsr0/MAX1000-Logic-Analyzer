@@ -976,16 +976,65 @@ def test_adapter_generator_capture_protocol_matrix(protocol):
                           i2c_register=0x10)
 
     progress = Mock()
+    # the sensor's SDA (channel 13) is high, its SCL (channel 14) low
+    dev.accel_capture_dialogue = Mock(return_value=b"\x01\x20" * 8)
     result = adapter.capture_with_generator(
         CaptureSettings(sample_rate=1_000_000, num_samples=8), cfg,
         progress=progress)
 
-    assert result.digital.tolist() == [1] * 8
-    dev.capture_with_gen.assert_called_once()
+    dev.set_pin_map.assert_not_called()
+    assert dev.set_analog_config.call_args_list[-1] == call(0)
     if protocol == "i2c":
-        assert dev.set_pin_map.call_count == 4
+        dev.capture_with_gen.assert_not_called()
+        assert result.digital.tolist() == [0x2009] * 8
     else:
-        assert dev.set_analog_config.call_args_list[-1] == call(0)
+        dev.capture_with_gen.assert_called_once()
+        assert result.digital.tolist() == [1] * 8
+
+
+@pytest.mark.parametrize("read_len,reads", [(0, 0), (2, 2), (255, 255)])
+def test_i2c_capture_talks_to_the_sensor_and_shows_the_chosen_channels(read_len, reads):
+    from app.hardware.device_models import GeneratorConfig
+    from driver import bit_bang
+
+    adapter = ExistingHostAdapter()
+    adapter._dev = dev = FakeHostDevice()
+    # SDA then SCL high, with the chosen channels' own pins high throughout
+    dev.accel_capture_dialogue = Mock(return_value=bytes([0x06, 0x20, 0x06, 0x40]))
+    result = adapter.capture_with_generator(
+        CaptureSettings(sample_rate=2_000_000, num_samples=2),
+        GeneratorConfig(protocol="i2c", baud=100_000, tx_pin=2, scl_pin=1,
+                        i2c_read_len=read_len))
+    assert result.digital.tolist() == [0x2004, 0x4002]
+    symbols, divider = dev.accel_capture_dialogue.call_args.args
+    frame = b"\x32\x0f"
+    limit = bit_bang.max_i2c_read_bytes(2)
+    assert symbols == (bit_bang.i2c_read_symbols(frame, min(read_len, limit), 0x33)
+                       if reads else bit_bang.i2c_symbols(frame))
+    assert divider == 250
+
+
+@pytest.mark.parametrize("sda,scl", [(1, 1), (16, 1), (2, 20)])
+def test_i2c_capture_refuses_channels_it_cannot_show(sda, scl):
+    from app.hardware.device_models import GeneratorConfig
+
+    adapter = ExistingHostAdapter()
+    adapter._dev = FakeHostDevice()
+    with pytest.raises(HardwareError, match="two different capture channels"):
+        adapter.capture_with_generator(
+            CaptureSettings(), GeneratorConfig(protocol="i2c", tx_pin=sda, scl_pin=scl))
+
+
+def test_generated_captures_are_labelled_with_the_rate_they_ran_at():
+    """The driver truncates its divider: 30 MHz runs at 200 / 6 MHz."""
+    from app.hardware.device_models import GeneratorConfig
+
+    adapter = ExistingHostAdapter()
+    adapter._dev = dev = FakeHostDevice()
+    dev.capture_with_gen = Mock(return_value=b"\x01\x00" * 8)
+    result = adapter.capture_with_generator(
+        CaptureSettings(sample_rate=30_000_000, num_samples=8), GeneratorConfig())
+    assert result.sample_rate == pytest.approx(200e6 / 6)
 
 
 def test_adapter_stream_capture_reports_drop_deltas_and_gaps():
@@ -1696,7 +1745,8 @@ def test_generator_capture_drops_the_packing_an_analog_capture_left_behind(
     dev.set_pin_map = Mock()
     armed = []
     dev.capture_with_gen = Mock(
-        side_effect=lambda **_kw: armed.append(dev._raw_flags) or b"\x01\x00" * 8)
+        side_effect=lambda *_a, **_kw: armed.append(dev._raw_flags) or b"\x01\x00" * 8)
+    dev.accel_capture_dialogue = dev.capture_with_gen
     adapter._dev = dev
     adapter.capture_with_generator(
         CaptureSettings(sample_rate=1_000_000, num_samples=8),

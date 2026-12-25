@@ -64,8 +64,8 @@ def test_validation_reports_every_failure_category_and_duration_bound():
         "missing event {'type': 'short', 'fields': {'value': 2}}",
         "expected at least 3 events, got 2",
         "expected at most 0 errors, got 1",
-        "short duration below minimum: 0.10000000000000009",
-        "long duration above maximum: 3.0",
+        "short duration below minimum: 100 ms",
+        "long duration above maximum: 3 s",
         "No absent events: the duration was not checked",
     ]
     assert [rule["status"] for rule in result["rules"]] == [

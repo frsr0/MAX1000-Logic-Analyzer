@@ -122,6 +122,14 @@ def test_a_nack_part_way_fails_the_whole_snapshot():
     assert manager.hardware_owner is None and device.cleanups == 1
 
 
+def test_one_missed_answer_is_not_a_missing_sensor():
+    device = Device()
+    probe, answers = device.accelerometer_probe, [None, None]
+    device.accelerometer_probe = lambda: answers.pop() if answers else probe()
+    assert regs.snapshot(manager_for(device))["i2c_address"] == 0x19
+    assert not answers
+
+
 def test_an_unplugged_sensor_is_an_error():
     device = Device()
     device.accelerometer_probe = lambda: None

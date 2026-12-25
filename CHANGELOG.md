@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-25 - Board check of the new features
+
+- Fixed: I2C **Send + capture** and I2C sweeps on the board. They relied on the
+  capture pin map, which current FPGA images ignore, so they recorded no reply
+  from the sensor whatever channels were chosen. They now record the sensor's
+  real bus and show it on the chosen SDA and SCL channels (0-15).
+- Fixed: a generated capture is labelled with the rate it ran at, not the one
+  asked for. The divider is a whole number, so 3 MHz runs at 3.036 MHz and
+  30 MHz at 33.4 MHz; times and decoded bauds were out by that much.
+- Fixed: the accelerometer register browser retries when the sensor misses one
+  address check, as tracking does, instead of reporting it missing.
+- Changed: a full sensor FIFO is no longer a link-health warning: it is normal
+  when nothing was reading it. Check results give durations in ns, µs or ms.
+
 ## 2026-12-25 - Notes, markers, unusual widths, sequence steps and checks
 
 - New: **session notes** on the Sessions page, shown under each name and edited
