@@ -23,6 +23,8 @@ import { ReplayPanel } from '../panels/ReplayPanel';
 import { TriggerPanel } from '../panels/TriggerPanel';
 import { DashboardPanel } from '../panels/DashboardPanel';
 import { EyePanel } from '../panels/EyePanel';
+import { PersistencePanel } from '../panels/PersistencePanel';
+import { PersistenceView } from '../panels/PersistenceView';
 import { WaveformCanvas } from '../waveform/WaveformCanvas';
 import { plural } from '../format/plural';
 import { decoderLabelMap } from '../decoders/decoderName';
@@ -30,7 +32,7 @@ import { SuggestionBanner } from '../panels/SuggestionBanner';
 import { useLoadSuggestions } from '../state/decoderSuggestions';
 
 type Tab = 'capture' | 'channels' | 'trigger' | 'decoders' | 'measure'
-  | 'markers' | 'export' | 'replay' | 'raw' | 'analog' | 'dashboard' | 'eye';
+  | 'markers' | 'export' | 'replay' | 'raw' | 'analog' | 'dashboard' | 'eye' | 'persistence';
 
 function sessionRateLabel(rate: number) {
   if (rate >= 1e6) return `${(rate / 1e6).toFixed(1)} MHz`;
@@ -70,6 +72,7 @@ const TAB_GROUPS: { label: string; tabs: { id: Tab; label: string }[] }[] = [
       { id: 'measure', label: 'Measure' },
       { id: 'dashboard', label: 'Dashboard' },
       { id: 'eye', label: 'Eye diagram' },
+      { id: 'persistence', label: 'Persistence' },
       { id: 'markers', label: 'Markers' },
       { id: 'export', label: 'Export' },
       { id: 'replay', label: 'Replay' },
@@ -95,6 +98,7 @@ function tabInfo(id: Tab, session: Session | null, bookmarkCount: number):
       return { count: 0, emptyReason: session.channels.some((c) => c.type === 'analog')
         ? undefined : 'No analog channels in this capture' };
     case 'eye':
+    case 'persistence':
       return { count: 0, emptyReason: session.channels.some((c) => c.type === 'digital' || c.type === 'derived' || c.type === 'analog')
         ? undefined : 'No digital or analog channels in this capture' };
     case 'raw':
@@ -213,7 +217,9 @@ export function CapturePage() {
               />
               {tableOpen && <DecoderTable />}
             </div>
-            {shownView && <AnalysisView key={shownView.id} view={shownView} />}
+            {shownView && (shownView.kind === 'persistence'
+              ? <PersistenceView key={shownView.sessionId} view={shownView} />
+              : <AnalysisView key={shownView.id} view={shownView} />)}
           </>
         ) : (
           <div className="empty-state capture-setup-state">
@@ -277,6 +283,7 @@ export function CapturePage() {
           {tab === 'raw' && <RawInspector />}
           {tab === 'dashboard' && <DashboardPanel />}
           {tab === 'eye' && <EyePanel />}
+          {tab === 'persistence' && <PersistencePanel />}
         </div>
       )}
     </div>

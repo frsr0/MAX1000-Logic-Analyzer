@@ -41,6 +41,26 @@ export interface EyeOptions {
   hysteresisPct?: number; edge?: EyeEdge; holdoffUi?: number;
 }
 
+export type TriggerEdge = 'rising' | 'falling';
+/** Times are seconds; a left-out value is chosen by the backend. */
+export interface PersistenceQuery {
+  channel: string; trigger: string; edge: TriggerEdge;
+  before?: number; after?: number; level?: number; hysteresis?: number;
+  vMin?: number; vMax?: number; since?: number; armed?: boolean;
+}
+export interface Persistence {
+  channel: string; trigger: string; edge: TriggerEdge; kind: 'analog' | 'digital';
+  units: string; trigger_units: string;
+  before_s: number; after_s: number; period_s: number | null;
+  bins_x: number; bins_y: number; v_min: number; v_max: number;
+  level: number | null; hysteresis: number;
+  triggers: number; passes: number; skipped: number; grid: number[][];
+  clipped_low: number; clipped_high: number; data_min: number | null; data_max: number | null;
+  too_short: boolean; data_s: number;
+  next: number | null; armed: boolean; gap: boolean; restarted: boolean; tracked: boolean;
+  stream_gaps: number | null;
+}
+
 /** The list filters the backend applies; a left-out one does not filter. */
 export interface SessionFilters { hide_mock?: boolean; hide_tests?: boolean; mode?: string; source?: 'hardware' | 'mock' }
 export interface SessionCounts { all: number; mock: number; tests: number; modes: Record<string, number> }
@@ -84,7 +104,7 @@ function detailText(detail: unknown): string {
 }
 
 async function req<T>(method: string, path: string, body?: unknown,
-                      cache?: RequestCache): Promise<T> {
+                      cache?: RequestCache, signal?: AbortSignal): Promise<T> {
   const res = await fetch(backendUrl(path), {
     method,
     headers: {
@@ -93,6 +113,7 @@ async function req<T>(method: string, path: string, body?: unknown,
     },
     body: body === undefined ? undefined : JSON.stringify(body),
     ...(cache ? { cache } : {}),
+    ...(signal ? { signal } : {}),
   });
   if (!res.ok) {
     if (res.status === 401) reportUnpaired();
@@ -230,6 +251,14 @@ export const api = {
       ['edge', opts.edge], ['holdoff_ui', opts.holdoffUi]];
     for (const [key, value] of extra) if (value !== undefined) url += `&${key}=${encodeURIComponent(value)}`;
     return get<EyeDiagram>(url);
+  },
+  persistence: (id: string, query: PersistenceQuery, signal?: AbortSignal) => {
+    const { vMin, vMax, ...rest } = query;
+    const q = new URLSearchParams();
+    for (const [key, value] of Object.entries({ ...rest, v_min: vMin, v_max: vMax })) {
+      if (value !== undefined) q.set(key, String(value));
+    }
+    return req<Persistence>('GET', `/api/sessions/${id}/persistence?${q.toString()}`, undefined, undefined, signal);
   },
   timingSuspects: (id: string, channel: string) =>
     get<{ channel: string; median_samples: number | null; suspects: any[] }>(

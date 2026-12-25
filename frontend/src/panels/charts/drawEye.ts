@@ -11,7 +11,7 @@ export function formatUI(value: number, digits = 2): string {
 }
 
 /** Cell colour for a hit density from 0 (no hits) to 1 (the busiest cell). */
-const eyeColour = (level: number) => `hsl(${240 - level * 240} 80% ${18 + level * 58}%)`;
+export const eyeColour = (level: number) => `hsl(${240 - level * 240} 80% ${18 + level * 58}%)`;
 
 /**
  * Fewest (not counting empty cells) and most hits in one cell; 0 and 0 for an empty grid.

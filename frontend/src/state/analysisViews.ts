@@ -5,6 +5,7 @@
 import { create } from 'zustand';
 import type { EyeDiagram, EyeOptions } from '../api/client';
 import type { ChartZoom } from '../panels/charts/geometry';
+import type { PersistenceSettings, Picture } from '../panels/charts/persistenceData';
 
 export const WAVEFORM_TAB = 'waveform';
 
@@ -40,6 +41,7 @@ type ViewBody =
   | { kind: 'xy'; data: XYData }
   | { kind: 'event-correlation'; data: EventCorrelationData };
 
+/** An analysis computed once from a request and drawn as a chart. */
 export type AnalysisView = {
   /** One view per analysis kind and channel set, e.g. `eye:a3-a1`; recomputing replaces it. */
   id: string;
@@ -53,20 +55,38 @@ export type AnalysisView = {
   /** The key result lines as text, so the numbers are not only pixels on a canvas. */
   summary?: string[];
 } & ViewBody;
+/** The persistence display: it asks for its own data, over and over while Live. */
+export interface PersistenceTab {
+  id: 'persistence';
+  kind: 'persistence';
+  title: string;
+  sessionId: string;
+  sampleRate: number;
+  settings: PersistenceSettings;
+  /** What was on screen when the tab was last left. */
+  picture?: Picture;
+  // It has no computed result of the other tabs' sort.
+  data?: undefined;
+  summary?: undefined;
+  request?: undefined;
+  range?: undefined;
+}
+/** A tab next to the waveform. */
+export type MainTab = AnalysisView | PersistenceTab;
 export type ViewKind = AnalysisView['kind'];
 
 /** Sessions (the open one included) whose tabs are kept; the least recently used go first. */
 export const MAX_SESSIONS = 5;
 
 /** The tabs of a session that is not open, as they were left. */
-interface ParkedViews { sessionId: string; views: AnalysisView[]; active: string; zooms: Record<string, ChartZoom> }
+interface ParkedViews { sessionId: string; views: MainTab[]; active: string; zooms: Record<string, ChartZoom> }
 
 interface AnalysisViewsState {
   /** The session `views`, `active` and `zooms` belong to; null before one is open. */
   sessionId: string | null;
   /** Tabs of other sessions, least recently used first. */
   parked: ParkedViews[];
-  views: AnalysisView[];
+  views: MainTab[];
   /** 'waveform' or the id of a view. */
   active: string;
   /** Counts show() calls, so a recompute that replaces the active view can still be noticed. */
@@ -74,9 +94,9 @@ interface AnalysisViewsState {
   /** Zoomed range of each view by id; a view without an entry is not zoomed. */
   zooms: Record<string, ChartZoom>;
   setZoom: (id: string, zoom: ChartZoom | null) => void;
-  show: (view: AnalysisView) => void;
+  show: (view: MainTab) => void;
   /** Swaps in recomputed data for an open tab (unzoomed), without switching tabs; a closed tab stays closed. */
-  replace: (view: AnalysisView) => void;
+  replace: (view: MainTab) => void;
   close: (id: string) => void;
   setActive: (id: string) => void;
   /** Makes this the open session: sets the previous one's tabs aside and restores this one's. */

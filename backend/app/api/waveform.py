@@ -10,15 +10,16 @@ from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel
 
 from ..capture.chunk_store import clamp_window, value_at
-from ..capture.sample_format import find_edges
+from ..capture.sample_format import ADC_VREF, find_edges
 from ..capture.waveform_query import WaveformQuery
 from ..config import MAX_RAW_POINTS
 from ..diagnostics.sanity_checks import run_sanity_checks
-from ..state import store
+from ..state import capture_manager, store
 from ..waveform.analogue import (cross_correlation_delay, envelope, spectrum,
                                   spectrum_peaks, spectrogram)
 from ..waveform.bus import bus_values, format_bus_value
 from ..waveform.derived import create_derived_channel
+from ..waveform.persistence import apply_holdoff, find_triggers, render
 from .deps import get_session_or_404, get_waveform_or_404
 
 router = APIRouter(tags=["waveform"])
@@ -515,6 +516,205 @@ def _analog_eye(signal: np.ndarray, unit: float, width: float, bins_x: int,
             "v_max": v_max, "threshold": level,
             "eye_height_v": None if height is None else float(height),
             "eye_width_ui": None if width_ui is None else float(width_ui)}
+
+
+# Largest persistence window in samples (bounds the range tables and answers).
+MAX_PERSISTENCE_WINDOW = 1 << 23
+# Digital channels are two levels and the lines between them: fixed rows.
+DIGITAL_ROWS, DIGITAL_RANGE = 32, (-0.2, 1.2)
+
+
+def _persistence_source(session, wf, channel: str):
+    """(samples, is analog) of a channel; 404 for one the capture has not."""
+    if channel in wf.analog:
+        return np.asarray(wf.analog[channel], dtype=np.float32), True
+    try:
+        if channel[:1] == "d" and channel[1:].isdigit() and int(channel[1:]) > 15:
+            raise KeyError(f"unknown digital channel reference: {channel}")
+        return wf.channel_bits(channel), False
+    except (KeyError, ValueError) as e:
+        raise HTTPException(404, str(e))
+
+
+@router.get("/api/sessions/{session_id}/persistence")
+def persistence(session_id: str, channel: str, trigger: Optional[str] = None,
+                edge: str = "rising", before: Optional[float] = None,
+                after: Optional[float] = None, bins_x: int = 400,
+                bins_y: int = 128, holdoff: float = 0.0,
+                level: Optional[float] = None,
+                hysteresis: Optional[float] = None,
+                v_min: Optional[float] = None, v_max: Optional[float] = None,
+                start: int = 0, end: int = -1, since: Optional[float] = None,
+                armed: bool = False, max_passes: int = 2000):
+    """Persistence display: overlay every pass of ``channel``, aligned on an
+    edge of ``trigger`` (default: the same channel), as a density grid.
+
+    A pass is the window from ``before`` to ``after`` seconds around one
+    ``edge`` (rising or falling) of the trigger. Give both or neither; without
+    them they are 0.25 and 1.75 trigger periods (``period_s``). ``grid`` is
+    ``bins_y`` rows (row 0 is ``v_max``) by ``bins_x`` columns; a cell counts
+    the passes that cross it. Each column covers all the signal between its
+    edges (interpolated at the edges, every sample inside), so fast edges and
+    glitches show. ``kind`` is analog (``units``) or digital (0/1, always 32
+    rows from -0.2 to 1.2, ``bins_y`` is ignored).
+
+    An analog trigger is a Schmitt trigger at ``level`` (default: the
+    channel's threshold) with ``hysteresis`` each side (default: 5% of its
+    range); the pass is aligned on the interpolated crossing of ``level``.
+    ``holdoff`` seconds blank further triggers after one is used. ``v_min``
+    and ``v_max`` (both or neither) fix the scale of an analog channel; values
+    outside it are drawn on the edge row and counted in ``clipped_low`` /
+    ``clipped_high`` (pass columns), with ``data_min`` / ``data_max`` the true
+    extremes. ``start`` / ``end`` limit the samples used (end exclusive).
+    Only whole windows count. Above ``max_passes`` (1..10000) the newest are
+    kept and the rest reported in ``skipped``.
+
+    Following Live: pass ``next`` of one answer as ``since`` of the following
+    one, and its ``armed`` as ``armed``, with the same settings (echo
+    ``before``, ``after``, ``v_min``, ``v_max`` and ``hysteresis``). ``next``
+    stays at a level crossing that is not yet ``hysteresis`` past, and
+    ``armed`` carries the trigger's state to it, so an edge confirmed only by
+    later samples is still counted. Positions are samples of the stream since it
+    began, so each pass is counted exactly once although the windows overlap,
+    and one not yet complete is counted by a later call. ``gap`` is true when
+    the window moved past positions never looked at, ``restarted`` when
+    ``since`` lies beyond the stream. A capture read back from disk has no
+    stream position: ``tracked`` is false and ``next`` null (replace, do not
+    add). Samples lost inside the stream are not recorded per position, so a
+    pass across such a splice is drawn as it is; ``stream_gaps`` counts the
+    interruptions the capture that made this session reported (null if
+    unknown). ``too_short``: the capture is shorter than the window.
+    """
+    session = get_session_or_404(session_id)
+    wf = get_waveform_or_404(session_id)
+    trigger = trigger or channel
+    for name, value in (("before", before), ("after", after),
+                        ("holdoff", holdoff), ("level", level),
+                        ("hysteresis", hysteresis), ("v_min", v_min),
+                        ("v_max", v_max), ("since", since)):
+        if value is not None and not math.isfinite(value):
+            raise HTTPException(400, f"{name} must be a finite number")
+    if edge not in ("rising", "falling"):
+        raise HTTPException(400, "edge must be rising or falling")
+    for name, value, low, high in (("bins_x", bins_x, 16, 1024),
+                                   ("bins_y", bins_y, 8, 256),
+                                   ("max_passes", max_passes, 1, 10_000)):
+        if not low <= value <= high:
+            raise HTTPException(400, f"{name} must be {low}..{high}")
+    if holdoff < 0 or (hysteresis is not None and hysteresis < 0):
+        raise HTTPException(400, "holdoff and hysteresis must not be negative")
+    if (v_min is None) != (v_max is None):
+        raise HTTPException(400, "give both v_min and v_max, or neither")
+    if v_min is not None and not (v_max - v_min > 0 and math.isfinite(v_max - v_min)):
+        raise HTTPException(400, "v_max must be above v_min")
+    if (before is None) != (after is None):
+        raise HTTPException(400, "give both before and after, or neither")
+    rate = wf.sample_rate
+    if before is not None:
+        if before < 0 or after < 0 or (before + after) * rate < 1:
+            raise HTTPException(400, "the window must be at least one sample, "
+                                     "with before and after not negative")
+        if (before + after) * rate > MAX_PERSISTENCE_WINDOW:
+            raise HTTPException(400, f"the window is longer than {MAX_PERSISTENCE_WINDOW} samples")
+    signal, analog = _persistence_source(session, wf, channel)
+    source, trigger_analog = _persistence_source(session, wf, trigger)
+    length = min(len(signal), len(source))
+    signal, source = signal[:length], source[:length]
+    if not length:
+        raise HTTPException(400, "the capture has no samples")
+    first, last = clamp_window(wf, start, length if end < 0 else end)
+    last = min(last, length)
+
+    if trigger_analog:
+        if level is None:
+            info = next((c for c in session.channels if c.id == trigger), None)
+            level = info.threshold if info else wf.thresholds.get(trigger, ADC_VREF / 2)
+        if hysteresis is None:
+            part = source[first:last]
+            hysteresis = float(part.max() - part.min()) * 0.05 if len(part) else 0.0
+    else:
+        level, hysteresis = None, 0.0
+    origin = wf.origin
+    base = origin or 0
+    restarted = since is not None and origin is not None \
+        and since > origin + length + holdoff * rate
+    if restarted:
+        since = None
+    # The last sample at or before ``since`` that is still here.
+    at = -1 if since is None or origin is None or since < base \
+        else min(int(since - base), last - 1)
+    found = find_triggers(source[:last], edge, level, hysteresis,
+                          at if armed else -1)
+    whole, frac = found.whole, found.frac
+    positions = whole + frac
+    period = float(np.median(np.diff(positions))) / rate if len(positions) > 1 else None
+    found_triggers = int(np.count_nonzero(positions >= first))
+    if before is None:
+        span = period * rate if period else max(1.0, (last - first) / 20)
+        span = min(span, MAX_PERSISTENCE_WINDOW / 2)
+        before, after = 0.25 * span / rate, 1.75 * span / rate
+    before_s, after_s = before * rate, after * rate
+    lead = max(before_s, 1.0)          # a crossing needs a sample before it
+
+    gap = since is not None and (origin is None or since < origin + lead)
+    if origin is None:
+        since = None
+    # Absolute positions: integers first, so every window computes them alike.
+    absolute = (whole + base) + frac
+    limit = (base + last - 1) - after_s
+    wanted = (absolute - lead >= base + first) & (absolute <= limit)
+    if since is not None:
+        wanted &= absolute >= since
+    chosen = np.flatnonzero(wanted)
+    chosen = chosen[apply_holdoff(absolute[chosen], holdoff * rate)]
+    nxt = since
+    if limit >= base + first + lead:
+        done = float(np.nextafter(limit, np.inf))
+        if found.pending:
+            # Stop short of an edge that may still be confirmed.
+            pending = (found.pending[0] + base) + found.pending[1]
+            if pending - lead >= base + first:
+                done = min(done, pending)
+        if len(chosen):
+            done = max(done, float(absolute[chosen[-1]] + holdoff * rate))
+        nxt = done if since is None else max(since, done)
+    still_armed = nxt is not None and origin is not None \
+        and found.armed(min(int(np.floor(nxt)) - base, last - 1))
+    skipped = max(0, len(chosen) - max_passes)
+    chosen = chosen[skipped:]
+
+    if analog:
+        units = _units(session, channel)
+        if v_min is None:
+            part = signal[first:last]
+            low, high = (float(part.min()), float(part.max())) if len(part) else (0.0, 0.0)
+            margin = (high - low) * 0.05 if high - low > 1e-9 else 0.5
+            v_min, v_max = low - margin, high + margin
+    else:
+        units, bins_y = "", DIGITAL_ROWS
+        v_min, v_max = DIGITAL_RANGE
+    drawn = render(signal, whole[chosen], frac[chosen], before_s, after_s,
+                   bins_x, bins_y, v_min, v_max, step=not analog)
+    health = capture_manager.capture_health
+    return {"channel": channel, "trigger": trigger, "edge": edge,
+            "kind": "analog" if analog else "digital", "units": units,
+            "before_s": before, "after_s": after, "period_s": period,
+            "bins_x": bins_x, "bins_y": bins_y, "v_min": v_min, "v_max": v_max,
+            "level": level, "hysteresis": hysteresis, "holdoff_s": holdoff,
+            "trigger_units": _units(session, trigger) if trigger_analog else "",
+            "triggers": found_triggers, "passes": int(len(chosen)),
+            "skipped": skipped, "grid": drawn["grid"].tolist(),
+            "clipped_low": drawn["clipped_low"],
+            "clipped_high": drawn["clipped_high"],
+            "data_min": drawn["data_min"], "data_max": drawn["data_max"],
+            "too_short": before_s + after_s > last - first - 1,
+            "data_s": (last - first) / rate,
+            "next": nxt if origin is not None else None,
+            "armed": bool(still_armed),
+            "gap": bool(gap), "restarted": bool(restarted),
+            "tracked": origin is not None,
+            "stream_gaps": int(health.get("gaps") or 0)
+            if capture_manager.last_session_id == session_id else None}
 
 
 @router.get("/api/sessions/{session_id}/timing-suspects")

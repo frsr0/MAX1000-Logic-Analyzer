@@ -74,6 +74,23 @@ Press **Capture** to create a session. The waveform viewer supports:
   exports, and raw
   inspection through the remaining side-panel tabs.
 
+### Persistence
+
+The **Persistence** tab works like a scope's persistence: it overlays every
+pass of a channel, aligned on a rising or falling edge of the same or another
+channel, and colours each point by how many passes went through it. Pick the
+channels, press **Show persistence**, and change the fields at any time; the
+picture starts again. Leave **Before** and **After trigger** blank for a window
+of about two trigger periods. An analog trigger has a level (the channel's
+threshold when blank).
+
+While Live, new passes are added. **Fade** sets how fast old ones disappear:
+1 s or 5 s (the time in which a pass drops to about a third), **Infinite** for
+never, or **Off** to show only the current Live window. **Clear** empties the
+picture. The view says when passes were missed, when no edge was found, and
+when the Live window is shorter than the window asked for. Raise the capture's
+sample count in that case.
+
 Eye diagrams, spectra, spectrograms, envelopes, XY plots and event correlation
 open as tabs above the waveform (the **Main view** strip) so the chart gets the
 whole main area. Click **Waveform** to go back, the **×** on a tab to close it,

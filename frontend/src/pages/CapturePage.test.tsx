@@ -18,6 +18,8 @@ vi.mock('../panels/RawInspector', () => ({ RawInspector: () => <div>raw inspecto
 vi.mock('../panels/ReplayPanel', () => ({ ReplayPanel: () => <div>replay panel</div> }));
 vi.mock('../panels/DashboardPanel', () => ({ DashboardPanel: () => <div>dashboard panel</div> }));
 vi.mock('../panels/EyePanel', () => ({ EyePanel: () => <div>eye panel</div> }));
+vi.mock('../panels/PersistencePanel', () => ({ PersistencePanel: () => <div>persistence panel</div> }));
+vi.mock('../panels/PersistenceView', () => ({ PersistenceView: () => <div>persistence picture</div> }));
 vi.mock('../decoders/DecoderTable', () => ({ DecoderTable: () => <div>decoder table</div> }));
 vi.mock('../waveform/WaveformCanvas', () => ({
   WaveformCanvas: ({ onSelectRegion }: { onSelectRegion: () => void }) => (
@@ -184,7 +186,7 @@ it('renders a loaded capture and exercises every side-panel tab', () => {
     ['Inputs', 'channel panel'], ['Trigger', 'trigger panel'],
     ['Decoders', 'decoder panel'], ['Measure', 'measurement panel'],
     ['Analog', 'analog panel'], ['Dashboard', 'dashboard panel'],
-    ['Eye diagram', 'eye panel'], ['Markers', 'marker panel'],
+    ['Eye diagram', 'eye panel'], ['Persistence', 'persistence panel'], ['Markers', 'marker panel'],
     ['Export', 'export panel'], ['Replay', 'replay panel'], ['Raw data', 'raw inspector'],
     ['Capture setup', 'capture controls'],
   ];
@@ -463,4 +465,13 @@ it('asks for suggestions when a capture finishes, not while it runs, and not for
   act(() => useApp.setState({ activeSession: session('empty', { num_samples: 0 }) }));
   await act(async () => {});
   expect(lookup).toHaveBeenCalledTimes(1);
+});
+
+it('shows a persistence tab with its own picture', () => {
+  useApp.setState({ activeSession: session('v') });
+  render(<CapturePage />);
+  act(() => { useAnalysisViews.getState().show({ id: 'persistence', kind: 'persistence', title: 'Persistence: d0',
+    sessionId: 'v', sampleRate: 1000, settings: { channel: 'd0', trigger: '', edge: 'rising', beforeMs: '', afterMs: '', level: '', fade: '5' } }); });
+  expect(screen.getByRole('tab', { name: 'Persistence: d0' })).toBeTruthy();
+  expect(screen.getByText('persistence picture')).toBeTruthy();
 });

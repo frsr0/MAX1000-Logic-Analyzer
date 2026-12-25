@@ -8,6 +8,10 @@ with user-facing behavior, API names, and implementation boundaries.
 
 Each of these has its own page; the [CHANGELOG](../../CHANGELOG.md) has the detail.
 
+- **Persistence display**: passes aligned on a trigger edge, overlaid as a
+  density picture, for finished captures and Live
+  (`GET /api/sessions/{id}/persistence`,
+  [details](backend/waveform-service.md#persistence-display)).
 - **Hardware lab launchpad** of eight apps, each kept running while another is
   open ([Pages](frontend/pages.md)).
 - **SPI bus tool** app: send and read bytes in modes 0-3; checked on the board

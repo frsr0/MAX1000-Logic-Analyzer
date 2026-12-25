@@ -88,7 +88,8 @@ export function drawFrame(ctx: CanvasRenderingContext2D, plot: Plot, xTicks: Tic
   ctx.strokeRect(left, top, width, height);
   for (const t of xTicks) text(ctx, t.label, left + t.frac * width, top + height + 4, 'center', 'top');
   for (const t of yTicks) text(ctx, t.label, left - 6, top + height - t.frac * height, 'right', 'middle');
-  text(ctx, xTitle, left + width / 2, top + height + font * 2 + 2, 'center', 'top', '#9aa7b8');
+  // Sits on the bottom of plotArea()'s margin, so that descenders are not cut off.
+  text(ctx, xTitle, left + width / 2, top + height + font * 3 - 1, 'center', 'bottom', '#9aa7b8');
   ctx.save();
   ctx.translate(font * 0.2, top + height / 2);
   ctx.rotate(-Math.PI / 2);

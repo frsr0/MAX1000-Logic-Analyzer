@@ -18,6 +18,13 @@ The Capture page exposes 11 tabs:
 | `DashboardPanel` | Protocol activity, event/error density, and decoder summaries |
 | `EyePanel` | Folded eye diagram of digital lines or analog voltage (optional differential subtract and threshold), with eye height and width; a folded "Eye settings" section adjusts window (UI), bins, max traces and (analog) hysteresis, trigger edge and holdoff, with a hint when settings change after a result; the chart opens as a main-view tab |
 
+| `PersistencePanel` | Channel, trigger channel and edge, level, window and fade of the persistence display |
+
+`PersistenceView` draws that display as a main-view tab of its own. It asks the
+backend once for a finished capture, and while Live again after each answer
+(a quarter of the Live window later, 20 to 250 ms; never two at once); it stops when the tab is left or closed, the
+session changes, or Live ends. The accumulated picture stays with the tab.
+
 ### Analysis tabs in the main view
 
 Charts are drawn full size in the big main area of the Capture page, not in the

@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-25 - Persistence display
+
+- New: the **Persistence** tab overlays every pass of a channel, aligned on a
+  rising or falling edge of a channel you pick, as a density picture. It works
+  on a finished capture and keeps adding passes while Live, fading old ones
+  over 1 s or 5 s, or not at all; **Clear** starts again.
+- API and MCP: `GET /api/sessions/{id}/persistence`; a Live client passes each
+  answer's `next` as `since` and counts every pass once
+  ([guide](docs/wiki/backend/waveform-service.md#persistence-display)).
+- Fixed: the x axis title of the spectrum, spectrogram, envelope, XY and event
+  correlation charts was cut off at the bottom.
+- Samples lost inside a Live stream are not marked in the waveform, so a pass
+  across such a break is drawn as it is; the view shows the capture's gap count.
+
 ## 2026-12-25 - Analog math channels
 
 - New: **Math** in the Channels panel adds A - B or A + B of two analog

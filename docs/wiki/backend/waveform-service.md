@@ -151,6 +151,66 @@ before the edge. The x axis therefore runs from `-ui_width/2` to
   the centre along the threshold rows). Both metrics are `null` when the eye
   is closed.
 
+### Persistence display
+
+`GET /api/sessions/{id}/persistence?channel=` overlays every pass of a channel,
+each aligned on an edge of a trigger channel, and returns how many passes cross
+each cell of a `bins_y` x `bins_x` grid (row 0 is the top).
+
+| Param | Default | Meaning |
+| --- | --- | --- |
+| `trigger`, `edge` | `channel`, `rising` | what aligns the passes (`rising` or `falling`) |
+| `before`, `after` | 0.25 and 1.75 trigger periods | window in seconds around the edge; both or neither |
+| `bins_x`, `bins_y` | 400, 128 | 16..1024, 8..256 (a digital channel always has 32 rows) |
+| `level`, `hysteresis` | channel threshold, 5% of range | analog trigger, in the channel's units |
+| `holdoff` | 0 | seconds after a used edge in which further edges are ignored |
+| `v_min`, `v_max` | the data plus 5% | fixed analog scale; both or neither |
+| `start`, `end` | whole capture | sample range, end exclusive |
+| `since` | none | `next` of the previous answer, when following Live |
+| `max_passes` | 2000 | 1..10000; the newest are kept, the rest counted in `skipped` |
+
+Bad values are a 400, an unknown channel a 404. The window is at least one
+sample and at most 8 Mi samples.
+
+**Alignment.** An analog trigger arms `hysteresis` below the level, fires
+`hysteresis` above it (the reverse for falling) and places time 0 on the
+interpolated crossing of the level. A digital edge is at the first sample with
+the new value.
+
+**Drawing.** A column covers the signal from one column edge to the next: the
+linearly interpolated values at both edges (held values for a digital channel)
+and every sample in between. A pass marks all rows from the lowest to the
+highest of these, so edges are solid lines and a one-sample glitch shows, with
+many samples per column or less than one.
+
+**Following Live.** Only whole windows are counted. `next` is an absolute
+stream position (window `origin` + sample); passed back as `since`, with the
+answer's `armed` and the same `before`, `after`, `v_min`, `v_max` and
+`hysteresis`, each pass is counted exactly once although rolling windows
+overlap, and an unfinished one is counted later.
+
+An analog edge is only confirmed once the signal is `hysteresis` past the
+level, which on a slow signal can be long after the crossing. `next` therefore
+stays at a crossing that is not confirmed yet, and `armed` says that the trigger
+was waiting for an edge there, so it is still found after the samples that armed
+it have left the window. If the crossing itself leaves the window first, that is
+a `gap` (also when the signal then never confirms it).
+
+`gap` means the window moved past positions that were never looked at,
+`restarted` that `since` is beyond the stream, `tracked: false` (with
+`next: null`) that the capture has no stream position (read back from disk), so
+an answer replaces the previous one. `too_short` means the window does not fit
+in the capture or the Live window.
+
+**Lost samples.** The waveform does not record where a stream lost samples
+(only the capture health counts them), so a pass across such a splice is drawn
+as if it were continuous. `stream_gaps` gives that count for the session the
+last capture made, else null.
+
+Also returned: `kind`, `units`, `period_s`, `triggers` (edges found),
+`passes`, `clipped_low` / `clipped_high` (pass columns outside the scale) and
+`data_min` / `data_max`.
+
 ## Live behavior
 
 Every live chunk invalidates LOD state and publishes `waveform_ready`. The
