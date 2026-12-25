@@ -62,7 +62,9 @@ I²C, SPI, RS-485, PWM, analogue, Manchester, SWD, and fault scenarios.
 Press **Capture** to create a session. The waveform viewer supports:
 
 - fit, zoom, horizontal pan, and live view controls;
-- channel visibility and ordering through **Channels**;
+- channel visibility and ordering through **Channels**, which also adds filtered
+  channels and analog math (**Math**: A - B or A + B with a gain and units; see
+  [analog math channels](../backend/waveform-service.md#analog-math-channels));
 - hardware/software trigger configuration through **Trigger**;
 - decoder configuration and packet annotations through **Decoders**;
 - measurements, analogue analysis, eye diagrams (digital or analog; pick an

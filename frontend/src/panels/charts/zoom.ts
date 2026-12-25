@@ -61,11 +61,11 @@ export function wheelZoom(g: ChartGeometry, both: boolean, at: DataPoint, zoomIn
 const span = (r: Range, format: (v: number) => string) => `${format(r.lo)}–${format(r.hi)}`;
 
 /** The zoomed range as text, e.g. "Zoom 2 kHz–6.5 kHz". */
-export function describeZoom(kind: ViewKind, zoom: ChartZoom): string {
+export function describeZoom(kind: ViewKind, zoom: ChartZoom, units: { x?: string; y?: string } = {}): string {
   switch (kind) {
     case 'spectrum': return `Zoom ${span(zoom.x, formatHz)}`;
     case 'eye': return `Zoom ${span(zoom.x, (v) => formatUI(v, 3))}`;
-    case 'xy': return `Zoom x ${span(zoom.x, formatVolts)} · y ${span(zoom.y!, formatVolts)}`;
+    case 'xy': return `Zoom x ${span(zoom.x, (v) => formatVolts(v, units.x))} · y ${span(zoom.y!, (v) => formatVolts(v, units.y))}`;
     default: return `Zoom ${span(zoom.x, formatSeconds)}`;
   }
 }

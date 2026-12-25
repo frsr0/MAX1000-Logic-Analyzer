@@ -30,7 +30,7 @@ export function readoutAt(view: AnalysisView, g: ChartGeometry, px: number, py: 
       const { min, max, duration_s } = view.data;
       if (!min.length) return null;
       const i = Math.min(min.length - 1, Math.max(0, Math.round(at.x / (duration_s || 1) * (min.length - 1))));
-      return `t ${formatSeconds(at.x)} · ${formatPlain(min[i])}–${formatVolts(max[i])}`;
+      return `t ${formatSeconds(at.x)} · ${formatPlain(min[i])}–${formatVolts(max[i], view.data.units)}`;
     }
     case 'xy': {
       const { x, y } = view.data;
@@ -42,7 +42,8 @@ export function readoutAt(view: AnalysisView, g: ChartGeometry, px: number, py: 
         const distance = dx * dx + dy * dy;
         if (distance < bestDistance) { best = i; bestDistance = distance; }
       }
-      return best < 0 ? null : `x ${formatVolts(x[best])} · y ${formatVolts(y[best])}`;
+      const { xUnits, yUnits } = view.data;
+      return best < 0 ? null : `x ${formatVolts(x[best], xUnits)} · y ${formatVolts(y[best], yUnits)}`;
     }
     case 'eye': {
       const { grid, ui_width: uiWidth } = view.data;
@@ -52,7 +53,7 @@ export function readoutAt(view: AnalysisView, g: ChartGeometry, px: number, py: 
       const row = Math.min(rows - 1, Math.max(0, Math.floor(py / g.plot.height * rows)));
       // Cells hold hits per trace; the readout shows the count.
       const hits = (grid[row]?.[col] ?? 0) * view.data.traces;
-      const volts = view.data.kind === 'analog' && view.data.v_min !== undefined ? ` · ${formatVolts(at.y)}` : '';
+      const volts = view.data.kind === 'analog' && view.data.v_min !== undefined ? ` · ${formatVolts(at.y, view.data.units)}` : '';
       const ui = `${at.x < 0 ? '−' : ''}${Math.abs(at.x).toFixed(2)} UI`;
       return `${ui}${volts} · ${Math.round(hits)} hits`;
     }

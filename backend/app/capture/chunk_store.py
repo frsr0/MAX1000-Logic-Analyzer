@@ -42,7 +42,7 @@ def value_at(wf: WaveformData, sample: int,
     s = max(0, min(int(sample), n - 1)) if n else 0
     for ref in channels:
         try:
-            if ref.startswith("a") and ref in wf.analog:
+            if ref in wf.analog:
                 out[ref] = float(wf.analog[ref][s])
             else:
                 out[ref] = int(wf.channel_bits(ref)[s])

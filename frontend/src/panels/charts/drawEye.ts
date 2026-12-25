@@ -72,12 +72,12 @@ export function drawEye(ctx: CanvasRenderingContext2D, data: EyeDiagram, width: 
       ctx.setLineDash([6, 4]);
       ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke();
       ctx.setLineDash([]);
-      label(`threshold ${data.threshold.toFixed(2)} V`, width - pad, y - pad, 'right');
+      label(`threshold ${data.threshold.toFixed(2)} ${data.units ?? 'V'}`, width - pad, y - pad, 'right');
     }
     ctx.textBaseline = 'top';
-    label(`${data.v_max.toFixed(2)} V`, pad, pad, 'left');
+    label(`${data.v_max.toFixed(2)} ${data.units ?? 'V'}`, pad, pad, 'left');
     ctx.textBaseline = 'bottom';
-    label(`${data.v_min.toFixed(2)} V`, pad, height - font - pad * 2, 'left');
+    label(`${data.v_min.toFixed(2)} ${data.units ?? 'V'}`, pad, height - font - pad * 2, 'left');
   }
 
   ctx.textBaseline = 'bottom';

@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-25 - Analog math channels
+
+- New: **Math** in the Channels panel adds A - B or A + B of two analog
+  channels, times a gain, in units of your choice (for shunts, current probes
+  and differential pairs). API and MCP: the derived kinds `subtract` and `add`
+  ([guide](docs/wiki/backend/waveform-service.md#analog-math-channels)).
+- A single capture that carries channels over computes every derived channel
+  again (math, analog and digital filters, analog thresholds).
+- Fixed: carried digital filters and analog thresholds were listed without any
+  data, and carried analog filters were dropped. A Live window now lists no
+  derived channel, nor a bus that uses one.
+- Read as bits (edges, decoders, triggers), a derived analog channel uses its
+  own threshold: 0 for a difference.
+- Fixed: the value at a sample of a filtered analog channel was read as a bit.
+- CSV export writes `(analog: <units>)` for an analog column not in volts, and
+  numbers a repeated analog name, so that import keeps units and every channel.
+
 ## 2026-12-24 - Send and capture after an analog capture
 
 - Fixed: after a single two- or four-input analog capture, Send + capture

@@ -33,7 +33,9 @@ export function AnalogPanel() {
   const [shown, setShown] = useState<Partial<Record<ChartMode, AnalysisView>>>({});
   const showView = useAnalysisViews((state) => state.show);
   const [correlationData, setCorrelationData] = useState<{ delay_s: number | null; correlation?: number } | null>(null);
-  const [thresholdData, setThresholdData] = useState<{ level: number; rising_edges: number; frequency_hz: number }[] | null>(null);
+  const [thresholdData, setThresholdData] = useState<{
+    units: string; rows: { level: number; rising_edges: number; frequency_hz: number }[];
+  } | null>(null);
   const [eventCorrelationData, setEventCorrelationData] = useState<any>(null);
   const clientRef = useRef<WaveformClient | null>(null);
   const requestId = useRef(0);
@@ -109,7 +111,8 @@ export function AnalogPanel() {
   const runThresholdSweep = async () => {
     if (!chA) return;
     await runAnalysis(
-      () => api.thresholdSweep(activeSession!.id, chA).then((result) => result.levels),
+      () => api.thresholdSweep(activeSession!.id, chA)
+        .then((result) => ({ units: result.units ?? 'V', rows: result.levels })),
       setThresholdData,
     );
   };
@@ -220,12 +223,12 @@ export function AnalogPanel() {
           </tbody>
         </table>
       )}
-      {mode === 'threshold' && thresholdData && (thresholdData.length ? (
+      {mode === 'threshold' && thresholdData && (thresholdData.rows.length ? (
         <div className="analog-table-scroll">
           <table className="data-table" aria-label="Threshold sweep results">
-            <thead><tr><th>Level (V)</th><th>Rising edges</th><th>Frequency (Hz)</th></tr></thead>
+            <thead><tr><th>Level ({thresholdData.units})</th><th>Rising edges</th><th>Frequency (Hz)</th></tr></thead>
             <tbody>
-              {thresholdData.map((row) => (
+              {thresholdData.rows.map((row) => (
                 <tr key={row.level}>
                   <td className="mono">{row.level.toPrecision(4)}</td>
                   <td className="mono">{row.rising_edges}</td>

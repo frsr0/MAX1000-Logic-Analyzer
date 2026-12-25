@@ -1,6 +1,6 @@
 // Channel management: show/hide, rename, colour, reorder, solo, bus grouping,
-// derived (filtered/threshold) channels. Rows are grouped by type; the order
-// array stays global.
+// derived (filtered/threshold) and analog math channels. Rows are grouped by
+// type; the order array stays global.
 import { NoSession } from './NoSession';
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
@@ -10,6 +10,8 @@ import { waveformView } from '../state/waveformStore';
 
 const PALETTE = ['#4fc3f7', '#81c784', '#ffb74d', '#e57373', '#ba68c8',
   '#4db6ac', '#fff176', '#90a4ae', '#f06292', '#aed581'];
+
+const VOLTS_PER_DIV = [0.1, 0.2, 0.5, 1, 2];
 
 const LAYOUTS_KEY = 'msa_channel_layouts';
 
@@ -50,6 +52,7 @@ export function ChannelPanel() {
   const [deriveSource, setDeriveSource] = useState('d0');
   const [deriveKind, setDeriveKind] = useState('min_pulse');
   const [deriveParam, setDeriveParam] = useState(3);
+  const [math, setMath] = useState({ a: '', b: '', kind: 'subtract', gain: '1', units: 'V', name: '' });
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [layoutName, setLayoutName] = useState('default');
   const [layouts, setLayouts] = useState(readLayouts);
@@ -164,6 +167,23 @@ export function ChannelPanel() {
     }
   };
 
+  const addMath = async () => {
+    // An empty gain or unit is left to the backend's default (1, V).
+    const derive: Record<string, unknown> = { kind: math.kind, source2: mathB };
+    if (math.gain.trim()) derive.gain = Number(math.gain);
+    if (math.units.trim()) derive.units = math.units.trim();
+    try {
+      await api.addDerivedChannel(activeSession.id, mathA, derive, math.name.trim() || undefined);
+      await refreshActiveSession();
+      waveformView.requestFetch(0);
+      waveformView.notify();
+      setMath({ ...math, name: '' });
+      toast('success', 'Math channel added (raw data unchanged)');
+    } catch (e: any) {
+      toast('error', e.message);
+    }
+  };
+
   const createBus = async () => {
     if (busMembers.length < 2) {
       toast('warning', 'Pick 2 or more members (bit 0 first)');
@@ -181,6 +201,12 @@ export function ChannelPanel() {
 
   const digitalIds = channels.filter((c) => c.type === 'digital').map((c) => c.id);
   const analogIds = channels.filter((c) => c.type === 'analog').map((c) => c.id);
+
+  // A and B are always two different inputs, whatever was picked before.
+  const mathA = analogIds.includes(math.a) ? math.a : analogIds[0];
+  const mathBChoices = analogIds.filter((id) => id !== mathA);
+  const mathB = mathBChoices.includes(math.b) ? math.b : mathBChoices[0];
+  const nameOf = (id: string) => channels.find((c) => c.id === id)!.name;
 
   const GROUPS: { type: ChannelInfo['type']; title: string; noun: string }[] = [
     { type: 'digital', title: 'Digital', noun: 'digital' },
@@ -214,7 +240,9 @@ export function ChannelPanel() {
         {ch.type === 'analog' && (
           <select value={ch.volts_per_div} aria-label={`Volts per division for ${ch.id}`}
             onChange={(e) => patchChannels([{ id: ch.id, volts_per_div: Number(e.target.value) }])}>
-            {[0.1, 0.2, 0.5, 1, 2].map((v) => <option key={v} value={v}>{v} V/div</option>)}
+            {(VOLTS_PER_DIV.includes(ch.volts_per_div) ? VOLTS_PER_DIV
+              : [...VOLTS_PER_DIV, ch.volts_per_div].sort((x, y) => x - y))
+              .map((v) => <option key={v} value={v}>{v} {ch.units || 'V'}/div</option>)}
           </select>
         )}
         <button className="ch-btn" aria-label={`Solo ${ch.id}`} title={`Show only ${ch.id}`}
@@ -262,6 +290,52 @@ export function ChannelPanel() {
             </label>
           )}
           <button className="primary" onClick={addDerived}>Add filtered channel</button>
+        </div>
+      </details>
+
+      <details className="advanced-options">
+        <summary>Math</summary>
+        <div className="advanced-options-body">
+          {analogIds.length < 2 ? <div className="hint">Math needs two analog inputs.</div> : <>
+            <label className="field">
+              <span>Channel A</span>
+              <select value={mathA} onChange={(e) => setMath({ ...math, a: e.target.value })}>
+                {analogIds.map((id) => <option key={id} value={id}>{id} ({nameOf(id)})</option>)}
+              </select>
+            </label>
+            <label className="field">
+              <span>Operation</span>
+              <select value={math.kind} onChange={(e) => setMath({ ...math, kind: e.target.value })}>
+                <option value="subtract">A - B</option>
+                <option value="add">A + B</option>
+              </select>
+            </label>
+            <label className="field">
+              <span>Channel B</span>
+              <select value={mathB} onChange={(e) => setMath({ ...math, b: e.target.value })}>
+                {mathBChoices.map((id) => <option key={id} value={id}>{id} ({nameOf(id)})</option>)}
+              </select>
+            </label>
+            <div className="field-pair">
+              <label className="field">
+                <span>Gain</span>
+                <input type="number" step="any" placeholder="1" value={math.gain}
+                  onChange={(e) => setMath({ ...math, gain: e.target.value })} />
+              </label>
+              <label className="field">
+                <span>Units</span>
+                <input maxLength={8} placeholder="V" value={math.units}
+                  onChange={(e) => setMath({ ...math, units: e.target.value })} />
+              </label>
+            </div>
+            <label className="field">
+              <span>Math channel name</span>
+              <input placeholder="automatic" value={math.name}
+                onChange={(e) => setMath({ ...math, name: e.target.value })} />
+            </label>
+            <div className="hint">The ADC reads one input at a time, so A and B are not from the same instant (about 1 to 3 µs apart on FPGA image 7 and later).</div>
+            <button className="primary" onClick={addMath}>Add math channel</button>
+          </>}
         </div>
       </details>
 

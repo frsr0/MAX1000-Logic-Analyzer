@@ -140,7 +140,7 @@ export function EyePanel() {
           {analog.filter((c) => c.id !== channel).map((c) => <option key={c.id} value={c.id}>{c.id} ({c.name})</option>)}
         </select>
       </label>
-      <label className="field"><span>Threshold (V)</span>
+      <label className="field"><span>Threshold ({analog.find((c) => c.id === channel)!.units || 'V'})</span>
         <input type="number" step="any" placeholder="auto" value={threshold} onChange={(e) => setThreshold(e.target.value)} />
       </label>
     </>}

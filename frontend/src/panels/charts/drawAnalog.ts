@@ -162,8 +162,8 @@ export function drawEnvelope(ctx: CanvasRenderingContext2D, data: EnvelopeData, 
   const x = zoomedRange(fullX, zoom?.x);
   drawFrame(ctx, plot,
     toTicks(niceTicks(x.lo, x.hi), x.lo, x.hi, formatSeconds),
-    toTicks(niceTicks(lo, hi), lo, hi, formatVolts),
-    'time', 'voltage');
+    toTicks(niceTicks(lo, hi), lo, hi, (v) => formatVolts(v, data.units)),
+    'time', (data.units ?? 'V') === 'V' ? 'voltage' : `value (${data.units})`);
   const yOf = (v: number) => plot.top + plot.height - ((v - lo) / (hi - lo)) * plot.height;
   const xOf = (i: number, count: number) => plot.left + shownFraction(i / Math.max(1, count - 1), fullX, x) * plot.width;
   ctx.fillStyle = 'rgba(79,195,247,0.28)'; ctx.strokeStyle = 'rgba(79,195,247,0.9)'; ctx.lineWidth = 1;
@@ -194,8 +194,8 @@ export function drawXY(ctx: CanvasRenderingContext2D, data: XYData, width: numbe
   const fullX = { lo: xlo, hi: xhi }, fullY = { lo: ylo, hi: yhi };
   const shownX = zoomedRange(fullX, zoom?.x), shownY = zoomedRange(fullY, zoom?.y);
   drawFrame(ctx, plot,
-    toTicks(niceTicks(shownX.lo, shownX.hi), shownX.lo, shownX.hi, formatVolts),
-    toTicks(niceTicks(shownY.lo, shownY.hi), shownY.lo, shownY.hi, formatVolts),
+    toTicks(niceTicks(shownX.lo, shownX.hi), shownX.lo, shownX.hi, (v) => formatVolts(v, data.xUnits)),
+    toTicks(niceTicks(shownY.lo, shownY.hi), shownY.lo, shownY.hi, (v) => formatVolts(v, data.yUnits)),
     `${data.xName} (X)`, `${data.yName} (Y)`);
   ctx.save();
   ctx.beginPath(); ctx.rect(plot.left, plot.top, plot.width, plot.height); ctx.clip();

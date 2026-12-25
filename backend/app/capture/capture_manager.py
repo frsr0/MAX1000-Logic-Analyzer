@@ -22,9 +22,10 @@ from ..hardware.mock_device import MockDevice
 from ..triggers.software_trigger import (PROTOCOL_TRIGGER_TYPES,
                                          find_software_trigger,
                                          trigger_decoder_events)
+from ..waveform.derived import MATH_KINDS, create_derived_channel
 from ..websocket.manager import MAX_WS_CLIENTS, manager
 from .sample_format import WaveformData
-from .session import (CaptureSettings, DecoderInstance, Session,
+from .session import (CaptureSettings, ChannelInfo, DecoderInstance, Session,
                       default_analog_channels, default_digital_channels,
                       new_id)
 from .session_store import SessionStore
@@ -953,7 +954,8 @@ class CaptureManager:
                                 ) -> Session:
         if session is None:
             session = self._result_to_session(settings, result, name, 1)
-            self._carry_over_channels(session, copy_channels_from)
+            # No derived channels: a Live window is appended to, they are not.
+            self._carry_over_channels(session, copy_channels_from, derive=False)
             session.name = name or f"Rolling {time.strftime('%Y-%m-%d %H:%M:%S')}"
             wf = None
         else:
@@ -1060,16 +1062,19 @@ class CaptureManager:
                 if c.type != "digital" or c.id in lines}
 
     def _carry_over_channels(self, session: Session,
-                             source_id: Optional[str]) -> None:
+                             source_id: Optional[str],
+                             derive: bool = True) -> None:
         """Copy the channel setup of session *source_id* onto a new capture.
 
         Channels with the same id take the source's name, colour and analog
         display/calibration settings; a line the source hid stays hidden (a
         line the source showed keeps what this capture's settings made of it).
-        Derived and bus channels are re-created when the channels they use
-        exist here. A custom channel order is followed: the carried channels
-        are put into the source's order within the slots they occupy. An
-        unknown source is not an error, and nothing here may fail the capture.
+        Derived channels (filters, thresholds, math) are computed again from
+        this capture when their inputs exist here, unless *derive* is off.
+        Then buses are re-created when all their members exist here. A custom
+        channel order is followed: the carried channels are put into the
+        source's order within the slots they occupy. An unknown source is not
+        an error, and nothing here may fail the capture.
         """
         source = self.store.get(source_id) if source_id else None
         if source is None or not source.channels:
@@ -1096,20 +1101,18 @@ class CaptureManager:
                     ch.enabled = ch.enabled and src.enabled
                 carried.add(ch.id)
             # Derived channels first (a bus may use one), then buses.
-            for kind in ("derived", "bus"):
-                for src in source.channels:
-                    if src.type != kind or src.id in by_id:
-                        continue
-                    uses = list(src.members) if kind == "bus" else (
-                        [src.source] if src.source else [])
-                    if kind == "bus" and not uses:
-                        continue
-                    if any(u not in by_id for u in uses):
-                        continue
-                    ch = src.model_copy(deep=True)
-                    session.channels.append(ch)
+            if derive:
+                for ch in self._recompute_derived(session, source):
                     by_id[ch.id] = ch
                     carried.add(ch.id)
+            for src in source.channels:
+                if (src.type != "bus" or src.id in by_id or not src.members
+                        or any(m not in by_id for m in src.members)):
+                    continue
+                ch = src.model_copy(deep=True)
+                session.channels.append(ch)
+                by_id[ch.id] = ch
+                carried.add(ch.id)
             current = [c for c in session.channels if c.id in carried]
             wanted = sorted(current, key=lambda c: rank[c.id])
             if wanted != current:
@@ -1119,6 +1122,64 @@ class CaptureManager:
             self.store.save(session)
         except Exception:
             log.exception("Carrying channels over to %s failed", session.id)
+
+    def _recompute_derived(self, session: Session,
+                           source: Session) -> List[ChannelInfo]:
+        """Compute the source's derived channels on this capture, keeping their
+        ids, names and display settings. One whose inputs are missing here is
+        left out; one that fails is left out with a warning. Returns the
+        channels added."""
+        pending = [c for c in source.channels
+                   if c.type in ("derived", "analog") and c.derive and c.source]
+        if not pending:
+            return []
+        wf = self.store.load_waveform(session.id)
+        # A line this capture did not record is no input.
+        have = self._captured_channel_ids(session)
+        added: List[ChannelInfo] = []
+        while pending:
+            # Wait for inputs that are derived too, whatever the channel order.
+            ready = []
+            for src in pending:
+                uses = [src.source]
+                if src.derive.get("kind") in MATH_KINDS:
+                    uses.append(src.derive.get("source2"))
+                if all(str(u) in have for u in uses):
+                    ready.append(src)
+            if not ready:
+                break
+            for src in ready:
+                pending.remove(src)
+                try:
+                    ch = create_derived_channel(session, wf, src.source,
+                                                src.derive, src.name)
+                    fields = [*self._CARRIED_FIELDS, "enabled"]
+                    if ch.type == "analog":
+                        fields += self._CARRIED_ANALOG_FIELDS
+                    for field in fields:
+                        setattr(ch, field, getattr(src, field))
+                    if ch.type == "analog":
+                        wf.analog[src.id] = wf.analog.pop(ch.id)
+                        # Channels computed from this one read it at its level.
+                        del wf.thresholds[ch.id]
+                        wf.thresholds[src.id] = ch.threshold
+                    else:
+                        wf.derived_digital[src.id] = wf.derived_digital.pop(ch.id)
+                    ch.id = src.id
+                except Exception as exc:  # noqa: BLE001 - keep the others
+                    message = (f"Derived channel {src.name} not carried over: "
+                               f"{exc}")
+                    session.diagnostics.append({"level": "warning",
+                                                "message": message,
+                                                "ts": time.time()})
+                    manager.publish_threadsafe("capture", "warning",
+                                               {"message": message})
+                    continue
+                have.add(ch.id)
+                added.append(ch)
+        if added:
+            self.store.save_waveform(session.id, wf)
+        return added
 
     # ── decoders ─────────────────────────────────────────────────────
 

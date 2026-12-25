@@ -59,6 +59,39 @@ stores min/max envelopes. Derived digital channels have their own AND/OR masks.
 `overview_payload` creates whole-session minimap masks and combined activity
 density.
 
+## Analog math channels
+
+`POST /api/sessions/{id}/derived-channels` with
+`{"source": A, "derive": {"kind": "subtract" | "add", "source2": B, "gain": 1,
+"units": "V"}, "name": optional}` stores `(A - B) * gain` or `(A + B) * gain`
+as a new analog channel (computed in float64, stored as float32). The panel's
+**Math** form does the same.
+
+- A and B are two different analog channels of the same length; either may be
+  derived itself. `gain` is finite and not zero; `units` is 1 to 8 characters
+  without brackets. Anything else is a 400 and changes nothing.
+- The inputs' stored volts are used: a channel's `cal_gain`, `cal_offset` and
+  `probe_attenuation` are not applied first.
+- The channel's threshold is 0 for a difference and `(tA + tB) * gain` for a
+  sum; edges, decoders and triggers read it as bits at that level. Its default
+  scale fits its data.
+- With channel carry-over on, the next single capture computes it, like every
+  derived channel, again from the new data if its inputs exist there; otherwise
+  it is left out ([carry-over](../frontend/capture-controls.md#channel-setup-carries-over)).
+  Live windows get none. One added while Live is running is not updated by
+  later windows.
+- CSV keeps its name and units, not that it was derived; JSON export keeps
+  both. VCD has no analog channels.
+
+**The inputs are not sampled at the same instant.** The MAX10 has one ADC and
+converts the requested inputs one after another
+([ADC controller](../hdl/adc-controller.md)), but samples of one sweep are
+stored at the same time. At 992,080 conversions per second (image generation 7
+and later) one conversion is about 1.008 µs, so B is read that long after A in
+mixed and two-channel captures, and in four-channel capture AIN1, AIN4 and AIN6
+are read about 1, 2 and 3 µs after AIN3. A difference of fast-moving signals
+includes what they changed in that time.
+
 ## Endpoints
 
 | Endpoint | Result |

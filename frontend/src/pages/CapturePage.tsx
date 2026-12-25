@@ -38,10 +38,13 @@ function sessionRateLabel(rate: number) {
   return `${rate.toFixed(1)} Hz`;
 }
 
-function sessionChannelsLabel(channels: { type: string; board_label?: string | null; adc_channel?: number | null }[]) {
+function sessionChannelsLabel(channels: {
+  type: string; board_label?: string | null; adc_channel?: number | null; derive?: unknown;
+}[]) {
   const digital = channels.filter((channel) => channel.type === 'digital').length;
   const analog = channels
-    .filter((channel) => channel.type === 'analog')
+    // Filtered and math channels are not inputs.
+    .filter((channel) => channel.type === 'analog' && !channel.derive)
     .map((channel) => channel.adc_channel !== null && channel.adc_channel !== undefined
       ? `ADC${channel.adc_channel}/${channel.board_label ?? `a${channel.adc_channel}`}`
       : channel.board_label ?? 'analog')

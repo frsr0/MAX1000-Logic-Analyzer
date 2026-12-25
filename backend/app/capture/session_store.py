@@ -251,6 +251,17 @@ class SessionStore:
         _atomic_write(d / "waveform.npz", lambda f: np.savez(f, **arrays))
 
     def load_waveform(self, session_id: str) -> Optional[WaveformData]:
+        wf = self._load_waveform(session_id)
+        if wf is not None:
+            # From the session, so a changed threshold applies at once.
+            with self._lock:
+                session = self._sessions.get(session_id)
+                if session is not None:
+                    wf.thresholds = {c.id: c.threshold for c in session.channels
+                                     if c.type == "analog" and c.derive}
+        return wf
+
+    def _load_waveform(self, session_id: str) -> Optional[WaveformData]:
         with self._lock:
             if session_id in self._live:
                 return self._live[session_id]

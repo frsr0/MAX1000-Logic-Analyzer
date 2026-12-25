@@ -64,6 +64,11 @@ def _compute(session, wf, inst: MeasurementInstance) -> None:
                              settings=inst.settings)
     try:
         inst.result = run_measurement(inst.type, ctx, inst.channels)
+        if inst.result["unit"] == "V":
+            # A math or re-scaled channel may not be in volts.
+            inst.result["unit"] = next(
+                (c.units for c in session.channels
+                 if c.id in inst.channels[:1]), "") or "V"
         inst.result["region"] = [start, end]
         inst.error = None
     except Exception as e:

@@ -3,10 +3,14 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from typing import List, Optional
 
 from ..capture.sample_format import WaveformData
 from ..capture.session import Session
+
+# An analog column's header ends in its units.
+ANALOG_HEADER = re.compile(r" \((?:V|analog: ([^()]+))\)$")
 
 
 def samples_csv_iter(session: Session, wf: WaveformData,
@@ -33,12 +37,26 @@ def samples_csv_iter(session: Session, wf: WaveformData,
     dig_bits = [wf.digital_channel(int(c.id[1:]))[start:end] for c in dig]
     der_bits = [wf.derived_digital[c.id][start:end] for c in der]
     ana_arr = [wf.analog[c.id][start:end] for c in ana]
+    formats = [".9g" if c.derive else ".6f" for c in ana]
 
     out = io.StringIO()
     w = csv.writer(out)
+    # The importer keys on the header: " (V)", or " (analog: <units>)" for
+    # anything else, so a "data (n)" digital name is never taken for analog.
+    analog_headers = []
+    names: set = set()
+    for c in ana:
+        # Two equal names would lose a channel on import.
+        name, n = c.name, 2
+        while name in names:
+            name, n = f"{c.name} #{n}", n + 1
+        names.add(name)
+        units = c.units.replace("(", "").replace(")", "").strip()
+        analog_headers.append(f"{name} (V)" if units in ("", "V")
+                              else f"{name} (analog: {units})")
     w.writerow(["sample", "time_s"]
                + [c.name for c in dig] + [c.name for c in der]
-               + [f"{c.name} (V)" for c in ana])
+               + analog_headers)
     yield out.getvalue()
 
     buf = io.StringIO()
@@ -47,7 +65,8 @@ def samples_csv_iter(session: Session, wf: WaveformData,
         row = [i, i / rate]
         row += [int(b[idx]) for b in dig_bits]
         row += [int(b[idx]) for b in der_bits]
-        row += [f"{a[idx]:.6f}" for a in ana_arr]
+        # Math results can be far smaller than a microvolt once scaled.
+        row += [format(float(a[idx]), spec) for a, spec in zip(ana_arr, formats)]
         w.writerow(row)
         if (idx + 1) % chunk_rows == 0:
             yield buf.getvalue()

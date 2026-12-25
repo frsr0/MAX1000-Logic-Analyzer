@@ -34,6 +34,9 @@ class WaveformData:
     # Two windows of one stream then say how far they are shifted against each
     # other, which lets the LOD be extended instead of rebuilt.
     origin: Optional[int] = None
+    # Levels of derived analog channels (volts or their units), used when such
+    # a channel is read as bits. Raw inputs use half the ADC range.
+    thresholds: Dict[str, float] = field(default_factory=dict)
 
     @property
     def num_samples(self) -> int:
@@ -53,13 +56,16 @@ class WaveformData:
             raise ValueError("session has no digital data")
         return ((self.digital >> index) & 1).astype(np.uint8)
 
-    def channel_bits(self, ref: str, threshold: float = ADC_VREF / 2) -> np.ndarray:
+    def channel_bits(self, ref: str,
+                     threshold: Optional[float] = None) -> np.ndarray:
         """Resolve a digital, derived, or thresholded analog channel to bits."""
         if ref.startswith("d") and ref[1:].isdigit():
             return self.digital_channel(int(ref[1:]))
         if ref in self.derived_digital:
             return self.derived_digital[ref]
         if ref in self.analog:
+            if threshold is None:
+                threshold = self.thresholds.get(ref, ADC_VREF / 2)
             return (self.analog[ref] >= threshold).astype(np.uint8)
         raise KeyError(f"unknown digital channel reference: {ref}")
 

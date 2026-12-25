@@ -155,6 +155,10 @@ Derived threshold channels are separate from raw data: the raw waveform is
 never modified. A threshold or filter creates a named derived channel that
 can be used by decoders, triggers, measurements, and the viewer.
 
+Analog math channels (**Math** in the Channels panel) are A - B or A + B of two
+analog channels with a gain and units
+([details](backend/waveform-service.md#analog-math-channels)).
+
 ## Session import and comparison
 
 Sessions can be imported from JSON, CSV, or VCD. CSV/VCD import preserves

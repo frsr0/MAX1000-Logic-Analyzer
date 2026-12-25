@@ -13,10 +13,13 @@ export interface SpectrumData {
 }
 export interface SpectrogramData { freqs: number[]; times: number[]; magnitude: number[][] }
 /** Min/max envelope of the whole capture; `duration_s` spans its x axis. */
-export interface EnvelopeData { min: number[]; max: number[]; duration_s: number }
-export interface XYData { x: Float32Array; y: Float32Array; xName: string; yName: string }
+export interface EnvelopeData { min: number[]; max: number[]; duration_s: number; units?: string }
+export interface XYData {
+  x: Float32Array; y: Float32Array; xName: string; yName: string; xUnits?: string; yUnits?: string;
+}
 export interface EventCorrelationData {
   pairs: { lag_samples?: unknown }[]; threshold?: number; analogName: string; digitalName: string;
+  units?: string;
 }
 
 /** The samples an analysis was computed on, `[start, end]`; null is the whole capture. */

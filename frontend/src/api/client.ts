@@ -27,6 +27,7 @@ function carryBody(carry: CarryOver) {
 export interface EyeDiagram {
   channel: string; baud: number; unit_samples: number; traces: number; grid: number[][];
   kind?: 'digital' | 'analog';
+  units?: string;
   subtract?: string | null;
   v_min?: number; v_max?: number; threshold?: number;
   eye_height_v?: number | null; eye_width_ui?: number | null;
@@ -209,10 +210,10 @@ export const api = {
     get<{ delay_s: number | null; lag_samples?: number; correlation?: number }>(
       `/api/sessions/${id}/correlation?channel_a=${encodeURIComponent(a)}&channel_b=${encodeURIComponent(b)}&start=${start}&end=${end}`),
   envelope: (id: string, channel: string, bins = 512) =>
-    get<{ channel: string; min: number[]; max: number[] }>(
+    get<{ channel: string; min: number[]; max: number[]; units?: string }>(
       `/api/sessions/${id}/envelope?channel=${encodeURIComponent(channel)}&bins=${bins}`),
   thresholdSweep: (id: string, channel: string, levels = 16) =>
-    get<{ channel: string; levels: { level: number; rising_edges: number; frequency_hz: number }[] }>(
+    get<{ channel: string; units?: string; levels: { level: number; rising_edges: number; frequency_hz: number }[] }>(
       `/api/sessions/${id}/threshold-sweep?channel=${encodeURIComponent(channel)}&levels=${levels}`),
   eventCorrelation: (id: string, analog: string, digital: string, threshold?: number, edge = 'rising') => {
     const q = new URLSearchParams({ analog_channel: analog, digital_channel: digital, edge });

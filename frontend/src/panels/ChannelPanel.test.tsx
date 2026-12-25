@@ -264,3 +264,58 @@ it('tags digital lines that never change as idle, and keeps the tag current as d
   expect(container.querySelector('.ch-idle')).toBeNull();
   Object.assign(waveformView, { activeMask: 0, activityKnown: false });
 });
+
+const inputs = [channel('a1', 'analog', { name: 'AIN3' }), channel('a2', 'analog', { name: 'AIN1' }),
+  channel('a3', 'analog', { name: 'AIN4' })];
+const picked = (label: string) => (screen.getByLabelText(label) as HTMLSelectElement).value;
+const choices = (label: string) =>
+  Array.from((screen.getByLabelText(label) as HTMLSelectElement).options).map((o) => o.value);
+
+it('says why math is unavailable with fewer than two analog channels', () => {
+  useApp.setState({ activeSession: session('s', { channels: [channel('a1', 'analog')] }) });
+  render(<ChannelPanel />);
+  expect(screen.getByText('Math needs two analog inputs.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Add math channel' })).toBeNull();
+});
+
+it('adds a math channel from two different analog channels', async () => {
+  const refreshActiveSession = vi.fn().mockResolvedValue(undefined); const toast = vi.fn();
+  useApp.setState({ activeSession: session('s', { channels: inputs }), refreshActiveSession, toast });
+  const fetch = vi.spyOn(waveformView, 'requestFetch').mockResolvedValue();
+  render(<ChannelPanel />);
+  expect([picked('Channel A'), picked('Channel B')]).toEqual(['a1', 'a2']);
+  expect(choices('Channel B')).toEqual(['a2', 'a3']);
+  const add = screen.getByRole('button', { name: 'Add math channel' });
+  fireEvent.click(add);
+  await waitFor(() => expect(toast).toHaveBeenCalledWith('success', 'Math channel added (raw data unchanged)'));
+  expect(api.addDerivedChannel).toHaveBeenLastCalledWith('s', 'a1',
+    { kind: 'subtract', source2: 'a2', gain: 1, units: 'V' }, undefined);
+  expect(refreshActiveSession).toHaveBeenCalled(); expect(fetch).toHaveBeenCalledWith(0);
+
+  // A moves onto what B was: B moves on, so the two can never be the same
+  fireEvent.change(screen.getByLabelText('Channel A'), { target: { value: 'a2' } });
+  expect(picked('Channel B')).toBe('a1');
+  fireEvent.change(screen.getByLabelText('Channel B'), { target: { value: 'a3' } });
+  fireEvent.change(screen.getByLabelText('Operation'), { target: { value: 'add' } });
+  fireEvent.change(screen.getByLabelText('Gain'), { target: { value: '' } });
+  fireEvent.change(screen.getByLabelText('Units'), { target: { value: ' ' } });
+  fireEvent.change(screen.getByLabelText('Math channel name'), { target: { value: ' shunt ' } });
+  fireEvent.click(add);
+  await waitFor(() => expect(api.addDerivedChannel).toHaveBeenLastCalledWith('s', 'a2',
+    { kind: 'add', source2: 'a3' }, 'shunt'));
+  await waitFor(() => expect((screen.getByLabelText('Math channel name') as HTMLInputElement).value).toBe(''));
+
+  vi.mocked(api.addDerivedChannel).mockRejectedValueOnce(new Error('gain must be a finite number'));
+  fireEvent.click(add);
+  await waitFor(() => expect(toast).toHaveBeenCalledWith('error', 'gain must be a finite number'));
+});
+
+it('offers the scale and units a math channel was given', () => {
+  useApp.setState({ activeSession: session('s', { channels: [
+    channel('x1', 'analog', { units: 'A', volts_per_div: 5 }), channel('x2', 'analog', { units: '' })] }) });
+  render(<ChannelPanel />);
+  const scale = screen.getByLabelText('Volts per division for x1') as HTMLSelectElement;
+  expect(Array.from(scale.options).map((o) => o.textContent)).toEqual(
+    ['0.1 A/div', '0.2 A/div', '0.5 A/div', '1 A/div', '2 A/div', '5 A/div']);
+  expect(screen.getByLabelText('Volts per division for x2').textContent).toContain('1 V/div');
+});

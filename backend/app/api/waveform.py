@@ -26,6 +26,10 @@ router = APIRouter(tags=["waveform"])
 BINARY = "application/octet-stream"
 
 
+def _units(session, channel: str) -> str:
+    return next((c.units for c in session.channels if c.id == channel), "") or "V"
+
+
 def _channels_param(channels: Optional[str]) -> Optional[List[str]]:
     if not channels:
         return None
@@ -145,6 +149,16 @@ class DerivedChannelRequest(BaseModel):
 
 @router.post("/api/sessions/{session_id}/derived-channels")
 def add_derived_channel(session_id: str, req: DerivedChannelRequest):
+    """Add a derived channel; raw data is never changed.
+
+    `derive.kind` is one of majority3, debounce (hold), min_pulse (min_width),
+    glitch_suppress (max_glitch), threshold (level, hysteresis), the analog
+    filters moving_average, median (window), lowpass, highpass (cutoff_hz),
+    baseline (window), or the analog math kinds subtract and add. Math takes
+    `source` as A and `derive.source2` as B, two different analog channels,
+    and stores (A - B) or (A + B) times `derive.gain` (finite, not zero,
+    default 1) in `derive.units` (at most 8 characters, default "V").
+    """
     session = get_session_or_404(session_id)
     wf = get_waveform_or_404(session_id)
     try:
@@ -209,17 +223,18 @@ def analog_correlation(session_id: str, channel_a: str, channel_b: str,
 
 @router.get("/api/sessions/{session_id}/envelope")
 def analog_envelope(session_id: str, channel: str, bins: int = 512):
-    get_session_or_404(session_id)
+    session = get_session_or_404(session_id)
     wf = get_waveform_or_404(session_id)
     if channel not in wf.analog:
         raise HTTPException(404, f"No analog channel: {channel}")
     low, high = envelope(wf.analog[channel], bins)
-    return {"channel": channel, "min": low.tolist(), "max": high.tolist()}
+    return {"channel": channel, "min": low.tolist(), "max": high.tolist(),
+            "units": _units(session, channel)}
 
 
 @router.get("/api/sessions/{session_id}/threshold-sweep")
 def analog_threshold_sweep(session_id: str, channel: str, levels: int = 16):
-    get_session_or_404(session_id)
+    session = get_session_or_404(session_id)
     wf = get_waveform_or_404(session_id)
     if channel not in wf.analog:
         raise HTTPException(404, f"No analog channel: {channel}")
@@ -232,7 +247,8 @@ def analog_threshold_sweep(session_id: str, channel: str, levels: int = 16):
         rows.append({"level": float(level), "rising_edges": int(len(edges)),
                      "frequency_hz": (float(len(edges) - 1) / wf.duration_s
                                        if len(edges) > 1 and wf.duration_s else 0.0)})
-    return {"channel": channel, "levels": rows}
+    return {"channel": channel, "levels": rows,
+            "units": _units(session, channel)}
 
 
 @router.get("/api/sessions/{session_id}/event-correlation")
@@ -286,6 +302,7 @@ def analog_digital_event_correlation(session_id: str, analog_channel: str,
                       "events": related})
     return {"session_id": session_id, "analog_channel": analog_channel,
             "digital_channel": digital_channel, "threshold": level,
+            "units": _units(session, analog_channel),
             "edge": edge, "tolerance_samples": tolerance,
             "analog_edge_count": int(len(analog_edges)),
             "digital_edge_count": int(len(digital_edges)), "pairs": pairs}
@@ -335,7 +352,7 @@ def digital_eye_diagram(session_id: str, channel: str, baud: float,
     columns with no hits in those three rows, expanded left and right from the
     centre column.
     """
-    get_session_or_404(session_id)
+    session = get_session_or_404(session_id)
     wf = get_waveform_or_404(session_id)
     is_analog = channel in wf.analog
     bits = None
@@ -377,6 +394,7 @@ def digital_eye_diagram(session_id: str, channel: str, baud: float,
                              hysteresis, edge, holdoff, max_traces)
         return {"channel": channel, "baud": float(baud),
                 "unit_samples": float(unit_samples), "kind": "analog",
+                "units": _units(session, channel),
                 "subtract": subtract, "hysteresis_pct": hysteresis, "edge": edge,
                 "holdoff_ui": holdoff, **echo, **result}
     starts = find_edges(bits.astype(np.uint8), "falling" if edge == "falling" else "rising")

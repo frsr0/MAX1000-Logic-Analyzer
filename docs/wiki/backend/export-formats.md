@@ -34,7 +34,9 @@ giant response string in memory.
 ### CSV
 
 Sample CSV contains `sample`, `time_s`, one 0/1 column per selected digital
-channel, and voltage columns for selected analog channels. Decoder CSV instead
+channel, and voltage columns for selected analog channels, headed `name (V)`,
+or `name (analog: A)` for one in other units; a repeated analog name gets
+`#2`. The importer reads both back. Decoder CSV instead
 serializes saved event rows for one decoder instance.
 
 ### JSON

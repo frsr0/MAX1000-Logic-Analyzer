@@ -331,6 +331,15 @@ function drawAnalogRow(ctx: CanvasRenderingContext2D, view: WaveformView,
   ctx.lineTo(width, ty);
   ctx.stroke();
   ctx.setLineDash([]);
+  // zero line: a math channel may run either side of it
+  if (ch.derive?.kind === 'subtract' || ch.derive?.kind === 'add') {
+    ctx.strokeStyle = 'rgba(170,180,200,0.45)';
+    ctx.beginPath();
+    const zy = toY(0);
+    ctx.moveTo(layout.labelWidth, zy);
+    ctx.lineTo(width, zy);
+    ctx.stroke();
+  }
 
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
@@ -575,7 +584,7 @@ function drawLabels(ctx: CanvasRenderingContext2D, view: WaveformView,
     if (ch.type === 'analog') {
       ctx.fillStyle = 'rgba(170,180,200,0.6)';
       ctx.font = '9px system-ui';
-      ctx.fillText(`${ch.volts_per_div} V/div`, 8, row.y + 27);
+      ctx.fillText(`${ch.volts_per_div} ${ch.units || 'V'}/div`, 8, row.y + 27);
       ctx.font = '11px system-ui';
     }
     const scale = view.rowScale(ch.id);

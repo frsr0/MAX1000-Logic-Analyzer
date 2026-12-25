@@ -231,7 +231,8 @@ export function AnalysisView({ view }: { view: View }) {
         )}
         {zoom && (
           <span className="analysis-view-zoom">
-            <span>{describeZoom(view.kind, zoom)}</span>
+            <span>{describeZoom(view.kind, zoom,
+              view.kind === 'xy' ? { x: view.data.xUnits, y: view.data.yUnits } : {})}</span>
             <button type="button" onClick={resetZoom}>Reset zoom</button>
           </span>
         )}

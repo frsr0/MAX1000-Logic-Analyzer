@@ -47,7 +47,8 @@ export function envelopeView(session: ViewSession, channel: string, data: Envelo
     let lo = Infinity, hi = -Infinity;
     for (const v of data.min) if (v < lo) lo = v;
     for (const v of data.max) if (v > hi) hi = v;
-    text += `, ${lo.toPrecision(4)} V to ${hi.toPrecision(4)} V`;
+    const units = data.units ?? 'V';
+    text += `, ${lo.toPrecision(4)} ${units} to ${hi.toPrecision(4)} ${units}`;
   }
   return { id: `envelope:${channel}`, kind: 'envelope', title: `Envelope: ${channel}`, data, summary: [text],
     ...origin(session, { kind: 'envelope', channel }, null) };
@@ -61,7 +62,9 @@ export function xyView(session: ViewSession, data: XYData, range: Range): Analys
 
 export function eventCorrelationView(session: ViewSession, data: EventCorrelationData): AnalysisView {
   const summary = [`Paired edges: ${data.pairs.length}`];
-  if (data.threshold !== undefined) summary.push(`Threshold: ${Number(data.threshold).toPrecision(5)} V`);
+  if (data.threshold !== undefined) {
+    summary.push(`Threshold: ${Number(data.threshold).toPrecision(5)} ${data.units ?? 'V'}`);
+  }
   return { id: `event-correlation:${data.analogName}-${data.digitalName}`, kind: 'event-correlation',
     title: `Event correlation: ${data.analogName} ↔ ${data.digitalName}`, data, summary,
     ...origin(session, { kind: 'event-correlation', analog: data.analogName, digital: data.digitalName }, null) };
@@ -76,7 +79,7 @@ export function eyeSummary(data: EyeDiagram): string[] {
     lines.push(`Edge: ${data.edge} · Hysteresis ${data.hysteresis_pct}% · Holdoff ${data.holdoff_ui} UI`);
   }
   if (data.kind === 'analog') {
-    lines.push(`Eye height: ${data.eye_height_v == null ? 'closed' : `${data.eye_height_v.toFixed(2)} V`} · Eye width: ${data.eye_width_ui == null ? 'closed' : `${data.eye_width_ui.toFixed(2)} UI`}`);
+    lines.push(`Eye height: ${data.eye_height_v == null ? 'closed' : `${data.eye_height_v.toFixed(2)} ${data.units ?? 'V'}`} · Eye width: ${data.eye_width_ui == null ? 'closed' : `${data.eye_width_ui.toFixed(2)} UI`}`);
   }
   return lines;
 }

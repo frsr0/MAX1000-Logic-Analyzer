@@ -31,7 +31,8 @@ export function formatSecondsRange(from: number, to: number): string {
   return `${trim(from * scale, 4)}–${trim(to * scale, 4)} ${unit}`;
 }
 
-export const formatVolts = (v: number) => `${trim(v)} V`;
+/** A level of an analog channel; math channels may be in other units than volts. */
+export const formatVolts = (v: number, units = 'V') => `${trim(v)} ${units}`;
 export const formatPlain = (v: number) => trim(v);
 
 /** Round values in [low, high], about `target` of them, at 1, 2 or 5 times a power of ten. */

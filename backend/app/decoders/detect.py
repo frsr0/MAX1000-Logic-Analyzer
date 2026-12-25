@@ -17,6 +17,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 import numpy as np
 
 from ..capture.sample_format import WaveformData, find_edges
+from ..waveform.derived import MATH_KINDS
 from . import registry
 from .base import DecodeContext, DecoderResult
 from .rs485 import _differential_bits
@@ -65,10 +66,14 @@ class _Window:
     def __init__(self, session, wf: WaveformData):
         self.rate = float(wf.sample_rate)
         start, end = _busiest_window(wf)
+        # Math channels only repeat their inputs: never suggest from them.
+        math_ids = {c.id for c in session.channels
+                    if c.derive and c.derive.get("kind") in MATH_KINDS}
         self.wf = WaveformData(
             sample_rate=self.rate,
             digital=None if wf.digital is None else wf.digital[start:end],
-            analog={k: v[start:end] for k, v in wf.analog.items()})
+            analog={k: v[start:end] for k, v in wf.analog.items()
+                    if k not in math_ids})
         self.lines: Dict[str, _Line] = {}
         # A capture of a few lanes leaves the others reading echoes of them.
         wired = set(session.settings.enabled_digital) or set(range(16))

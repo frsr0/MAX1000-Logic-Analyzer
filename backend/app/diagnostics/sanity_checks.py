@@ -61,9 +61,11 @@ def run_sanity_checks(session: Session, wf: WaveformData) -> List[dict]:
             "level": "error", "check": "clock",
             "message": f"Sample rate {session.sample_rate:,.0f} Hz exceeds "
                        f"sample clock ({session.sample_clk_hz:,.0f} Hz)"})
+    units = {c.id: c.units for c in session.channels}
     for name, arr in wf.analog.items():
         if len(arr) and (np.all(arr == arr[0])):
             findings.append({"level": "info", "check": "flat_analog",
                              "channel": name,
-                             "message": f"{name}: flat at {arr[0]:.3f} V"})
+                             "message": f"{name}: flat at {arr[0]:.3f} "
+                                        f"{units.get(name) or 'V'}"})
     return findings

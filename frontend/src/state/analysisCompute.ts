@@ -9,7 +9,9 @@ import { waveformView } from './waveformStore';
 /** Points requested for an XY plot (the backend's raw-sample limit). */
 const XY_POINTS = 8192;
 
-export interface ComputeSession { id: string; num_samples: number; sample_rate: number }
+export interface ComputeSession {
+  id: string; num_samples: number; sample_rate: number; channels?: { id: string; units?: string }[];
+}
 type ViewOf<K extends ViewKind> = Extract<AnalysisView, { kind: K }>;
 
 /** The range marked on the waveform: a selection, else cursors A and B; null when there is none. */
@@ -56,7 +58,7 @@ export async function computeView<R extends AnalysisRequest>(
       case 'event-correlation': {
         const data = await api.eventCorrelation(session.id, request.analog, request.digital);
         return eventCorrelationView(session, { pairs: data.pairs ?? [], threshold: data.threshold,
-          analogName: request.analog, digitalName: request.digital });
+          units: data.units, analogName: request.analog, digitalName: request.digital });
       }
     }
   })();
@@ -84,7 +86,8 @@ async function fetchXY(session: ComputeSession, xName: string, yName: string, ra
     if (!x || !y || !x.length || !y.length) {
       throw new Error('No analog samples for the selected channels/range');
     }
-    return { x, y, xName, yName };
+    const units = (id: string) => session.channels?.find((c) => c.id === id)?.units || 'V';
+    return { x, y, xName, yName, xUnits: units(xName), yUnits: units(yName) };
   } finally {
     if (!client) own.dispose();
   }

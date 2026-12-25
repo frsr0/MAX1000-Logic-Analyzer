@@ -13,6 +13,7 @@ import numpy as np
 from ..capture.sample_format import WaveformData
 from ..capture.session import Session, default_digital_channels, ChannelInfo
 from ..config import MAX_SAMPLES
+from .csv_export import ANALOG_HEADER
 
 
 def csv_session(text: str, sample_rate: float) -> Tuple[Session, WaveformData]:
@@ -26,17 +27,22 @@ def csv_session(text: str, sample_rate: float) -> Tuple[Session, WaveformData]:
         raise ValueError(f"CSV has more than {MAX_SAMPLES:,} sample rows")
     headers = list(rows[0])
     signal_headers = [h for h in headers if h not in ("sample", "time_s")]
-    digital = [h for h in signal_headers if not h.endswith(" (V)")]
-    analog = [h for h in signal_headers if h.endswith(" (V)")]
+    digital = [h for h in signal_headers if not ANALOG_HEADER.search(h)]
+    analog = [h for h in signal_headers if ANALOG_HEADER.search(h)]
     packed = np.zeros(len(rows), dtype=np.uint16)
     for index, name in enumerate(digital[:16]):
         # Clamp to a single bit: a stray value like 2 would otherwise set two
         # channel bits via the shift.
         packed |= np.array([int(float(row.get(name, 0) or 0)) & 1 for row in rows],
                            dtype=np.uint16) << index
-    analog_data = {name[:-4]: np.array(
-        [float(row.get(name, 0) or 0) for row in rows], dtype=np.float32)
-        for name in analog}
+    analog_data = {}
+    analog_units = {}
+    for header in analog:
+        match = ANALOG_HEADER.search(header)
+        name = header[:match.start()]
+        analog_data[name] = np.array(
+            [float(row.get(header, 0) or 0) for row in rows], dtype=np.float32)
+        analog_units[name] = match.group(1) or "V"
     session = Session(name="CSV import", sample_rate=sample_rate,
                       num_samples=len(rows), device={"driver": "import",
                       "device_name": "CSV import", "mock": True})
@@ -44,7 +50,8 @@ def csv_session(text: str, sample_rate: float) -> Tuple[Session, WaveformData]:
     for index, name in enumerate(digital[:16]):
         session.channels[index].name = name
     for index, name in enumerate(analog_data):
-        session.channels.append(ChannelInfo(id=name, name=name, type="analog"))
+        session.channels.append(ChannelInfo(id=name, name=name, type="analog",
+                                            units=analog_units[name]))
     return session, WaveformData(sample_rate=sample_rate, digital=packed,
                                  analog=analog_data)
 
