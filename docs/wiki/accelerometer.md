@@ -64,6 +64,36 @@ The same `WHO_AM_I` check expects `0x33` at a stable response offset. The
 validation repeats the read to ensure the result is stable rather than a
 floating-line artifact.
 
+## Registers and FIFO
+
+The **Registers and FIFO** section of the accelerometer app (folded) reads the
+sensor's registers as listed in ST's datasheet (DocID17530, sections 7 and 8):
+name, address, hex, binary and, for the control, FIFO, interrupt, click and
+activity registers, each field in words. A value that was not acknowledged by
+the sensor is an error, never shown as 0x00 or 0xFF.
+
+- **Reads that change something** are left out of **Refresh registers** and
+  marked: REFERENCE (a read resets the high-pass filter), INT1_SRC, INT2_SRC and
+  CLICK_SRC (a read clears the latched interrupt), and the six output registers
+  while the FIFO is on (a read takes a sample). Open one and press **Read**.
+- **Writes** need the **Allow writes** switch, and the backend needs
+  `allow_writes: true` in the request. Reserved addresses (ST warns they can
+  damage the sensor), read-only registers, reserved bits (CTRL_REG0 bits 6:0
+  must stay `0010000`), data-rate codes above 9 and self-test `11` are always
+  refused. The register is read back after the write, and a different value is
+  an error (the self-clearing BOOT bit excepted).
+- **Restore the app's settings** writes every writable register with the value
+  the app uses and the FIFO in stream mode, and reads them back. It uses the
+  settings chosen in the card.
+- **Read FIFO** takes what the FIFO holds, up to 32 samples, and converts it
+  with the range, resolution and byte order the sensor has at that moment.
+- **Tracking owns the sensor bus.** Everything here is refused while it runs or
+  is still stopping, because its scaling assumes the settings it wrote. The next
+  tracking start writes all writable registers again, so nothing left by a
+  register write carries into it.
+
+The sensor keeps written values while the board has power.
+
 ## Data-rate and word-layout contract
 
 The LIS3DH high-rate `CTRL_REG1` codes are mode-dependent. The application

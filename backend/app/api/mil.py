@@ -13,13 +13,14 @@ from ..mil.model import MilLoadRequest, MilTransactionRequest
 from ..mil.gp8600 import (Gp8600PatternRequest, Gp8600Request,
                           Gp8600ScopeRequest, HardwareBusy,
                           gp8600_pattern, run_when_free)
-from ..mil.mcp4725 import (Mcp4725TestRequest, Mcp4725WaveformRequest,
-                           run_waveform, test_mcp4725)
+from ..mil.mcp4725 import (Mcp4725Route, Mcp4725TestRequest,
+                           Mcp4725WaveformRequest, run_waveform, test_mcp4725)
 from ..mil.rs485 import Rs485ModuleRequest, decode_rs485, run_rs485
 from ..mil.rs485_bridge import Rs485BridgeConfig, rs485_bridge
 from ..mil.rs485_monitor import Rs485MonitorConfig, rs485_monitor
 from ..mil.rs485_trace import ro_trace
-from ..mil import i2c_tool, modbus_request, spi_tool
+from ..mil import (i2c_tool, lis3dh_registers, mcp4725_eeprom,
+                   modbus_request, spi_tool)
 from ..mil.uart_format import UartFormat, parse_words
 from ..mil.accelerometer import AccelerometerConfig, accelerometer
 from ..mil.max6675 import (Max6675Busy, Max6675Config, Max6675Logger,
@@ -83,6 +84,35 @@ def mil_mcp4725_waveform(req: Mcp4725WaveformRequest,
             websocket_manager.publish_threadsafe(
                 "status", "session_created", session.summary())
         return result
+
+
+def _eeprom_call(action, request, client_id: str):
+    require_control(client_id)
+    if accelerometer.status().get("running"):
+        raise HTTPException(409, "Stop the live accelerometer before using the DAC")
+    try:
+        return _gp8600_call(lambda: action(capture_manager, request))
+    except mcp4725_eeprom.NotConfirmed as exc:
+        raise HTTPException(403, str(exc)) from exc
+
+
+@router.post("/api/mil/mcp4725/eeprom/read")
+def mil_mcp4725_eeprom_read(req: Mcp4725Route,
+                            client_id: str = Depends(client_id_header)):
+    """The DAC register and the EEPROM's power-up value. Writes nothing."""
+    return _eeprom_call(mcp4725_eeprom.read_eeprom, req, client_id)
+
+
+@router.post("/api/mil/mcp4725/eeprom")
+def mil_mcp4725_eeprom_write(req: mcp4725_eeprom.Mcp4725EepromRequest,
+                             client_id: str = Depends(client_id_header)):
+    """Store code and power_down as the DAC's power-up value (and set it now).
+
+    The output shows it at every power-up from then on, and the EEPROM wears
+    out (1 million writes), so it needs confirm=true. One call sends one write
+    and never retries: do not call it in a loop.
+    """
+    return _eeprom_call(mcp4725_eeprom.write_eeprom, req, client_id)
 
 
 @router.post("/api/mil/gp8600/run")
@@ -445,6 +475,89 @@ def mil_accelerometer_config_update(
         return accelerometer.update_config(config)
     except (ValueError, HardwareError) as exc:
         raise HTTPException(409, str(exc)) from exc
+
+
+def _register_call(action):
+    if accelerometer.status().get("running"):
+        raise HTTPException(
+            409, "Stop accelerometer tracking before using the registers: it "
+                 "owns the sensor bus and relies on its own settings")
+    try:
+        return _gp8600_call(action)
+    except lis3dh_registers.WriteRefused as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+def _require_writes(allow_writes: bool) -> None:
+    if not allow_writes:
+        raise HTTPException(
+            403, "Register writes are off: send allow_writes=true")
+
+
+@router.get("/api/mil/accelerometer/registers")
+def mil_accelerometer_registers(
+        include_side_effects: bool = False,
+        client_id: str = Depends(client_id_header)):
+    """Every LIS3DH register with its fields in words.
+
+    Registers whose read changes something (REFERENCE, the INT and CLICK
+    sources, and the outputs while the FIFO is on) are listed without a value
+    unless include_side_effects is true, which needs control.
+    """
+    if include_side_effects:
+        require_control(client_id)
+    return _register_call(lambda: lis3dh_registers.snapshot(
+        capture_manager, include_side_effects))
+
+
+@router.post("/api/mil/accelerometer/registers/restore")
+def mil_accelerometer_registers_restore(
+        req: lis3dh_registers.RestoreRequest,
+        client_id: str = Depends(client_id_header)):
+    """Write everything the app configures, undoing register writes.
+
+    Needs allow_writes=true.
+    """
+    require_control(client_id)
+    _require_writes(req.allow_writes)
+    config = AccelerometerConfig.model_validate(accelerometer.config())
+    return _register_call(
+        lambda: lis3dh_registers.restore(capture_manager, config))
+
+
+@router.get("/api/mil/accelerometer/registers/{address}")
+def mil_accelerometer_register(address: str,
+                               client_id: str = Depends(client_id_header)):
+    """One register ("0x26" or "38"). Needs control if reading it changes
+    something."""
+    def read():
+        register = lis3dh_registers.register_at(address)
+        if register.side_effect:
+            require_control(client_id)
+        return lis3dh_registers.read_one(capture_manager, register)
+    return _register_call(read)
+
+
+@router.post("/api/mil/accelerometer/registers/{address}")
+def mil_accelerometer_register_write(
+        address: str, req: lis3dh_registers.RegisterWriteRequest,
+        client_id: str = Depends(client_id_header)):
+    """Write one register and read it back. Needs allow_writes=true.
+
+    Reserved addresses, read-only registers and reserved bits are refused. A
+    tracking start, or the restore route, puts the app's settings back.
+    """
+    require_control(client_id)
+    _require_writes(req.allow_writes)
+    return _register_call(lambda: lis3dh_registers.write_one(
+        capture_manager, lis3dh_registers.register_at(address), req.value))
+
+
+@router.post("/api/mil/accelerometer/fifo/read")
+def mil_accelerometer_fifo_read(client_id: str = Depends(client_id_header)):
+    """Take what is in the sensor's FIFO, in g at its present settings."""
+    require_control(client_id)
+    return _register_call(lambda: lis3dh_registers.read_fifo(capture_manager))
 
 
 @router.get("/api/mil/presets")

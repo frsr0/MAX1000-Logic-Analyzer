@@ -1,5 +1,27 @@
 # Changelog
 
+## 2026-12-25 - Accelerometer registers and the DAC's power-up value
+
+- New: **Registers and FIFO** in the accelerometer app: every LIS3DH register
+  in hex with its fields in words, changes highlighted, one FIFO read in g, and
+  register writes behind an **Allow writes** switch that is off at every page
+  load. Reserved addresses, read-only registers and reserved bits are refused,
+  every write is read back, and **Restore the app's settings** undoes them
+  ([guide](docs/wiki/accelerometer.md#registers-and-fifo)). It is refused while
+  tracking runs.
+- Changed: a tracking start now writes every writable LIS3DH register, not only
+  CTRL_REG1 and CTRL_REG4, so a filter or sleep-to-wake left in the sensor
+  cannot change the readings.
+- New: **Power-up value (EEPROM)** in the MCP4725 app: read the stored value and
+  save a new one after typing a confirmation. One action sends one write, never
+  repeated ([guide](docs/wiki/mcp4725.md#power-up-value-eeprom)). Tested
+  against the mock only: no DAC is fitted on the bench.
+- API and MCP: `GET /api/mil/accelerometer/registers`,
+  `GET|POST /api/mil/accelerometer/registers/{address}`,
+  `POST /api/mil/accelerometer/registers/restore`,
+  `POST /api/mil/accelerometer/fifo/read`,
+  `POST /api/mil/mcp4725/eeprom/read`, `POST /api/mil/mcp4725/eeprom`.
+
 ## 2026-12-25 - Link health and an honest pin map
 
 - New: **Link health** card on the Hardware page in place of raw JSON as the

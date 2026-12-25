@@ -603,6 +603,59 @@ export interface MilAccelerometerSample {
   timestamp: number;
 }
 
+export interface AccelRegisterField {
+  label: string;
+  bits: string;
+  value: number;
+  meaning: string;
+}
+
+export interface AccelRegister {
+  address: number;
+  name: string;
+  access: 'r' | 'rw';
+  description: string;
+  /** What a read of it changes; null when nothing. */
+  side_effect: string | null;
+  /** Null when it was not read. */
+  value: number | null;
+  hex: string | null;
+  binary: string | null;
+  summary: string;
+  fields: AccelRegisterField[];
+  skipped: string | null;
+}
+
+export interface AccelSensorReply { mock: boolean; i2c_address: number }
+export interface AccelRegisterSnapshot extends AccelSensorReply {
+  fifo_on: boolean;
+  registers: AccelRegister[];
+}
+export interface AccelRegisterReply extends AccelSensorReply { register: AccelRegister }
+
+export interface AccelFifo extends AccelSensorReply {
+  fifo_on: boolean;
+  mode: string;
+  level: number;
+  overrun: boolean;
+  watermark: boolean;
+  full_scale_g: number;
+  operating_mode: string;
+  samples: { x_g: number; y_g: number; z_g: number }[];
+  warnings: string[];
+}
+
+export type Mcp4725PowerDown = 'normal' | '1k' | '100k' | '500k';
+export interface Mcp4725Route { address: number; sda_pin: number; scl_pin: number }
+export interface Mcp4725Value { code: number; power_down: Mcp4725PowerDown; voltage_v: number }
+export interface Mcp4725Eeprom {
+  mock: boolean;
+  address: number;
+  ready: boolean;
+  dac: Mcp4725Value;
+  eeprom: Mcp4725Value;
+}
+
 export interface Mcp4725TestResult {
   mock: boolean;
   address: number;

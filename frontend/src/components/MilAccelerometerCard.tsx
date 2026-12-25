@@ -8,6 +8,7 @@ import { useMilAppBadge } from '../mil/useMilAppBadge';
 import { waveformView } from '../state/waveformStore';
 import { hasUsableGravity, orientationFor, type Orientation } from './accelerometerPose';
 import { plural } from '../format/plural';
+import { AccelerometerRegisters } from './AccelerometerRegisters';
 
 const POLL_INTERVAL_MS = 100;
 // The sensor stream can be several thousand samples per second. Decode and
@@ -769,6 +770,7 @@ export function MilAccelerometerCard() {
           </details>
         </div>
       </div>
+      <AccelerometerRegisters running={running} />
     </section>
   );
 }

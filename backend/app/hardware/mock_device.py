@@ -63,6 +63,13 @@ class MockDevice(HardwareDevice):
         # address is that address until written) and an ID register at 0x68
         self._i2c_memory = bytearray(range(256))
         self._i2c_pointers = {0x50: 0, 0x68: 0}
+        # the simulated MCP4725: DAC register and EEPROM (code, power-down)
+        self._dac = [0x800, 0]
+        self._dac_eeprom = [0x800, 0]       # the factory value
+        # the simulated LIS3DH at 0x19, with the datasheet's defaults
+        self._lis3dh = bytearray(64)
+        self._lis3dh[0x0F], self._lis3dh[0x1E] = 0x33, 0x10
+        self._lis3dh[0x20] = 0x07
         # the simulated SPI device: register N starts as N
         self._spi_memory = bytearray(range(128))
 
@@ -70,8 +77,23 @@ class MockDevice(HardwareDevice):
 
     MOCK_I2C_ID_REGISTER = 0x75     # of the device at 0x68; reads 0x68
 
+    @staticmethod
+    def _is_dac(sda_pin, scl_pin, address) -> bool:
+        # on any pins but the bus tool's default pair, which keeps its two
+        return address == 0x60 and {sda_pin, scl_pin} != {15, 16}
+
     def external_i2c_write(self, sda_pin, scl_pin, frame, speed=None) -> tuple:
         address, data = frame[0] >> 1, frame[1:]
+        if self._is_dac(sda_pin, scl_pin, address):
+            if data and data[0] >> 5 in (0b010, 0b011):     # register / EEPROM
+                value = [(data[1] << 4) | (data[2] >> 4), (data[0] >> 1) & 3]
+                self._dac = value
+                if data[0] >> 5 == 0b011:
+                    self._dac_eeprom = list(value)
+            elif data:                                      # fast write
+                self._dac = [((data[0] & 0x0F) << 8) | data[1],
+                             (data[0] >> 4) & 3]
+            return (True,) * len(frame)
         answers = address in self._i2c_pointers
         if answers and data:
             self._i2c_pointers[address] = data[0]
@@ -85,6 +107,11 @@ class MockDevice(HardwareDevice):
     def external_i2c_read(self, sda_pin, scl_pin, write_frame, read_len,
                           address, speed=None) -> tuple:
         sent = 1 + (len(write_frame) + 1 if write_frame else 0)
+        if self._is_dac(sda_pin, scl_pin, address):
+            (code, pd), (stored, stored_pd) = self._dac, self._dac_eeprom
+            data = bytes([0xC0 | (pd << 1), code >> 4, (code & 0x0F) << 4,
+                          (stored_pd << 5) | (stored >> 8), stored & 0xFF])
+            return data[:read_len], (True,) * sent
         if address not in self._i2c_pointers:
             return None, (False,) * sent
         if write_frame:
@@ -108,6 +135,53 @@ class MockDevice(HardwareDevice):
 
     def external_i2c_release(self) -> None:
         pass
+
+    # ── simulated on-board LIS3DH (at rest, Z up) ────────────────────
+
+    def accelerometer_probe(self) -> int:
+        return 0x19
+
+    def accelerometer_read_register(self, address: int, register: int) -> int:
+        fifo_on = self._lis3dh[0x24] & 0x40 and self._lis3dh[0x2E] >> 6
+        running = self._lis3dh[0x20] >> 4
+        if register == 0x27:
+            return 0x0F if running else 0
+        if register == 0x2F:
+            return 0x08 if fifo_on and running else 0x20
+        if 0x28 <= register <= 0x2D:
+            return self._mock_xyz()[register - 0x28]
+        return self._lis3dh[register]
+
+    def accelerometer_write_register(self, address: int, register: int,
+                                     value: int) -> None:
+        self._lis3dh[register] = value & (0x7F if register == 0x24 else 0xFF)
+
+    def accelerometer_configure(self, address: int, config=None) -> None:
+        from ..mil.accelerometer import (AccelerometerConfig,
+                                         app_register_values)
+        for register, value in app_register_values(
+                config or AccelerometerConfig()):
+            self.accelerometer_write_register(address, register, value)
+
+    def accelerometer_fifo_configure(self, address: int, enabled=True,
+                                     mode="stream", threshold=31) -> dict:
+        self.accelerometer_write_register(address, 0x24, 0x40)
+        self.accelerometer_write_register(address, 0x2E, 0x80 | threshold)
+        return {"enabled": True}
+
+    def accelerometer_read_fifo(self, address: int, max_samples: int = 4,
+                                speed: int = 400_000) -> bytes:
+        return self._mock_xyz() * min(max_samples, 8)
+
+    def _mock_xyz(self) -> bytes:
+        """1 g on Z in the sensor's present resolution, range and byte order."""
+        ctrl1, ctrl4 = self._lis3dh[0x20], self._lis3dh[0x23]
+        mode = 2 if ctrl1 & 0x08 else 0 if ctrl4 & 0x08 else 1
+        shift = (4, 6, 8)[mode]
+        mg = ((1, 2, 4, 12), (4, 8, 16, 48), (16, 32, 64, 192))[mode]
+        z = round(1000 / mg[(ctrl4 >> 4) & 3]) << shift
+        order = "big" if ctrl4 & 0x40 else "little"
+        return bytes(4) + z.to_bytes(2, order, signed=True)
 
     # ── simulated SPI device (any pins, mode, clock and bit order) ───
 

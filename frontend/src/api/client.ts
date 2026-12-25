@@ -11,6 +11,7 @@ import type {
   SpiTransferRequest, SpiTransferResult,
   ReplayRequest, ReplayPlayRequest, ReplayReport, ReplayPlayResult,
   SweepRequest, SweepStatus, LinkHealth,
+  AccelFifo, AccelRegisterReply, AccelRegisterSnapshot, Mcp4725Eeprom, Mcp4725PowerDown, Mcp4725Route,
 } from './types';
 import { parseWaveformPayload, WaveformPayload } from './binary';
 import { backendUrl } from './endpoint';
@@ -385,6 +386,20 @@ export const api = {
   // This endpoint contains a live sample timestamp. Explicitly bypass the
   // browser/proxy HTTP cache so a cached response cannot make the card show
   // seconds-old data while the transport is healthy.
+  milAccelRegisters: (includeSideEffects = false) => getNoStore<AccelRegisterSnapshot>(
+    `/api/mil/accelerometer/registers?include_side_effects=${includeSideEffects}`),
+  milAccelRegister: (address: number) =>
+    getNoStore<AccelRegisterReply>(`/api/mil/accelerometer/registers/${address}`),
+  milAccelRegisterWrite: (address: number, value: number, allowWrites: boolean) =>
+    post<AccelRegisterReply>(`/api/mil/accelerometer/registers/${address}`,
+      { value, allow_writes: allowWrites }),
+  milAccelRestore: (allowWrites: boolean) =>
+    post<{ restored: number }>('/api/mil/accelerometer/registers/restore', { allow_writes: allowWrites }),
+  milAccelFifoRead: () => post<AccelFifo>('/api/mil/accelerometer/fifo/read'),
+  milMcp4725EepromRead: (route: Mcp4725Route) =>
+    post<Mcp4725Eeprom>('/api/mil/mcp4725/eeprom/read', route),
+  milMcp4725EepromWrite: (body: Mcp4725Route & { code: number; power_down: Mcp4725PowerDown; confirm: boolean }) =>
+    post<Mcp4725Eeprom>('/api/mil/mcp4725/eeprom', body),
   milAccelerometerStatus: () => getNoStore<MilAccelerometerStatus>('/api/mil/accelerometer/status'),
   milAccelerometerConfig: () => get<MilAccelerometerConfig>('/api/mil/accelerometer/config'),
   milAccelerometerUpdateConfig: (config: MilAccelerometerConfig) =>

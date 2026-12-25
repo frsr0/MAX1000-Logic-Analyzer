@@ -534,20 +534,27 @@ class CaptureManager:
                 f"{self._owner} is using the signal generator: stop it first")
 
     def reserve_accelerometer(self, owner: Optional[str] = None, stop=None,
-                              capture: bool = False) -> bool:
+                              capture: bool = False,
+                              wait: bool = True) -> bool:
         """Reserve the hardware for the live sensor worker.
 
         This check and the reservation share ``_cap_lock`` with
         ``start_capture`` so a capture cannot begin in the gap between the
         accelerometer start request and its worker's first bus transaction.
+        With ``wait=False`` a run that holds that lock (a DAC test or waveform)
+        is a refusal instead of a wait for it to end.
         """
-        with self._cap_lock:
+        if not self._cap_lock.acquire(blocking=wait):
+            return False
+        try:
             if self._accelerometer_reserved or self.capture_state in ("capturing", "armed"):
                 return False
             self._accelerometer_reserved = True
             # *stop* ends the user early; with *capture*, so does Stop.
             self._owner, self._owner_stop = owner, stop
             self._owner_is_capture = capture
+        finally:
+            self._cap_lock.release()
         if capture:
             manager.publish_threadsafe("status", "run_changed", {})
         return True

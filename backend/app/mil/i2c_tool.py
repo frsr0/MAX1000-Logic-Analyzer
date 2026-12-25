@@ -125,7 +125,7 @@ class I2cWriteRequest(_Transfer):
 
 
 class _Bus:
-    """The pins of one request."""
+    """The pins of one request (speed: the route's, else 100 kHz)."""
 
     def __init__(self, device, route: I2cRoute, cancel: threading.Event):
         self.device, self.route, self.cancel = device, route, cancel
@@ -136,7 +136,8 @@ class _Bus:
         route = self.route
         try:
             return getattr(self.device, name)(
-                route.sda_pin, route.scl_pin, *args, speed=route.speed_hz)
+                route.sda_pin, route.scl_pin, *args,
+                speed=getattr(route, "speed_hz", 100_000))
         except HardwareError:
             raise
         except Exception as exc:
@@ -171,18 +172,18 @@ class _Bus:
         return {"mock": bool(self.device.get_metadata().mock),
                 "sda": pin_label(route.sda_pin),
                 "scl": pin_label(route.scl_pin),
-                "speed_hz": route.speed_hz, **fields}
+                "speed_hz": getattr(route, "speed_hz", 100_000), **fields}
 
 
 @contextmanager
-def _bus(manager, route: I2cRoute):
+def _bus(manager, route, owner: str = OWNER, wait: bool = True):
     """Reserve the hardware for *route* and free its pins afterwards."""
     if manager.capture_state in ("armed", "capturing"):
         raise HardwareBusy("Stop the current capture before using I2C")
     cancel = threading.Event()
-    if not manager.reserve_accelerometer(OWNER, stop=cancel.set):
-        owner = manager.hardware_owner or "Something else"
-        raise HardwareBusy(f"{owner} is using the hardware: stop it first")
+    if not manager.reserve_accelerometer(owner, stop=cancel.set, wait=wait):
+        holder = manager.hardware_owner or "Something else"
+        raise HardwareBusy(f"{holder} is using the hardware: stop it first")
     try:
         device = manager.require_device()
         status = getattr(device, "generator_status", None)

@@ -1336,3 +1336,15 @@ button.i2c-cell { color: inherit; font-weight: 700; }
 
 /* The setup panel's own close button, shown only when no session row holds one. */
 .side-panel-close { display: block; margin: 6px 8px 0 auto; }
+
+/* accelerometer register browser */
+.accel-registers { margin-top: 12px; }
+.accel-registers .table-scroll { max-height: 420px; }
+.accel-registers td { overflow-wrap: anywhere; vertical-align: top; }
+.accel-registers td:first-child { overflow-wrap: normal; }
+.accel-registers th, .accel-registers td { padding-left: 4px; padding-right: 4px; }
+.accel-registers .register-name { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; text-decoration: underline; cursor: pointer; }
+.accel-registers tr.changed td { background: rgba(var(--accent-rgb), 0.22); }
+.accel-registers .register-edit { align-items: end; margin-top: 6px; }
+.accel-registers .register-edit input { width: 90px; }
+@media (max-width: 500px) { .accel-registers .data-table { font-size: 11px; } }

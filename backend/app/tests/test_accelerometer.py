@@ -1583,7 +1583,10 @@ def test_worker_configures_detected_address_and_decodes_xyz(monkeypatch):
     assert status["sample"]["z_g"] == 0.002
     assert any(item[0:2] == ("accelerometer", "accelerometer_sample")
                for item in published)
-    assert raw.configured == [(0x20, 0x27, 0x18), (0x23, 0x88, 0x18)]
+    assert raw.configured == [
+        (register, value, 0x18) for register, value in
+        accelerometer_module.app_register_values(AccelerometerConfig())]
+    assert raw.configured[:2] == [(0x20, 0x27, 0x18), (0x23, 0x88, 0x18)]
     deadline = time.time() + 1
     while time.time() < deadline and service._worker is not None:
         time.sleep(0.01)

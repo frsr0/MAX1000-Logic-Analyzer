@@ -8,6 +8,12 @@ with user-facing behavior, API names, and implementation boundaries.
 
 Each of these has its own page; the [CHANGELOG](../../CHANGELOG.md) has the detail.
 
+- **LIS3DH registers and FIFO** in the accelerometer app: fields in words,
+  guarded writes with read-back, and restore
+  ([guide](accelerometer.md#registers-and-fifo)).
+- **MCP4725 power-up value**: read and save the DAC's EEPROM, one confirmed
+  write at a time; mock-tested only
+  ([guide](mcp4725.md#power-up-value-eeprom)).
 - **Link health** on the Hardware page and as `GET /api/device/health`: each
   counter with a plain-English meaning and ok/warning/bad. It never waits for
   the board: while a capture or another run uses it, the board values are the

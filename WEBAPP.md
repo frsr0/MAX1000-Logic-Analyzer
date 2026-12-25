@@ -323,7 +323,9 @@ Hardware lab (/api/mil):
 GET  /api/mil/{status,presets}           POST /api/mil/{load,start,stop,safe-stop,transaction}
 GET|PUT /api/mil/accelerometer/config    GET /api/mil/accelerometer/status
 POST /api/mil/accelerometer/{start,stop,reconnect}
-POST /api/mil/mcp4725/{test,waveform}
+POST /api/mil/mcp4725/{test,waveform}    POST /api/mil/mcp4725/{eeprom,eeprom/read}
+GET  /api/mil/accelerometer/registers    GET|POST /api/mil/accelerometer/registers/{address}
+POST /api/mil/accelerometer/registers/restore  POST /api/mil/accelerometer/fifo/read
 GET  /api/mil/gp8600/status              POST /api/mil/gp8600/{run,scope,pattern,pattern/stop}
 GET  /api/mil/max6675/{status,data,notes,export.csv}
 PUT  /api/mil/max6675/config             POST /api/mil/max6675/{read,start,stop,clear,notes}

@@ -3,6 +3,7 @@ import { api } from '../api/client';
 import type { Mcp4725TestResult, Mcp4725WaveformConfig, Mcp4725WaveformResult } from '../api/types';
 import { useApp } from '../state/appStore';
 import { PIN_OPTIONS } from './milPins';
+import { Mcp4725EepromPanel } from './Mcp4725EepromPanel';
 
 const ADC_OPTIONS = [
   { channel: 1 as const, label: 'AIN3 (J1/5)' },
@@ -225,7 +226,9 @@ export function MilMcp4725Card() {
           <button onClick={openScope}>Open scope trace</button>
         </div>
       )}
-      <small className="hint">The test changes only the volatile DAC register. It does not write EEPROM.</small>
+      <small className="hint">The test and waveform change only the volatile DAC register; only Save to EEPROM below writes the EEPROM.</small>
+      <Mcp4725EepromPanel address={address} sdaPin={sdaPin} sclPin={sclPin}
+        disabled={busy || !controlMode || !routeValid} />
     </section>
   );
 }

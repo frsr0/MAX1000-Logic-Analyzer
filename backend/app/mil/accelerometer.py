@@ -269,6 +269,22 @@ def _config_registers(config: AccelerometerConfig) -> tuple[int, int]:
     return ctrl1, ctrl4
 
 
+def app_register_values(config: AccelerometerConfig) -> list[tuple[int, int]]:
+    """Every writable LIS3DH register with the value this app needs.
+
+    The sensor keeps whatever was written to it while it has power, and filters,
+    sleep-to-wake or interrupts left over from the register browser would change
+    what tracking reads, so a start writes them all. FIFO_EN and FIFO_CTRL are
+    set afterwards by the FIFO setup.
+    """
+    ctrl1, ctrl4 = _config_registers(config)
+    defaults = (0x1F, 0x21, 0x22, 0x24, 0x25, 0x26, 0x2E, 0x30, 0x32, 0x33,
+                0x34, 0x36, 0x37, 0x38, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F)
+    return [(LIS3DH_CTRL_REG1, ctrl1), (LIS3DH_CTRL_REG4, ctrl4),
+            (0x1E, 0x10),       # CTRL_REG0: SDO/SA0 pull-up connected
+            *((register, 0x00) for register in defaults)]
+
+
 def _lis3dh_word_padding_mask(config: AccelerometerConfig) -> int:
     """Return the unused low bits in one left-justified LIS3DH word."""
     return (1 << _LIS3DH_WORD_SHIFT[config.operating_mode]) - 1
@@ -1455,10 +1471,8 @@ class AccelerometerService:
         writer = getattr(raw, "accel_write_i2c", None)
         if not callable(writer):
             raise HardwareError("Connected hardware cannot configure LIS3DH")
-        ctrl1, ctrl4 = _config_registers(config)
         with _adapter_lock(adapter):
-            for register, value in ((LIS3DH_CTRL_REG1, ctrl1),
-                                    (LIS3DH_CTRL_REG4, ctrl4)):
+            for register, value in app_register_values(config):
                 if writer(register, value, dev_addr=address) is False:
                     raise HardwareError(
                         f"Failed to configure LIS3DH register 0x{register:02x}")

@@ -160,7 +160,9 @@ def test_accelerometer_adapter_seam_supports_old_and_new_host_drivers():
     adapter.accelerometer_configure(0x18)
     from app.mil.accelerometer import AccelerometerConfig
     adapter.accelerometer_configure(0x18, AccelerometerConfig(output_data_rate_hz=100))
-    assert dev.accel_write_i2c.call_count == 4
+    from app.mil.accelerometer import app_register_values
+    assert dev.accel_write_i2c.call_count == 2 * len(
+        app_register_values(AccelerometerConfig()))
 
     # Old drivers reject read_len and expose byte-at-a-time reads instead.
     def old_read(register, *, dev_addr):

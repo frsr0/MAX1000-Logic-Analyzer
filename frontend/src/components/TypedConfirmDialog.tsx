@@ -7,6 +7,9 @@ interface TypedConfirmDialogProps {
   /** Typing this (any case) enables the confirm button; "delete" works too. */
   phrase: string;
   confirmLabel: string;
+  /** The closing sentence, for actions that are not a deletion; with it only
+   * the phrase confirms, not "delete". */
+  note?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -18,12 +21,12 @@ const FOCUSABLE = 'button:not([disabled]), input:not([disabled])';
  * confirm button works. It traps focus, closes on Escape and gives focus back
  * to whatever opened it. Not window.confirm(): see ConfirmButton for why.
  */
-export function TypedConfirmDialog({ title, details, phrase, confirmLabel, onConfirm, onCancel }: TypedConfirmDialogProps) {
+export function TypedConfirmDialog({ title, details, phrase, confirmLabel, note, onConfirm, onCancel }: TypedConfirmDialogProps) {
   const [typed, setTyped] = useState('');
   const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const word = typed.trim().toLowerCase();
-  const confirmed = word === phrase.toLowerCase() || word === 'delete';
+  const confirmed = word === phrase.toLowerCase() || (!note && word === 'delete');
 
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
@@ -52,9 +55,9 @@ export function TypedConfirmDialog({ title, details, phrase, confirmLabel, onCon
         <ul className="modal-details">
           {details.map((line) => <li key={line}>{line}</li>)}
         </ul>
-        <p>This cannot be undone.</p>
+        <p>{note ?? 'This cannot be undone.'}</p>
         <label className="field">
-          <span>Type {phrase} (or delete) to confirm</span>
+          <span>Type {phrase}{note ? '' : ' (or delete)'} to confirm</span>
           <input ref={inputRef} value={typed} onChange={(e) => setTyped(e.target.value)}
             autoComplete="off" />
         </label>

@@ -455,20 +455,41 @@ class ExistingHostAdapter(HardwareDevice):
             writer = getattr(self._dev, "accel_write_i2c", None)
             if not callable(writer):
                 raise HardwareError("Connected hardware cannot configure LIS3DH")
-            if config is None:
-                ctrl1, ctrl4 = 0x27, 0x88
-            else:
-                # Keep the adapter's hardware write path identical to the
-                # service's readback decoder. In particular, CTRL_REG1 code 9
-                # is 1.344 kHz in normal/HR mode but 5.376 kHz in low power.
-                # Import lazily to avoid coupling host adapter construction to
-                # the MIL service module's process-global instance.
-                from ..mil.accelerometer import _config_registers
-                ctrl1, ctrl4 = _config_registers(config)
-            for register, value in ((0x20, ctrl1), (0x23, ctrl4)):
+            # Keep the adapter's hardware write path identical to the
+            # service's readback decoder. In particular, CTRL_REG1 code 9
+            # is 1.344 kHz in normal/HR mode but 5.376 kHz in low power.
+            # Import lazily to avoid coupling host adapter construction to
+            # the MIL service module's process-global instance.
+            from ..mil.accelerometer import (AccelerometerConfig,
+                                             app_register_values)
+            for register, value in app_register_values(
+                    config or AccelerometerConfig()):
                 if writer(register, value, dev_addr=address) is False:
                     raise HardwareError(
                         f"Failed to configure LIS3DH register 0x{register:02x}")
+
+    def accelerometer_read_register(self, address: int, register: int) -> int:
+        """One LIS3DH register; a NACK or a dead bus is an error, not a value."""
+        with self._lock:
+            if self._dev is None:
+                raise HardwareError("Device not connected")
+            value = self._dev.accel_read_i2c(register, dev_addr=address)
+            if not isinstance(value, int):
+                raise HardwareError(
+                    f"LIS3DH did not answer the read of register "
+                    f"0x{register:02X} (NACK or bus fault)")
+            return value & 0xFF
+
+    def accelerometer_write_register(self, address: int, register: int,
+                                     value: int) -> None:
+        with self._lock:
+            if self._dev is None:
+                raise HardwareError("Device not connected")
+            if self._dev.accel_write_i2c(register, value,
+                                         dev_addr=address) is not True:
+                raise HardwareError(
+                    f"LIS3DH did not acknowledge the write to register "
+                    f"0x{register:02X} (NACK or bus fault)")
 
     def accelerometer_read_xyz(self, address: int) -> bytes:
         """Read one coherent six-byte XYZ burst while holding the link lock."""
