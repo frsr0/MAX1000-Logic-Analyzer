@@ -152,6 +152,14 @@ export function GeneratorPage() {
       .map((b) => b.toString(16).padStart(2, '0')).join('') });
   };
 
+  /** Data set as hex: the text box shows it as text, or nothing if it is not text. */
+  const setHexData = (data_hex: string, more: Partial<GeneratorConfig> = {}) => {
+    const bytes = Uint8Array.from((data_hex.match(/../g) ?? []).map((pair) => parseInt(pair, 16)));
+    const decoded = new TextDecoder().decode(bytes);
+    setText(/[\u0000-\u001f\u007f\ufffd]/.test(decoded) ? '' : decoded);
+    set({ data_hex, ...more });
+  };
+
   const exportBitbangScript = () => {
     const payload = { format: 'ols-bitbang-v1', symbol_rate: cfg.baud, ...cfg.extra };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -292,15 +300,15 @@ export function GeneratorPage() {
             <>
               <label className="field">
                 <span>Data text - {byteLen(cfg.data_hex)}/{MAX_GENERATOR_PAYLOAD_BYTES} bytes</span>
-                <input value={text} onChange={(e) => setTextData(e.target.value)} />
+                <input value={text} placeholder="(not text)" onChange={(e) => setTextData(e.target.value)} />
               </label>
               <label className="field">
                 <span>Data hex</span>
                 <input className="mono" value={cfg.data_hex}
                   onChange={(e) => {
                     const data_hex = e.target.value.replace(/[^0-9a-fA-F]/g, '');
-                    set({ data_hex, ...(cfg.protocol === 'bitbang' && cfg.extra?.encoding
-                      ? { extra: { ...cfg.extra, data_hex } } : {}) });
+                    setHexData(data_hex, cfg.protocol === 'bitbang' && cfg.extra?.encoding
+                      ? { extra: { ...cfg.extra, data_hex } } : {});
                   }} />
               </label>
             </>
@@ -309,7 +317,7 @@ export function GeneratorPage() {
           {uartLike && (
             <ModbusRequestForm path="generator"
               format={{ ...uartFormat(DEFAULT_CONFIG), baud: cfg.baud }}
-              onFill={(hex) => set({ data_hex: hex.replace(/ /g, '') })} />
+              onFill={(hex) => setHexData(hex.replace(/ /g, ''))} />
           )}
           {write && (
             <RepeatWriteChoice allowed={!repeatBlocked}

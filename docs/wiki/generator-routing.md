@@ -120,6 +120,8 @@ and the answer display are tested with the mock device and fakes. On the board,
 with nothing connected to D0 and D1 (2026-12-24), the SWDIO channel followed the
 open-drain pin and every request at 10 kHz to 1 MHz read "no target answered".
 
+![The SWD request form on the board with no target connected](../../frontend/test-results/screenshots/swd-request-form.png)
+
 ### Wiring
 
 Connect SWDIO, SWCLK and ground to the target. On the SWD route both signals are
@@ -285,6 +287,8 @@ FPGA records the generator's own signals and not the pins: capture channel 1
 stays high for RS-485, whatever the second pin does. To see both pins, stream
 the pattern and take an ordinary capture.
 
+![A Modbus request built from fields, sent on D0 and decoded back](../../frontend/test-results/screenshots/modbus-request.png)
+
 ## Timing margin sweep
 
 The **Timing margin sweep** card of the Generator page runs a background job
@@ -335,6 +339,8 @@ API: `POST /api/generator/sweep` with `base`, `axes` (`[{"field", "values"}]`),
 `GET /api/generator/sweep`; `POST /api/generator/sweep/stop`. Progress is
 published on `/ws/status` as `sweep_progress`.
 
+![UART margins on the board: four bauds against the receiver's baud error](../../frontend/test-results/screenshots/timing-margin-sweep.png)
+
 ## Live generator mode
 
 `POST /api/generator/send` accepts `live: true` for UART, RS-485, and Bit
@@ -351,9 +357,11 @@ The `square` preset toggles once per symbol and therefore produces
 ## Waveform replay
 
 One captured digital (or derived) channel, or two, over a range of a session is
-turned into a Bit Banger pattern and played out of pins 0-22. **Not yet checked
-on hardware**: the engine's timing below was read from `Bit_Engine.vhd` and
-tested against a model of it.
+turned into a Bit Banger pattern and played out of pins 0-22. The engine's timing
+below was read from `Bit_Engine.vhd`, tested against a model of it and checked on
+D0 and D1 with nothing connected; no receiving device has been tested.
+
+![The Replay tab with its preview and report](../../frontend/test-results/screenshots/waveform-replay.png)
 
 `POST /api/generator/replay/preview` plans without touching the device (no
 control needed). `POST /api/generator/replay/play` needs control and a free
@@ -473,3 +481,5 @@ validates the request before any register writes occur.
 ![UART/SPI-style generator loopback](../../frontend/test-results/screenshots/generator-loopback-capture.png)
 
 ![Machine-in-loop transaction](../../frontend/test-results/screenshots/mil-transaction.png)
+
+![I2C send and capture on the board: the sensor's WHO_AM_I, 0x33](../../frontend/test-results/screenshots/i2c-send-capture.png)

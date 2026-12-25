@@ -18,8 +18,8 @@ The Capture page exposes these tabs:
 | `DashboardPanel` | Protocol activity, event/error density, decoder summaries, and unusual pulse widths per shown digital channel |
 | `ChecksPanel` | Rules on decoded events, verdict per rule with a jump to the event, JUnit XML, copy the spec |
 | `EyePanel` | Folded eye diagram of digital lines or analog voltage (optional differential subtract and threshold), with eye height and width; a folded "Eye settings" section adjusts window (UI), bins, max traces and (analog) hysteresis, trigger edge and holdoff, with a hint when settings change after a result; the chart opens as a main-view tab |
-
 | `PersistencePanel` | Channel, trigger channel and edge, level, window and fade of the persistence display |
+| `ReplayPanel` | Preview and play one or two captured digital channels out of a pin, once or looping ([guide](user-guide.md#replay-a-captured-waveform)) |
 
 `PersistenceView` draws that display as a main-view tab of its own. It asks the
 backend once for a finished capture, and while Live again after each answer
@@ -73,3 +73,9 @@ Representative screenshots:
 ![Eye diagram on a phone](../../../frontend/test-results/screenshots/phone-eye-main-view.png)
 
 ![Export panel](../../../frontend/test-results/screenshots/exports.png)
+
+![Persistence in the main view, Live on the board](../../../frontend/test-results/screenshots/persistence-live.png)
+
+![Checks on decoded events](../../../frontend/test-results/screenshots/checks-panel.png)
+
+![Replay](../../../frontend/test-results/screenshots/waveform-replay.png)

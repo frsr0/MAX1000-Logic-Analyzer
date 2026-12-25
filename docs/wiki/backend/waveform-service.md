@@ -67,6 +67,8 @@ density.
 as a new analog channel (computed in float64, stored as float32). The panel's
 **Math** form does the same.
 
+![AIN3 - AIN1 on a four-input board capture](../../../frontend/test-results/screenshots/analog-math-channel.png)
+
 - A and B are two different analog channels of the same length; either may be
   derived itself. `gain` is finite and not zero; `units` is 1 to 8 characters
   without brackets. Anything else is a 400 and changes nothing.

@@ -254,6 +254,8 @@ def test_the_live_mode_capture_is_unchanged():
 
 def test_the_mock_device_captures_it():
     device = MockDevice()
+    # the page offers it at the full sample clock first
+    assert not _errors(device, _settings([0], sample_rate=200e6))
     device.connect()
     settings = _settings(num_samples=4096, sample_rate=1_000_000)
     assert not [f for f in device.validate_settings(settings) if f["level"] == "error"]

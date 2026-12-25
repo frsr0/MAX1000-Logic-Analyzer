@@ -54,11 +54,18 @@ Device discovery, connect/disconnect, hardware overview:
 - Raw debug inspector (registers, metadata)
 - Self-test runner
 
+![Link health on the board](../../../frontend/test-results/screenshots/link-health.png)
+
+![The capture pin table](../../../frontend/test-results/screenshots/capture-pin-table.png)
+
 ## GeneratorPage (`GeneratorPage.tsx`)
 
 Capability-driven protocol, payload, timing, and pin controls; Bit Banger
 scripts/presets; exact rate preview; parameter sweeps; one-shot, live-repeat,
-loopback capture, stop, and self-test actions.
+loopback capture, stop, and self-test actions. It also has a
+[Modbus request form](../generator-routing.md#payload-length-and-modbus), an
+[SWD request form](../generator-routing.md#swd-requests) and the
+[timing margin sweep](../generator-routing.md#timing-margin-sweep) grid.
 
 ## MachineInLoopPage (`MachineInLoopPage.tsx`)
 

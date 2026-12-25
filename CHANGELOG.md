@@ -13,6 +13,15 @@
   address check, as tracking does, instead of reporting it missing.
 - Changed: a full sensor FIFO is no longer a link-health warning: it is normal
   when nothing was reading it. Check results give durations in ns, µs or ms.
+- Checked on the board in the app's own pages: every screen added in December
+  except the MCP4725's power-up value, with only D0, D1 and the GP8600's bus
+  driven. The wiki has a picture of each.
+- Fixed: two pin menus side by side on the Generator page overlapped the next
+  field. The **Data text** box no longer keeps old text after the hex or a
+  Modbus frame changes the data.
+- Fixed: `GET /api/sessions/{id}/raw` over more than 8,192 samples answers 400
+  with the limit instead of 500. The mock device takes rates up to its 200 MHz
+  sample clock, so **High-speed few channels** works there as offered.
 
 ## 2026-12-25 - Notes, markers, unusual widths, sequence steps and checks
 

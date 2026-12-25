@@ -81,8 +81,11 @@ def waveform_raw(session_id: str, start: int = 0, end: int = -1,
     if end < 0:
         end = wf.num_samples
     query = WaveformQuery(wf)
-    return query.raw_window(session_id, start, end,
-                            channels=_channels_param(channels))
+    try:
+        return query.raw_window(session_id, start, end,
+                                channels=_channels_param(channels))
+    except ValueError as exc:      # a range over the raw limit
+        raise HTTPException(400, str(exc)) from exc
 
 
 @router.get("/api/sessions/{session_id}/overview")

@@ -11,6 +11,8 @@ The register read returned the known ID of the on-board sensor at 100 and 400 kH
 through the same driver code. Not checked on the board: reading a register from
 a device on the external pins, and a stuck or unpulled line.
 
+![A scan on the board: the GP8600 at 0x58 on PMOD 1-2](../../frontend/test-results/screenshots/i2c-bus-tool.png)
+
 ## Wiring
 
 Connect SDA, SCL and ground. The bus needs pull-up resistors to 3.3 V on both

@@ -15,8 +15,13 @@ unsynchronised pin-pool route as an external pin, and no header pin was driven.
 - Sample offsets -2 and -1 read `0x99`, 0 and +1 read `0x33`, +2 read `0x67`.
 - Mode 0 also read `0x33` from this sensor.
 
-**Not checked:** the header pins, the CS route, modes 1 and 2, LSB first, and
-an external device. Those are tested against a simulated device only.
+On 2026-12-25 a mode 3 transfer from the app's page on D0 to D2 with nothing
+connected read FF and said that nothing may be driving MISO.
+
+![That transfer: every byte FF, with the warning](../../frontend/test-results/screenshots/spi-bus-tool.png)
+
+**Not checked:** a device on the header pins, the CS route, modes 1 and 2, LSB
+first. Those are tested against a simulated device only.
 
 ## Wiring
 

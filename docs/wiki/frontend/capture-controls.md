@@ -150,3 +150,7 @@ the mock device.*
 ![A capture queued with Run in background, finished as a real MAX1000 session](../../../frontend/test-results/screenshots/hardware-capture-job.png)
 
 ![Capture queue: a submitted job polled to its resulting session](../../../frontend/test-results/screenshots/capture-job-queue.png)
+
+![High-speed few channels, Single: one line at 200 MHz](../../../frontend/test-results/screenshots/packed-single.png)
+
+![Analog — one channel with the input menu on AIN4](../../../frontend/test-results/screenshots/analog-input-picker.png)

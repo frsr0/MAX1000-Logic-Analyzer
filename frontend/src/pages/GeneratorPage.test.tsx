@@ -95,6 +95,13 @@ it('edits UART, RS-485, I2C, SPI, SWD, pattern and simple generator protocols', 
   await renderReady();
   fireEvent.change(screen.getByLabelText(/Data text/), { target: { value: 'µA' } });
   fireEvent.change(screen.getByLabelText('Data hex'), { target: { value: 'aa-Z1' } });
+  const text = () => (screen.getByLabelText(/Data text/) as HTMLInputElement).value;
+  expect(text(), 'not text: the old text goes').toBe('');
+  fireEvent.change(screen.getByLabelText('Data hex'), { target: { value: '4f4b' } });
+  expect(text()).toBe('OK');
+  fireEvent.change(screen.getByLabelText('Data hex'), { target: { value: '' } });
+  expect(text()).toBe('');
+  fireEvent.change(screen.getByLabelText('Data hex'), { target: { value: 'aa-Z1' } });
   fireEvent.change(screen.getByLabelText('Baud'), { target: { value: '9600' } });
   fireEvent.change(screen.getByLabelText('TX pin'), { target: { value: '4' } });
 

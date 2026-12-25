@@ -74,6 +74,16 @@ Press **Capture** to create a session. The waveform viewer supports:
   exports, and raw
   inspection through the remaining side-panel tabs.
 
+![The Math section: AIN3 - AIN1 added to a four-input capture on the board](../../../frontend/test-results/screenshots/analog-math-channel.png)
+
+**High-speed few channels** takes 1, 2, 4 or 8 lines, once (**Single**, up to
+200 MHz and 67,108,864 samples) or **Live**. **Analog — one channel** has an
+**Analog input** menu for AIN3, AIN1, AIN4 or AIN6.
+
+![One packed line captured once at 200 MHz while D0 streams UART](../../../frontend/test-results/screenshots/packed-single.png)
+
+![The analog input menu: AIN4 (nothing wired to it) at 992.08 kS/s](../../../frontend/test-results/screenshots/analog-input-picker.png)
+
 ### Persistence
 
 The **Persistence** tab works like a scope's persistence: it overlays every
@@ -90,6 +100,8 @@ never, or **Off** to show only the current Live window. **Clear** empties the
 picture. The view says when passes were missed, when no edge was found, and
 when the Live window is shorter than the window asked for. Raise the capture's
 sample count in that case.
+
+![Persistence of a looping UART on D0, Live on the board](../../../frontend/test-results/screenshots/persistence-live.png)
 
 Eye diagrams, spectra, spectrograms, envelopes, XY plots and event correlation
 open as tabs above the waveform (the **Main view** strip) so the chart gets the
@@ -119,9 +131,13 @@ reports.
 or press Ctrl+Enter; Escape restores. If they were changed somewhere else in
 the meantime you are asked which to keep. The search finds text in them.
 
+![Editing a session's notes in place](../../../frontend/test-results/screenshots/session-notes.png)
+
 **Markers** (side panel) have an **Edit** button: label, note, colour, kind
 (bookmark, trigger, error, glitch) and position, as a sample number or a time.
 Error and glitch markers are drawn red.
+
+![Editing a marker: label, note, kind, colour and position](../../../frontend/test-results/screenshots/marker-edit.png)
 
 ## Unusual pulse widths
 
@@ -131,6 +147,8 @@ apart; whole bit times and repeated idle gaps count as normal; the first and
 last widths, cut off by the capture, are ignored. Unusual does not mean wrong.
 Click a width to jump to it. Press **Refresh** after a Live capture.
 
+![The Dashboard after a UART capture: no unusual widths on 16 channels](../../../frontend/test-results/screenshots/unusual-widths.png)
+
 ## Event-sequence trigger
 
 On the **Trigger** tab, **Event sequence** takes ordered steps: an event type
@@ -139,6 +157,8 @@ address, value or word. It is not a hardware trigger. After a single capture the
 trigger marker is put on the first match once a decoder has finished; Live
 modes do not apply it. The window limits how long after the first step the
 others may start.
+
+![An event sequence of two UART bytes, 0x48 then 0x65](../../../frontend/test-results/screenshots/event-sequence-trigger.png)
 
 ## Checks
 
@@ -155,6 +175,8 @@ all, then **Run checks**. The verdict is:
 The rules are kept in the browser. **Download JUnit XML** gives one test case
 per rule, and **Copy spec as JSON** gives the `spec` for
 `POST /api/sessions/{id}/validate` or `cli assert --spec`.
+
+![Checks on a board capture: three rules, all passed](../../../frontend/test-results/screenshots/checks-panel.png)
 
 ## Generate protocol traffic
 
@@ -199,6 +221,8 @@ refused. What is refused and reported is listed under
 [Waveform replay](../generator-routing.md#waveform-replay). It has been
 checked on the board with nothing connected to the pins, not with a receiving
 device.
+
+![Replay of a captured UART line: the capture and the replay drawn together, with the report](../../../frontend/test-results/screenshots/waveform-replay.png)
 
 ## Inspect the on-board accelerometer
 

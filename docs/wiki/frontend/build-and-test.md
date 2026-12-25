@@ -173,13 +173,21 @@ Durable screenshots live in `frontend/test-results/screenshots/`. Key files:
 | `settings-control-denial.png` | Control-lock denial |
 | `decoder-builder.png` | Decoder creation/run |
 | `exports.png` | HTML, PDF, and PulseView-VCD downloads |
+| `packed-single.png`, `analog-input-picker.png`, `analog-math-channel.png` | Single packed capture, one-channel input menu and math channel, on the board |
+| `persistence-live.png`, `checks-panel.png`, `unusual-widths.png`, `event-sequence-trigger.png`, `waveform-replay.png`, `marker-edit.png`, `session-notes.png` | Capture tabs, marker editor and session notes, on the board |
+| `timing-margin-sweep.png`, `modbus-request.png`, `swd-request-form.png`, `i2c-send-capture.png` | Generator page, on the board (SWD with no target) |
+| `i2c-bus-tool.png`, `spi-bus-tool.png`, `accelerometer-registers.png` | Hardware lab apps, on the board (SPI with nothing connected) |
+| `link-health.png`, `capture-pin-table.png` | Hardware page, on the board |
+| `mcp4725-eeprom-simulated.png` | The DAC's power-up value, simulated device |
 | `hardware-validated-matrix-*.png` | Real-board capture matrix |
 | `hardware-matrix-*.png` | Setup panel at every advertised source, timing and rate |
 
 The current matrix index is [Hardware Screenshot Matrix](../hardware-screenshot-matrix.md).
 Decoder interaction details remain on [Decoder UI](decoder-ui.md).
 
-Documentation screenshots use a 1440×1400 viewport. The live gallery locates
+Documentation screenshots use a 1440×1400 viewport; those of the December 2026
+screens are 1440×1000 at twice the resolution, taken by hand on 2026-12-25 with
+only D0 and D1 driven, so no spec refreshes them. The live gallery locates
 the requested session by name, verifies the canvas accessibility label names
 that session, and waits for `aria-busy="false"`. The matrix additionally
 checks completion, channel shape, sample count, and effective-rate error for

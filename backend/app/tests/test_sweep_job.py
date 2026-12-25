@@ -180,6 +180,7 @@ def test_capture_errors_are_counted_and_the_sweep_goes_on(rig):
 
 
 def test_requests_that_cannot_be_made_are_not_failures(rig):
+    rig.device.SAMPLE_CLK = 100e6            # a board slower than the last rate
     result = run(rig, request([("capture_rate", [2_000_000, 100, 200_000_000])],
                               base={"protocol": "swd", "baud": 100000, "tx_pin": 1,
                                     "scl_pin": 0,

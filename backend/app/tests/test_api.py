@@ -4,6 +4,7 @@ import queue
 import struct
 import threading
 import time
+from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -703,6 +704,9 @@ def test_api_management_error_and_filter_paths(client):
     assert client.get(f"/api/sessions/{sid}/waveform?start=0&end=10&channels=a999").status_code == 200
     assert client.get(f"/api/sessions/{sid}/metadata").status_code == 200
     assert client.get(f"/api/sessions/{sid}/raw?start=0&end=4&channels=d0,d1").status_code == 200
+    with patch("app.capture.waveform_query.MAX_RAW_POINTS", 3):
+        too_long = client.get(f"/api/sessions/{sid}/raw?start=0&end=4")
+    assert too_long.status_code == 400 and "limited to 3" in too_long.json()["detail"]
     assert client.get(f"/api/sessions/{sid}/waveform?start=0&channels=d0,d1").status_code == 200
     assert client.get(f"/api/sessions/{sid}/overview?bins=4").status_code == 200
     assert client.get(f"/api/sessions/{sid}/edges?channel=d999").status_code == 200

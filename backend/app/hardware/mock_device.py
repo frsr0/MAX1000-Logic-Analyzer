@@ -250,7 +250,7 @@ class MockDevice(HardwareDevice):
               ("glitch", "post_capture"), ("decoder_error", "post_capture")]
         return DeviceCapabilities(
             digital_channels=16, analog_channels=4,
-            max_sample_rate=100e6, min_sample_rate=10.0,
+            max_sample_rate=self.SAMPLE_CLK, min_sample_rate=10.0,
             max_samples=2_000_000, bram_samples=1024,
             sample_clk_hz=self.SAMPLE_CLK,
             image_generation=4,

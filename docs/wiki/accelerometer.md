@@ -92,6 +92,8 @@ the sensor is an error, never shown as 0x00 or 0xFF.
   tracking start writes all writable registers again, so nothing left by a
   register write carries into it.
 
+![CTRL_REG4 changed to ±4 g and read back, with the FIFO's samples](../../frontend/test-results/screenshots/accelerometer-registers.png)
+
 The sensor keeps written values while the board has power.
 
 ## Data-rate and word-layout contract
