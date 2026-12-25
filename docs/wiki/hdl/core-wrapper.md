@@ -30,7 +30,7 @@ All ports are direct pass-throughs from the three sub-components:
 - Generator: `Gen_Load_Byte/We/Start/Baud_Div/Busy/Fifo_Count/Proto/TX_Pin/SCL_Pin/Clear/RX_Data/RX_Used/RX_Re`, plus protocol flags
 - Analog: `Analog_Frame_Data/Len/Stream_Mode/Toggle`, `Packed_Mode/Data/Valid/Ready`
 - Control: `Armed`, `Fast_Mode`, `Narrow_Enable/Channel/Width`, `Analog_Enable/Only/Profile/Channel`, `Continuous_Mode`, `Status`, `Buffer_Full/Ack`
-- Pin mapping: `Pin_Map_Write/Channel/Pin`
+- Pin mapping: `Pin_Map_Write/Channel/Pin` (changes the map only in non-`FAST_SPEED` builds; [pin pool](top-level-architecture.md#pin-pool-26-entry))
 - Hardware test waveforms: generated through the Bit Engine two-output path
 - Generator capture: `Gen_Start_Ack/Reject`, `Gen_Done_Pulse`, `Gen_Capture_Active`
 - Diagnostics: `Pump_*_Cycles` counters

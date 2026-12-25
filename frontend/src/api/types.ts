@@ -62,6 +62,31 @@ export interface DeviceCapabilities {
   notes: string[];
   digital_pin_map: PinMapInfo[];
   analog_pin_map: PinMapInfo[];
+  /** Pool pin of each capture channel on the connected image. */
+  capture_channel_pins?: number[];
+  pin_map_fixed?: boolean;
+}
+
+export type HealthStatus = 'ok' | 'warning' | 'bad' | 'info';
+
+export interface HealthItem {
+  id: string;
+  label: string;
+  /** null: the image or driver does not give it. */
+  value: number | string | boolean | null;
+  unit: string;
+  meaning: string;
+  status: HealthStatus;
+  reason: string;
+}
+
+export interface LinkHealth {
+  connected: boolean;
+  source: 'live' | 'cached' | 'none';
+  age_s: number | null;
+  note: string;
+  overall: { status: HealthStatus; text: string };
+  groups: { id: string; label: string; items: HealthItem[] }[];
 }
 
 export interface PinMapInfo {

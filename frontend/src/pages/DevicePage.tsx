@@ -2,8 +2,10 @@
 // raw debug inspector, self-test.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, clientId } from '../api/client';
-import type { DeviceDescriptor, PinMapInfo } from '../api/types';
+import type { DeviceDescriptor } from '../api/types';
 import { useApp } from '../state/appStore';
+import { LinkHealthCard } from '../components/LinkHealthCard';
+import { pinRows, type PinRow } from '../components/pinMap';
 import { VirtualPortsCard } from './VirtualPortsCard';
 
 function formatRate(rate: number) {
@@ -72,8 +74,8 @@ function Section({ id, title, forceOpen = false, children }: {
   );
 }
 
-function matchesPin(pin: PinMapInfo, query: string) {
-  return [String(pin.pin_index), pin.board_label, pin.header, pin.fpga_pin]
+function matchesPin(pin: PinRow, query: string) {
+  return [String(pin.pin_index), pin.channelLabel, pin.board_label, pin.header, pin.fpga_pin]
     .some((value) => (value ?? '').toLowerCase().includes(query));
 }
 
@@ -148,7 +150,8 @@ export function DevicePage() {
     ];
   }, [meta, status, capabilities]);
   const query = pinFilter.trim().toLowerCase();
-  const allPins = capabilities?.digital_pin_map ?? [];
+  const channelPins = capabilities?.capture_channel_pins;
+  const allPins = pinRows(capabilities?.digital_pin_map ?? [], channelPins);
   const shownPins = query ? allPins.filter((pin) => matchesPin(pin, query)) : allPins;
 
   return (
@@ -210,6 +213,8 @@ export function DevicePage() {
           </div>
         </div>
       )}
+
+      <LinkHealthCard connectionKey={connected ? String(status?.device_kind) : 'none'} />
 
       {capabilities?.read_compensation_active && (
         <div className="finding warning" role="alert">
@@ -300,23 +305,32 @@ export function DevicePage() {
             </label>
             <Section id="pins" forceOpen={query !== ''}
               title={query ? `Digital pin map (${shownPins.length} of ${allPins.length} pins)` : `Digital pin map (${allPins.length} pins)`}>
-              <p className="hint">D0-D14, PMOD, sensor bus</p>
-              <table className="data-table">
-                <thead>
-                  <tr><th>Pin</th><th>Board input</th><th>Header</th><th>FPGA pin</th></tr>
-                </thead>
-                <tbody>
-                  {shownPins.map((p) => (
-                    <tr key={`pin-${p.pin_index}`}>
-                      <td className="mono">{p.pin_index}</td>
-                      <td>{p.board_label}</td>
-                      <td>{p.header || '—'}</td>
-                      <td className="mono">{p.fpga_pin || '—'}</td>
-                    </tr>
-                  ))}
-                  {shownPins.length === 0 && <tr><td colSpan={4}>No pin matches "{pinFilter.trim()}".</td></tr>}
-                </tbody>
-              </table>
+              {channelPins?.length ? (
+                <p className="hint">
+                  {capabilities.pin_map_fixed
+                    ? 'The channel mapping is fixed in this FPGA image: it cannot be changed from the app. While the generator is attached to the accelerometer bus, CH13, CH14 and CH15 show SEN_SDI, SEN_SPC and SEN_SDO instead.'
+                    : 'This is the power-up mapping. This FPGA image can change it at run time.'}
+                </p>
+              ) : <p className="hint">The channel mapping is not reported.</p>}
+              <div className="pin-table">
+                <table className="data-table">
+                  <thead>
+                    <tr><th>Channel</th><th>Board label</th><th>Header</th><th>FPGA pin</th><th>Use</th></tr>
+                  </thead>
+                  <tbody>
+                    {shownPins.map((p) => (
+                      <tr key={`pin-${p.pin_index}`}>
+                        <td className="mono">{p.channelLabel}</td>
+                        <td>{p.board_label}</td>
+                        <td>{p.header || '—'}</td>
+                        <td className="mono">{p.fpga_pin || '—'}</td>
+                        <td>{p.use}</td>
+                      </tr>
+                    ))}
+                    {shownPins.length === 0 && <tr><td colSpan={5}>No pin matches "{pinFilter.trim()}".</td></tr>}
+                  </tbody>
+                </table>
+              </div>
             </Section>
           </>
           )}
@@ -343,7 +357,12 @@ export function DevicePage() {
               </ul>
             </div>
           )}
-          {debug && <pre className="debug-pre">{JSON.stringify(debug, null, 2)}</pre>}
+          {debug && (
+            <details open>
+              <summary>Raw debug data</summary>
+              <pre className="debug-pre">{JSON.stringify(debug, null, 2)}</pre>
+            </details>
+          )}
         </div>
       )}
 

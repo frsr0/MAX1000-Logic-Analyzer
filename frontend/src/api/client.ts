@@ -10,7 +10,7 @@ import type {
   ModbusBuild, ModbusPath, ModbusRequest, ModbusTransaction, Rs485Format,
   SpiTransferRequest, SpiTransferResult,
   ReplayRequest, ReplayPlayRequest, ReplayReport, ReplayPlayResult,
-  SweepRequest, SweepStatus,
+  SweepRequest, SweepStatus, LinkHealth,
 } from './types';
 import { parseWaveformPayload, WaveformPayload } from './binary';
 import { backendUrl } from './endpoint';
@@ -157,6 +157,7 @@ export const api = {
   disconnect: () => post('/api/disconnect'),
   deviceMetadata: () => get<DeviceMetadata>('/api/device/metadata'),
   capabilities: () => get<DeviceCapabilities>('/api/device/capabilities'),
+  deviceHealth: () => get<LinkHealth>('/api/device/health'),
   deviceDebug: () => get<Record<string, any>>('/api/device/debug'),
   selfTest: () => post<{ passed: boolean; checks: any[]; message: string }>('/api/device/self-test'),
 

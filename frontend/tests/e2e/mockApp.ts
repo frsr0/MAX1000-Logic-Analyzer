@@ -91,6 +91,8 @@ function makeCap(): Json {
       'Mixed mode captures 16 digital bits plus two ADC results on a shared frame.',
     ],
     digital_pin_map: digitalPinMap(),
+    capture_channel_pins: Array.from({ length: 16 }, (_, i) => i),
+    pin_map_fixed: true,
     analog_pin_map: analogPinMap(),
   };
 }
@@ -989,6 +991,7 @@ export async function installMockApp(page: Page, options: { mockDevice?: boolean
     if (matches('GET', req, '/api/device/metadata')) return route.fulfill(okJson(makeStatus(mockDevice).device));
     if (matches('GET', req, '/api/device/capabilities')) return route.fulfill(okJson(makeCap()));
     if (matches('GET', req, '/api/device/debug')) return route.fulfill(okJson({ raw_metadata: 'mock', raw_status: { ok: true }, last_command: 'noop', last_response: 'ok', last_error: '', command_log: [], timings: {}, extra: {} }));
+    if (matches('GET', req, '/api/device/health')) return route.fulfill(okJson({ connected: true, source: 'live', age_s: 0, note: 'Read from the board just now.', overall: { status: 'ok', text: 'No problems found' }, groups: [{ id: 'link', label: 'Link', items: [{ id: 'connection', label: 'Connection', value: 'connected', unit: '', meaning: 'Whether the app holds an open link to a board.', status: 'info', reason: '' }] }] }));
     if (matches('POST', req, '/api/capture/jobs')) return route.fulfill(okJson({ id: 'job-fixture', state: 'queued', name: 'Queued capture', session_id: null, error: null }));
     if (matches('GET', req, '/api/capture/jobs/job-fixture')) return route.fulfill(okJson({ id: 'job-fixture', state: 'done', name: 'Queued capture', session_id: 'session-demo', error: null }));
     if (matches('POST', req, '/api/device/self-test')) {

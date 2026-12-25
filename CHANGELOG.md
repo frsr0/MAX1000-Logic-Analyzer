@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-25 - Link health and an honest pin map
+
+- New: **Link health** card on the Hardware page in place of raw JSON as the
+  first thing to read: link, capture memory, last capture, generator and sensor
+  counters, each with its meaning, a refresh button and **Copy as text**. The
+  raw debug data is still there, folded.
+- API and MCP: `GET /api/device/health`. It never waits for the board, so it
+  does not delay a capture or Live.
+- Fixed: **channel 15 is PMOD PIO_01** on the shipped FPGA image, not the
+  accelerometer's SDA as the pin metadata said. New captures name it
+  `CH15 PIO_01`; saved sessions keep their old name.
+- The pin map table now shows the channel each pin is captured on and says that
+  the mapping is fixed in this image.
+
 ## 2026-12-25 - Timing margin sweep
 
 - New: **Timing margin sweep** on the Generator page. Choose one or two axes

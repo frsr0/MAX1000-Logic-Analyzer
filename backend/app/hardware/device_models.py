@@ -63,6 +63,9 @@ class DeviceCapabilities(BaseModel):
     notes: List[str] = Field(default_factory=list)
     digital_pin_map: List[Dict[str, Any]] = Field(default_factory=list)
     analog_pin_map: List[Dict[str, Any]] = Field(default_factory=list)
+    # pool pin of each capture channel, and whether the image ignores changes
+    capture_channel_pins: List[int] = Field(default_factory=list)
+    pin_map_fixed: bool = False
 
 
 class CaptureProgress(BaseModel):

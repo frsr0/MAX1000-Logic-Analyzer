@@ -8,6 +8,14 @@ with user-facing behavior, API names, and implementation boundaries.
 
 Each of these has its own page; the [CHANGELOG](../../CHANGELOG.md) has the detail.
 
+- **Link health** on the Hardware page and as `GET /api/device/health`: each
+  counter with a plain-English meaning and ok/warning/bad. It never waits for
+  the board: while a capture or another run uses it, the board values are the
+  last ones read, with their age. A value the image or driver does not give
+  reads "not available".
+- **Pin map view**: capture channel, board label, header position and FPGA pin.
+  The mapping is fixed in the shipped image: channel 15 samples PMOD PIO_01
+  (it was labelled as the accelerometer's SDA until now).
 - **Persistence display**: passes aligned on a trigger edge, overlaid as a
   density picture, for finished captures and Live
   (`GET /api/sessions/{id}/persistence`,

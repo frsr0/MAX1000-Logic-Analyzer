@@ -39,6 +39,10 @@ The SPI command decoder and device controller for the OLS core. Receives packeti
 
 **Misc:** `Pin_Map_Write`, `Pin_Map_Channel`, `Pin_Map_Pin`, `Buffer_Full[2:0]`, `Buffer_Ack[2:0]`
 
+The pin map can be changed at run time only in non-`FAST_SPEED` builds. The
+shipped `FAST_SPEED` image ignores these writes
+([pin pool](top-level-architecture.md#pin-pool-26-entry)).
+
 ## Internal Architecture
 
 ### 1. SPI Packet Reception

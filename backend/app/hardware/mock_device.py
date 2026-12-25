@@ -15,6 +15,7 @@ import numpy as np
 from ..capture.modes import ANALOG_MODES, ANALOG_ONLY_MODES, MIXED_MODES, MODES
 from ..capture.session import CaptureSettings, DeviceMetadata
 from .base import CaptureResult, HardwareDevice, HardwareError, ProgressCb
+from .max1000_board import DEFAULT_DIGITAL_PIN_INDEX, DIGITAL_PIN_MAP
 from .device_models import (DebugInfo, DeviceCapabilities, GeneratorConfig,
                             GeneratorRouteCapability, GeneratorStatus,
                             TriggerCapability)
@@ -192,6 +193,9 @@ class MockDevice(HardwareDevice):
                 "packed_pair": True,
                 "gen_capture_unlimited": True,
             },
+            digital_pin_map=DIGITAL_PIN_MAP,
+            capture_channel_pins=DEFAULT_DIGITAL_PIN_INDEX,
+            pin_map_fixed=True,
             supports_pre_trigger=True, supports_rolling=True,
             supports_continuous=True, supports_analog=True,
             analog_rate_note="Mock analog channels (real hardware: ~99.5 kS/s single-channel or ~24 kS/s per lane 4-input packed scan)",
@@ -546,6 +550,16 @@ class MockDevice(HardwareDevice):
                              trigger_sample=None)
 
     # ── diagnostics ──────────────────────────────────────────────────
+
+    def read_health(self, may_read: bool = True) -> dict:
+        # only what the mock really tracks; the rest reads "not available"
+        return {"source": "live", "age_s": 0.0, "reply": True,
+                "hw": {"capture_state": "idle",
+                       "capture_seq": self._capture_count,
+                       "gen_busy": self._gen_running},
+                "host": {"link_errors": 0},
+                "info": {"sample_clock_hz": self.SAMPLE_CLK,
+                         "image_generation": 4, "readback_codec": "raw"}}
 
     def get_debug_info(self) -> DebugInfo:
         return DebugInfo(

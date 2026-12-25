@@ -42,7 +42,12 @@ duplicate, JSON/CSV/VCD import, and two-session comparison/alignment.
 
 Device discovery, connect/disconnect, hardware overview:
 - Key facts table (clock, SDRAM depth, ADC specs)
-- Digital pin map (pool index → board label → FPGA pin)
+- **Link health** card (`GET /api/device/health`): an overall line, then link,
+  capture memory, last capture, generator and sensor counters with their
+  meaning on demand; asks again every 5 s while the tab is visible; **Copy as
+  text** for a bug report, with addresses, paths and tokens cut out
+- Digital pin map (capture channel → board label → header → FPGA pin, and what
+  each pin can be used for)
 - Analog input table
 - Raw debug inspector (registers, metadata)
 - Self-test runner

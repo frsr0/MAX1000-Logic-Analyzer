@@ -40,10 +40,13 @@ DIGITAL_PIN_MAP: List[Dict[str, Any]] = [
 ]
 
 
-DEFAULT_DIGITAL_PIN_INDEX = [
-    0, 1, 2, 3, 4, 5, 6, 7,
-    8, 9, 10, 11, 12, 13, 14, 24,
-]
+# The shipped FAST_SPEED image samples pool pin i on channel i and ignores
+# pin-map writes, so channel 15 is PMOD PIO_01.
+DEFAULT_DIGITAL_PIN_INDEX = list(range(16))
+
+# Power-up map of the other builds, which can change it at run time: channel 15
+# is the accelerometer's SDA.
+MAPPED_DIGITAL_PIN_INDEX = list(range(15)) + [24]
 
 
 # The current RTL only streams the four analog lanes wired for capture:

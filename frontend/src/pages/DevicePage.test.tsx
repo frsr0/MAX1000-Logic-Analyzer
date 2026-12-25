@@ -138,9 +138,11 @@ it('connects and disconnects devices, refreshing public state around the transit
 });
 
 it('reports connect, debug and self-test failures and tolerates scan/disconnect failures', async () => {
-  const fetcher = vi.fn()
-    .mockResolvedValueOnce(Response.json({ devices }))
-    .mockRejectedValue(new Error('transport lost'));
+  let scans = 0;
+  const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+    if (String(input) === '/api/devices' && ++scans === 1) return Response.json({ devices });
+    throw new Error('transport lost');
+  });
   vi.stubGlobal('fetch', fetcher);
   const { rerender } = render(<DevicePage />);
   await screen.findByText('MAX1000');
@@ -182,7 +184,7 @@ const pinCaps = { ...caps, digital_pin_map: [
   { pin_index: 3, board_label: 'D3', header: 'J1 / 12', fpga_pin: 'PIN_H4' },
   { pin_index: 13, board_label: 'D13', header: 'J2 / 8', fpga_pin: 'PIN_H13' },
   { pin_index: 15, board_label: 'PIO_01' },
-] };
+], capture_channel_pins: [3, 13], pin_map_fixed: true };
 
 function renderConnected(extra: Record<string, unknown> = {}, statusPatch: Record<string, unknown> = {}) {
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ devices })));
@@ -293,13 +295,13 @@ it('finds a pin by number, board input, header or FPGA pin and opens the pin map
   fireEvent.change(find, { target: { value: 'd3' } });
   expect(sectionOf('pins').open).toBe(true);
   expect(sectionOf('pins').querySelector('summary')!.textContent).toBe('Digital pin map (1 of 3 pins)');
-  expect(rows()).toEqual(['3D3J1 / 12PIN_H4']);
+  expect(rows()).toEqual(['CH0D3J1 / 12PIN_H4captured; generator can drive']);
   fireEvent.change(find, { target: { value: ' j2 / 8 ' } });
-  expect(rows()).toEqual(['13D13J2 / 8PIN_H13']);
+  expect(rows()).toEqual(['CH1D13J2 / 8PIN_H13captured; generator can drive']);
   fireEvent.change(find, { target: { value: 'pin_h4' } });
-  expect(rows()).toEqual(['3D3J1 / 12PIN_H4']);
+  expect(rows()).toEqual(['CH0D3J1 / 12PIN_H4captured; generator can drive']);
   fireEvent.change(find, { target: { value: '15' } });
-  expect(rows()).toEqual(['15PIO_01——']);
+  expect(rows()).toEqual(['—PIO_01——generator can drive; not captured directly']);
   fireEvent.change(find, { target: { value: 'zzz' } });
   expect(rows()).toEqual(['No pin matches "zzz".']);
   // Closing it while a filter is typed is not remembered; clearing the filter closes it again.
@@ -308,4 +310,16 @@ it('finds a pin by number, board input, header or FPGA pin and opens the pin map
   expect(localStorage.getItem('max1000.hardware.sections')).toBeNull();
   fireEvent.change(find, { target: { value: '' } });
   expect(sectionOf('pins').open).toBe(false);
+});
+
+it('says whether the channel mapping is fixed, changeable or unknown', () => {
+  const note = () => sectionOf('pins').querySelector('.hint')!.textContent;
+  const view = renderConnected();
+  expect(note()).toContain('fixed in this FPGA image');
+  view.unmount();
+  const changeable = renderConnected({ pin_map_fixed: false });
+  expect(note()).toContain('can change it at run time');
+  changeable.unmount();
+  renderConnected({ capture_channel_pins: undefined });
+  expect(note()).toBe('The channel mapping is not reported.');
 });

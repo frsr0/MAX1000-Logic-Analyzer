@@ -73,6 +73,12 @@ class HardwareDevice(ABC):
     @abstractmethod
     def get_debug_info(self) -> DebugInfo: ...
 
+    def read_health(self, may_read: bool = True) -> dict:
+        """Counters for the health panel. Must never wait for the board;
+        ``may_read`` False means leave it alone. Keys: source, age_s, reply,
+        hw, host, info (all optional)."""
+        return {}
+
     def validate_settings(self, settings: CaptureSettings) -> list:
         """Return a list of {'level','message'} validation findings."""
         caps = self.get_capabilities()

@@ -50,15 +50,28 @@ Top-level entity for the MAX1000 build. Integrates the SDRAM-based logic analyse
 
 ### Pin Pool (26-entry)
 
-The 16 LA channels map to a 26-entry pool via the `pin_map` register array (addressable via `PIN_MAP_WRITE`/`PIN_MAP_CHANNEL`/`PIN_MAP_PIN`). Default mapping:
+The pool gathers every digital pad; the analyser has 16 channels.
 
-| LA Channel | Pool Index | Board Signal |
-|---|---|---|
-| 0-14 | 0-14 | MKR_D0-D14 |
-| 15-22 | 15-22 | PMOD[0]-PMOD[7] |
-| 23 | 23 | SEN_SDO (LIS3DH SDO) |
-| 24 | 24 | SEN_SDI (LIS3DH SDA) |
-| 25 | 25 | SEN_SPC (LIS3DH SCL) |
+| Pool Index | Board Signal |
+|---|---|
+| 0-14 | MKR_D0-D14 |
+| 15-22 | PMOD[0]-PMOD[7] |
+| 23 | SEN_SDO (LIS3DH SDO) |
+| 24 | SEN_SDI (LIS3DH SDA) |
+| 25 | SEN_SPC (LIS3DH SCL) |
+
+Which pool entry a channel samples depends on the build:
+
+- **`FAST_SPEED = true` (the shipped image)**: fixed. Channel *i* samples pool
+  *i*, so channels 0-14 are MKR_D0-D14 and channel 15 is PMOD[0] (PIO_01,
+  FPGA M3). `pin_map` is frozen and no capture path reads it: a `set_pin_map`
+  write is acknowledged and changes nothing. While the generator is attached to
+  the accelerometer bus, channels 13, 14 and 15 carry SEN_SDI, SEN_SPC and
+  SEN_SDO instead.
+- **`FAST_SPEED = false`**: run-time. Each channel samples
+  `pool(pin_map(channel))`, set through `PIN_MAP_WRITE`/`PIN_MAP_CHANNEL`/
+  `PIN_MAP_PIN`. Power-up map: channels 0-14 to pool 0-14, channel 15 to pool
+  24 (SEN_SDI).
 
 Each pool entry can independently be input (capture) or output (generator). The `pin_dir` and `pin_out` registers drive the bidirectional pads.
 
@@ -81,7 +94,7 @@ In non-FAST_SPEED mode, sample_clk = sys_clk = 12 MHz × PLL_MULT / PLL_DIV.
 Registered input sampling at fast_clk with three mux paths:
 - **Fast speed path**: `capture_data_fast_speed_r` — direct registered inputs with Fast_Mode=1
 - **Normal path**: `capture_data_fast_normal_r` — inputs synchronised through pin pool
-- **Mapped path**: `capture_data_fast_mapped_r` — pin_map selected
+- **Mapped path**: `capture_data_fast_mapped_r` — pin_map selected (non-`FAST_SPEED` builds only)
 
 ### Generator Wiring
 

@@ -6,6 +6,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from ..diagnostics.health import build_health
 from ..hardware.base import HardwareError
 from ..state import capture_manager
 from ..triggers.model import trigger_matrix
@@ -62,6 +63,17 @@ def device_capabilities():
         raise HTTPException(409, str(e))
     caps = dev.get_capabilities()
     return {**caps.model_dump(), "trigger_matrix": trigger_matrix(caps)}
+
+
+@router.get("/api/device/health")
+def device_health():
+    """Link health: counters with their meaning and ok/warning/bad verdicts.
+
+    Always answers at once, also disconnected or unplugged. It never waits for
+    the board: during a capture or another run the board values are the last
+    ones read, with their age. A value the board does not give is null.
+    """
+    return build_health(capture_manager)
 
 
 @router.get("/api/device/debug")

@@ -29,7 +29,9 @@ from .device_models import (DebugInfo, DeviceCapabilities, GeneratorConfig,
                             TriggerCapability)
 from .max1000_board import (
     BOARD_ANALOG_INPUTS,
+    DEFAULT_DIGITAL_PIN_INDEX,
     DIGITAL_PIN_MAP,
+    MAPPED_DIGITAL_PIN_INDEX,
     exposed_analog_count_for_current_rtl,
 )
 from .protocol import import_host_driver
@@ -352,6 +354,9 @@ class ExistingHostAdapter(HardwareDevice):
         # Monotonic time each PMOD CS pin's last precharge ended. A read of
         # that pin (or a failed read) removes the entry: the pin then floats.
         self._max6675_charged: Dict[int, float] = {}
+        # (driver object, board answered, status values, monotonic time) of
+        # the last health read.
+        self._health_cache: Optional[tuple] = None
 
     # ── lifecycle ────────────────────────────────────────────────────
 
@@ -579,6 +584,10 @@ class ExistingHostAdapter(HardwareDevice):
             ("spi_byte", "post_capture", ""), ("glitch", "post_capture", ""),
             ("decoder_error", "post_capture", ""),
         ]
+        # FAST_SPEED images (about 200 MHz) sample the pool directly and
+        # ignore set_pin_map; the driver tells them apart the same way.
+        clock = getattr(self._dev, "sample_clk", None)
+        fixed_map = clock is None or 190e6 <= float(clock) <= 210e6
         return DeviceCapabilities(
             digital_channels=16,
             analog_channels=exposed_analog_count_for_current_rtl(),
@@ -671,6 +680,9 @@ class ExistingHostAdapter(HardwareDevice):
                 f"{scan_frame_rate_hz(self._dev):,.0f} frames/s.",
             ],
             digital_pin_map=DIGITAL_PIN_MAP,
+            capture_channel_pins=(DEFAULT_DIGITAL_PIN_INDEX if fixed_map
+                                  else MAPPED_DIGITAL_PIN_INDEX),
+            pin_map_fixed=fixed_map,
             analog_pin_map=BOARD_ANALOG_INPUTS,
         )
 
@@ -2622,6 +2634,96 @@ class ExistingHostAdapter(HardwareDevice):
                          last_error=self._last_error,
                          command_log=self._command_log[-50:],
                          timings=timings, extra=extra)
+
+    def read_health(self, may_read: bool = True) -> dict:
+        """Counters for the health panel, without ever waiting for the board.
+
+        Both locks are only tried: during a held-CS stream the link lock
+        belongs to the reader thread, and waiting for it here while holding
+        the device lock would stall the stream.
+        """
+        dev = self._dev
+        if dev is None:
+            return {}
+        fresh = may_read and self._refresh_health()
+        cache = self._health_cache
+        data: Dict[str, Any] = {"source": "none", "age_s": None, "reply": None,
+                                "hw": {}}
+        if cache is not None and cache[0] is dev:
+            data = {"source": "live" if fresh else "cached",
+                    "age_s": 0.0 if fresh else time.monotonic() - cache[3],
+                    "reply": cache[1], "hw": cache[2]}
+        # plain host-side attributes: reading them sends nothing
+        pkt = getattr(dev, "pkt", None)
+        stats = getattr(dev, "accel_fifo_stats", None)
+        codec = getattr(dev, "_readback_codec", None)
+        data["host"] = {
+            "link_errors": getattr(pkt, "_link_errors", None),
+            "read_starved": getattr(pkt, "last_read_starved", None),
+            "generator_capture_error": getattr(dev, "last_gen_capture_error",
+                                               None),
+            "i2c_recoveries": getattr(dev, "accel_i2c_recoveries", None),
+            "fifo_stats": dict(stats) if stats is not None else None,
+            "fifo_status": getattr(dev, "last_accel_fifo_status", None),
+        }
+        data["info"] = {
+            "image_generation": getattr(dev, "image_generation", None),
+            "sample_clock_hz": getattr(dev, "sample_clk", None),
+            "readback_codec": codec() if codec is not None else None,
+            "last_error": self._last_error,
+        }
+        return data
+
+    def _refresh_health(self) -> bool:
+        """Read the board's status if it is free right now."""
+        from driver.spi_protocol import _LINK_LOCK
+        if not self._lock.acquire(blocking=False):
+            return False
+        try:
+            if not _LINK_LOCK.acquire(blocking=False):
+                return False
+            try:
+                dev = self._dev
+                if dev is None:
+                    return False
+                reply, values = self._read_health_registers(dev)
+                self._health_cache = (dev, reply, values, time.monotonic())
+                return True
+            finally:
+                _LINK_LOCK.release()
+        finally:
+            self._lock.release()
+
+    @staticmethod
+    def _read_health_registers(dev) -> tuple:
+        """(answered, values) from the status packet and two counters; none of
+        these reads changes anything in the FPGA."""
+        from driver import spi_protocol as proto
+        values: Dict[str, Any] = {}
+        try:
+            values = dict(dev.pkt.get_status())
+            if not values:
+                return False, {}
+            values["capture_state"] = {
+                proto.ST_CAPTURE_ARMED: "armed",
+                proto.ST_CAPTURE_BUSY: "capturing",
+                proto.ST_CAPTURE_DONE: "done",
+                proto.ST_CAPTURE_IDLE: "idle",
+            }.get(values.pop("capture_status", None))
+            # images without a version number may not have the counter
+            if getattr(dev, "image_generation", 0):
+                count = dev.pkt.read_register(proto.REG_PUMP_OVERFLOW_COUNT)
+                if count >= 0:
+                    values["overflow_count"] = count & 0xFF
+            if getattr(dev, "has_drop_counter", False):
+                count = dev.pkt.read_register(proto.REG_DROPPED_SAMPLES)
+                if count >= 0:
+                    values["dropped_register"] = count & 0xFFFF
+        except Exception:
+            # unplugged: what was read before the failure is kept
+            return "capture_state" in values, (
+                values if "capture_state" in values else {})
+        return True, values
 
     def self_test(self) -> dict:
         checks = []

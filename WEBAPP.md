@@ -265,7 +265,8 @@ channels* stored separately.
 MAX1000 board map for the RTL pin pool (MKR D0-D14, PMOD PIO_01-PIO_08, and
 the LIS3DH bus pins) plus the board-guide analogue inputs. Captured sessions
 carry header/FPGA-pin metadata on channels, and the Device page shows the full
-digital and analogue pin maps.
+digital and analogue pin maps, with the pin each capture channel samples. That
+mapping is fixed in the shipped FPGA image (channel 15 is PIO_01).
 
 ### Waveform performance
 
@@ -285,7 +286,7 @@ REST (see `/docs` for full schemas):
 
 ```
 GET  /api/status                         GET  /api/devices
-POST /api/connect | /api/disconnect      GET  /api/device/{metadata,capabilities,debug}
+POST /api/connect | /api/disconnect      GET  /api/device/{metadata,capabilities,health,debug}
 POST /api/device/self-test               POST /api/control/{acquire,release}
 POST /api/capture/{start,stop,arm,disarm}   GET /api/capture/state
 POST /api/capture/settings/validate

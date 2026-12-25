@@ -394,12 +394,13 @@ test('hardware-aligned device page', async ({ page }) => {
   await expect(page.locator('.at-a-glance').getByText(/You have control|Held by playwright/i)).toBeVisible();
   await expect(page.locator('.hero-badges').getByText('200.4 MHz sample clock')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Raw debug inspector' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Link health' }).getByRole('status')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Run self-test' })).toBeVisible();
   // The long pin tables are collapsed until asked for; finding a pin opens the map.
   await expect(page.getByText(/^Digital pin map \(\d+ pins\)$/)).toBeVisible();
-  await expect(page.getByText('D0-D14, PMOD, sensor bus')).toBeHidden();
+  await expect(page.getByText(/channel mapping is fixed in this FPGA image/)).toBeHidden();
   await page.getByLabel('Find a pin').fill('D3');
-  await expect(page.getByText('D0-D14, PMOD, sensor bus')).toBeVisible();
+  await expect(page.getByText(/channel mapping is fixed in this FPGA image/)).toBeVisible();
   await expect(page.getByText(/^Digital pin map \(1 of \d+ pins\)$/)).toBeVisible();
   await page.getByLabel('Find a pin').fill('');
   await takeExpandedPageScreenshot(page, 'device-page.png');
