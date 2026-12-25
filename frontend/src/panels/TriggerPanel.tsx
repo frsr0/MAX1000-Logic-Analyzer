@@ -3,6 +3,7 @@
 import { useApp } from '../state/appStore';
 import { api } from '../api/client';
 import { waveformView } from '../state/waveformStore';
+import { SequenceEditor } from './SequenceEditor';
 
 const EXEC_BADGE: Record<string, { label: string; cls: string }> = {
   hardware: { label: 'HW', cls: 'badge-hw' },
@@ -37,7 +38,7 @@ export function TriggerPanel() {
 
   const exec = matrix.find((m) => m.type === trig.type)?.execution ?? 'unavailable';
 
-  const needsChannels = !['none', 'timeout'].includes(trig.type);
+  const needsChannels = !['none', 'timeout', 'sequence'].includes(trig.type);
   const needsValue = ['bus_value', 'uart_byte', 'spi_byte', 'i2c_address', 'generic_pattern'].includes(trig.type);
   const needsWidth = ['pulse_wider', 'pulse_narrower', 'timeout', 'glitch'].includes(trig.type);
   const needsPattern = trig.type === 'pattern';
@@ -62,7 +63,8 @@ export function TriggerPanel() {
     setTrig({ pattern: bits.join('') });
   };
   const previewSteps: { state: string; text: string }[] = trig.type === 'sequence'
-    ? (trig.sequence_steps ?? []).map((step) => ({ state: '', text: step.type }))
+    ? (Array.isArray(trig.sequence_steps) ? trig.sequence_steps : [])
+      .map((step) => ({ state: '', text: String(step?.type ?? '?') }))
     : needsPattern
       ? patternChars.map((bit, i) => ({ state: patternState(bit), text: `${patternLabel(i)}=${patternState(bit)}` }))
       : [{ state: '', text: trig.type.replace(/_/g, ' ') }];
@@ -304,34 +306,32 @@ export function TriggerPanel() {
         </div>
       </details>}
       {needsSequence && (
-        <details className="advanced-options">
-          <summary>Sequence details</summary>
-          <div className="advanced-options-body">
-          <label className="field">
-            <span>Sequence steps (JSON)</span>
-            <input value={JSON.stringify(trig.sequence_steps ?? [])}
-              placeholder='[{"type":"uart_byte","value":85}]'
-              onChange={(e) => {
-                try { setTrig({ sequence_steps: JSON.parse(e.target.value) }); } catch { /* edit in progress */ }
-              }} />
-          </label>
+        <div className="field">
+          <div className="hint">
+            Not a hardware trigger: the capture does not wait for the sequence. After a
+            capture in a one-shot mode, the trigger marker is put on the first place the
+            steps occur in order, once a decoder on that capture has finished. Live modes
+            do not apply it.
+          </div>
+          <SequenceEditor steps={trig.sequence_steps}
+            onChange={(sequence_steps) => setTrig({ sequence_steps })} />
           <label className="field">
             <span>Sequence window (us)</span>
             <input type="number" min={0} step={0.1}
               value={(trig.window_s ?? 0) * 1e6}
               onChange={(e) => setTrig({ window_s: Number(e.target.value) / 1e6 })} />
           </label>
-          </div>
-        </details>
+          <div className="hint">Every step must start within this time of the first; 0 means no limit.</div>
+        </div>
       )}
       {activeSession && exec === 'post_capture' && (
         <>
         <h4 className="panel-step">Test on loaded capture</h4>
         <div className="button-row wrap">
-          <button onClick={() => searchExisting(Math.max(1, occurrence - 1))}
-            disabled={occurrence <= 1}>Previous match</button>
+          {!needsSequence && <button onClick={() => searchExisting(Math.max(1, occurrence - 1))}
+            disabled={occurrence <= 1}>Previous match</button>}
           <button onClick={() => searchExisting(occurrence)}>Search existing capture</button>
-          <button onClick={() => searchExisting(occurrence + 1)}>Next match</button>
+          {!needsSequence && <button onClick={() => searchExisting(occurrence + 1)}>Next match</button>}
         </div>
         </>
       )}

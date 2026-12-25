@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-12-25 - Notes, markers, unusual widths, sequence steps and checks
+
+- New: **session notes** on the Sessions page, shown under each name and edited
+  in place (saved on leaving the box, Escape restores). The search also looks
+  in notes, and so does bulk delete, which says so. A save over notes changed
+  elsewhere is refused and asks which to keep.
+- New: **Edit** on a marker: label, note, colour, kind and position (sample or
+  time). Changed: `PATCH .../markers/{id}` takes `kind`, clears a field given
+  as null, and refuses (422) a bad colour, sample or kind without storing
+  anything; adding a marker is checked the same way.
+- Changed: **unusual pulse widths** (Dashboard) cover every shown digital
+  channel. Highs and lows are judged apart and repeated widths, whole bit times
+  and idle gaps are normal, so ordinary UART, SPI and PWM are no longer flagged
+  by the hundred. The cut-off first and last widths are not judged.
+- New: **event-sequence trigger form**: steps as rows plus a JSON view that
+  says why text is not applied. Fixed: two equal steps no longer both match the
+  same event.
+- New: **Checks** tab: rules on decoded events, pass/fail per rule with a jump
+  to the event, JUnit XML, and the spec as JSON
+  ([guide](docs/wiki/frontend/user-guide.md#checks)).
+- Changed: `POST /api/sessions/{id}/validate` and `cli assert` no longer pass
+  when nothing could be checked (no decoder, one that has not finished, no
+  events, or a duration rule with no such event): `verdict` is `not_checked`
+  and `passed` is false. Unknown keys in a spec are an error (422, exit code
+  2). The JUnit file has one test case per rule.
+
 ## 2026-12-25 - Accelerometer registers and the DAC's power-up value
 
 - New: **Registers and FIFO** in the accelerometer app: every LIS3DH register

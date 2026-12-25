@@ -14,6 +14,7 @@ import { DecoderTable } from '../decoders/DecoderTable';
 import { AnalogPanel } from '../panels/AnalogPanel';
 import { CaptureControls } from '../panels/CaptureControls';
 import { ChannelPanel } from '../panels/ChannelPanel';
+import { ChecksPanel } from '../panels/ChecksPanel';
 import { DecoderPanel } from '../panels/DecoderPanel';
 import { ExportPanel } from '../panels/ExportPanel';
 import { MarkerPanel } from '../panels/MarkerPanel';
@@ -32,7 +33,7 @@ import { SuggestionBanner } from '../panels/SuggestionBanner';
 import { useLoadSuggestions } from '../state/decoderSuggestions';
 
 type Tab = 'capture' | 'channels' | 'trigger' | 'decoders' | 'measure'
-  | 'markers' | 'export' | 'replay' | 'raw' | 'analog' | 'dashboard' | 'eye' | 'persistence';
+  | 'markers' | 'export' | 'replay' | 'raw' | 'analog' | 'dashboard' | 'eye' | 'persistence' | 'checks';
 
 function sessionRateLabel(rate: number) {
   if (rate >= 1e6) return `${(rate / 1e6).toFixed(1)} MHz`;
@@ -71,6 +72,7 @@ const TAB_GROUPS: { label: string; tabs: { id: Tab; label: string }[] }[] = [
       { id: 'decoders', label: 'Decoders' },
       { id: 'measure', label: 'Measure' },
       { id: 'dashboard', label: 'Dashboard' },
+      { id: 'checks', label: 'Checks' },
       { id: 'eye', label: 'Eye diagram' },
       { id: 'persistence', label: 'Persistence' },
       { id: 'markers', label: 'Markers' },
@@ -107,6 +109,7 @@ function tabInfo(id: Tab, session: Session | null, bookmarkCount: number):
     case 'replay':
       return { count: 0, emptyReason: session.channels.some((c) => c.type === 'digital' || c.type === 'derived')
         ? undefined : 'No digital channels in this capture' };
+    case 'checks':
     case 'dashboard':
       return { count: 0, emptyReason: session.decoders.length
         ? undefined : 'No decoders yet: add one on the Decoders tab' };
@@ -282,6 +285,7 @@ export function CapturePage() {
           {tab === 'replay' && <ReplayPanel />}
           {tab === 'raw' && <RawInspector />}
           {tab === 'dashboard' && <DashboardPanel />}
+          {tab === 'checks' && <ChecksPanel />}
           {tab === 'eye' && <EyePanel />}
           {tab === 'persistence' && <PersistencePanel />}
         </div>

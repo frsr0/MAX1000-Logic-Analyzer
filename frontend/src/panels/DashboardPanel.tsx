@@ -4,6 +4,7 @@ import { api } from '../api/client';
 import { useApp } from '../state/appStore';
 import { waveformView } from '../state/waveformStore';
 import { kindLabel } from '../decoders/labels';
+import { TimingSuspectsList } from './TimingSuspectsList';
 
 /** `uart_byte` -> "UART byte", `decoder_error` -> "Decoder error". */
 export const eventTypeLabel = kindLabel;
@@ -21,41 +22,24 @@ function formatDuration(seconds: number): string {
 
 export function DashboardPanel() {
   const { activeSession } = useApp();
-  const [data, setData] = useState<any>(null);
-  const [suspects, setSuspects] = useState<any[]>([]);
-  const [channel, setChannel] = useState('');
+  // Held with its session, so another session's answer is never on screen.
+  const [held, setHeld] = useState<{ id: string; data: any } | null>(null);
   const [refresh, setRefresh] = useState(0);
   const dashboardRequest = useRef(0);
-  const suspectsRequest = useRef(0);
-  const timingChannels = (activeSession?.channels ?? []).filter((c) => c.type === 'digital' || c.type === 'derived');
   const sessionId = activeSession?.id;
   // Adding, rerunning or finishing a decoder changes these; the dashboard must follow.
   const decoderKey = (activeSession?.decoders ?? []).map((d) => `${d.id}:${d.status}:${d.event_count}`).join('|');
 
   useEffect(() => {
-    setData(null);
-    setSuspects([]);
-  }, [sessionId]);
-
-  useEffect(() => {
     if (!sessionId) return;
     const current = ++dashboardRequest.current;
     api.sessionDashboard(sessionId)
-      .then((result) => { if (current === dashboardRequest.current) setData(result); })
-      .catch(() => { if (current === dashboardRequest.current) setData(null); });
+      .then((result) => { if (current === dashboardRequest.current) setHeld({ id: sessionId, data: result }); })
+      .catch(() => { if (current === dashboardRequest.current) setHeld(null); });
   }, [sessionId, decoderKey, refresh]);
 
-  const activeChannel = timingChannels.some((c) => c.id === channel) ? channel : timingChannels[0]?.id ?? '';
-  useEffect(() => {
-    if (!sessionId) return;
-    const current = ++suspectsRequest.current;
-    if (!activeChannel) { setSuspects([]); return; }
-    api.timingSuspects(sessionId, activeChannel)
-      .then((result) => { if (current === suspectsRequest.current) setSuspects(result.suspects); })
-      .catch(() => { if (current === suspectsRequest.current) setSuspects([]); });
-  }, [sessionId, activeChannel, decoderKey, refresh]);
-
   if (!activeSession) return <NoSession />;
+  const data = held?.id === sessionId ? held!.data : null;
   if (!data) return <div className="panel-body hint">Loading protocol dashboard…</div>;
   const byType = Object.entries(data.by_type as Record<string, number>);
   const max = Math.max(1, ...byType.map(([, count]) => Number(count)));
@@ -108,20 +92,6 @@ export function DashboardPanel() {
       ))}
       {!events.length && <span className="hint">No decoded transactions available.</span>}
     </div>
-    <h4>Suspect timing annotations{activeChannel ? ` (${activeChannel})` : ''}</h4>
-    {timingChannels.length > 0 && <label className="field">
-      <span>Channel</span>
-      <select value={activeChannel} onChange={(e) => setChannel(e.target.value)}>
-        {timingChannels.map((c) => <option key={c.id} value={c.id}>{c.id} ({c.name})</option>)}
-      </select>
-    </label>}
-    {suspects.length ? <div className="dashboard-suspects">
-      {suspects.slice(0, 12).map((item: any) => <button key={`${item.start_sample}-${item.end_sample}`}
-        className="timing-suspect" onClick={() => waveformView.jumpTo(Number(item.start_sample))}>
-        <span className="mono">{item.duration_samples} samples</span>
-        <span>{item.kind}</span>
-        <span className="hint">expected ~{Number(item.median_samples).toFixed(1)}</span>
-      </button>)}
-    </div> : <span className="hint">No out-of-family pulse widths detected.</span>}
+    <TimingSuspectsList key={activeSession.id} session={activeSession} refresh={refresh} />
   </div>;
 }

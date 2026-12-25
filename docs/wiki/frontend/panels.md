@@ -2,20 +2,21 @@
 
 **Directory:** `frontend/src/panels/`
 
-The Capture page exposes 11 tabs:
+The Capture page exposes these tabs:
 
 | Panel | Purpose |
 |---|---|
 | `CaptureControls` | Source/acquisition/rate/depth/compression, validation findings, capture jobs |
 | `ChannelPanel` | Visibility, names/colors, row height, physical mapping, buses |
-| `TriggerPanel` | Hardware/post-capture trigger builder, search, auto-scope, navigation |
+| `TriggerPanel` | Hardware/post-capture trigger builder, search, auto-scope, navigation; the event sequence is a list of steps (`SequenceEditor`) with a JSON view |
 | `DecoderPanel` | Add/configure/run/cancel/remove decoders; quality and event counts |
 | `MeasurementPanel` | Create scoped measurements and compute cursor results |
 | `AnalogPanel` | Spectrum, spectrogram, correlation, envelope, threshold, event-correlation analysis; charts open as main-view tabs, tables stay in the panel |
-| `MarkerPanel` | Named markers/cursors, notes, colors, time/sample deltas |
+| `MarkerPanel` | Named markers: add, jump, note, remove; **Edit** changes label, note, colour, kind and position |
 | `ExportPanel` | CSV, JSON, VCD, PulseView-VCD, NPZ, HTML, and PDF downloads |
 | `RawInspector` | Bounded raw sample/value/hex inspection |
-| `DashboardPanel` | Protocol activity, event/error density, and decoder summaries |
+| `DashboardPanel` | Protocol activity, event/error density, decoder summaries, and unusual pulse widths per shown digital channel |
+| `ChecksPanel` | Rules on decoded events, verdict per rule with a jump to the event, JUnit XML, copy the spec |
 | `EyePanel` | Folded eye diagram of digital lines or analog voltage (optional differential subtract and threshold), with eye height and width; a folded "Eye settings" section adjusts window (UI), bins, max traces and (analog) hysteresis, trigger edge and holdoff, with a hint when settings change after a result; the chart opens as a main-view tab |
 
 | `PersistencePanel` | Channel, trigger channel and edge, level, window and fade of the persistence display |

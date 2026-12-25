@@ -58,7 +58,7 @@ def _lines(session: Session, wf: Optional[WaveformData],
     if session.generator:
         lines.extend(["", "Generator provenance:", str(session.generator)])
     if session.notes:
-        lines.extend(["", "Notes:", session.notes])
+        lines.extend(["", "Notes:", *session.notes.splitlines()])
     return lines
 
 

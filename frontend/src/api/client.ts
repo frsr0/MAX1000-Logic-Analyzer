@@ -3,7 +3,7 @@
 import type {
   BackendStatus, CaptureSettings, ChannelInfo, DecoderDescription, DecoderSuggestion,
   DecoderEvent, DecoderInstance, DeviceCapabilities, DeviceDescriptor,
-  DeviceMetadata, GeneratorConfig, GeneratorRouteCapability, LogEntry, Marker, MeasurementInstance,
+  CheckResult, CheckSpec, TimingSuspects, DeviceMetadata, GeneratorConfig, GeneratorRouteCapability, LogEntry, Marker, MeasurementInstance,
   MeasurementType, MilConfig, MilPresetSummary, MilRuntimeStatus,
   MilTransactionResponse, I2cClearResult, I2cRoute, I2cScanResult, I2cTarget, I2cTransferResult, Gp8600PatternRequest, Gp8600PatternStatus, Gp8600Request, Gp8600Result, Gp8600ScopeRequest, Gp8600Trace, MilAccelerometerConfig, MilAccelerometerStatus, Mcp4725TestResult, Mcp4725WaveformConfig, Mcp4725WaveformResult, Rs485BridgeConfig, Rs485BridgeStatus, Rs485Config, Rs485MonitorConfig, Rs485MonitorLog, Rs485MonitorStatus, Rs485Result, Rs485Trace, Session, SessionSummary, VirtualBridgeStatus,
   VirtualComPairCreateResponse, Max6675Config, Max6675Data, Max6675Note, Max6675NotesResponse, Max6675ReadResult, Max6675Status,
@@ -175,7 +175,7 @@ export const api = {
   sessions: (search = '', offset = 0, limit = 100, filters: SessionFilters = {}) => get<SessionListing>(
     `/api/sessions?search=${encodeURIComponent(search)}&offset=${offset}&limit=${limit}${filterQuery(filters)}`),
   session: (id: string) => get<Session>(`/api/sessions/${id}`),
-  patchSession: (id: string, body: Partial<{ name: string; notes: string; tags: string[]; channels: Partial<ChannelInfo>[] }>) =>
+  patchSession: (id: string, body: Partial<{ name: string; notes: string; notes_base: string; tags: string[]; channels: Partial<ChannelInfo>[] }>) =>
     patch<Session>(`/api/sessions/${id}`, body),
   deleteSession: (id: string) => del(`/api/sessions/${id}`),
   deleteMatchingSessions: (search: string, expected: number, filters: SessionFilters = {}) =>
@@ -263,9 +263,12 @@ export const api = {
     }
     return req<Persistence>('GET', `/api/sessions/${id}/persistence?${q.toString()}`, undefined, undefined, signal);
   },
-  timingSuspects: (id: string, channel: string) =>
-    get<{ channel: string; median_samples: number | null; suspects: any[] }>(
-      `/api/sessions/${id}/timing-suspects?channel=${encodeURIComponent(channel)}`),
+  timingSuspects: (id: string, channel: string, limit?: number, signal?: AbortSignal) =>
+    req<TimingSuspects>('GET',
+      `/api/sessions/${id}/timing-suspects?channel=${encodeURIComponent(channel)}${limit ? `&limit=${limit}` : ''}`,
+      undefined, undefined, signal),
+  validateSession: (id: string, body: { spec: CheckSpec; decoder_instance?: string; junit?: boolean }) =>
+    post<CheckResult>(`/api/sessions/${id}/validate`, body),
 
   // decoders
   decoderTypes: () => get<{ decoders: DecoderDescription[] }>('/api/decoders'),

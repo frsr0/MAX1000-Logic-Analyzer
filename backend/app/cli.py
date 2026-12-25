@@ -27,7 +27,7 @@ from .exports.vcd_export import vcd_export_iter
 from .state import store
 from .hardware.device_models import GeneratorConfig
 from .generator.sweep import run_preview_sweep
-from .validation import junit_xml, validate_events
+from .validation import check_decoders, junit_xml
 
 
 def _api_json(url: str, path: str, method: str = "GET", body: dict | None = None) -> dict:
@@ -143,11 +143,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "assert":
         session = _session(args.session_id)
-        events = []
-        for decoder in session.decoders:
-            if decoder.status == "done":
-                events.extend(store.load_decoder_events(session.id, decoder.id))
-        result = validate_events(events, json.loads(Path(args.spec).read_text(encoding="utf-8")))
+        try:
+            result = check_decoders(
+                session.decoders,
+                lambda did: store.load_decoder_events(session.id, did),
+                json.loads(Path(args.spec).read_text(encoding="utf-8")))
+        except ValueError as e:        # a bad spec, or not JSON at all
+            sys.stderr.write(f"invalid spec: {e}\n")
+            return 2
         if args.junit:
             Path(args.junit).write_text(junit_xml(result, session.name), encoding="utf-8")
         _write(json.dumps(result, indent=2) + "\n", None)

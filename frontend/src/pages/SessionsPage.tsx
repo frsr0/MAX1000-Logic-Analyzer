@@ -8,6 +8,7 @@ import { ConfirmButton } from '../components/ConfirmButton';
 import { TypedConfirmDialog } from '../components/TypedConfirmDialog';
 import { useAnalysisViews } from '../state/analysisViews';
 import { plural } from '../format/plural';
+import { SessionNotes } from './SessionNotes';
 
 function formatRate(rate: number) {
   return rate >= 1e6 ? `${(rate / 1e6).toFixed(1)} MHz` : `${(rate / 1e3).toFixed(1)} kHz`;
@@ -46,7 +47,7 @@ function modeOptions(counts: SessionCounts | null, selected: string) {
 }
 
 export function SessionsPage() {
-  const { refreshSessions, openSession, setPage, toast, activeSession } = useApp();
+  const { refreshSessions, refreshActiveSession, openSession, setPage, toast, activeSession } = useApp();
   const [compareWith, setCompareWith] = useState<string | null>(null);
   const [compareResult, setCompareResult] = useState<any>(null);
   const [alignmentOffset, setAlignmentOffset] = useState('');
@@ -94,7 +95,7 @@ export function SessionsPage() {
       count: total,
       details: [
         `${plural(total, 'session')} will be deleted: every one in the list, on all pages.`,
-        listed.search.trim() ? `Search: "${listed.search}"` : 'Search: none',
+        listed.search.trim() ? `Search: "${listed.search}" (in names, ids, tags and notes)` : 'Search: none',
         `Filters: ${applied.length ? applied.join(', ') : 'none'}`,
       ],
     });
@@ -185,7 +186,7 @@ export function SessionsPage() {
           <span>Search sessions</span>
           <input aria-label="Search sessions" value={search}
             onChange={(e) => { setSearch(e.target.value); setPageNumber(0); }}
-            placeholder="name, id, or tag" />
+            placeholder="name, id, tag, or notes" />
         </label>
       </div>
 
@@ -240,6 +241,11 @@ export function SessionsPage() {
                       onClick={() => setRenaming(s.id)}>Rename</button>
                   </span>
                 )}
+                <SessionNotes session={s} onSaved={() => {
+                  // The open capture holds its own copy of the session.
+                  if (s.id === activeSession?.id) void refreshActiveSession();
+                  void reload();
+                }} />
               </td>
               <td className="session-created" data-label="created">{new Date(s.created_at * 1000).toLocaleString()}</td>
               <td className="mono session-samples">{s.num_samples.toLocaleString()}</td>

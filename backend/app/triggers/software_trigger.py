@@ -27,7 +27,12 @@ def _event_value(event: dict) -> Optional[int]:
 def _event_matches(event: dict, event_type: str, value: Optional[int]) -> bool:
     if event.get("type") != event_type:
         return False
-    return value is None or _event_value(event) == int(value)
+    if value is None:
+        return True
+    try:
+        return _event_value(event) == int(value)
+    except (TypeError, ValueError):
+        return False        # a saved step with an unreadable value matches nothing
 
 
 def _protocol_event_trigger(trig: TriggerConfig,
@@ -172,22 +177,22 @@ def _sequence_trigger(trig: TriggerConfig,
         if not _event_matches(first, str(first_step.get("type", "")),
                               first_step.get("value")):
             continue
-        cursor = first
+        at = first_i
         ok = True
         for step in steps[1:]:
             typ = str(step.get("type", ""))
             value = step.get("value")
-            found = next((e for e in events[first_i:]
-                          if e.get("start_sample", 0) >= cursor.get("start_sample", 0)
-                          and _event_matches(e, typ, value)), None)
-            if found is None:
+            # Only events after the previous step's: one event is one step.
+            at = next((i for i in range(at + 1, len(events))
+                       if _event_matches(events[i], typ, value)), None)
+            if at is None:
                 ok = False
                 break
+            found = events[at]
             if window and (found.get("start_time", 0) -
                            first.get("start_time", 0)) > window:
                 ok = False
                 break
-            cursor = found
         if ok:
             return int(first.get("start_sample", 0))
     return None

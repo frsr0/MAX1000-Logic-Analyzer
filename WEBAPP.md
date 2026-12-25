@@ -300,12 +300,12 @@ GET  /api/sessions/{id}/decoders/{dec}/{annotations,table}
 GET  /api/sessions/{id}/decoder-events
 GET  /api/measurements/types             POST|PATCH|DELETE /api/sessions/{id}/measurements[/{m}]
 GET  /api/sessions/{id}/measurements/results?cursor_a=&cursor_b=
-GET|POST|PATCH|DELETE /api/sessions/{id}/markers[/{m}]
+GET|POST|PATCH|DELETE /api/sessions/{id}/markers[/{m}]   # PATCH: null clears label/note/color; bad values are a 422
 POST /api/sessions/{id}/trigger-search
 POST /api/sessions/{id}/export/{csv,json,vcd,npz,report}
 GET  /api/generator/{capabilities,status}  GET /api/generator/bitbang/presets
 POST /api/generator/{configure,start,stop,send,self-test,preview}
-POST /api/sessions/{id}/validate  GET /api/sessions/{id}/dashboard
+POST /api/sessions/{id}/validate  GET /api/sessions/{id}/dashboard   # validate: see below
 GET  /api/logs | /api/diagnostics        POST /api/diagnostics/{debug-bundle,run-self-test,mock-capture}
 GET  /api/qr | /connect | /pair?token=   GET /api/control
 GET  /api/serial/ports | /api/serial/ftdi | /api/serial/layout
@@ -318,6 +318,15 @@ POST /api/sessions/{id}/export/{pulseview,pdf}
 POST /api/generator/{sweep-preview,sweep-capture}
 POST /api/generator/sweep  GET /api/generator/sweep  POST /api/generator/sweep/stop   # timing-margin grid
 POST /api/diagnostics/live-accel-session
+
+validate takes {"spec": {...}, "decoder_instance"?, "junit"?}. spec keys (no
+others): expected_events [{type, fields}], min_events, max_errors (0 if left
+out), duration_bounds [{type, min_s, max_s}]. The answer has verdict
+(passed | failed | not_checked), passed (true only for "passed"), rules with a
+status, reason and sample each, problems and warnings.
+PATCH /api/sessions/{id} takes notes, and notes_base to refuse (409) a write
+over notes changed since they were read.
+timing-suspects?channel=d0 lists unusual pulse widths (count, suspects).
 
 Hardware lab (/api/mil):
 GET  /api/mil/{status,presets}           POST /api/mil/{load,start,stop,safe-stop,transaction}

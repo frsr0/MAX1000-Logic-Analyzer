@@ -1065,7 +1065,7 @@ export async function installMockApp(page: Page, options: { mockDevice?: boolean
     }
     if (req.method() === 'GET' && /\/api\/sessions\/[^/]+\/timing-suspects$/.test(new URL(req.url()).pathname)) {
       return route.fulfill(okJson({ channel: 'd0', median_samples: 10, mad_samples: 0, threshold_samples: 5,
-        suspects: [{ start_sample: 800, end_sample: 840, kind: 'pulse', duration_samples: 40, median_samples: 10 }] }));
+        count: 1, suspects: [{ start_sample: 800, end_sample: 840, level: 1, duration_samples: 40, expected_samples: 10 }] }));
     }
     if (req.method() === 'GET' && /\/api\/sessions\/[^/]+\/measurements\/results$/.test(new URL(req.url()).pathname)) {
       return route.fulfill(okJson({ measurements: makeSession().measurements }));

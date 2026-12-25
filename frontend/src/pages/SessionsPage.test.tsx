@@ -236,7 +236,7 @@ it('deletes everything the list shows, after the count is typed in a dialog', as
   fireEvent.click(await screen.findByRole('button', { name: 'Delete the 1 matching session' }));
   const dialog = screen.getByRole('dialog');
   expect(dialog.getAttribute('aria-modal')).toBe('true');
-  expect(within(dialog).getByText('Search: "HW"')).toBeTruthy();
+  expect(within(dialog).getByText('Search: "HW" (in names, ids, tags and notes)')).toBeTruthy();
   expect(within(dialog).getByText('Filters: none')).toBeTruthy();
   const confirm = within(dialog).getByRole('button', { name: 'Delete 1 session' }) as HTMLButtonElement;
   expect(confirm.disabled).toBe(true);

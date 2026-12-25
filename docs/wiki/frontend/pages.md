@@ -36,7 +36,9 @@ Key behaviour: auto-loads most recent session on mount, opens new session on cap
 ## SessionsPage (`SessionsPage.tsx`)
 
 Lists saved sessions in searchable, 100-row pages. Supports open, delete,
-duplicate, JSON/CSV/VCD import, and two-session comparison/alignment.
+duplicate, JSON/CSV/VCD import, and two-session comparison/alignment. Each row
+shows the start of the session's notes; click it (or **Add notes**) to edit.
+The search covers name, id, tags and notes.
 
 ## DevicePage (`DevicePage.tsx`)
 

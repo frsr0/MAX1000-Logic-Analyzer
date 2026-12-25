@@ -362,8 +362,13 @@ def test_cli_assert_skips_non_done_decoder(tmp_path, capsys, branch_session):
     session, _ = branch_session
     spec = tmp_path / "spec.json"
     spec.write_text('{"min_events":2}', encoding="utf-8")
+    # its events are not counted, and the check says it could not use them
+    assert cli.main(["assert", session.id, "--spec", str(spec)]) == 1
+    out = capsys.readouterr().out
+    assert '"event_count": 2' in out and '"verdict": "not_checked"' in out
+    assert "Decoder i2c has not run" in out
+    session.decoders[2].enabled = False
     assert cli.main(["assert", session.id, "--spec", str(spec)]) == 0
-    assert '"event_count": 2' in capsys.readouterr().out
 
 
 def test_mil_manual_capture_and_invalid_extra_channel(monkeypatch):

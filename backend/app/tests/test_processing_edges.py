@@ -2753,8 +2753,9 @@ def test_remaining_api_decoder_compare_and_waveform_branches(monkeypatch):
     assert len(eye["grid"]) == 64
     assert len(eye["grid"][0]) == 160
     suspect_wf = np.concatenate([
-        np.zeros(10, dtype=np.uint16), np.ones(10, dtype=np.uint16),
-        np.zeros(40, dtype=np.uint16), np.ones(10, dtype=np.uint16)])
+        np.full(10, n % 2, dtype=np.uint16) for n in range(12)] + [
+        np.zeros(40, dtype=np.uint16),
+        np.ones(10, dtype=np.uint16), np.zeros(10, dtype=np.uint16)])
     suspect = Session(name="timing-suspect", channels=default_digital_channels(1))
     store.save(suspect)
     store.save_waveform(suspect.id, _wf(digital=suspect_wf, rate=100))

@@ -5,6 +5,7 @@ import type { Marker } from '../api/types';
 import { useApp } from '../state/appStore';
 import { waveformView } from '../state/waveformStore';
 import { fmtTime } from '../waveform/renderer';
+import { MarkerEditor } from './MarkerEditor';
 import { NoSession } from './NoSession';
 
 /** Bookmarks only: the two cursors are markers on the server but not listed. */
@@ -32,6 +33,7 @@ function MarkerNote({ marker, name, onSave }: {
 export function MarkerPanel() {
   const { activeSession, toast } = useApp();
   const [label, setLabel] = useState('');
+  const [editing, setEditing] = useState<string | null>(null);
   const [, force] = useState(0);
 
   // Cursor A and the marker list live in waveformView, outside React.
@@ -73,6 +75,17 @@ export function MarkerPanel() {
     } catch (e: any) { toast('error', e.message); }
   };
 
+  const saveMarker = async (m: Marker, changes: Partial<Marker>) => {
+    try {
+      await api.patchMarker(activeSession.id, m.id, changes);
+      await refresh();
+      return true;
+    } catch (e: any) {
+      toast('error', e.message);
+      return false;
+    }
+  };
+
   return (
     <div className="panel-body">
       <div className="button-row">
@@ -104,6 +117,8 @@ export function MarkerPanel() {
                   <span className="mono">{fmtTime(m.sample / waveformView.sampleRate)}</span>
                   <span className="mono hint">#{m.sample}</span>
                 </button>
+                <button className="slim" aria-label={`Edit marker ${name}`} aria-expanded={editing === m.id}
+                  onClick={() => setEditing(editing === m.id ? null : m.id)}>Edit</button>
                 <button className="danger marker-remove" aria-label={`Remove marker ${name}`}
                   onClick={async () => {
                     try {
@@ -112,7 +127,10 @@ export function MarkerPanel() {
                     } catch (e: any) { toast('error', e.message); }
                   }}>Remove</button>
               </div>
-              <MarkerNote marker={m} name={name} onSave={(note) => saveNote(m, note)} />
+              {editing === m.id ? (
+                <MarkerEditor marker={m} name={name} sampleRate={waveformView.sampleRate}
+                  onSave={(changes) => saveMarker(m, changes)} onCancel={() => setEditing(null)} />
+              ) : <MarkerNote marker={m} name={name} onSave={(note) => saveNote(m, note)} />}
             </div>
           );
         })}

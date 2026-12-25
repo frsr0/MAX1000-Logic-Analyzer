@@ -215,7 +215,7 @@ def html_report(session: Session, wf: Optional[WaveformData],
 <h2>Markers & notes</h2>
 <table><tr><th>label</th><th>sample</th><th>time</th><th>kind</th><th>note</th></tr>
 {marker_rows or '<tr><td colspan=5>none</td></tr>'}</table>
-<p>{_esc(s.notes)}</p>
+<p style="white-space:pre-wrap">{_esc(s.notes)}</p>
 <h2>Diagnostics</h2>
 <table><tr><th>level</th><th>message</th></tr>
 {diag_rows or '<tr><td colspan=2>none</td></tr>'}</table>

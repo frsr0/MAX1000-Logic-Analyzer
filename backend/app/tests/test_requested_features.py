@@ -258,6 +258,7 @@ def test_session_listing_filters_and_pages_large_collections(monkeypatch):
             self.id = f"ses_{index}"
             self.name = f"capture {index}"
             self.tags = ["soak"] if index % 2 else []
+            self.notes = ""
             self.settings = type("S", (), {"mode": "single"})()
             self.device = type("D", (), {"mock": False})()
 

@@ -17,6 +17,7 @@ vi.mock('../panels/ExportPanel', () => ({ ExportPanel: () => <div>export panel</
 vi.mock('../panels/RawInspector', () => ({ RawInspector: () => <div>raw inspector</div> }));
 vi.mock('../panels/ReplayPanel', () => ({ ReplayPanel: () => <div>replay panel</div> }));
 vi.mock('../panels/DashboardPanel', () => ({ DashboardPanel: () => <div>dashboard panel</div> }));
+vi.mock('../panels/ChecksPanel', () => ({ ChecksPanel: () => <div>checks panel</div> }));
 vi.mock('../panels/EyePanel', () => ({ EyePanel: () => <div>eye panel</div> }));
 vi.mock('../panels/PersistencePanel', () => ({ PersistencePanel: () => <div>persistence panel</div> }));
 vi.mock('../panels/PersistenceView', () => ({ PersistenceView: () => <div>persistence picture</div> }));
@@ -185,7 +186,7 @@ it('renders a loaded capture and exercises every side-panel tab', () => {
   const tabs: [string, string][] = [
     ['Inputs', 'channel panel'], ['Trigger', 'trigger panel'],
     ['Decoders', 'decoder panel'], ['Measure', 'measurement panel'],
-    ['Analog', 'analog panel'], ['Dashboard', 'dashboard panel'],
+    ['Analog', 'analog panel'], ['Dashboard', 'dashboard panel'], ['Checks', 'checks panel'],
     ['Eye diagram', 'eye panel'], ['Persistence', 'persistence panel'], ['Markers', 'marker panel'],
     ['Export', 'export panel'], ['Replay', 'replay panel'], ['Raw data', 'raw inspector'],
     ['Capture setup', 'capture controls'],

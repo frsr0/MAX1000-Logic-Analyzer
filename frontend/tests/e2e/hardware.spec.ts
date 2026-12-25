@@ -726,8 +726,9 @@ test('mock capture dashboard shows protocol activity and errors', async ({ page 
   await expect(page.getByText('Activity heatmap')).toBeVisible();
   await expect(page.getByText('Bus transaction timeline')).toBeVisible();
   await expect(page.getByText('framing error')).toBeVisible();
-  await expect(page.getByText('Suspect timing annotations')).toBeVisible();
-  await expect(page.getByText('40 samples')).toBeVisible();
+  await expect(page.getByText('Unusual pulse widths')).toBeVisible();
+  await page.locator('.timing-channel summary').first().click();
+  await expect(page.getByText('40 samples').first()).toBeVisible();
   await expect(page.getByRole('region', { name: 'CAN and LIN bus health summaries' })).toBeVisible();
   await takeScreenshot(page, 'session-dashboard.png', { fullPage: true });
 });

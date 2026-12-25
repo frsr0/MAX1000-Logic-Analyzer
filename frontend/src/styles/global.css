@@ -1348,3 +1348,25 @@ button.i2c-cell { color: inherit; font-weight: 700; }
 .accel-registers .register-edit { align-items: end; margin-top: 6px; }
 .accel-registers .register-edit input { width: 90px; }
 @media (max-width: 500px) { .accel-registers .data-table { font-size: 11px; } }
+
+/* Session notes in the list, the marker editor, checks and sequence steps. */
+.session-notes-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; width: 100%; margin-top: 4px; text-align: left; white-space: pre-line; overflow-wrap: anywhere; color: var(--text-dim); text-decoration: none; }
+.session-notes-add { margin-top: 4px; opacity: 0.75; }
+.session-notes-editor { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; white-space: normal; }
+.session-notes-editor textarea { width: 100%; min-width: 0; box-sizing: border-box; resize: vertical; }
+.marker-editor, .sequence-editor, .check-rows { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.marker-editor input, .marker-editor textarea, .marker-editor select, .sequence-editor input, .sequence-editor textarea, .check-row input { min-width: 0; width: 100%; box-sizing: border-box; }
+.marker-editor input[type="color"] { width: 64px; height: 30px; padding: 2px; }
+.sequence-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.sequence-step, .check-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; }
+.sequence-type { flex: 2 1 140px; }
+.sequence-value { flex: 1 1 80px; }
+.sequence-step-actions { flex: 1 1 100%; }
+.check-row > .field { flex: 1 1 90px; min-width: 0; }
+.check-row > .field.wide { flex: 2 1 150px; }
+.field-error { color: var(--warning); font-size: 11px; }
+.check-results { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.check-results li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; overflow-wrap: anywhere; font-size: 12px; }
+.check-results .hint { flex: 1 1 100%; }
+.check-spec { width: 100%; box-sizing: border-box; }
+

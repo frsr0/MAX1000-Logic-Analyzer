@@ -14,6 +14,7 @@ from ..capture.sample_format import ADC_VREF, find_edges
 from ..capture.waveform_query import WaveformQuery
 from ..config import MAX_RAW_POINTS
 from ..diagnostics.sanity_checks import run_sanity_checks
+from ..measurements.timing import find_unusual_widths
 from ..state import capture_manager, store
 from ..waveform.analogue import (cross_correlation_delay, envelope, spectrum,
                                   spectrum_peaks, spectrogram)
@@ -720,38 +721,27 @@ def persistence(session_id: str, channel: str, trigger: Optional[str] = None,
 @router.get("/api/sessions/{session_id}/timing-suspects")
 def timing_suspects(session_id: str, channel: str, sigma: float = 3.0,
                     limit: int = 200):
-    """Find pulse/gap widths that are outliers for a digital channel."""
+    """Unusual pulse widths on one digital (or derived digital) channel.
+
+    Highs and lows are judged apart. A width the line repeats is normal, and
+    so is a whole number of bit times on a serial line, or idle time between
+    bursts. Listed are widths that are rare and far from every common one,
+    furthest first: unusual, not necessarily wrong. ``sigma`` scales how far
+    is far (3 = 20 %). ``count`` is how many there are before ``limit``. The
+    first and last widths are cut off by the capture and are not judged."""
     get_session_or_404(session_id)
     wf = get_waveform_or_404(session_id)
     try:
         bits = wf.channel_bits(channel)
     except KeyError as e:
         raise HTTPException(404, str(e))
-    edges = find_edges(bits, "any")
-    boundaries = np.concatenate(([0], edges, [len(bits)]))
-    widths = np.diff(boundaries).astype(np.float64)
-    if len(widths) < 3:
-        return {"channel": channel, "median_samples": None, "mad_samples": None, "suspects": []}
-    median = float(np.median(widths))
-    mad = float(np.median(np.abs(widths - median)))
-    threshold = max(2.0, float(sigma) * max(mad, 1.0), median * 0.5)
-    suspects = []
-    for index, width in enumerate(widths):
-        deviation = abs(float(width) - median)
-        if deviation <= threshold:
-            continue
-        start = int(boundaries[index]); end = int(boundaries[index + 1])
-        suspects.append({"start_sample": start, "end_sample": end,
-                         "level": int(bits[start]) if start < len(bits) else 0,
-                         "duration_s": float(width / wf.sample_rate),
-                         "duration_samples": int(width),
-                         "median_samples": median,
-                         "deviation_samples": deviation,
-                         "kind": "pulse" if index else "leading-gap"})
-    suspects.sort(key=lambda item: item["deviation_samples"], reverse=True)
-    return {"channel": channel, "median_samples": median,
-            "mad_samples": mad, "threshold_samples": threshold,
-            "suspects": suspects[:max(1, min(2000, int(limit)))]}
+    found = find_unusual_widths(bits, sigma, limit)
+    if found is None:
+        return {"channel": channel, "median_samples": None, "mad_samples": None,
+                "pulses": 0, "count": 0, "suspects": []}
+    for item in found["suspects"]:
+        item["duration_s"] = item["duration_samples"] / wf.sample_rate
+    return {"channel": channel, **found}
 
 
 @router.get("/api/sessions/{session_id}/sanity")

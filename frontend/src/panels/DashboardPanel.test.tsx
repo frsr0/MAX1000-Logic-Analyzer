@@ -28,7 +28,7 @@ it('renders protocol health, heatmap, event and timing navigation from server re
     events: [{ id: 'e', start_sample: 400, start_time: 0.4, type: 'UART', label: '', severity: undefined }],
   };
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => String(input).includes('timing-suspects')
-    ? Response.json({ suspects: [{ start_sample: 600, end_sample: 610, duration_samples: 10, kind: 'short', median_samples: 20 }] })
+    ? Response.json({ suspects: [{ start_sample: 600, end_sample: 610, duration_samples: 10, level: 1, expected_samples: 20 }], channel: 'd0', count: 1 })
     : Response.json(dashboard)));
   useApp.setState({ activeSession: session('s', { num_samples: 100, sample_rate: 1000, channels: [{ id: 'd0', type: 'digital' }] as never[] }) });
   render(<DashboardPanel />);
@@ -43,7 +43,7 @@ it('renders protocol health, heatmap, event and timing navigation from server re
   expect(screen.getByTitle('event activity over capture time').children).toHaveLength(2);
   fireEvent.click(screen.getByTitle('0.400000 s · UART'));
   expect([waveformView.start, waveformView.end]).toEqual([350, 450]);
-  fireEvent.click(screen.getByText('10 samples'));
+  fireEvent.click(await screen.findByText('10 samples'));
   expect([waveformView.start, waveformView.end]).toEqual([550, 650]);
 });
 
@@ -62,7 +62,7 @@ it('shows empty outcomes and handles unavailable dashboard and timing services',
   // the timing request was made and its failure has been handled.
   await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
   await act(async () => { await Promise.resolve(); });
-  expect(screen.getByText('No out-of-family pulse widths detected.')).toBeTruthy();
+  expect(screen.getByText('Could not be checked: d0')).toBeTruthy();
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
   useApp.setState({ activeSession: session('broken') });
   rerender(<DashboardPanel />);
@@ -127,19 +127,108 @@ it('ignores an out-of-order dashboard reply', async () => {
   expect(screen.getByText('22')).toBeTruthy();
 });
 
-it('lets the user pick which channel the timing suspects are computed for', async () => {
-  const fetcher = vi.fn(async (input: RequestInfo | URL) => String(input).includes('timing-suspects')
-    ? Response.json({ suspects: [] }) : Response.json(emptyDashboard));
+const timing = (channel: string, widths: number[], count = widths.length) => ({ channel, count,
+  suspects: widths.map((duration_samples, i) => ({ start_sample: 100 + i, end_sample: 101 + i, level: i % 2,
+    duration_samples, expected_samples: 50 })) });
+const many = (n: number) => Array.from({ length: n }, (_, i) => 1000 + i);
+
+it('checks every shown digital channel and folds each one behind a summary', async () => {
+  const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (!url.includes('timing-suspects')) return Response.json(emptyDashboard);
+    if (url.includes('=d0')) return Response.json(timing('d0', [7, 90]));
+    if (url.includes('=d2')) return Response.json({ detail: 'no such channel' }, { status: 404 });
+    return Response.json(timing('d1', []));
+  });
   vi.stubGlobal('fetch', fetcher);
   useApp.setState({ activeSession: session('c', { channels: [
-    { id: 'a0', name: 'A0', type: 'analog' }, { id: 'd0', name: 'D0', type: 'digital' }, { id: 'd1', name: 'D1', type: 'derived' }] as never[] }) });
+    { id: 'a0', name: 'A0', type: 'analog' }, { id: 'd0', name: 'Data', type: 'digital', enabled: true },
+    { id: 'd1', name: 'D1', type: 'derived' }, { id: 'd2', name: 'D2', type: 'digital' },
+    { id: 'd3', name: 'off', type: 'digital', enabled: false }] as never[] }) });
   render(<DashboardPanel />);
-  await screen.findByText('Suspect timing annotations (d0)');
-  const select = screen.getByLabelText('Channel') as HTMLSelectElement;
-  expect([...select.options].map((o) => o.value)).toEqual(['d0', 'd1']);
-  fireEvent.change(select, { target: { value: 'd1' } });
-  await screen.findByText('Suspect timing annotations (d1)');
-  await waitFor(() => expect(fetcher.mock.calls.some(([url]) => String(url).includes('timing-suspects?channel=d1'))).toBe(true));
+  expect((await screen.findByText('No unusual widths: d1')).textContent).toBeTruthy();
+  await screen.findByText('Could not be checked: d2');
+  expect(document.querySelector('.timing-channel summary')?.textContent)
+    .toBe('d0 Data: 2 unusual widths, furthest 7 vs 50 samples');
+  const asked = fetcher.mock.calls.map(([url]) => String(url)).filter((url) => url.includes('timing'));
+  expect(asked.map((url) => url.split('channel=')[1])).toEqual(['d0', 'd1', 'd2']);
+  expect([screen.getByText('low'), screen.getByText('high')].length).toBe(2);
+  fireEvent.click(screen.getByText('90 samples'));
+  expect([waveformView.start, waveformView.end]).toEqual([51, 151]);
+  expect(screen.queryByRole('button', { name: /Show more/ })).toBeNull();
+});
+
+it('says when no digital channel is shown', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(emptyDashboard)));
+  useApp.setState({ activeSession: session('none') });
+  render(<DashboardPanel />);
+  expect(await screen.findByText('No digital channels are shown.')).toBeTruthy();
+});
+
+it('shows more on request, fetching the rest only when it is needed', async () => {
+  const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (!url.includes('timing-suspects')) return Response.json(emptyDashboard);
+    return Response.json(timing('d0', many(url.includes('limit=2000') ? 200 : 70), 2500));
+  });
+  vi.stubGlobal('fetch', fetcher);
+  useApp.setState({ activeSession: session('more', { channels: [{ id: 'd0', type: 'digital' }] as never[] }) });
+  render(<DashboardPanel />);
+  const rows = () => document.querySelectorAll('.timing-suspect').length;
+  const more = () => fireEvent.click(screen.getByRole('button', { name: 'Show more of d0' }));
+  await screen.findByText(/2,500 unusual widths/);
+  expect(rows()).toBe(10);
+  more();
+  expect(rows()).toBe(40);
+  more();
+  await waitFor(() => expect(rows()).toBe(160));
+  more();
+  more();
+  expect(rows()).toBe(200);
+  expect(screen.getByText('Only the 2000 furthest are listed.')).toBeTruthy();
+  expect(fetcher.mock.calls.some(([url]) => String(url).includes('limit=2000'))).toBe(true);
+});
+
+it('keeps the list when the longer one cannot be fetched', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (!url.includes('timing-suspects')) return Response.json(emptyDashboard);
+    if (url.includes('limit=2000')) throw new Error('offline');
+    return Response.json(timing('d0', many(12), 300));
+  }));
+  useApp.setState({ activeSession: session('lost', { channels: [{ id: 'd0', type: 'digital' }] as never[] }) });
+  render(<DashboardPanel />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Show more of d0' }));
+  await act(async () => { await Promise.resolve(); });
+  expect(document.querySelectorAll('.timing-suspect')).toHaveLength(12);
+});
+
+it('does not ask again for decoder changes, only for Refresh, and drops replies of an old session', async () => {
+  const replies: ((r: Response) => void)[] = [];
+  const signals: AbortSignal[] = [];
+  vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    if (!String(input).includes('timing-suspects')) return Promise.resolve(Response.json(emptyDashboard));
+    signals.push(init!.signal!);
+    return new Promise<Response>((resolve) => { replies.push(resolve); });
+  }));
+  const channels = [{ id: 'd0', type: 'digital' }, { id: 'd1', type: 'digital' }] as never[];
+  useApp.setState({ activeSession: session('one', { channels }) });
+  render(<DashboardPanel />);
+  await screen.findByText('UART byte');
+  await waitFor(() => expect(replies).toHaveLength(1));       // one channel at a time
+  expect(screen.getByText('Checked 0 of 2 channels…')).toBeTruthy();
+  act(() => useApp.setState({ activeSession: session('one', { channels, decoders: [decoder(9)] }) }));
+  expect(replies).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  await waitFor(() => expect(replies).toHaveLength(2));
+  expect(signals[0].aborted).toBe(true);
+  act(() => useApp.setState({ activeSession: session('two', { channels }) }));
+  await waitFor(() => expect(replies).toHaveLength(3));
+  expect(signals[1].aborted).toBe(true);
+  await act(async () => { replies[1](Response.json(timing('d0', [77]))); });
+  expect(screen.queryByText('77 samples')).toBeNull();
+  // the old run asks for nothing more
+  expect(replies).toHaveLength(3);
 });
 
 it('labels event types readably', () => {
@@ -157,27 +246,16 @@ it.each([[0, 1000, '0 s'], [3000, 1000, '3.00 s'], [50, 1_000_000, '50.0 µs'], 
     expect(document.querySelector('.dashboard-heatmap-axis')?.textContent).toBe(`0 s${label}`);
   });
 
-it('drops stale successes and failures from superseded dashboard and timing requests', async () => {
+it('drops stale successes and failures from superseded dashboard requests', async () => {
   const dash: { resolve: (r: Response) => void; reject: (e: Error) => void }[] = [];
-  const timing: typeof dash = [];
-  const pending = (list: typeof dash) => new Promise<Response>((resolve, reject) => { list.push({ resolve, reject }); });
-  vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => pending(String(input).includes('timing-suspects') ? timing : dash)));
-  const channels = [{ id: 'd0', name: 'D0', type: 'digital' }, { id: 'd1', name: 'D1', type: 'digital' }] as never[];
-  useApp.setState({ activeSession: session('stale', { channels }) });
+  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve, reject) => { dash.push({ resolve, reject }); })));
+  useApp.setState({ activeSession: session('stale') });
   render(<DashboardPanel />);
   await waitFor(() => expect(dash).toHaveLength(1));
-  useApp.setState({ activeSession: session('stale', { channels, decoders: [decoder(1)] }) });
+  useApp.setState({ activeSession: session('stale', { decoders: [decoder(1)] }) });
   await waitFor(() => expect(dash).toHaveLength(2));
-  await waitFor(() => expect(timing).toHaveLength(2));
   await act(async () => { dash[1].resolve(Response.json({ ...emptyDashboard, event_count: 8 })); });
   await screen.findByText('8');
   await act(async () => { dash[0].reject(new Error('late')); });
   expect(screen.getByText('8')).toBeTruthy();
-  fireEvent.change(screen.getByLabelText('Channel'), { target: { value: 'd1' } });
-  await waitFor(() => expect(timing).toHaveLength(3));
-  await act(async () => { timing[2].resolve(Response.json({ suspects: [{ start_sample: 1, end_sample: 2, duration_samples: 77, kind: 'long', median_samples: 5 }] })); });
-  await screen.findByText('77 samples');
-  await act(async () => { timing[1].resolve(Response.json({ suspects: [] })); });
-  await act(async () => { timing[0].reject(new Error('late timing')); });
-  expect(screen.getByText('77 samples')).toBeTruthy();
 });

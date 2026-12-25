@@ -115,6 +115,47 @@ configuration, decoder results, measurements, markers, diagnostics, and the
 immutable waveform. Export formats include CSV, JSON, VCD, NPZ, and HTML
 reports.
 
+**Notes** are under each session's name. They are saved when you leave the box
+or press Ctrl+Enter; Escape restores. If they were changed somewhere else in
+the meantime you are asked which to keep. The search finds text in them.
+
+**Markers** (side panel) have an **Edit** button: label, note, colour, kind
+(bookmark, trigger, error, glitch) and position, as a sample number or a time.
+Error and glitch markers are drawn red.
+
+## Unusual pulse widths
+
+The **Dashboard** tab checks every shown digital channel and lists widths that
+are rare and far from the ones the line repeats. Highs and lows are judged
+apart; whole bit times and repeated idle gaps count as normal; the first and
+last widths, cut off by the capture, are ignored. Unusual does not mean wrong.
+Click a width to jump to it. Press **Refresh** after a Live capture.
+
+## Event-sequence trigger
+
+On the **Trigger** tab, **Event sequence** takes ordered steps: an event type
+and optionally a value in hex, compared with the event's byte, MOSI/MISO,
+address, value or word. It is not a hardware trigger. After a single capture the
+trigger marker is put on the first match once a decoder has finished; Live
+modes do not apply it. The window limits how long after the first step the
+others may start.
+
+## Checks
+
+The **Checks** tab tests the decoded events: the most error events (0 when left
+empty, always checked), the fewest events, events that must occur (with field
+values such as `byte=0x55`) and how long events may last. Choose one decoder or
+all, then **Run checks**. The verdict is:
+
+- **Passed**: every rule held;
+- **Failed**: a rule was broken;
+- **Not checked**: no decoder, one that has not finished or failed, no events,
+  or a duration rule with no event of that type. It is not a pass.
+
+The rules are kept in the browser. **Download JUnit XML** gives one test case
+per rule, and **Copy spec as JSON** gives the `spec` for
+`POST /api/sessions/{id}/validate` or `cli assert --spec`.
+
 ## Generate protocol traffic
 
 Open **Generator** to exercise a protocol route and optionally capture the

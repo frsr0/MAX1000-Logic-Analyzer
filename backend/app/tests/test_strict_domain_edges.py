@@ -58,18 +58,18 @@ def test_validation_reports_every_failure_category_and_duration_bound():
         ],
     })
 
-    assert result == {
-        "passed": False,
-        "event_count": 2,
-        "error_count": 1,
-        "failures": [
-            "missing event {'type': 'short', 'fields': {'value': 2}}",
-            "expected at least 3 events, got 2",
-            "expected at most 0 errors, got 1",
-            "short duration below minimum: 0.10000000000000009",
-            "long duration above maximum: 3.0",
-        ],
-    }
+    assert result["passed"] is False and result["verdict"] == "failed"
+    assert (result["event_count"], result["error_count"]) == (2, 1)
+    assert result["failures"] == [
+        "missing event {'type': 'short', 'fields': {'value': 2}}",
+        "expected at least 3 events, got 2",
+        "expected at most 0 errors, got 1",
+        "short duration below minimum: 0.10000000000000009",
+        "long duration above maximum: 3.0",
+        "No absent events: the duration was not checked",
+    ]
+    assert [rule["status"] for rule in result["rules"]] == [
+        "failed", "failed", "failed", "failed", "failed", "not_checked"]
 
 
 @pytest.mark.parametrize(

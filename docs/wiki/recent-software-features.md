@@ -8,6 +8,17 @@ with user-facing behavior, API names, and implementation boundaries.
 
 Each of these has its own page; the [CHANGELOG](../../CHANGELOG.md) has the detail.
 
+- **Checks** on decoded events (Capture, Checks tab;
+  `POST /api/sessions/{id}/validate`): rules, a verdict of passed, failed or
+  not checked, JUnit XML ([guide](frontend/user-guide.md#checks)).
+- **Event-sequence trigger form**: ordered steps (event type and value) and a
+  window. It is found after the capture, from decoder results, in one-shot
+  modes only.
+- **Unusual pulse widths** for every shown digital channel on the Dashboard
+  (`GET /api/sessions/{id}/timing-suspects?channel=`): rare widths far from the
+  ones the line repeats, not proof of a fault.
+- **Marker editing** and **session notes** in the window
+  ([guide](frontend/user-guide.md#save-and-reopen-captures)).
 - **LIS3DH registers and FIFO** in the accelerometer app: fields in words,
   guarded writes with read-back, and restore
   ([guide](accelerometer.md#registers-and-fifo)).

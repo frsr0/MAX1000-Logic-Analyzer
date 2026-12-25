@@ -1,9 +1,10 @@
 """Session CRUD, markers, comparison, JSON import."""
 from __future__ import annotations
 
+import re
 import time
 from enum import Enum
-from typing import Annotated, Any, Dict, List, Optional
+from typing import Annotated, Any, Dict, List, Optional, get_args
 
 import numpy as np
 import heapq
@@ -43,13 +44,14 @@ def is_test_run(session: Session) -> bool:
 
 
 def _search_matches(search: str) -> List[Session]:
-    """Sessions whose name, id or tag contains ``search`` (all, if blank)."""
+    """Sessions whose name, id, tag or notes contain ``search`` (all, if blank)."""
     sessions = store.list_sessions()
     needle = search.strip().casefold()
     if not needle:
         return sessions
     return [s for s in sessions if needle in s.name.casefold()
             or needle in s.id.casefold()
+            or needle in s.notes.casefold()
             or any(needle in tag.casefold() for tag in s.tags)]
 
 
@@ -173,11 +175,22 @@ class SessionPatch(BaseModel):
     notes: Optional[str] = None
     tags: Optional[List[str]] = None
     channels: Optional[List[Dict[str, Any]]] = None   # partial channel updates
+    # The notes an edit started from: the patch is refused (409) if they have
+    # changed since, so an old editor cannot overwrite newer notes.
+    notes_base: Optional[str] = None
 
 
 @router.patch("/api/sessions/{session_id}")
 def patch_session(session_id: str, patch: SessionPatch):
+    """Rename, tag, annotate or reconfigure channels; only given fields change.
+
+    ``notes`` replaces the notes ("" clears them). With ``notes_base`` (the
+    notes as last read) the call is a 409 if somebody else changed them since.
+    """
     session = get_session_or_404(session_id)
+    if (patch.notes is not None and patch.notes_base is not None
+            and session.notes not in (patch.notes_base, patch.notes)):
+        raise HTTPException(409, "The notes were changed elsewhere since they were read")
     if patch.name is not None:
         session.name = patch.name
     if patch.notes is not None:
@@ -512,9 +525,36 @@ def list_markers(session_id: str):
                         for m in get_session_or_404(session_id).markers]}
 
 
+_MARKER_COLOR = re.compile(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
+_CURSOR_KINDS = ("cursor_a", "cursor_b")
+
+
+def _check_marker(session: Session, fields: Dict[str, Any]) -> None:
+    """422 for a marker value that must not be stored. An unknown kind written
+    into a session made it unloadable (see patch_session)."""
+    sample = fields.get("sample")
+    # A session without samples (accelerometer tracking) has no upper bound.
+    if sample is not None and (sample < 0 or (
+            session.num_samples and sample >= session.num_samples)):
+        raise HTTPException(
+            422, f"sample {sample} is outside the capture "
+                 f"(0 to {max(0, session.num_samples - 1)})")
+    color = fields.get("color")
+    if color is not None and not _MARKER_COLOR.fullmatch(color):
+        raise HTTPException(422, f"color must be #rgb or #rrggbb, not {color!r}")
+    kind = fields.get("kind")
+    kinds = get_args(Marker.model_fields["kind"].annotation)
+    if kind is not None and kind not in kinds:
+        raise HTTPException(
+            422, f"Unknown marker kind {kind!r}: one of {', '.join(kinds)}")
+
+
 @router.post("/api/sessions/{session_id}/markers")
 def add_marker(session_id: str, req: MarkerCreate):
+    """Add a marker at ``sample``. ``kind`` is manual, trigger, error, glitch,
+    cursor_a or cursor_b; ``color`` is #rrggbb."""
     session = get_session_or_404(session_id)
+    _check_marker(session, req.model_dump())
     marker = Marker(id=new_id("mrk"), **req.model_dump())
     session.markers.append(marker)
     store.save(session)
@@ -526,15 +566,37 @@ class MarkerPatch(BaseModel):
     label: Optional[str] = None
     note: Optional[str] = None
     color: Optional[str] = None
+    kind: Optional[str] = None
 
 
 @router.patch("/api/sessions/{session_id}/markers/{marker_id}")
 def patch_marker(session_id: str, marker_id: str, patch: MarkerPatch):
+    """Change the given fields of a marker; the others stay.
+
+    Clear a field with null (or "" for text): ``label``, ``note`` and
+    ``color`` can be cleared, ``sample`` and ``kind`` cannot. ``kind`` is
+    manual, trigger, error, glitch, cursor_a or cursor_b (one marker per
+    cursor); error and glitch markers are drawn red whatever their ``color``.
+    A refused patch stores nothing."""
     session = get_session_or_404(session_id)
     marker = next((m for m in session.markers if m.id == marker_id), None)
     if marker is None:
         raise HTTPException(404, f"Marker not found: {marker_id}")
-    for k, v in patch.model_dump(exclude_none=True).items():
+    fields = patch.model_dump(exclude_unset=True)
+    for name in ("sample", "kind"):
+        if name in fields and fields[name] is None:
+            raise HTTPException(422, f"{name} cannot be cleared")
+    for name in ("label", "note"):
+        if name in fields and fields[name] is None:
+            fields[name] = ""
+    if fields.get("color") == "":
+        fields["color"] = None
+    _check_marker(session, fields)
+    kind = fields.get("kind")
+    if kind in _CURSOR_KINDS and any(
+            m.kind == kind and m is not marker for m in session.markers):
+        raise HTTPException(409, f"There is already a {kind} marker")
+    for k, v in fields.items():
         setattr(marker, k, v)
     store.save(session)
     return marker.model_dump()

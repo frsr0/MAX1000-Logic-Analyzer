@@ -119,7 +119,7 @@ export interface TriggerConfig {
   bit_order?: 'msb_first' | 'lsb_first';
   occurrence?: number;
   window_s?: number | null;
-  sequence_steps?: { type: string; value?: number | null }[];
+  sequence_steps?: { type: string; value?: number | null; [key: string]: unknown }[];
   min_duration_s?: number | null;
   max_duration_s?: number | null;
   consecutive?: number;
@@ -264,6 +264,46 @@ export interface Marker {
   kind: string;
   channel?: string | null;
   color?: string | null;
+}
+
+export interface UnusualWidth {
+  start_sample: number;
+  end_sample: number;
+  level: number;
+  duration_samples: number;
+  duration_s: number;
+  median_samples: number;
+  expected_samples: number;
+  deviation_samples: number;
+}
+
+export interface TimingSuspects {
+  channel: string;
+  median_samples: number | null;
+  /** All there are; ``suspects`` holds the furthest ones up to the limit. */
+  count: number;
+  suspects: UnusualWidth[];
+}
+
+export type Verdict = 'passed' | 'failed' | 'not_checked';
+
+export interface CheckSpec {
+  expected_events?: { type: string; fields?: Record<string, unknown> }[];
+  min_events?: number;
+  max_errors?: number;
+  duration_bounds?: { type: string; min_s?: number; max_s?: number }[];
+}
+
+export interface CheckResult {
+  passed: boolean;
+  verdict: Verdict;
+  event_count: number;
+  error_count: number;
+  failures: string[];
+  problems: string[];
+  warnings: string[];
+  rules: { rule: string; index: number; label: string; status: Verdict; reason: string; sample: number | null }[];
+  junit_xml?: string;
 }
 
 export interface SessionSummary {

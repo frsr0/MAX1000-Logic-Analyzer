@@ -106,18 +106,97 @@ it('configures value, width, baud and occurrence trigger fields', () => {
   expect(screen.queryByText('Channels')).toBeNull(); expect(screen.queryByText('Minimum duration (µs)')).toBeNull();
 });
 
-it('edits sequence JSON while tolerating incomplete JSON and limits its preview', () => {
-  setTrigger({ type: 'sequence', sequence_steps: Array.from({ length: 17 }, (_, index) => ({ type: index ? 'event' : 'uart_byte' })),
-    window_s: 2e-6, execution: 'post_capture' });
+const stored = () => useApp.getState().captureSettings.trigger.sequence_steps as unknown[];
+const box = (name: string) => screen.getByRole('combobox', { name }) as HTMLInputElement;
+const text = (name: string) => screen.getByRole('textbox', { name }) as HTMLInputElement;
+const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const sequenceOf = (sequence_steps: unknown) => {
+  setTrigger({ type: 'sequence', sequence_steps: sequence_steps as never, execution: 'post_capture' });
   render(<TriggerPanel />);
-  fireEvent.click(screen.getByText('Sequence details'));
-  expect(screen.getByText(/17 steps; first 16 shown/)).toBeTruthy();
-  const input = screen.getByPlaceholderText(/uart_byte/);
-  fireEvent.change(input, { target: { value: '[' } });
-  expect(useApp.getState().captureSettings.trigger.sequence_steps).toHaveLength(17);
-  fireEvent.change(input, { target: { value: '[{"type":"pattern"}]' } });
+};
+
+it('says the sequence runs after the capture and asks for no channels or occurrence', () => {
+  useApp.setState({ activeSession: session('s') });
+  sequenceOf([]);
+  expect(screen.getByText(/Not a hardware trigger/).textContent).toContain('Live modes do not apply it');
+  expect(screen.queryByText('Input channels')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Next match' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Search existing capture' })).toBeTruthy();
+});
+
+it('adds, edits, reorders and removes sequence steps and sets the window', () => {
+  sequenceOf([]);
+  expect(screen.getByText('No steps yet, so nothing matches.')).toBeTruthy();
+  press('Add step');
+  press('Add step');
+  fireEvent.change(box('Event type of step 2'), { target: { value: 'spi_word' } });
+  fireEvent.change(text('Value of step 1'), { target: { value: '0x5A' } });
+  fireEvent.change(text('Value of step 2'), { target: { value: '7' } });
+  expect(stored()).toEqual([{ type: 'uart_byte', value: 90 }, { type: 'spi_word', value: 7 }]);
+  fireEvent.blur(text('Value of step 1'));
+  expect(text('Value of step 1').value).toBe('5a');
+  press('Move step 2 up');
+  expect(stored()).toEqual([{ type: 'spi_word', value: 7 }, { type: 'uart_byte', value: 90 }]);
+  press('Move step 1 down');
+  expect(text('Value of step 1').value).toBe('5a');
+  fireEvent.change(text('Value of step 1'), { target: { value: '' } });
+  expect(stored()[0]).toEqual({ type: 'uart_byte' });
+  press('Remove step 1');
+  expect(stored()).toEqual([{ type: 'spi_word', value: 7 }]);
   fireEvent.change(screen.getByRole('spinbutton', { name: 'Sequence window (us)' }), { target: { value: '10' } });
-  expect(useApp.getState().captureSettings.trigger).toMatchObject({ sequence_steps: [{ type: 'pattern' }], window_s: 1e-5 });
+  expect(useApp.getState().captureSettings.trigger.window_s).toBe(1e-5);
+});
+
+it('says when a value is not hex and keeps the old one', () => {
+  sequenceOf([{ type: 'uart_byte', value: 1 }, { type: 'uart_byte' }]);
+  fireEvent.change(text('Value of step 1'), { target: { value: 'zz' } });
+  fireEvent.blur(text('Value of step 1'));
+  fireEvent.change(text('Value of step 2'), { target: { value: 'q' } });
+  expect(screen.getAllByRole('alert').map((a) => a.textContent))
+    .toEqual(['Not hex: the step keeps 1', 'Not hex: the step keeps any']);
+  expect(text('Value of step 1').value).toBe('zz');
+  expect(stored()).toEqual([{ type: 'uart_byte', value: 1 }, { type: 'uart_byte' }]);
+});
+
+it('leaves unknown types, keys and values as they were saved', () => {
+  const saved = [{ type: 'future_event', value: '0x55', gap_s: 2 }, 5, { type: 'uart_byte' }, { value: 3 }];
+  sequenceOf(saved);
+  expect(box('Event type of step 1').value).toBe('future_event');
+  expect(text('Value of step 1').value).toBe('"0x55"');
+  expect(screen.getByText(/Step 2 is not an object/)).toBeTruthy();
+  expect(box('Event type of step 4').value).toBe('');
+  expect(stored()).toEqual(saved);
+  fireEvent.change(box('Event type of step 3'), { target: { value: 'spi_word' } });
+  expect(stored().slice(0, 2)).toEqual(saved.slice(0, 2));
+  fireEvent.change(box('Event type of step 1'), { target: { value: 'other' } });
+  expect(stored()[0]).toEqual({ type: 'other', value: '0x55', gap_s: 2 });
+});
+
+it('pastes steps as JSON, saying why text that cannot be used is not applied', () => {
+  sequenceOf(Array.from({ length: 17 }, () => ({ type: 'uart_byte' })));
+  expect(screen.getByText(/17 steps; first 16 shown/)).toBeTruthy();
+  const json = text('Sequence steps JSON');
+  for (const [value, reason] of [['[', 'Not JSON'], ['{}', 'must be a JSON list'],
+    ['[{"type":"a"},{"value":1}]', 'Step 2 needs a "type"'], ['[1]', 'Step 1 needs a "type"']]) {
+    fireEvent.change(json, { target: { value } });
+    expect(screen.getByRole('alert').textContent).toContain(reason);
+    fireEvent.blur(json);
+    expect(json.value).toBe(value);
+    expect(stored()).toHaveLength(17);
+  }
+  fireEvent.change(json, { target: { value: '[{"type":"i2c_address","value":24}]' } });
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(stored()).toEqual([{ type: 'i2c_address', value: 24 }]);
+  fireEvent.blur(json);
+  expect(json.value).toContain('"type": "i2c_address"');
+});
+
+it('does not overwrite saved steps that are not a list until one is added', () => {
+  sequenceOf(5);
+  expect(screen.getByText(/saved steps are not a list/)).toBeTruthy();
+  expect(stored()).toBe(5);
+  press('Add step');
+  expect(stored()).toEqual([{ type: 'uart_byte' }]);
 });
 
 it('uses safe defaults when capabilities and optional trigger values are absent', async () => {
@@ -131,11 +210,15 @@ it('uses safe defaults when capabilities and optional trigger values are absent'
   useApp.setState({ capabilities });
   setTrigger({ type: 'sequence', sequence_steps: undefined, window_s: undefined, execution: 'post_capture', occurrence: undefined });
   rerender(<TriggerPanel />);
-  expect((screen.getByRole('button', { name: 'Previous match' }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Search existing capture' }));
   await waitFor(() => expect(api.triggerSearch).toHaveBeenCalledWith('s', expect.objectContaining({ occurrence: 1 }), undefined, true));
+  setTrigger({ type: 'uart_byte', execution: 'post_capture', occurrence: undefined });
+  rerender(<TriggerPanel />);
+  expect((screen.getByRole('button', { name: 'Previous match' }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Next match' }));
   await waitFor(() => expect(api.triggerSearch).toHaveBeenCalledWith('s', expect.objectContaining({ occurrence: 2 }), undefined, true));
+  setTrigger({ type: 'sequence', sequence_steps: undefined, execution: 'post_capture' });
+  rerender(<TriggerPanel />);
 
   useApp.setState({ capabilities: { ...capabilities, digital_channels: undefined as never } });
   setTrigger({ type: 'generic_pattern', channels: Array.from({ length: 16 }, (_, index) => index + 20), execution: 'post_capture' });
@@ -249,5 +332,23 @@ it('puts the sequence details after the position slider', () => {
   setTrigger({ type: 'sequence', sequence_steps: [], execution: 'post_capture' });
   render(<TriggerPanel />);
   const slider = screen.getByRole('slider');
-  expect(slider.compareDocumentPosition(screen.getByText('Sequence details')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(slider.compareDocumentPosition(screen.getByRole('button', { name: 'Add step' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it('shows the saved JSON again after a paste is followed by an edit of a row', () => {
+  sequenceOf([{ type: 'uart_byte' }]);
+  const json = text('Sequence steps JSON');
+  fireEvent.change(json, { target: { value: '[' } });
+  fireEvent.change(box('Event type of step 1'), { target: { value: 'spi_word' } });
+  expect(json.value).toContain('spi_word');
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('suggests the event types of the loaded capture as well as the known ones', () => {
+  waveformView.annotations = [{ type: 'custom_event' } as never];
+  sequenceOf([]);
+  const options = [...document.querySelectorAll('#sequence-event-types option')].map((o) => o.getAttribute('value'));
+  expect(options).toContain('custom_event');
+  expect(options).toContain('uart_byte');
+  waveformView.annotations = [];
 });
